@@ -1,0 +1,132 @@
+import db from '@adonisjs/lucid/services/db'
+import { transact } from '#services/database'
+import encryption from '@adonisjs/core/services/encryption'
+import logger from '@adonisjs/core/services/logger'
+import transmit from '@adonisjs/transmit/services/main'
+import vine from '@vinejs/vine'
+import E2eeDevice from '#models/e2ee_device'
+import User from '#models/user'
+import { AnonymousError, inDays } from '#services/anonymous'
+import DefaultUserService from '#services/default_user_service'
+import E2eeService from '#services/e2ee_service'
+import InviteMailService from '#services/invite_mail_service'
+import PassService, { type Pass } from '#services/pass_service'
+import PushService from '#services/push_service'
+import type { DeviceBundle } from '#shared/e2ee/keys'
+import { normalizePhone } from '#shared/phone'
+
+const INVITATION_DAYS = 30
+const CARD_PURPOSE = 'contact-card'
+
+/** Who an invitation is for: an email or phone number, or a contact card. */
+export type DoorTarget = { address?: string; card?: string }
+
+/**
+ * Where accounts can be found by people who know their address. The only
+ * part of chat tied to accounts: it learns that *someone* invited them.
+ *
+ * Answers must look the same, and take the same work, whether or not the
+ * target has an account.
+ */
+export default class FrontDoorService {
+  private static async resolve(target: DoorTarget) {
+    if (target.card) {
+      const card = encryption.decrypt<string>(target.card, CARD_PURPOSE)
+      if (!card) throw new AnonymousError(422, 'invalid')
+      const user = await User.find(Number(card))
+      return { key: `card:${Number(card)}`, address: null, user }
+    }
+    const typed = (target.address ?? '').trim().toLowerCase()
+    const address = typed.includes('@')
+      ? vine.helpers.isEmail(typed) && typed.length <= 254 && typed
+      : normalizePhone(typed)
+    if (!address) throw new AnonymousError(422, 'invalid')
+    const user = await User.query()
+      .where(address.includes('@') ? 'email' : 'phone', address)
+      .first()
+    return {
+      key: address,
+      address,
+      user: user && !DefaultUserService.isDefault(user) ? user : null,
+    }
+  }
+
+  /** Keys to encrypt an invitation with: real ones, or a lasting decoy. */
+  static async lookup(input: DoorTarget & { pass: Pass }): Promise<{ bundles: DeviceBundle[] }> {
+    const target = await this.resolve(input)
+    await transact((trx) => PassService.spend(input.pass, trx))
+    const decoy = await E2eeService.decoyFor(target.key)
+    const bundles = await E2eeService.bundlesOf(target.user?.id ?? 0)
+    return { bundles: bundles.length ? bundles : [decoy] }
+  }
+
+  /** Safe to retry with the same `ref`. */
+  static async invite(
+    input: DoorTarget & {
+      pass: Pass
+      ref: string
+      envelopes: { deviceId: string; body: string }[]
+    }
+  ) {
+    const target = await this.resolve(input)
+    const devices = await E2eeDevice.query()
+      .where('userId', target.user?.id ?? 0)
+      .whereNull('revokedAt')
+    const idOf = new Map(devices.map((device) => [device.publicId, device.id]))
+
+    const fresh = await transact(async (trx) => {
+      if (await trx.from('chat_invitations').where('ref', input.ref).first()) return false
+      await PassService.spend(input.pass, trx)
+      for (const envelope of input.envelopes) {
+        await trx.table('chat_invitations').insert({
+          recipient_device_id: idOf.get(envelope.deviceId) ?? null,
+          device_public_id: envelope.deviceId,
+          ref: input.ref,
+          body: envelope.body,
+          expires_on: inDays(INVITATION_DAYS),
+        })
+      }
+      return true
+    })
+    if (!fresh) return
+
+    // Neither is awaited, so neither shows in how long this takes.
+    if (target.user) {
+      transmit.broadcast(`users/${target.user.id}`, { type: 'invitation' })
+      PushService.notifyInvitation(target.user.id)
+    } else if (target.address?.includes('@')) {
+      InviteMailService.send(target.address, 'Someone').catch((error) => {
+        logger.warn({ err: error }, 'Chat invite not sent')
+      })
+    }
+  }
+
+  /**
+   * Lets people you write to under your account name invite you again
+   * without knowing your address. Different every time, so two cards can't
+   * be recognized as the same person's.
+   */
+  static card(user: User) {
+    return encryption.encrypt(String(user.id).padStart(12, '0'), { purpose: CARD_PURPOSE })
+  }
+
+  /* ------------------------------ For accounts ----------------------------- */
+
+  static async waiting(device: E2eeDevice) {
+    const rows = await db
+      .from('chat_invitations')
+      .where('recipient_device_id', device.id)
+      .orderBy('id')
+      .limit(100)
+    return rows.map((r) => ({ id: r.id as number, body: r.body as string }))
+  }
+
+  /** Emptied rather than deleted, so a late retry isn't delivered twice. */
+  static async ack(device: E2eeDevice, ids: number[]) {
+    await db
+      .from('chat_invitations')
+      .where('recipient_device_id', device.id)
+      .whereIn('id', ids)
+      .update({ recipient_device_id: null, body: '' })
+  }
+}

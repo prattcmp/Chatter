@@ -1,0 +1,121 @@
+import app from '@adonisjs/core/services/app'
+import { defineConfig } from '@adonisjs/shield'
+
+/**
+ * Outside production (dev and tests) Vite injects CSS as inline <style> tags
+ * and hot-reloads over a WebSocket, so those need allowing. Production builds
+ * are plain same-origin .js/.css files and get the strict policy.
+ */
+const relaxedForVite = !app.inProduction
+
+const shieldConfig = defineConfig({
+  /**
+   * Content-Security-Policy: a second line of defense against injected
+   * scripts. Only same-origin scripts and styles run; inline scripts need
+   * the per-request nonce (`cspNonce` in Edge views).
+   *
+   * Adding a third-party script, font or API later? Add its origin to the
+   * matching directive below (e.g. scriptSrc for a CDN script, connectSrc
+   * for an API called from the browser).
+   */
+  csp: {
+    /**
+     * Enable the Content-Security-Policy header.
+     */
+    enabled: true,
+
+    /**
+     * Per-resource CSP directives.
+     */
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", '@nonce'],
+      // A nonce here would make browsers ignore 'unsafe-inline', so it's either/or.
+      styleSrc: relaxedForVite ? ["'self'", "'unsafe-inline'"] : ["'self'", '@nonce'],
+      imgSrc: ["'self'", 'data:'],
+      fontSrc: ["'self'", 'data:'],
+      connectSrc: relaxedForVite ? ["'self'", 'ws:', 'wss:'] : ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      // Nobody can frame the app (clickjacking).
+      frameAncestors: ["'none'"],
+    },
+
+    /**
+     * Report violations without blocking resources.
+     */
+    reportOnly: false,
+  },
+
+  /**
+   * Configure CSRF protection options. Refer documentation
+   * to learn more.
+   */
+  csrf: {
+    /**
+     * Enable CSRF token verification for state-changing requests.
+     */
+    enabled: true,
+
+    /**
+     * Route patterns to exclude from CSRF checks.
+     * Useful for external webhooks or API endpoints.
+     */
+    exceptRoutes: (ctx) => ctx.route?.pattern === '/invites/stop/:key/one-click',
+
+    /**
+     * Expose an encrypted XSRF-TOKEN cookie for frontend HTTP clients.
+     */
+    enableXsrfCookie: true,
+
+    /**
+     * HTTP methods protected by CSRF validation.
+     */
+    methods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+  },
+
+  /**
+   * Control how your website should be embedded inside
+   * iframes.
+   */
+  xFrame: {
+    /**
+     * Enable the X-Frame-Options header.
+     */
+    enabled: true,
+
+    /**
+     * Block all framing attempts. Default value is DENY.
+     */
+    action: 'DENY',
+  },
+
+  /**
+   * Force browser to always use HTTPS.
+   */
+  hsts: {
+    /**
+     * Enable the Strict-Transport-Security header.
+     */
+    enabled: true,
+
+    /**
+     * HSTS policy duration remembered by browsers.
+     */
+    maxAge: '180 days',
+  },
+
+  /**
+   * Disable browsers from sniffing content types and rely only
+   * on the response content-type header.
+   */
+  contentTypeSniffing: {
+    /**
+     * Enable X-Content-Type-Options: nosniff.
+     */
+    enabled: true,
+  },
+})
+
+export default shieldConfig

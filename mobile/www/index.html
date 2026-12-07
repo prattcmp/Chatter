@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Chatter</title>
+    <!-- Sets window.CHATTER_CAPACITOR_URL; written by `pnpm mobile:sync`. -->
+    <script src="server.js"></script>
+    <style>
+      /* Colors from frontend/css/app.css (--paper, --ink, --muted, --btn). */
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f6fa;
+        --fg: #15112b;
+        --muted: #6b6b82;
+        --accent: #4a63e8;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0a0815;
+          --fg: #ecebf6;
+          --muted: #8d8ca5;
+          --accent: #6a8cff;
+        }
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.5 -apple-system,
+          system-ui,
+          sans-serif;
+      }
+      main {
+        min-height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+      }
+      svg {
+        margin-bottom: 12px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        max-width: 28em;
+      }
+      button {
+        margin-top: 8px;
+        font: inherit;
+        font-weight: 600;
+        color: #fff;
+        background: var(--accent);
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="17 26 148 148"
+        width="64"
+        height="64"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="20" y1="26" x2="170" y2="174">
+            <stop offset="0" stop-color="#6A8CFF" />
+            <stop offset="1" stop-color="#3A1A86" />
+          </linearGradient>
+        </defs>
+        <g fill="url(#g)">
+          <rect x="55" y="26" width="90" height="16" rx="8" />
+          <rect x="33" y="48" width="129" height="16" rx="8" />
+          <rect x="23" y="70" width="77" height="16" rx="8" />
+          <rect x="20" y="92" width="38" height="16" rx="8" />
+          <circle cx="76" cy="100" r="8" />
+          <circle cx="98" cy="100" r="8" />
+          <rect x="23" y="114" width="89" height="16" rx="8" />
+          <rect x="33" y="136" width="117" height="16" rx="8" />
+          <rect x="55" y="158" width="73" height="16" rx="8" />
+        </g>
+      </svg>
+      <h1 id="title">Can't reach Chatter</h1>
+      <p id="detail">Try again in a moment. Your messages and keys are safe.</p>
+      <button type="button" id="retry">Try again</button>
+    </main>
+    <script>
+      // Shown when the site can't be reached, and when it answers with a 5xx
+      // (ServerErrorDelegate in CapacitorView.swift).
+      const retry = () => {
+        if (window.CHATTER_CAPACITOR_URL) location.replace(window.CHATTER_CAPACITOR_URL)
+      }
+      if (!navigator.onLine) {
+        document.getElementById('title').textContent = "You're offline"
+        document.getElementById('detail').textContent =
+          'Chatter will reconnect when you are back online. Your messages and keys are safe.'
+      }
+      document.getElementById('retry').addEventListener('click', retry)
+      window.addEventListener('online', retry)
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') retry()
+      })
+    </script>
+  </body>
+</html>

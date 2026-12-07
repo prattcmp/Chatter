@@ -1,0 +1,271 @@
+import AuthenticationServices
+import Capacitor
+import SwiftUI
+import WebKit
+
+public struct CapacitorView: UIViewControllerRepresentable {
+    public func makeUIViewController(context: Context) -> CAPBridgeViewController {
+        ChatterBridgeViewController()
+    }
+
+    public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
+}
+
+/// Registers the app's own (local) plugins with the bridge, and keeps the
+/// WebView from flashing white before the site's first paint.
+final class ChatterBridgeViewController: CAPBridgeViewController {
+    /// With a PIN on, ask for it again after this long in the background.
+    private static let relockAfter: Duration = .seconds(5 * 60)
+
+    private let secureStore = SecureStorePlugin()
+    private var privacyCover: UIView?
+    private var leftAt: ContinuousClock.Instant?
+    private var serverErrors: ServerErrorDelegate?
+
+    override func capacitorDidLoad() {
+        // WebKit only holds its delegate weakly, so it's kept here.
+        if let webView, let capacitor = webView.navigationDelegate {
+            serverErrors = ServerErrorDelegate(capacitor: capacitor)
+            webView.navigationDelegate = serverErrors
+        }
+
+        bridge?.registerPluginInstance(secureStore)
+        bridge?.registerPluginInstance(WebAuthSessionPlugin())
+        bridge?.registerPluginInstance(AppearancePlugin())
+
+        // An opaque WKWebView paints white until a page renders. Capacitor makes
+        // it transparent for the first load only, then restores the saved value,
+        // so saving "transparent" here covers later full-page loads too. What
+        // shows through is the --paper color behind it (App.swift), the same
+        // as the launch screen and the page.
+        let background = UIColor(named: "LaunchBackground") ?? .systemBackground
+        webView?.isOpaque = false
+        webView?.backgroundColor = background
+        webView?.scrollView.backgroundColor = background
+
+        if let cover = addLaunchCover() { removeWhenRendered(cover) }
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(willResignActive), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(didEnterBackground), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(willEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(didBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    // MARK: - PIN lock
+
+    /// With a PIN on, the app switcher shows the launch screen, not the chats.
+    @objc private func willResignActive() {
+        if secureStore.isUnlocked, privacyCover == nil { privacyCover = addLaunchCover() }
+    }
+
+    @objc private func didEnterBackground() {
+        leftAt = .now
+    }
+
+    /// Away too long: forget the key, and reload so the page forgets it too.
+    @objc private func willEnterForeground() {
+        guard let leftAt, secureStore.isUnlocked, .now - leftAt >= Self.relockAfter, let webView else { return }
+        secureStore.lockNow()
+        let cover = privacyCover ?? addLaunchCover()
+        privacyCover = nil
+        Task { @MainActor in
+            // The old page must not count as rendered while the new one loads.
+            _ = try? await webView.evaluateJavaScript("window.chatterRelocking = true")
+            webView.reload()
+            if let cover { removeWhenRendered(cover) }
+        }
+    }
+
+    @objc private func didBecomeActive() {
+        privacyCover?.removeFromSuperview()
+        privacyCover = nil
+    }
+
+    // MARK: - Launch screen
+
+    /// True once there's something to see: Vue has filled #app, or a page
+    /// without one (the offline page) has loaded.
+    private static let hasRendered = """
+        (() => {
+          if (location.protocol === 'about:' || window.chatterRelocking) return false
+          const app = document.getElementById('app')
+          return app ? app.childElementCount > 0 : document.readyState === 'complete'
+        })()
+        """
+
+    /// Resolves once the browser has drawn the current page.
+    private static let nextFrameDrawn = """
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve))))
+        """
+
+    /// A copy of the launch screen on top of the page.
+    private func addLaunchCover() -> UIView? {
+        guard
+            let webView,
+            let cover = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view
+        else { return nil }
+        cover.frame = webView.bounds
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.addSubview(cover)
+        return cover
+    }
+
+    /// iOS drops its launch screen as soon as the app starts, but the page still
+    /// has to come over the network. Keeps the copy on top until it has rendered,
+    /// so there's no empty (in dark mode, black) screen in between.
+    private func removeWhenRendered(_ cover: UIView) {
+        Task { @MainActor [weak webView, weak cover] in
+            var loadedAt: Date?
+            while let webView {
+                if (try? await webView.evaluateJavaScript(Self.hasRendered)) as? Bool == true {
+                    // In the page, but not on screen until a frame is drawn.
+                    _ = try? await webView.callAsyncJavaScript(Self.nextFrameDrawn, contentWorld: .page)
+                    break
+                }
+                // Never get stuck on the cover if a loaded page fails to render.
+                if webView.url != nil, !webView.isLoading {
+                    let since = loadedAt ?? Date()
+                    loadedAt = since
+                    if Date().timeIntervalSince(since) > 3 { break }
+                } else {
+                    loadedAt = nil
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            UIView.animate(withDuration: 0.2, animations: { cover?.alpha = 0 }) { _ in
+                cover?.removeFromSuperview()
+            }
+        }
+    }
+}
+
+/// Shows the offline page (mobile/www) when a page load gets a 5xx, for example
+/// from the proxy while the server restarts. WebKit counts that as a successful
+/// load and would show the proxy's own page, with no way back. Refusing the
+/// response makes the load fail, and Capacitor then opens `server.errorPath`.
+///
+/// Everything else goes to Capacitor's own delegate.
+final class ServerErrorDelegate: NSObject, WKNavigationDelegate {
+    private let capacitor: WKNavigationDelegate
+
+    init(capacitor: WKNavigationDelegate) {
+        self.capacitor = capacitor
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
+    ) {
+        let status = (navigationResponse.response as? HTTPURLResponse)?.statusCode ?? 200
+        decisionHandler(navigationResponse.isForMainFrame && status >= 500 ? .cancel : .allow)
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || capacitor.responds(to: selector)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        capacitor
+    }
+}
+
+/// The site's theme toggle (System / Light / Dark), mirrored natively so the
+/// window (status bar, loading background, sheets) matches the page.
+///
+/// Saved in UserDefaults under `AppearancePlugin.key`; App.swift reads it with
+/// @AppStorage, so it already applies on the next launch before the page loads.
+@objc(AppearancePlugin)
+final class AppearancePlugin: CAPPlugin, CAPBridgedPlugin {
+    static let key = "chatterTheme"
+
+    let identifier = "AppearancePlugin"
+    let jsName = "Appearance"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setTheme", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func setTheme(_ call: CAPPluginCall) {
+        let theme = call.getString("theme") ?? "system"
+        guard ["system", "light", "dark"].contains(theme) else {
+            call.reject("theme must be system, light or dark")
+            return
+        }
+        DispatchQueue.main.async {
+            UserDefaults.standard.set(theme, forKey: Self.key)
+            // Also set the window directly: SwiftUI doesn't always undo an
+            // override when preferredColorScheme goes back to nil (System).
+            let style: UIUserInterfaceStyle = theme == "light" ? .light : theme == "dark" ? .dark : .unspecified
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+                scene.windows.forEach { $0.overrideUserInterfaceStyle = style }
+            }
+            call.resolve()
+        }
+    }
+}
+
+/// Social sign-in in the system's authentication sheet.
+///
+/// Google, Microsoft and Facebook refuse to sign in inside an embedded WebView,
+/// so the page asks this plugin to run the OAuth flow in an
+/// ASWebAuthenticationSession instead. The server finishes by redirecting to
+/// `https://<host><callbackPath>?token=…`; iOS only hands that URL back to
+/// this app because the host is in its associated domains (webcredentials),
+/// so no other app can intercept it. The token is still bound to a verifier
+/// that never leaves the WebView (see /auth/app-handoff on the server).
+@objc(WebAuthSessionPlugin)
+final class WebAuthSessionPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
+    let identifier = "WebAuthSessionPlugin"
+    let jsName = "WebAuthSession"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var session: ASWebAuthenticationSession?
+
+    @objc func start(_ call: CAPPluginCall) {
+        guard
+            let urlString = call.getString("url"), let url = URL(string: urlString),
+            let host = url.host, url.scheme == "https",
+            let callbackPath = call.getString("callbackPath"), callbackPath.hasPrefix("/")
+        else {
+            call.reject("Expected an https url and a callbackPath")
+            return
+        }
+        // Only the site the app is showing may start a sign-in.
+        guard host == bridge?.config.serverURL.host else {
+            call.reject("Sign-in must start on the app's own site")
+            return
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                call.reject("Sign-in is unavailable")
+                return
+            }
+            let session = ASWebAuthenticationSession(
+                url: url,
+                callback: .https(host: host, path: callbackPath)
+            ) { [weak self] callbackURL, error in
+                self?.session = nil
+                if let callbackURL {
+                    call.resolve(["url": callbackURL.absoluteString])
+                } else if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                    call.resolve(["cancelled": true])
+                } else {
+                    call.reject(error?.localizedDescription ?? "Sign-in failed")
+                }
+            }
+            session.presentationContextProvider = self
+            // Nothing from this sign-in is left behind in Safari's cookies.
+            session.prefersEphemeralWebBrowserSession = true
+            self.session = session
+            session.start()
+        }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+}

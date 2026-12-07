@@ -1,0 +1,87 @@
+import { DateTime } from 'luxon'
+import User from '#models/user'
+import SocialAccount from '#models/social_account'
+import MagicLinkService from '#services/magic_link_service'
+import SignInService from '#services/sign_in_service'
+import DefaultUserService from '#services/default_user_service'
+import { AUTH_EMAIL_KEY } from '#controllers/auth_entry_controller'
+import { SUGGESTED_NAME_KEY } from '#controllers/start_controller'
+import { INTENDED_KEY } from '#services/session_version_service'
+import type { SocialProvider } from '#config/chatter'
+import type AuthToken from '#models/auth_token'
+import type { HttpContext } from '@adonisjs/core/http'
+
+const EXPIRED_MESSAGE = 'That link has expired or was already used. Request a new one.'
+
+/**
+ * Handles emailed magic links (signup, login, and confirming an email for a
+ * social sign-in).
+ *
+ * Opening the link (GET) renders a page that submits itself (POST) right
+ * away, so the user lands back where they were without a click. The token is
+ * only used by the POST: email security scanners fetch links but don't run
+ * the page's script, so they can't use up the link, and a page on another
+ * site can't sign someone in, because it can't pass the CSRF check.
+ */
+export default class MagicLinkController {
+  /** The token, unless it's unknown, expired, or for the default account. */
+  private usable(token: AuthToken | null) {
+    // The default account isn't usable while auth is enabled.
+    return token && token.email !== DefaultUserService.email() ? token : null
+  }
+
+  async show({ params, inertia, session, response }: HttpContext) {
+    const token = this.usable(await MagicLinkService.find(String(params.token)))
+    if (!token) {
+      session.flash('error', EXPIRED_MESSAGE)
+      return response.redirect().toRoute('auth_entry.create')
+    }
+
+    // Shows which account this signs in to, so a planted link is noticeable.
+    return inertia.render('auth/magic', { token: String(params.token), email: token.email })
+  }
+
+  async store(ctx: HttpContext) {
+    const { params, session, response } = ctx
+    // Consuming deletes the token, so each link works only once.
+    const token = this.usable(await MagicLinkService.consume(String(params.token)))
+    if (!token) {
+      session.flash('error', EXPIRED_MESSAGE)
+      return response.redirect().toRoute('auth_entry.create')
+    }
+
+    /**
+     * Using the link proves ownership of the email, so it's both the signup
+     * confirmation and the email verification.
+     */
+    let user = await User.findBy('email', token.email)
+    if (!user) {
+      user = await User.create({ email: token.email, emailVerifiedAt: DateTime.now() })
+    } else if (!user.emailVerifiedAt) {
+      user.emailVerifiedAt = DateTime.now()
+      await user.save()
+    }
+
+    // A social sign-in that was waiting for this email to be confirmed.
+    if (token.provider && token.providerUserId) {
+      await SocialAccount.firstOrCreate(
+        { provider: token.provider as SocialProvider, providerUserId: token.providerUserId },
+        { userId: user.id }
+      )
+      if (!user.fullName && token.suggestedName) {
+        session.put(SUGGESTED_NAME_KEY, token.suggestedName)
+      }
+    }
+
+    session.forget(AUTH_EMAIL_KEY)
+
+    // Back to the page they were heading to when they asked for the link.
+    // The token's copy wins: it also works when the link opens in another browser.
+    if (token.redirectTo) {
+      session.put(INTENDED_KEY, token.redirectTo)
+    }
+
+    // Accounts without a confirmed name go to /start; returning users straight in.
+    return SignInService.signIn(ctx, user)
+  }
+}

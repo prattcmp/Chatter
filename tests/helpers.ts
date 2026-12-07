@@ -1,0 +1,201 @@
+import * as OTPAuth from 'otpauth'
+import config from '@adonisjs/core/services/config'
+import type { ApiClient, ApiResponse } from '@japa/api-client'
+import mail from '@adonisjs/mail/services/main'
+import MagicLinkNotification from '#mails/magic_link_notification'
+import TwoFactorService from '#services/two_factor_service'
+import type User from '#models/user'
+import db from '@adonisjs/lucid/services/db'
+import { DateTime } from 'luxon'
+import { sqlTime } from '#services/database'
+import { randomBytes, toB64 } from '#shared/e2ee/bytes'
+import { sha256Hash } from '#shared/e2ee/primitives'
+import {
+  type PasswordKeys,
+  type PasswordPurpose,
+  derivePasswordKeys,
+  signChallenge,
+} from '#shared/e2ee/password'
+
+/**
+ * Temporarily overrides a config value. Returns a function that restores
+ * the original, meant for Japa's `cleanup()`.
+ */
+export function overrideConfig(key: string, value: unknown) {
+  const original = config.get(key)
+  config.set(key, value)
+  return () => config.set(key, original)
+}
+
+/**
+ * Captures magic-link emails instead of logging or sending them.
+ *
+ * - `sent()` lists the captured notifications.
+ * - `lastUrl()` returns the newest link.
+ * - `restore()` undoes the fake (pass it to `cleanup()`).
+ */
+export function fakeMagicLinks() {
+  const restoreLogging = overrideConfig('chatter.auth.logMagicLinks', false)
+  const { mails } = mail.fake()
+
+  const sent = () =>
+    mails.sent((m) => m instanceof MagicLinkNotification) as MagicLinkNotification[]
+
+  return {
+    sent,
+    lastUrl() {
+      const last = sent().at(-1)
+      if (!last) throw new Error('No magic link was sent')
+      return last.url
+    },
+    /** The path part of the newest link, for use with the API client. */
+    lastPath() {
+      return new URL(this.lastUrl()).pathname
+    },
+    restore() {
+      mail.restore()
+      restoreLogging()
+    },
+  }
+}
+
+/**
+ * Asserts a response redirects to `path` without following it. (Japa's
+ * `assertRedirectsTo` only inspects redirects that were followed.)
+ */
+export function assertRedirect(response: ApiResponse, path: string) {
+  const status = response.status()
+  if (status < 300 || status >= 400) {
+    throw new Error(`Expected a redirect to ${path}, got status ${status}`)
+  }
+  const location = new URL(response.header('location') ?? '', 'http://localhost').pathname
+  if (location !== path) {
+    throw new Error(`Expected a redirect to ${path}, got ${location}`)
+  }
+}
+
+/**
+ * The code an authenticator app would show for `secret`. `stepsAhead`
+ * picks a later 30-second window, because a code that was already used
+ * (for example to turn 2FA on) is rejected as a replay.
+ */
+export function totpCode(secret: string, stepsAhead = 0) {
+  return new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) }).generate({
+    timestamp: Date.now() + stepsAhead * 30_000,
+  })
+}
+
+/**
+ * Turns 2FA on for `user` the way the Security page does. Returns the
+ * secret and the plaintext recovery codes.
+ */
+export async function enableTwoFactor(user: User) {
+  const secret = TwoFactorService.newSecret()
+  const recoveryCodes = await TwoFactorService.enable(user, secret, totpCode(secret))
+  if (!recoveryCodes) throw new Error('Could not enable 2FA')
+  return { secret, recoveryCodes }
+}
+
+/**
+ * Redeems a magic link the way the "Continue" page does: a POST (with CSRF
+ * token) to the link's path. Opening the link (GET) only shows that page.
+ */
+export function redeemMagicLink(client: ApiClient, path: string) {
+  return client.post(path).withCsrfToken().redirects(0)
+}
+
+/**
+ * Session data for a user who confirmed it's them just now, so security
+ * changes are allowed (see RecentlyConfirmedMiddleware).
+ */
+export function recentlyConfirmed(extra: Record<string, unknown> = {}) {
+  return { 'auth.confirmed_at': Date.now(), ...extra }
+}
+
+/* ------------------------------ Password keys ------------------------------ */
+
+export const TEST_PASSWORD = 'secret-password'
+
+// Argon2id at the real parameters takes ~0.4 s, so derive each pair once.
+const derived = new Map<string, Promise<PasswordKeys>>()
+
+/** The keys the browser derives from `password` for a password id (an email, or `tel:+1…`). */
+export function passwordKeys(passwordId: string, password = TEST_PASSWORD) {
+  const key = `${passwordId}\u0000${password}`
+  if (!derived.has(key)) derived.set(key, derivePasswordKeys(password, passwordId))
+  return derived.get(key)!
+}
+
+/** Gives `user` a password, as setting one in the browser would. */
+export async function givePassword(user: User, password = TEST_PASSWORD) {
+  const { publicKey } = await passwordKeys(user.passwordId, password)
+  user.loginEdPub = publicKey.ed
+  user.loginPqPub = publicKey.pq
+  await user.save()
+  return user
+}
+
+/**
+ * A nonce as the server would have issued for `purpose` when rendering the
+ * page (recorded in the database), as session data to send with the request.
+ */
+export async function challenge(purpose: PasswordPurpose, options: { expired?: boolean } = {}) {
+  const nonce = randomBytes(32)
+  const expiresAt = Date.now() + (options.expired ? -1000 : 60_000)
+  await db.table('password_challenges').insert({
+    nonce_hash: toB64(sha256Hash(nonce)),
+    purpose,
+    expires_at: sqlTime(DateTime.fromMillis(expiresAt)),
+  })
+  return {
+    nonce,
+    session: { [`auth.challenge.${purpose}`]: { nonce: toB64(nonce), expiresAt } },
+  }
+}
+
+/** What the browser sends for a password check: a signature over a fresh nonce. */
+export async function passwordProof(
+  email: string,
+  password: string,
+  purpose: PasswordPurpose,
+  options: { expired?: boolean } = {}
+) {
+  const { nonce, session } = await challenge(purpose, options)
+  const keys = await passwordKeys(email, password)
+  return { session, keys, signature: signChallenge(keys.signer, purpose, email, nonce) }
+}
+
+/** What the browser sends to set a password: the new public key and proof. */
+export async function newPasswordProof(email: string, password: string) {
+  const { session, keys, signature } = await passwordProof(email, password, 'set')
+  return { session, keys, newKey: keys.publicKey, proof: signature }
+}
+
+/** Whether `user`'s stored login key is the one derived from `password`. */
+export async function passwordIs(user: User, password: string) {
+  await user.refresh()
+  const { publicKey } = await passwordKeys(user.passwordId, password)
+  return user.loginEdPub === publicKey.ed && user.loginPqPub === publicKey.pq
+}
+
+/**
+ * The body (and session nonces) the Security page sends to change the
+ * password: a signature by the current password and the new key with proof.
+ * Without `current`, it sets a first password.
+ */
+export async function changePasswordRequest(
+  email: string,
+  current: string | null,
+  next: string,
+  extra: Record<string, unknown> = {}
+) {
+  const fresh = await newPasswordProof(email, next)
+  const body: Record<string, unknown> = { newKey: fresh.newKey, proof: fresh.proof, ...extra }
+  let session = fresh.session
+  if (current !== null) {
+    const proof = await passwordProof(email, current, 'change')
+    body.currentSignature = proof.signature
+    session = { ...session, ...proof.session }
+  }
+  return { session, body, keys: fresh.keys }
+}

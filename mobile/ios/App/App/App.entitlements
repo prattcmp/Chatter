@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- APNs. Xcode switches this to "production" for App Store / TestFlight builds. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!--
+		Must match CHATTER_CAPACITOR_URL's host, which serves /.well-known/apple-app-site-association.
+		webcredentials: passkeys in the WebView, and the sign-in sheet's https callback.
+		applinks: magic links and invite links open in the app.
+	-->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:tochatter.app</string>
+		<string>applinks:tochatter.app</string>
+	</array>
+</dict>
+</plist>

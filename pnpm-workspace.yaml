@@ -1,0 +1,15 @@
+packages:
+  - mobile
+
+# One version per Capacitor package for the whole repo. The web bundle (root)
+# ships each plugin's JS half and the iOS app (mobile/) its native half; they
+# must match, so both sides reference these with `catalog:`.
+catalog:
+  '@capacitor/core': 9.1.0
+  '@capacitor/cli': 9.1.0
+  '@capacitor/ios': 9.1.0
+  '@capacitor/app': 9.0.2
+  '@capacitor/push-notifications': 9.0.2
+
+allowBuilds:
+  '@swc/core': true

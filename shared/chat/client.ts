@@ -1,0 +1,1097 @@
+/**
+ * Anonymous chat, one browser's side of it. No browser APIs: storage and
+ * network are passed in, so tests run this exact code.
+ *
+ * Two kinds of requests, which must never mix: `signedIn` (with cookies: the
+ * server knows who's asking) for passes, cards and invitations, and
+ * `anonymous` for everything about actual chats.
+ */
+import { type Bytes, fromB64, fromUtf8, randomBytes, toB64, utf8 } from '../e2ee/bytes.js'
+import {
+  type DeviceBundle,
+  type DeviceSecrets,
+  type IdentityKeys,
+  type OneTimeUpload,
+  type PublicIdentity,
+  generateDevice,
+  generateOneTimePrekeys,
+  sameIdentity,
+  verifyBundle,
+} from '../e2ee/keys.js'
+import { sha256Hash } from '../e2ee/primitives.js'
+import { ChainStartMissingError, decodeHeader } from '../e2ee/ratchet.js'
+import { safetyNumber } from '../e2ee/safety_number.js'
+import {
+  type Envelope,
+  type LocalDevice,
+  type PeerRecord,
+  openFrom,
+  sealFor,
+} from '../e2ee/session.js'
+import { type Pass, type SignedIn, fetchPasses } from './passes.js'
+import {
+  type BoardEntry,
+  type Box,
+  type Charter,
+  type ChatPayload,
+  type Invitation,
+  type JoinKey,
+  type Member,
+  MAX_INVITED,
+  applyEntry,
+  boxEntry,
+  chatIdentity,
+  chatKeys,
+  checkInvitation,
+  checkPayload,
+  cleanName,
+  createCharter,
+  joinEntry,
+  membersOf,
+  newChatSecret,
+  newRef,
+  openItem,
+  ringFor,
+  ringKey,
+  sealItem,
+  vaultKeys,
+} from './protocol.js'
+import { type Anonymous, type LocalStore, Vault } from './vault.js'
+
+/** Who to invite: an address you typed, or someone's contact card. */
+export type Recipient = { address?: string; card?: string; label: string }
+
+/** A chat, as all of this person's browsers know it. */
+export type ChatRecord = {
+  chatId: string
+  secret: string
+  charter: Charter
+  selfId: string
+  /** Our place, if we were invited. */
+  joinKey: JoinKey | null
+  createdAt: string
+  /** Our name here, or null for the account name. */
+  name: string | null
+  /** Started under a chat name: never reopened by typing the same people. */
+  separate: boolean
+  /** Our card for this chat's members. */
+  card: string | null
+  readAt: string
+  /** Whom we invited, and which of their browsers have the invitation. */
+  invited: (Recipient & { memberId: string; devices: string[] })[]
+  /** Identities as first seen (memberId to fingerprint). */
+  pins: Record<string, string>
+}
+
+export type ChatMessage = { memberId: string; payload: ChatPayload }
+
+/** This browser's part of a chat: its mailbox, sessions and unsaved messages. */
+type LocalChat = {
+  box: Box & { read: string }
+  secrets: DeviceSecrets
+  announced: boolean
+  peers: Record<string, PeerRecord>
+  /** Decrypted but not in the vault yet. They can't be decrypted again. */
+  unsaved: ChatMessage[]
+  /** Browsers waiting for messages of ours they missed. */
+  syncs: { box: string; body: string }[]
+  after: number
+  members: Member[]
+  /** Whether this phone is notified about new texts here. Unset: not asked yet. */
+  notify?: 'on' | 'off'
+}
+
+/** Sealed once and re-sent as is: sealing again would desync the ratchet. */
+type Outgoing = { id: string; messages: (Box & { ref: string; body: string; ring: string })[] }
+
+type Waiting = { id: number; box: string; body: string }
+
+type Options = {
+  account: LocalDevice
+  accountName: string
+  store: LocalStore
+  signedIn: SignedIn
+  anonymous: Anonymous
+}
+
+const PASSES_KEPT = 20
+const CARDS_KEPT = 5
+/** One-time keys per upload. Each starts one session with one other browser. */
+const ONE_TIME_KEYS = 6
+/** Stop adding keys if they're taken but never used. */
+const MAX_UNUSED_KEYS = 60
+const PASSES_LOW = 8
+const RECHECK_MS = 10 * 60_000
+/** Tries before giving up on a message whose chain never started. */
+const MAX_HELD = 20
+/** An invitation must fit in one envelope; later messages follow by sync. */
+const MAX_INVITATION_TEXT = 24_000
+const MAX_SYNC = 500
+export const MAX_MESSAGE_LENGTH = 10_000
+
+/** As the server stores them: it hands out one of `keys` at a time. */
+function packKeys({ batch, opks, pqOpks }: OneTimeUpload) {
+  return {
+    batch: JSON.stringify(batch),
+    keys: opks.map((opk, i) => JSON.stringify({ opk, pqOpk: pqOpks[i] })),
+  }
+}
+
+const fingerprint = (identity: PublicIdentity) =>
+  toB64(sha256Hash(utf8(`${identity.sig}.${identity.dh}.${identity.pq}`)))
+
+const byTime = (a: ChatMessage, b: ChatMessage) =>
+  Date.parse(a.payload.sentAt) - Date.parse(b.payload.sentAt) ||
+  (a.payload.ref < b.payload.ref ? -1 : 1)
+
+/** A plain ISO time, and never in the future (that would pin a message last). */
+const receivedAt = (payload: ChatPayload): ChatPayload => ({
+  ...payload,
+  sentAt: new Date(Math.min(Date.parse(payload.sentAt), Date.now())).toISOString(),
+})
+
+const statusOf = (error: unknown) => (error as { status?: number })?.status
+
+export class ChatClient {
+  readonly vault: Vault
+  private readonly chats = new Map<string, LocalChat>()
+  private readonly identities = new Map<string, IdentityKeys>()
+  private readonly held = new Map<number, number>()
+  private readonly rechecked = new Map<string, number>()
+  private passes: Pass[] = []
+  private cards: string[] = []
+  /** Front-door keys, so each message to someone who hasn't joined isn't a lookup. */
+  private readonly doors = new Map<string, DeviceBundle[]>()
+
+  private constructor(private readonly options: Options) {
+    this.vault = new Vault(
+      vaultKeys(options.account.identity.secrets),
+      options.store,
+      options.anonymous
+    )
+  }
+
+  /**
+   * Runs `work` as the only tab doing so (`lock`). Tabs share storage but not
+   * memory, so if another one ran since, this one first forgets what it
+   * remembers: continuing from old session state would break the session.
+   */
+  async exclusive<T>(lock: (work: () => Promise<T>) => Promise<T>, work: () => Promise<T>) {
+    return lock(async () => {
+      const turn = (await this.options.store.get<string>('turn')) ?? ''
+      if (turn !== this.turn) {
+        this.chats.clear()
+        await this.loadStored()
+      }
+      this.turn = newRef()
+      await this.options.store.put('turn', this.turn)
+      return work()
+    })
+  }
+
+  private turn = ''
+
+  private async loadStored() {
+    this.passes = (await this.options.store.get<Pass[]>('passes')) ?? []
+    this.cards = (await this.options.store.get<string[]>('cards')) ?? []
+    await this.vault.load()
+  }
+
+  /** Call this and every method that changes anything while holding the lock. */
+  static async open(options: Options) {
+    const client = new ChatClient(options)
+    await client.loadStored()
+    try {
+      await client.vault.sync()
+    } catch (error) {
+      if (statusOf(error) !== 404) throw error
+      await client.spend((pass) => options.anonymous('vault/create', { ...client.vault.id, pass }))
+    }
+    return client
+  }
+
+  /* --------------------------------- Passes -------------------------------- */
+
+  /** Keeps some ready, so using one can't be timed back to getting it. */
+  async stockUp() {
+    while (this.cards.length < CARDS_KEPT) {
+      const { card } = await this.options.signedIn<{ card: string }>('GET', '/door/card')
+      this.cards.push(card)
+    }
+    await this.options.store.put('cards', this.cards)
+    if (this.passes.length < PASSES_LOW) await this.getPasses()
+  }
+
+  private async getPasses() {
+    const fresh = await fetchPasses(this.options.signedIn, PASSES_KEPT - this.passes.length)
+    this.passes.push(...fresh)
+    await this.options.store.put('passes', this.passes)
+  }
+
+  private async takeCard() {
+    if (!this.cards.length) await this.stockUp()
+    const card = this.cards.shift()!
+    await this.options.store.put('cards', this.cards)
+    return card
+  }
+
+  private async spend<T>(use: (pass: Pass) => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      if (!this.passes.length) await this.getPasses()
+      const pass = this.passes.shift()!
+      // Gone before it's used: a pass tried twice would link the two tries.
+      await this.options.store.put('passes', this.passes)
+      try {
+        return await use(pass)
+      } catch (error) {
+        // An expired pass: the rest are just as old.
+        if (statusOf(error) !== 402 || attempt > 0) throw error
+        this.passes = []
+      }
+    }
+  }
+
+  /* --------------------------------- Reading ------------------------------- */
+
+  record(chatId: string) {
+    const record = this.vault.get<ChatRecord>(`chat/${chatId}`)
+    if (!record) throw new Error('Unknown chat')
+    return record
+  }
+
+  private updateRecord(chatId: string, change: (record: ChatRecord) => ChatRecord) {
+    return this.vault.update<ChatRecord>(`chat/${chatId}`, (current) => change(current!))
+  }
+
+  /** Newest activity first. */
+  list() {
+    return this.vault
+      .list<ChatRecord>('chat/')
+      .map((record) => {
+        const messages = this.messages(record.chatId)
+        const lastAt = messages.at(-1)?.payload.sentAt ?? record.createdAt
+        const unread = messages.some(
+          (m) =>
+            m.memberId !== record.selfId &&
+            m.payload.type === 'text' &&
+            m.payload.sentAt > record.readAt
+        )
+        return { record, messages, lastAt, unread }
+      })
+      .sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt))
+  }
+
+  messages(chatId: string) {
+    return this.vault.list<ChatMessage>(`message/${chatId}/`).sort(byTime)
+  }
+
+  /** Everyone else, under the name they use here now. */
+  people(chatId: string) {
+    const record = this.record(chatId)
+    const messages = this.messages(chatId)
+    const ids = [record.charter.creator, ...record.charter.invited].map((m) => m.memberId)
+    return ids
+      .filter((id) => id !== record.selfId)
+      .map((memberId) => {
+        const latest = messages.findLast((m) => m.memberId === memberId)?.payload
+        const invited = record.invited.find((i) => i.memberId === memberId)
+        return {
+          memberId,
+          wrote: Boolean(latest),
+          joined: Boolean(record.pins[memberId]),
+          name: latest?.name || invited?.label || (latest ? 'Someone' : 'Invited participant'),
+          card: latest?.card ?? null,
+          invited: invited
+            ? { address: invited.address, card: invited.card, label: invited.label }
+            : null,
+        }
+      })
+  }
+
+  /** People currently using their account name with us, for suggestions. */
+  contacts() {
+    const found = new Map<string, Recipient & { chatId: string }>()
+    for (const { record } of this.list()) {
+      for (const person of this.people(record.chatId)) {
+        if (person.card) {
+          found.set(person.card, { card: person.card, label: person.name, chatId: record.chatId })
+        }
+      }
+    }
+    return [...found.values()]
+  }
+
+  /**
+   * Our chat with exactly these people, found by how *we* know them. Never
+   * by who they really are: that would show who's behind a chat name.
+   */
+  find(recipients: Recipient[]) {
+    const wanted = recipients.map((r) => r.card ?? r.address)
+    for (const { record } of this.list()) {
+      if (record.separate) continue
+      const people = this.people(record.chatId)
+      const used = new Set<string | undefined>()
+      const matches =
+        people.length === wanted.length &&
+        people.every((p) => {
+          const key = wanted.find(
+            (w) =>
+              w &&
+              !used.has(w) &&
+              (w === p.card || w === p.invited?.address || w === p.invited?.card)
+          )
+          used.add(key)
+          return key !== undefined
+        })
+      if (matches) return record.chatId
+    }
+    return null
+  }
+
+  async safetyNumbers(chatId: string) {
+    const self = this.identity(chatId).public
+    const { members } = await this.local(chatId)
+    return members
+      .filter((m) => m.identity && m.memberId !== this.record(chatId).selfId)
+      .map((m) => ({ memberId: m.memberId, number: safetyNumber(self, m.identity!) }))
+  }
+
+  /* ---------------------------------- Local --------------------------------- */
+
+  private identity(chatId: string) {
+    let identity = this.identities.get(chatId)
+    if (!identity) {
+      identity = chatIdentity(this.options.account.identity.secrets, chatId)
+      this.identities.set(chatId, identity)
+    }
+    return identity
+  }
+
+  private async existing(chatId: string) {
+    const cached = this.chats.get(chatId)
+    if (cached) return cached
+    const stored = await this.options.store.get<LocalChat>(`local/${chatId}`)
+    if (stored) this.chats.set(chatId, stored)
+    return stored
+  }
+
+  private async local(chatId: string): Promise<LocalChat> {
+    const existing = await this.existing(chatId)
+    if (existing) return existing
+    const { registration, secrets } = generateDevice(this.identity(chatId), ONE_TIME_KEYS)
+    const local: LocalChat = {
+      box: {
+        id: registration.deviceId,
+        send: toB64(randomBytes(32)),
+        read: toB64(randomBytes(32)),
+      },
+      secrets,
+      announced: false,
+      peers: {},
+      unsaved: [],
+      syncs: [],
+      after: 0,
+      members: membersOf(this.record(chatId).charter),
+    }
+    // The public half goes out when announced; kept until then.
+    const bundle: DeviceBundle = {
+      deviceId: registration.deviceId,
+      identity: this.identity(chatId).public,
+      cert: registration.cert,
+      spk: registration.spk,
+      pqLastResort: registration.pqLastResort,
+    }
+    const oneTime = packKeys(registration.oneTime!)
+    await this.options.store.put(`bundle/${chatId}`, { bundle: JSON.stringify(bundle), oneTime })
+    await this.saveLocal(chatId, local)
+    return local
+  }
+
+  private saveLocal(chatId: string, local: LocalChat) {
+    this.chats.set(chatId, local)
+    return this.options.store.put(`local/${chatId}`, local)
+  }
+
+  private device(chatId: string, local: LocalChat): LocalDevice {
+    return { identity: this.identity(chatId), deviceId: local.box.id, secrets: local.secrets }
+  }
+
+  /** Our mailboxes, for reading and watching. */
+  async boxes() {
+    const boxes: { id: string; read: string; chatId: string }[] = []
+    for (const { chatId } of this.vault.list<ChatRecord>('chat/')) {
+      const local = await this.existing(chatId)
+      if (local?.announced) boxes.push({ id: local.box.id, read: local.box.read, chatId })
+    }
+    return boxes
+  }
+
+  /* ---------------------------------- Board --------------------------------- */
+
+  private keys(chatId: string) {
+    return chatKeys(fromB64(this.record(chatId).secret))
+  }
+
+  private async postToBoard(chatId: string, entry: BoardEntry) {
+    const { boardId, boardToken, boardKey } = this.keys(chatId)
+    await this.options.anonymous('board/post', {
+      id: boardId,
+      token: boardToken,
+      ref: newRef(),
+      body: await sealItem(boardKey, boardId, entry),
+    })
+  }
+
+  /** Learns who joined, and which mailboxes they have now. */
+  private async readBoard(chatId: string) {
+    const { boardId, boardToken, boardKey } = this.keys(chatId)
+    const { charter } = this.record(chatId)
+    const local = await this.local(chatId)
+    const { entries } = await this.options.anonymous<{ entries: { id: number; body: string }[] }>(
+      'board/read',
+      { id: boardId, token: boardToken, after: local.after }
+    )
+    if (!entries.length) return local
+    for (const { id, body } of entries) {
+      local.after = Math.max(local.after, id)
+      let entry: BoardEntry
+      try {
+        entry = await openItem<BoardEntry>(boardKey, boardId, body)
+      } catch {
+        continue
+      }
+      const pin = this.record(chatId).pins[entry?.memberId]
+      // Our other browsers saw someone else in this place first.
+      if (entry?.type === 'join' && pin && pin !== fingerprint(entry.identity)) continue
+      applyEntry(chatId, charter, local.members, entry)
+    }
+    await this.saveLocal(chatId, local)
+    const unpinned = local.members.filter(
+      (m) => m.identity && !this.record(chatId).pins[m.memberId]
+    )
+    if (unpinned.length) {
+      await this.updateRecord(chatId, (record) => {
+        const pins = { ...record.pins }
+        for (const m of unpinned) pins[m.memberId] ??= fingerprint(m.identity!)
+        return { ...record, pins }
+      })
+    }
+    return local
+  }
+
+  /**
+   * Gives this browser a mailbox in the chat, lists it for the others, and
+   * asks them for anything it missed. Safe to run again after a failure.
+   *
+   * Someone invited only does this once they've written. Until then the
+   * inviter can't tell whether their address even has an account.
+   */
+  private async announce(chatId: string) {
+    const local = await this.local(chatId)
+    if (local.announced) return
+    const record = this.record(chatId)
+    const wrote = this.messages(chatId).some((m) => m.memberId === record.selfId)
+    if (record.joinKey && !wrote) return
+    const identity = this.identity(chatId)
+    const keys = await this.options.store.get<object>(`bundle/${chatId}`)
+    await this.spend((pass) =>
+      this.options.anonymous('mailbox/create', {
+        ...local.box,
+        pass,
+        ...keys,
+      })
+    )
+    if (record.joinKey && !record.pins[record.selfId]) {
+      await this.postToBoard(
+        chatId,
+        joinEntry(chatId, record.selfId, identity.public, record.joinKey)
+      )
+    }
+    const { id, send } = local.box
+    await this.postToBoard(chatId, boxEntry(chatId, record.selfId, identity.secrets, { id, send }))
+    await this.readBoard(chatId)
+    const known = this.messages(chatId)
+      .slice(-MAX_SYNC)
+      .map((m) => m.payload.ref)
+    await this.deliver(chatId, this.payload(chatId, 'sync', known.join(' ')))
+    await this.saveLocal(chatId, { ...(await this.local(chatId)), announced: true })
+  }
+
+  /* --------------------------------- Sending -------------------------------- */
+
+  private payload(
+    chatId: string,
+    type: ChatPayload['type'],
+    body: string,
+    ref = newRef(),
+    sentAt = new Date().toISOString()
+  ): ChatPayload {
+    const { name, card } = this.record(chatId)
+    return {
+      v: 1,
+      type,
+      chatId,
+      ref,
+      sentAt,
+      body,
+      name: cleanName(name ?? this.options.accountName),
+      card: name === null ? card : null,
+    }
+  }
+
+  /** Creates the chat and sends its first message. `name` null: account name. */
+  async start(recipients: Recipient[], name: string | null, text: string) {
+    if (!recipients.length || recipients.length > MAX_INVITED) {
+      throw new Error('Check the recipients and try again.')
+    }
+    const chosen = name === null ? null : cleanName(name)
+    if (chosen === '') throw new Error('Enter a name.')
+    const card = chosen === null ? await this.takeCard() : null
+
+    const secret = newChatSecret()
+    const keys = chatKeys(secret)
+    const identity = this.identity(keys.chatId)
+    const { charter, invitees } = createCharter(keys.chatId, identity, recipients.length)
+    const now = new Date().toISOString()
+    await this.spend((pass) =>
+      this.options.anonymous('board/create', { id: keys.boardId, token: keys.boardToken, pass })
+    )
+    await this.vault.update<ChatRecord>(`chat/${keys.chatId}`, () => ({
+      chatId: keys.chatId,
+      secret: toB64(secret),
+      charter,
+      selfId: charter.creator.memberId,
+      joinKey: null,
+      createdAt: now,
+      name: chosen,
+      separate: chosen !== null,
+      card,
+      readAt: now,
+      invited: recipients.map((r, i) => ({ ...r, memberId: invitees[i].memberId, devices: [] })),
+      pins: { [charter.creator.memberId]: fingerprint(identity.public) },
+    }))
+    // Needed to invite again later; only our own browsers can read them.
+    await this.vault.update(`places/${keys.chatId}`, () => invitees)
+    await this.send(keys.chatId, text)
+    return keys.chatId
+  }
+
+  /** Saved first, then delivered: retrying with the same `ref` is safe. */
+  async send(chatId: string, text: string, ref = newRef()) {
+    if (!text.trim() || text.length > MAX_MESSAGE_LENGTH)
+      throw new Error('That message is too long.')
+    return this.sendPayload(chatId, this.payload(chatId, 'text', text, ref))
+  }
+
+  private async sendPayload(chatId: string, payload: ChatPayload) {
+    const { selfId } = this.record(chatId)
+    const name = `message/${chatId}/${selfId}/${payload.ref}`
+    const saved = await this.vault.update<ChatMessage>(
+      name,
+      (current) => current ?? { memberId: selfId, payload }
+    )
+    const others = await this.pending()
+    await this.options.store.put('pending', [
+      ...others.filter((p) => p.name !== name),
+      { chatId, name },
+    ])
+    await this.finishSending(chatId, name)
+    return saved
+  }
+
+  private async pending() {
+    return (await this.options.store.get<{ chatId: string; name: string }[]>('pending')) ?? []
+  }
+
+  /** Refs of our messages that haven't gone out from this browser yet. */
+  async unsent() {
+    const pending = await this.pending()
+    return pending.map((p) => p.name.slice(p.name.lastIndexOf('/') + 1))
+  }
+
+  private async finishSending(chatId: string, name: string) {
+    const { payload } = this.vault.get<ChatMessage>(name)!
+    await this.announce(chatId)
+    await this.readBoard(chatId)
+    await this.deliver(chatId, payload)
+    await this.invite(chatId, true)
+    const pending = await this.pending()
+    await this.options.store.put(
+      'pending',
+      pending.filter((p) => p.name !== name)
+    )
+  }
+
+  /**
+   * Changes our name here for everyone, from now on. `null` goes back to the
+   * account name. Waits for our first message if we haven't written yet.
+   */
+  async rename(chatId: string, name: string | null) {
+    const chosen = name === null ? null : cleanName(name)
+    if (chosen === '') throw new Error('Enter a name.')
+    const { card: existing, selfId } = this.record(chatId)
+    const card = chosen === null ? (existing ?? (await this.takeCard())) : existing
+    await this.updateRecord(chatId, (record) =>
+      record.name === chosen && record.card === card ? record : { ...record, name: chosen, card }
+    )
+    if (this.messages(chatId).some((m) => m.memberId === selfId)) {
+      await this.sendPayload(chatId, this.payload(chatId, 'name', ''))
+    }
+  }
+
+  async markRead(chatId: string) {
+    const last = this.messages(chatId).at(-1)?.payload.sentAt
+    if (!last) return
+    await this.updateRecord(chatId, (record) =>
+      record.readAt >= last ? record : { ...record, readAt: last }
+    )
+  }
+
+  /** Encrypts to every known mailbox in the chat (or just `only`) and sends. */
+  private async deliver(chatId: string, payload: ChatPayload, only?: string) {
+    const local = await this.local(chatId)
+    const messages: Outgoing['messages'] = []
+    const peers = { ...local.peers }
+    const { selfId, secret } = this.record(chatId)
+    for (const member of local.members) {
+      // Notifies them about something new to read, not a copy or a catch-up.
+      const rings = payload.type === 'text' && !only && member.memberId !== selfId
+      if (!member.identity) continue
+      for (const box of member.boxes) {
+        if (box.id === local.box.id || (only && box.id !== only)) continue
+        let bundle: DeviceBundle | null = null
+        if (!peers[box.id]) {
+          bundle = await this.bundleOf(box, member.identity)
+          if (!bundle) continue
+        }
+        const { record, envelope } = await sealFor(
+          this.device(chatId, local),
+          peers[box.id] ?? null,
+          bundle,
+          utf8(JSON.stringify(payload)),
+          { pinned: member.identity }
+        )
+        peers[box.id] = record
+        const ref = newRef()
+        const ring = rings ? ringFor(ringKey(fromB64(secret), box.id), ref) : toB64(randomBytes(32))
+        messages.push({ ...box, ref, body: JSON.stringify(envelope), ring })
+      }
+    }
+    if (!messages.length) return
+    // The outbox first: losing an envelope after the ratchet moved on would
+    // leave a gap, while sending one twice is harmless.
+    const outbox = await this.outbox()
+    await this.options.store.put('outbox', [...outbox, { id: newRef(), messages }])
+    await this.saveLocal(chatId, { ...local, peers })
+    await this.flush()
+  }
+
+  /** A mailbox's keys, if it still exists and they really are its owner's. */
+  private async bundleOf(box: Box, owner: PublicIdentity) {
+    try {
+      const { bundle, oneTime } = await this.options.anonymous<{
+        bundle: string
+        oneTime: { batch: string; key: string } | null
+      }>('mailbox/bundle', box)
+      const parsed = JSON.parse(bundle) as DeviceBundle
+      if (oneTime) {
+        Object.assign(parsed, JSON.parse(oneTime.key), { batches: [JSON.parse(oneTime.batch)] })
+      }
+      verifyBundle(parsed, owner)
+      return parsed.deviceId === box.id ? parsed : null
+    } catch (error) {
+      // Offline or busy: fail the send, rather than skip someone.
+      const status = statusOf(error)
+      if (status === 404 || (error as Error).name === 'ProtocolError') return null
+      throw error
+    }
+  }
+
+  private async outbox() {
+    return (await this.options.store.get<Outgoing[]>('outbox')) ?? []
+  }
+
+  /** Sends everything waiting, in order. */
+  async flush() {
+    for (let outbox = await this.outbox(); outbox.length; outbox = await this.outbox()) {
+      const [next, ...rest] = outbox
+      const { full } = await this.options.anonymous<{ full: string[] }>('mailbox/send', {
+        messages: next.messages,
+      })
+      // A full mailbox hasn't been read in ages: it will ask for what it missed.
+      if (full.length) console.warn('A mailbox is full')
+      await this.options.store.put('outbox', rest)
+    }
+  }
+
+  /* ------------------------------- Invitations ------------------------------ */
+
+  /**
+   * Reaches people who haven't joined yet, at their account's front door.
+   * With `message`, we just wrote something: send it to all their browsers.
+   * Otherwise, every few minutes, look for browsers without an invitation.
+   * Someone without an account has a decoy's keys until they sign up, so
+   * this is the same for both.
+   */
+  private async invite(chatId: string, message: boolean) {
+    const record = this.record(chatId)
+    const places = this.vault.get<{ memberId: string; joinKey: JoinKey }[]>(`places/${chatId}`)
+    if (!places) return // someone else's chat
+    const missing = record.invited.filter((i) => !record.pins[i.memberId])
+    const recheck = Date.now() - (this.rechecked.get(chatId) ?? 0) >= RECHECK_MS
+    if (!missing.length || (!message && !recheck)) return
+
+    const local = await this.local(chatId)
+    const { id, send } = local.box
+    const box = boxEntry(chatId, record.selfId, this.identity(chatId).secrets, { id, send })
+    // As many of our latest messages as fit; the rest follow when they join.
+    let size = 0
+    const messages = this.messages(chatId)
+      .filter((m) => m.memberId === record.selfId)
+      .map((m) => m.payload)
+      .reverse()
+      .filter((p) => (size += utf8(JSON.stringify(p)).length) <= MAX_INVITATION_TEXT)
+      .reverse()
+
+    for (const { memberId, address, card, devices } of missing) {
+      const target = card ? { card } : { address }
+      let bundles = this.doors.get(memberId)
+      if (!bundles || recheck) {
+        const found = await this.spend((pass) =>
+          this.options.anonymous<{ bundles: DeviceBundle[] }>('door/lookup', { pass, ...target })
+        )
+        bundles = found.bundles
+        this.doors.set(memberId, bundles)
+      }
+      const fresh = message ? bundles : bundles.filter((b) => !devices.includes(b.deviceId))
+      if (!fresh.length) continue
+      const { joinKey } = places.find((p) => p.memberId === memberId)!
+      const invitation: Invitation = {
+        v: 1,
+        type: 'invite',
+        secret: record.secret,
+        charter: record.charter,
+        memberId,
+        joinKey,
+        box,
+        messages,
+      }
+      const envelopes: { deviceId: string; body: string }[] = []
+      for (const bundle of fresh) {
+        const { envelope } = await sealFor(
+          this.device(chatId, local),
+          null,
+          bundle,
+          utf8(JSON.stringify(invitation))
+        )
+        envelopes.push({ deviceId: bundle.deviceId, body: JSON.stringify(envelope) })
+      }
+      const ref = newRef()
+      await this.spend((pass) =>
+        this.options.anonymous('door/invite', { pass, ...target, ref, envelopes })
+      )
+      await this.updateRecord(chatId, (current) => ({
+        ...current,
+        invited: current.invited.map((i) =>
+          i.memberId === memberId
+            ? { ...i, devices: [...new Set([...i.devices, ...fresh.map((b) => b.deviceId)])] }
+            : i
+        ),
+      }))
+    }
+    if (recheck) this.rechecked.set(chatId, Date.now())
+  }
+
+  /** Picks up invitations sent to our account. Returns the chats involved. */
+  async receiveInvitations() {
+    const { invitations } = await this.options.signedIn<{
+      invitations: { id: number; body: string }[]
+    }>('GET', '/door/invitations')
+    const chatIds: string[] = []
+    for (const { body } of invitations) {
+      let opened: ReturnType<typeof checkInvitation>
+      try {
+        const envelope = JSON.parse(body) as Envelope
+        const { record, plaintext } = await openFrom(this.options.account, null, envelope)
+        opened = checkInvitation(JSON.parse(fromUtf8(plaintext)), record.identity)
+        if (opened.invitation.box.box.id !== record.deviceId) throw new Error('Wrong mailbox')
+      } catch (error) {
+        console.warn('Ignoring a bad invitation', (error as Error).message)
+        continue
+      }
+      const { invitation, keys, messages } = opened
+      const { charter, memberId, joinKey, secret } = invitation
+      const createdAt = new Date().toISOString()
+      const card = this.vault.get(`chat/${keys.chatId}`) ? null : await this.takeCard()
+      await this.vault.update<ChatRecord>(
+        `chat/${keys.chatId}`,
+        (current) =>
+          current ?? {
+            chatId: keys.chatId,
+            secret,
+            charter,
+            selfId: memberId,
+            joinKey,
+            createdAt,
+            name: null,
+            separate: false,
+            card,
+            readAt: '',
+            invited: [],
+            pins: { [charter.creator.memberId]: fingerprint(charter.creator.identity) },
+          }
+      )
+      for (const payload of messages) {
+        await this.keep(keys.chatId, {
+          memberId: charter.creator.memberId,
+          payload: receivedAt(payload),
+        })
+      }
+      chatIds.push(keys.chatId)
+    }
+    if (invitations.length) {
+      await this.options.signedIn('POST', '/door/invitations/ack', {
+        ids: invitations.map((i) => i.id),
+      })
+    }
+    return chatIds
+  }
+
+  /** First copy wins: nobody can rewrite a message by sending it again. */
+  private keep(chatId: string, message: ChatMessage) {
+    return this.vault.update<ChatMessage>(
+      `message/${chatId}/${message.memberId}/${message.payload.ref}`,
+      (current) => current ?? message
+    )
+  }
+
+  /* -------------------------------- Receiving ------------------------------- */
+
+  /**
+   * Adds this browser to the most recent chat it isn't in yet. Returns
+   * whether there may be more. One at a time, because a new browser can have
+   * hundreds, each with slow key generation.
+   */
+  async setUpNext() {
+    for (const { record, messages } of this.list()) {
+      const { chatId, joinKey, selfId } = record
+      if (joinKey && !messages.some((m) => m.memberId === selfId)) continue
+      const local = await this.existing(chatId)
+      if (local?.announced) continue
+      await this.announce(chatId)
+      return true
+    }
+    return false
+  }
+
+  /** One round of everything: unsent messages, invitations, mailboxes, new members. */
+  async catchUp(all = true) {
+    await this.flush()
+    await this.vault.sync()
+    for (const { chatId, name } of await this.pending()) await this.finishSending(chatId, name)
+    await this.receiveInvitations()
+    let more = await this.setUpNext()
+    if (all) while (more) more = await this.setUpNext()
+    await this.receive()
+    for (const { record } of this.list()) {
+      if (!record.invited.some((i) => !record.pins[i.memberId])) continue
+      await this.readBoard(record.chatId)
+      await this.invite(record.chatId, false)
+    }
+    await this.stockUp()
+  }
+
+  /** Reads our mailboxes. Returns the chats that got something new. */
+  async receive() {
+    const changed = new Set<string>()
+    const boxes = await this.boxes()
+    for (const { chatId } of boxes) await this.saveReceived(chatId)
+    if (!boxes.length) return changed
+    const request = boxes.map(({ id, read }) => ({ id, read }))
+
+    for (let round = 0; round < 20; round++) {
+      const { messages, low } = await this.options.anonymous<{
+        messages: Waiting[]
+        low: string[]
+      }>('mailbox/read', { boxes: request })
+      if (round === 0) {
+        for (const box of boxes) if (low.includes(box.id)) await this.addKeys(box.chatId)
+      }
+      const done: number[] = []
+      for (const waiting of messages) {
+        const chatId = boxes.find((b) => b.id === waiting.box)!.chatId
+        const result = await this.open(chatId, waiting)
+        if (result !== 'held') done.push(waiting.id)
+        if (result === 'new') changed.add(chatId)
+      }
+      if (!done.length) break
+      for (const { chatId } of boxes) await this.saveReceived(chatId)
+      await this.options.anonymous('mailbox/ack', { boxes: request, ids: done })
+    }
+    return changed
+  }
+
+  private async addKeys(chatId: string) {
+    const local = await this.local(chatId)
+    if (Object.keys(local.secrets.opks).length + ONE_TIME_KEYS > MAX_UNUSED_KEYS) return
+    const { upload, secrets } = generateOneTimePrekeys(
+      this.identity(chatId).secrets,
+      local.box.id,
+      ONE_TIME_KEYS
+    )
+    // Private halves first, or a key could be used that we can't open.
+    Object.assign(local.secrets.opks, secrets.opks)
+    Object.assign(local.secrets.pqOpks, secrets.pqOpks)
+    await this.saveLocal(chatId, local)
+    const { id, read } = local.box
+    await this.options.anonymous('mailbox/keys', { id, read, oneTime: packKeys(upload) })
+  }
+
+  private async saveReceived(chatId: string) {
+    const local = await this.local(chatId)
+    if (!local.unsaved.length && !local.syncs.length) return
+    for (const message of local.unsaved) await this.keep(chatId, message)
+    for (const { box, body } of local.syncs) await this.answerSync(chatId, box, body)
+    await this.saveLocal(chatId, { ...(await this.local(chatId)), unsaved: [], syncs: [] })
+  }
+
+  /** Who a message is from, by the session it belongs to. */
+  private senderBox(local: LocalChat, envelope: Envelope) {
+    const sid = toB64(decodeHeader(fromB64(envelope.header)).sid)
+    const known = Object.values(local.peers).find((peer) =>
+      peer.sessions.some((s) => toB64(s.state.sid as Bytes) === sid)
+    )
+    return known?.deviceId ?? envelope.init?.deviceId ?? null
+  }
+
+  /**
+   * Only network failures throw (and leave the message for next time).
+   * Whatever is wrong with the message itself ends here, so nobody can
+   * block a mailbox by putting nonsense in it.
+   */
+  private async open(chatId: string, waiting: Waiting): Promise<'new' | 'done' | 'held'> {
+    let local = await this.local(chatId)
+    let envelope: Envelope
+    let from: string | null
+    try {
+      envelope = JSON.parse(waiting.body) as Envelope
+      from = this.senderBox(local, envelope)
+    } catch {
+      return 'done'
+    }
+    if (!from) return this.hold(waiting)
+    const owner = () => local.members.find((m) => m.boxes.some((b) => b.id === from))
+    if (!owner()) local = await this.readBoard(chatId)
+    const member = owner()
+    if (!member?.identity) return this.hold(waiting)
+
+    let opened: Awaited<ReturnType<typeof openFrom>>
+    try {
+      opened = await openFrom(this.device(chatId, local), local.peers[from] ?? null, envelope, {
+        expectedIdentity: member.identity,
+      })
+      if (!sameIdentity(opened.record.identity, member.identity)) return 'done'
+    } catch (error) {
+      return error instanceof ChainStartMissingError ? this.hold(waiting) : 'done'
+    }
+
+    // Saved together with the new session state: it can't be opened twice.
+    const next = { ...local, peers: { ...local.peers, [from]: opened.record } }
+    if (opened.consumed) {
+      // Used once, then gone: a recording of this message can't be opened again.
+      const { opkId, pqOpkId } = opened.consumed
+      next.secrets = { ...local.secrets, opks: { ...local.secrets.opks } }
+      next.secrets.pqOpks = { ...local.secrets.pqOpks }
+      if (opkId !== undefined) delete next.secrets.opks[opkId]
+      if (pqOpkId !== undefined) delete next.secrets.pqOpks[pqOpkId]
+    }
+    try {
+      const payload = receivedAt(checkPayload(JSON.parse(fromUtf8(opened.plaintext)), chatId))
+      if (payload.type === 'sync') next.syncs = [...local.syncs, { box: from, body: payload.body }]
+      else next.unsaved = [...local.unsaved, { memberId: member.memberId, payload }]
+    } catch {
+      // Opened, but not a message we understand.
+    }
+    await this.saveLocal(chatId, next)
+    return next.unsaved === local.unsaved ? 'done' : 'new'
+  }
+
+  /** Not openable yet. Leave it waiting, but not forever. */
+  private hold(waiting: Waiting) {
+    const tries = (this.held.get(waiting.id) ?? 0) + 1
+    this.held.set(waiting.id, tries)
+    if (tries < MAX_HELD) return 'held' as const
+    this.held.delete(waiting.id)
+    return 'done' as const
+  }
+
+  /** Sends a new browser in the chat whatever of ours it doesn't have. */
+  private async answerSync(chatId: string, box: string, body: string) {
+    const { selfId } = this.record(chatId)
+    const has = new Set(body.split(' '))
+    const missing = this.messages(chatId)
+      .filter((m) => m.memberId === selfId && !has.has(m.payload.ref))
+      .slice(-MAX_SYNC)
+    for (const { payload } of missing) await this.deliver(chatId, payload, box)
+  }
+
+  /* ------------------------------ Notifications ----------------------------- */
+
+  /** Null while this browser has no mailbox here (nothing to notify about). */
+  async notifications(chatId: string): Promise<'on' | 'off' | 'ask' | null> {
+    const local = await this.existing(chatId)
+    return local?.announced ? (local.notify ?? 'ask') : null
+  }
+
+  /**
+   * Turns notifications for this chat on (with this phone's APNs token) or
+   * off. On tells the server whose phone this mailbox is on.
+   */
+  async setNotifications(chatId: string, token: string | null) {
+    const local = await this.existing(chatId)
+    if (!local?.announced) throw new Error('This chat is still being set up.')
+    // Declining says nothing to the server.
+    if (token || local.notify === 'on') await this.sendNotifications([chatId], token)
+    await this.saveLocal(chatId, { ...local, notify: token ? 'on' : 'off' })
+  }
+
+  /** Repeats the choices made here: the phone's token can change. */
+  async refreshNotifications(token: string) {
+    const chatIds: string[] = []
+    for (const { chatId } of await this.boxes()) {
+      if ((await this.notifications(chatId)) === 'on') chatIds.push(chatId)
+    }
+    if (chatIds.length) await this.sendNotifications(chatIds, token)
+  }
+
+  private async sendNotifications(chatIds: string[], token: string | null) {
+    const boxes: { id: string; read: string; ringKey: string }[] = []
+    for (const chatId of chatIds) {
+      const { box } = await this.local(chatId)
+      const { id, read } = box
+      boxes.push({ id, read, ringKey: ringKey(fromB64(this.record(chatId).secret), id) })
+    }
+    await this.options.anonymous('mailbox/notify', { boxes, token })
+  }
+
+  /* ------------------------------- Signing out ------------------------------ */
+
+  /**
+   * Takes this browser out of every chat: first its mailboxes, at once, then
+   * their listings, which take a signature each.
+   */
+  async leaveBrowser() {
+    const boxes = await this.boxes()
+    if (!boxes.length) return
+    await this.options.anonymous('mailbox/remove', {
+      boxes: boxes.map(({ id, read }) => ({ id, read })),
+    })
+    for (const { chatId } of boxes) {
+      const { box } = await this.local(chatId)
+      const { selfId } = this.record(chatId)
+      const { secrets } = this.identity(chatId)
+      const listed = { id: box.id, send: box.send }
+      await this.postToBoard(chatId, boxEntry(chatId, selfId, secrets, listed, true))
+    }
+  }
+}

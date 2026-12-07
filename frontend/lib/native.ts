@@ -1,0 +1,169 @@
+/**
+ * The iOS app (mobile/): a native shell that loads this same site.
+ *
+ * Every call here is a no-op in a browser. Plugin code is loaded only inside
+ * the app, and each plugin is checked before use: the app installed on a
+ * phone may be older than the site it loads, so a plugin can be missing.
+ */
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import { router } from '@inertiajs/vue3'
+import { ref } from 'vue'
+import { toast } from 'vue-sonner'
+import { api } from '~/lib/e2ee/api'
+import { randomBytes, toB64, utf8 } from '@shared/e2ee/bytes'
+
+export const isNativeApp = () => Capacitor.isNativePlatform()
+
+const available = (plugin: string) => isNativeApp() && Capacitor.isPluginAvailable(plugin)
+
+/* ------------------------------ Social sign-in ----------------------------- */
+
+/** The app's own plugin (mobile/ios/App/App/CapacitorView.swift). */
+const WebAuthSession = registerPlugin<{
+  start(options: { url: string; callbackPath: string }): Promise<{
+    url?: string
+    cancelled?: boolean
+  }>
+}>('WebAuthSession')
+
+/**
+ * Whether social sign-in should go through the system's sign-in sheet.
+ * Google, Microsoft and Facebook refuse to sign in inside the app's WebView.
+ */
+export const usesSignInSheet = () => available('WebAuthSession')
+
+/**
+ * "Continue with <provider>" in the app. The flow runs in the sign-in sheet;
+ * the result is then redeemed with a verifier that never left this page,
+ * so a leaked callback URL is useless on its own (see AppSignInService).
+ */
+export async function signInWithProvider(provider: string) {
+  const verifier = toB64(randomBytes(32))
+  const digest = await crypto.subtle.digest('SHA-256', utf8(verifier))
+  const challenge = toB64(new Uint8Array(digest))
+
+  const url = new URL(`/auth/${encodeURIComponent(provider)}/app`, location.origin)
+  url.searchParams.set('challenge', challenge)
+
+  const result = await WebAuthSession.start({
+    url: url.toString(),
+    callbackPath: '/auth/app-callback',
+  }).catch(() => null)
+  if (!result) {
+    toast.error("Couldn't open the sign-in page. Please try again.")
+    return
+  }
+  if (result.cancelled || !result.url) return
+
+  const token = new URL(result.url).searchParams.get('token')
+  if (token) router.post('/auth/app-handoff', { token, verifier })
+}
+
+/* ---------------------------------- Theme --------------------------------- */
+
+type Theme = 'system' | 'light' | 'dark'
+
+/** The app's own plugin (mobile/ios/App/App/CapacitorView.swift). */
+const Appearance = registerPlugin<{ setTheme(options: { theme: Theme }): Promise<void> }>(
+  'Appearance'
+)
+
+/**
+ * Mirrors the theme setting natively, so the window around the page (status
+ * bar, the background while a page loads) matches it, from launch onward.
+ */
+export function syncNativeTheme(theme: Theme) {
+  if (!available('Appearance')) return
+  Appearance.setTheme({ theme }).catch((error) => console.warn('Theme sync failed', error))
+}
+
+/* ------------------------------ Notifications ------------------------------ */
+
+const PUSH_TIMEOUT_MS = 15_000
+
+/** Whether this is the iOS app, where chats can send notifications. */
+export const canNotify = () => available('PushNotifications')
+
+/** This phone's APNs token, once it's registered with our server. */
+export const pushToken = ref<string | null>(null)
+let registering: Promise<string | null> | null = null
+
+/**
+ * Asks to send notifications and registers this device. Call once the keys
+ * are unlocked, so the prompt appears when it makes sense. Notifications only
+ * say "New message": the server never has the content. Returns the token, or
+ * null if notifications aren't allowed.
+ */
+export async function enablePushNotifications() {
+  if (!canNotify()) return null
+  if (pushToken.value) return pushToken.value
+  registering ??= register().finally(() => (registering = null))
+  return registering
+}
+
+async function register() {
+  const { PushNotifications } = await import('@capacitor/push-notifications')
+  let { receive } = await PushNotifications.checkPermissions()
+  if (receive === 'prompt' || receive === 'prompt-with-rationale') {
+    const requested = await PushNotifications.requestPermissions()
+    receive = requested.receive
+  }
+  if (receive !== 'granted') return null
+
+  const { promise, resolve, reject } = Promise.withResolvers<string>()
+  const timeout = setTimeout(() => reject(new Error('Timed out')), PUSH_TIMEOUT_MS)
+  const listeners = [
+    await PushNotifications.addListener('registration', ({ value }) => resolve(value)),
+    await PushNotifications.addListener('registrationError', ({ error }) =>
+      reject(new Error(error))
+    ),
+  ]
+  try {
+    await PushNotifications.register()
+    const token = await promise
+    await api('POST', '/push/registration', { token })
+    pushToken.value = token
+    return token
+  } finally {
+    clearTimeout(timeout)
+    for (const listener of listeners) listener.remove()
+  }
+}
+
+/** Signing out: whoever signs in next registers this phone again. */
+export function forgetPushToken() {
+  pushToken.value = null
+}
+
+/* --------------------------------- Startup -------------------------------- */
+
+/** Opens a same-site URL (universal link or notification) inside the app. */
+function visit(url: string) {
+  const target = new URL(url, location.origin)
+  if (target.origin === location.origin) router.visit(`${target.pathname}${target.search}`)
+}
+
+/**
+ * Listeners that must exist from the start: universal links (magic links,
+ * invites) and taps on notifications, which can be what launched the app.
+ */
+export async function setUpNativeApp() {
+  if (!isNativeApp()) return
+
+  // The page's theme (from the app_theme cookie) wins over whatever was saved,
+  // e.g. after the app was reinstalled.
+  const theme = document.documentElement.dataset.theme
+  syncNativeTheme(theme === 'light' || theme === 'dark' ? theme : 'system')
+
+  if (available('App')) {
+    const { App } = await import('@capacitor/app')
+    await App.addListener('appUrlOpen', ({ url }) => visit(url))
+  }
+
+  if (available('PushNotifications')) {
+    const { PushNotifications } = await import('@capacitor/push-notifications')
+    await PushNotifications.addListener('pushNotificationActionPerformed', () => {
+      visit('/chats')
+    })
+  }
+}

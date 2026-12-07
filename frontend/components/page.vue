@@ -1,0 +1,39 @@
+<script setup lang="ts">
+/**
+ * The frame for an app page: sets the document title and renders the page
+ * heading, an optional description and optional actions (buttons, links)
+ * passed through the `actions` slot. Pass `hide-title` to only set the
+ * document title.
+ */
+import { Head } from '@inertiajs/vue3'
+
+withDefaults(defineProps<{ title: string; hideTitle?: boolean; description?: string }>(), {
+  hideTitle: false,
+  description: undefined,
+})
+</script>
+
+<template>
+  <div
+    class="mx-auto flex w-full max-w-[1080px] flex-col px-[30px] pt-10 pb-16 max-[720px]:px-4 max-[720px]:pt-7 max-[720px]:pb-12"
+  >
+    <Head :title="title" />
+    <header
+      v-if="!hideTitle || description || $slots.actions"
+      class="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4"
+    >
+      <div>
+        <h1 v-if="!hideTitle" class="text-2xl leading-tight font-semibold tracking-[-0.02em]">
+          {{ title }}
+        </h1>
+        <p v-if="description" class="mt-1 text-[14.5px] text-pretty text-muted">
+          {{ description }}
+        </p>
+      </div>
+      <div v-if="$slots.actions" class="flex gap-2.5">
+        <slot name="actions" />
+      </div>
+    </header>
+    <slot />
+  </div>
+</template>

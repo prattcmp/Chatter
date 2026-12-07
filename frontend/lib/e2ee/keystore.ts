@@ -1,0 +1,251 @@
+/**
+ * Local key storage (IndexedDB), encrypted at rest.
+ *
+ * Each user gets a random AES-256-GCM "storage key" created as a
+ * *non-extractable* WebCrypto key: scripts can use it but never read its
+ * bytes, so a copy of the IndexedDB files alone (or a backup of the
+ * browser profile without the key) isn't enough to read anything. Every
+ * record (ratchet state, device keys, decrypted messages) is sealed with it.
+ *
+ * With a PIN on (iOS app only), the key is in the iPhone's Keychain instead,
+ * encrypted with the PIN, and `PIN_MARKER` takes its place here. Until the
+ * PIN is entered the store is `locked`: nothing can be read or written.
+ */
+import { hasSecureStore, pinLock } from '../secure_store'
+import { fromUtf8, randomBytes, utf8 } from '@shared/e2ee/bytes'
+import { aesGcmDecryptWithKey, aesGcmEncryptWithKey } from '@shared/e2ee/primitives'
+import { fromStorable, toStorable } from '@shared/e2ee/storable'
+
+const DB_NAME = 'chatter-e2ee'
+const STORE = 'kv'
+const PIN_MARKER = 'pin'
+
+let dbPromise: Promise<IDBDatabase> | null = null
+
+function openDb() {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  return dbPromise
+}
+
+function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>) {
+  return openDb().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE, mode)
+        const request = work(tx.objectStore(STORE))
+        tx.oncomplete = () => resolve(request.result)
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
+      })
+  )
+}
+
+const rawGet = <T>(key: string) => run<T | undefined>('readonly', (s) => s.get(key))
+const rawPut = (key: string, value: unknown) => run('readwrite', (s) => s.put(value, key))
+
+type Sealed = { iv: Uint8Array; ct: Uint8Array }
+
+const newKey = () =>
+  crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+
+const importKey = (base64: string) =>
+  crypto.subtle.importKey(
+    'raw',
+    Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)),
+    'AES-GCM',
+    false,
+    ['encrypt', 'decrypt']
+  )
+
+async function seal(key: CryptoKey, data: Uint8Array): Promise<Sealed> {
+  const iv = randomBytes(12)
+  return { iv, ct: await aesGcmEncryptWithKey(key, iv, data) }
+}
+
+const everythingOf = (userId: number) => IDBKeyRange.bound(`u${userId}/`, `u${userId}/\uffff`)
+
+export class WrongPinError extends Error {
+  constructor(readonly triesLeft: number) {
+    super(
+      triesLeft
+        ? `Wrong PIN. ${triesLeft} ${triesLeft === 1 ? 'try' : 'tries'} left.`
+        : 'Too many wrong PINs. Unlock your messages another way.'
+    )
+  }
+}
+
+export class Keystore {
+  private constructor(
+    readonly userId: number,
+    /** Null while locked with a PIN. */
+    private key: CryptoKey | null,
+    private pin: boolean
+  ) {}
+
+  /** Opens (creating if needed) the store for `userId`. */
+  static async open(userId: number) {
+    const keyName = `u${userId}/storage-key`
+    let key = await rawGet<CryptoKey | typeof PIN_MARKER>(keyName)
+    if (key === PIN_MARKER) {
+      const store = new Keystore(userId, null, true)
+      await store.resume()
+      return store
+    }
+    if (!key) {
+      key = await newKey()
+      await rawPut(keyName, key)
+    }
+    return new Keystore(userId, key, false)
+  }
+
+  /* ---------------------------------- PIN ---------------------------------- */
+
+  get locked() {
+    return !this.key
+  }
+
+  get hasPin() {
+    return this.pin
+  }
+
+  /** Unlocked moments ago (a page reload): continue without asking. */
+  private async resume() {
+    if (!hasSecureStore()) return
+    try {
+      const { exists, key } = await pinLock(this.userId).current()
+      if (key) this.key = await importKey(key)
+      // The key is gone for good (e.g. this is another iPhone, restored from a backup).
+      else if (!exists) await this.reset()
+    } catch {
+      // The Keychain didn't answer. Stay locked: nothing is lost.
+    }
+  }
+
+  async unlock(pin: string) {
+    const { key, triesLeft } = await pinLock(this.userId).unlock(pin)
+    if (key) {
+      this.key = await importKey(key)
+      return
+    }
+    if (!triesLeft) await this.reset()
+    throw new WrongPinError(triesLeft)
+  }
+
+  /** Callers must hold the account's lock: nothing may be written meanwhile. */
+  async setPin(pin: string) {
+    const { key } = await pinLock(this.userId).create(pin)
+    await this.sealAgain(await importKey(key), true)
+  }
+
+  async changePin(current: string, pin: string) {
+    const { key, triesLeft } = await pinLock(this.userId).change(current, pin)
+    if (!key) await this.wrongPin(triesLeft)
+  }
+
+  /** Callers must hold the account's lock, as for `setPin`. */
+  async removePin(current: string) {
+    const { key, triesLeft } = await pinLock(this.userId).unlock(current)
+    if (!key) return this.wrongPin(triesLeft)
+    await this.sealAgain(await newKey(), false)
+    await pinLock(this.userId).remove()
+  }
+
+  /** Out of tries while unlocked: the PIN's key is gone, so start over. */
+  private async wrongPin(triesLeft: number): Promise<never> {
+    if (!triesLeft) await this.reset()
+    throw new WrongPinError(triesLeft)
+  }
+
+  /**
+   * Moves every record to another key, in one transaction: if anything goes
+   * wrong before it, the old key and records are still in place.
+   */
+  private async sealAgain(key: CryptoKey, pin: boolean) {
+    const keyName = this.name('storage-key')
+    const range = everythingOf(this.userId)
+    const names = await run('readonly', (s) => s.getAllKeys(range))
+    const values = await run<(Sealed | unknown)[]>('readonly', (s) => s.getAll(range))
+    const moved: [IDBValidKey, Sealed][] = []
+    for (const [i, name] of names.entries()) {
+      if (name === keyName) continue
+      const { iv, ct } = values[i] as Sealed
+      moved.push([name, await seal(key, await aesGcmDecryptWithKey(this.requireKey(), iv, ct))])
+    }
+    await run('readwrite', (s) => {
+      for (const [name, value] of moved) s.put(value, name)
+      return s.put(pin ? PIN_MARKER : key, keyName)
+    })
+    this.key = key
+    this.pin = pin
+  }
+
+  /** Forgets the local data and the PIN, and starts over with a new key. */
+  async reset() {
+    const key = await newKey()
+    await run('readwrite', (s) => {
+      s.delete(everythingOf(this.userId))
+      return s.put(key, this.name('storage-key'))
+    })
+    this.key = key
+    this.pin = false
+    if (hasSecureStore())
+      await pinLock(this.userId)
+        .remove()
+        .catch(() => undefined)
+  }
+
+  /* -------------------------------- Records -------------------------------- */
+
+  private requireKey() {
+    if (!this.key) throw new Error('Enter your PIN first')
+    return this.key
+  }
+
+  private name(key: string) {
+    return `u${this.userId}/${key}`
+  }
+
+  async get<T>(key: string): Promise<T | null> {
+    const sealed = await rawGet<Sealed>(this.name(key))
+    if (!sealed) return null
+    const plaintext = await aesGcmDecryptWithKey(this.requireKey(), sealed.iv, sealed.ct)
+    return fromStorable<T>(fromUtf8(plaintext))
+  }
+
+  async put(key: string, value: unknown) {
+    await rawPut(this.name(key), await seal(this.requireKey(), utf8(toStorable(value))))
+  }
+
+  async delete(key: string) {
+    await run('readwrite', (s) => s.delete(this.name(key)))
+  }
+
+  /**
+   * Deletes every record for this user. The storage key itself is kept:
+   * this instance keeps using it, so deleting it would leave later writes
+   * sealed under a key that's gone after a reload.
+   */
+  async wipe() {
+    const key = this.requireKey()
+    await run('readwrite', (s) => {
+      s.delete(everythingOf(this.userId))
+      return s.put(this.pin ? PIN_MARKER : key, this.name('storage-key'))
+    })
+  }
+}
+
+/**
+ * This browser's device id on the server. Not a secret, so it's kept outside
+ * the sealed records: if those are ever lost, the old device can still be
+ * revoked instead of piling up.
+ */
+export const lastDeviceId = {
+  get: (userId: number) => rawGet<string>(`device/u${userId}`),
+  set: (userId: number, id: string) => rawPut(`device/u${userId}`, id),
+  forget: (userId: number) => run('readwrite', (s) => s.delete(`device/u${userId}`)),
+}

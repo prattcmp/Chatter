@@ -1,0 +1,75 @@
+/**
+ * One E2EE client per signed-in user for the whole app session, kept
+ * alive across Inertia page visits (layouts stay mounted, and this module
+ * state does too).
+ */
+import { shallowRef } from 'vue'
+import { E2eeClient, type E2eeStatus } from '~/lib/e2ee/client'
+import { hasSecureStore, savedPassword } from '~/lib/secure_store'
+
+type User = { id: number; email: string | null; passwordId: string; fullName: string | null }
+
+const client = shallowRef<E2eeClient | null>(null)
+const status = shallowRef<E2eeStatus>('loading')
+const error = shallowRef<string | null>(null)
+/** Just unlocked without a passkey: the gate stays up to offer adding one. */
+const offerPasskey = shallowRef(false)
+let opening: Promise<E2eeClient> | null = null
+let openedFor: number | null = null
+
+async function open(user: User) {
+  if (openedFor !== user.id) {
+    opening = null
+    client.value = null
+    status.value = 'loading'
+  }
+  openedFor = user.id
+  error.value = null
+  opening ??= E2eeClient.open(user).then((c) => {
+    client.value = c
+    status.value = c.status
+    return c
+  })
+  try {
+    return await opening
+  } catch (e) {
+    opening = null
+    error.value = (e as Error).message
+    throw e
+  }
+}
+
+/** Re-reads `client.status` after a setup/unlock/sign-out step. */
+function sync() {
+  if (client.value) status.value = client.value.status
+}
+
+export function useE2ee() {
+  return { client, status, error, offerPasskey, open, sync }
+}
+
+/** Run before this browser's keys are wiped (see use_chat.ts). */
+let beforeForget: (() => Promise<unknown>) | null = null
+
+export function onForgetDevice(work: () => Promise<unknown>) {
+  beforeForget = work
+}
+
+/**
+ * Revokes this browser's device and wipes local keys (before logging out),
+ * along with the PIN and the password saved on this iPhone.
+ */
+export async function forgetThisDevice(user?: { id: number; passwordId: string }) {
+  if (user && hasSecureStore()) {
+    await savedPassword(user.passwordId)
+      .remove()
+      .catch(() => undefined)
+  }
+  await beforeForget?.()
+  if (client.value) await client.value.forgetThisDevice()
+  else if (user) await E2eeClient.forgetDeviceOf(user.id)
+  client.value = null
+  opening = null
+  openedFor = null
+  status.value = 'loading'
+}

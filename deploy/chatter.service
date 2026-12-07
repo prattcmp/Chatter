@@ -1,0 +1,29 @@
+[Unit]
+Description=Chatter
+Wants=network-online.target
+After=network-online.target
+# Never give up restarting. Otherwise a crash-looping release could also block
+# release.sh from starting the previous one.
+StartLimitIntervalSec=0
+
+[Service]
+User=chatter
+WorkingDirectory=/opt/chatter/current
+Environment=NODE_ENV=production
+ExecStart=/opt/chatter/node/bin/node bin/server.js
+Restart=always
+RestartSec=2
+# Open live-update streams can hold up a graceful stop.
+TimeoutStopSec=10
+
+# The running app can write to its database folder and nothing else.
+ProtectSystem=strict
+ReadWritePaths=/opt/chatter/data
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

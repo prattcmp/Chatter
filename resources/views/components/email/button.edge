@@ -1,0 +1,13 @@
+{{--
+  Call-to-action button for emails: @!email.button({ href, label })
+  A table cell with a padded link ("bulletproof" button), so the whole button
+  is clickable and keeps its color in Outlook, which ignores padding on <a>.
+  #4a63e8 is --btn (light): white text on it passes WCAG AA.
+--}}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+  <tr>
+    <td bgcolor="#4a63e8" style="background-color:#4a63e8;border-radius:8px;">
+      <a href="{{ href }}" target="_blank" style="display:inline-block;padding:13px 24px;font-family:'Lato', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:15px;font-weight:700;line-height:1;color:#ffffff;text-decoration:none;border-radius:8px;">{{ label }}</a>
+    </td>
+  </tr>
+</table>

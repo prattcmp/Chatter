@@ -1,0 +1,252 @@
+<script setup lang="ts">
+/**
+ * The chat shell, nested in AppLayout: a collapsible list of chats on the
+ * left and the current chat (the page) on the right. Inertia keeps this
+ * layout mounted between chats, so it owns the long-lived pieces: the
+ * encryption client, the setup/unlock gate and the realtime connection.
+ *
+ * `defineOptions({ layout: [AppLayout, ChatLayout] })`
+ */
+import { computed, onMounted, ref, watch } from 'vue'
+import { usePage } from '@inertiajs/vue3'
+import { Link } from '@adonisjs/inertia/vue'
+import { PanelLeftClose, PanelLeftOpen, SquarePen, Lock } from '@lucide/vue'
+import E2eeGate from '~/components/chat/e2ee_gate.vue'
+import { useE2ee } from '~/composables/use_e2ee'
+import { useChat } from '~/composables/use_chat'
+import { useChatStream } from '~/composables/use_chat_stream'
+import { enablePushNotifications } from '~/lib/native'
+import {
+  type ChatPageProps,
+  initialsOf,
+  openChatId,
+  pendingDraft,
+  showChat,
+  sidebarCollapsed,
+  titleOf,
+} from '~/lib/chat'
+import { button, iconButton, nav } from '~/styles'
+
+const page = usePage<ChatPageProps>()
+const user = computed(() => page.props.user!)
+const { client, status, offerPasskey, open } = useE2ee()
+const { chat, list, failed, start, catchUp } = useChat()
+
+/* --------------------------------- Sidebar -------------------------------- */
+
+const COLLAPSED_KEY = 'chatter.sidebar.collapsed'
+const collapsed = sidebarCollapsed
+const drawerOpen = ref(false)
+try {
+  collapsed.value = localStorage.getItem(COLLAPSED_KEY) === '1'
+} catch {
+  // Storage can be unavailable (private mode); default to expanded.
+}
+
+function toggleSidebar() {
+  if (window.matchMedia('(max-width: 720px)').matches) {
+    drawerOpen.value = !drawerOpen.value
+    return
+  }
+  collapsed.value = !collapsed.value
+  try {
+    localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0')
+  } catch {
+    // Not remembered; fine.
+  }
+}
+
+const chats = computed(() =>
+  list.value.map(({ record, lastAt, unread }) => {
+    const people = chat.value!.people(record.chatId)
+    return { id: record.chatId, title: titleOf(people), lastAt, unread }
+  })
+)
+
+function openChat(id: string) {
+  drawerOpen.value = false
+  showChat(id)
+}
+
+function newChat() {
+  drawerOpen.value = false
+  pendingDraft.value = null
+  showChat(null)
+}
+
+function timeLabel(iso: string | null) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  const today = new Date()
+  return date.toDateString() === today.toDateString()
+    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+}
+
+/* ------------------------------ Encryption ------------------------------ */
+
+/** If it fails, the gate says why and offers to try again. */
+function openKeys() {
+  open(user.value).catch((e) => console.warn(e))
+}
+onMounted(() => {
+  if (page.props.chatEnabled) openKeys()
+})
+
+const showGate = computed(
+  () => page.props.chatEnabled && (status.value !== 'ready' || offerPasskey.value)
+)
+
+function load() {
+  if (status.value !== 'ready' || !client.value) return
+  start(client.value, user.value.fullName ?? '').catch((e) => console.warn(e))
+  // In the iOS app, ask for notifications now: the keys are unlocked, so
+  // it's clear what they're for.
+  enablePushNotifications().catch((e) => console.warn(e))
+}
+watch(status, load, { immediate: true })
+
+if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
+</script>
+
+<template>
+  <!-- Everything below the app header (60px plus the status bar, see app.vue). -->
+  <div class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top))] w-full overflow-hidden">
+    <!-- Mobile: tap outside the drawer to close it. -->
+    <div
+      v-if="drawerOpen"
+      class="fixed inset-0 z-20 bg-black/30 min-[721px]:hidden"
+      aria-hidden="true"
+      @click="drawerOpen = false"
+    />
+
+    <aside
+      :class="[
+        'flex shrink-0 flex-col border-r border-line bg-card transition-[width,translate] duration-200',
+        collapsed ? 'w-0 overflow-hidden border-r-0 min-[721px]:w-0' : 'w-[280px]',
+        'max-[720px]:fixed max-[720px]:inset-y-0 max-[720px]:left-0 max-[720px]:z-30 max-[720px]:w-[280px] max-[720px]:border-r',
+        // The drawer covers the whole screen height: keep its contents clear of
+        // the status bar and home indicator.
+        'max-[720px]:pt-[env(safe-area-inset-top)] max-[720px]:pb-[env(safe-area-inset-bottom)]',
+        drawerOpen ? 'max-[720px]:translate-x-0' : 'max-[720px]:-translate-x-full',
+      ]"
+      aria-label="Chats"
+      data-testid="sidebar"
+    >
+      <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
+        <span class="px-1 text-sm font-semibold">Chats</span>
+        <div class="flex gap-1.5">
+          <button
+            type="button"
+            :class="iconButton"
+            title="New chat"
+            aria-label="New chat"
+            @click="newChat"
+          >
+            <SquarePen :size="16" />
+          </button>
+          <button
+            type="button"
+            :class="iconButton"
+            data-testid="sidebar-hide"
+            title="Hide chats"
+            aria-label="Hide chats"
+            @click="toggleSidebar"
+          >
+            <PanelLeftClose :size="16" />
+          </button>
+        </div>
+      </div>
+
+      <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
+        <p v-if="!chats.length" class="px-2.5 py-6 text-center text-[13px] text-pretty text-muted">
+          {{ chat ? 'No chats yet. Add' : 'Loading your chats…'
+          }}<template v-if="chat">
+            someone by email or phone number at the top to start one.</template
+          >
+        </p>
+        <a
+          v-for="item in chats"
+          :key="item.id"
+          :href="`#${item.id}`"
+          :aria-current="item.id === openChatId ? 'page' : undefined"
+          :class="[nav.sidebarItem, 'h-auto py-2']"
+          data-testid="chat-link"
+          @click.prevent="openChat(item.id)"
+        >
+          <span
+            class="grid size-8 shrink-0 place-items-center rounded-full bg-paper text-[11px] font-semibold text-ink-2"
+            aria-hidden="true"
+          >
+            {{ initialsOf(item.title) }}
+          </span>
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="flex items-center justify-between gap-2">
+              <span :class="['truncate', item.unread ? 'font-semibold text-ink' : '']">
+                {{ item.title }}
+              </span>
+              <span class="shrink-0 text-[11.5px] font-normal text-subtle">{{
+                timeLabel(item.lastAt)
+              }}</span>
+            </span>
+            <span class="flex items-center gap-1 text-[12px] font-normal text-subtle">
+              <Lock :size="10" /> End-to-end encrypted
+              <span
+                v-if="item.unread"
+                class="ml-auto size-2 rounded-full bg-brand"
+                aria-label="Unread"
+              />
+            </span>
+          </span>
+        </a>
+      </nav>
+    </aside>
+
+    <section class="flex min-w-0 flex-1 flex-col bg-paper">
+      <!--
+        Shown when the sidebar is hidden (desktop) and always on mobile, in the
+        room the chat header leaves on its left (pl-16 in pages/chats/show.vue),
+        centered in its 56px height. The wrapper is what's positioned: iconButton
+        is `relative`, which beats `absolute` on the same element.
+      -->
+      <div :class="['absolute top-2.5 left-3 z-10', collapsed ? '' : 'min-[721px]:hidden']">
+        <button
+          type="button"
+          :class="[iconButton, 'bg-card']"
+          data-testid="sidebar-show"
+          title="Show chats"
+          aria-label="Show chats"
+          @click="toggleSidebar"
+        >
+          <PanelLeftOpen :size="16" />
+        </button>
+      </div>
+
+      <div v-if="!page.props.chatEnabled" class="grid flex-1 place-items-center p-6">
+        <div class="max-w-[420px] text-center text-sm text-pretty text-muted">
+          Chat is between people with accounts, so it needs sign-in turned on. Set
+          <code class="font-mono text-ink">AUTH_ENABLED=true</code> and restart the app.
+          <div class="mt-4">
+            <Link route="home" :class="button({ variant: 'secondary', size: 'sm' })"
+              >Back home</Link
+            >
+          </div>
+        </div>
+      </div>
+      <E2eeGate v-else-if="showGate" class="flex-1" @retry="openKeys" />
+      <div
+        v-else-if="!chat"
+        class="grid flex-1 place-items-center p-6 text-center text-sm text-muted"
+      >
+        <div v-if="failed">
+          Couldn't load your chats.
+          <button type="button" :class="['mt-4 block', button({ size: 'sm' })]" @click="load">
+            Try again
+          </button>
+        </div>
+        <template v-else>Loading your chats…</template>
+      </div>
+      <slot v-else />
+    </section>
+  </div>
+</template>

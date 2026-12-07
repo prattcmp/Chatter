@@ -1,0 +1,13 @@
+@let(signup = purpose === 'signup')
+{{ signup ? 'Confirm your email' : 'Sign in to ' + brandName }}
+
+{{ signup
+  ? 'Welcome! Open this link to confirm your email address and finish creating your account:'
+  : 'Open this link to sign in. No password needed:' }}
+
+{{{ url }}}
+
+This link expires in {{ expiresIn }} and can only be used once. If you didn't request it, you can safely ignore this email.
+
+--
+{{ brandName }} · Sent to {{ email }}. This is an automated message, so replies aren't read.

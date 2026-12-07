@@ -1,0 +1,20 @@
+{
+  "name": "chatter-mobile",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chatter's iOS shell. The app itself is served by the Adonis server (see capacitor.config.ts).",
+  "scripts": {
+    "sync": "node scripts/write_offline_config.mjs && cap sync ios",
+    "open": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "catalog:",
+    "@capacitor/core": "catalog:",
+    "@capacitor/ios": "catalog:",
+    "@capacitor/push-notifications": "catalog:"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "catalog:"
+  }
+}

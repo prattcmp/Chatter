@@ -1,0 +1,79 @@
+{{--
+  Layout for transactional emails. Usage:
+
+    @email.layout({ brand: brandName, title: 'Sign in', preheader: 'Shown after the subject in the inbox' })
+      ...content (use @!email.button for the call to action)...
+      @slot('footer')
+        Optional line under the card, e.g. who the email was sent to.
+      @end
+    @end
+
+  Colors are the light-theme tokens from frontend/css/app.css. Emails stay light
+  in every client (color-scheme: light only): mail clients that support dark
+  mode handle it inconsistently, and an opaque light logo on a dark card looks
+  broken. Everything is inline styles and tables, because Gmail and Outlook
+  drop <style> blocks and most modern CSS. The logo comes from ChatterMail.
+
+  Components can't see the calling template's data (including the mail
+  `brandName` global), so the brand name is passed in as `brand`.
+--}}
+@let(brandLabel = brand || 'Chatter')
+@let(font = "'Lato', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif")
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta name="color-scheme" content="light only" />
+    <meta name="supported-color-schemes" content="light only" />
+    <title>{{ title }}</title>
+  </head>
+  <body style="margin:0;padding:0;width:100%;background-color:#f6f6fa;color-scheme:light only;-webkit-text-size-adjust:100%;">
+    @if(preheader)
+      {{-- Inbox preview text; the padding of zero-width spaces stops clients from pulling in body text after it. --}}
+      <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f6f6fa;opacity:0;">
+        {{ preheader }}&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;
+      </div>
+    @end
+
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f6f6fa" style="background-color:#f6f6fa;">
+      <tr>
+        <td align="center" style="padding:40px 16px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
+            {{-- Logo --}}
+            <tr>
+              <td align="center" style="padding:0 0 24px;">
+                <img src="cid:chatter-logo" width="140" height="40" alt="{{ brandLabel }}" style="display:block;width:140px;height:40px;border:0;outline:none;text-decoration:none;" />
+              </td>
+            </tr>
+
+            {{-- Card --}}
+            <tr>
+              <td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #ececf4;border-radius:14px;overflow:hidden;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  {{-- Brand accent: the logo's gradient, with a flat fallback for Outlook. --}}
+                  <tr>
+                    <td style="padding:36px 36px 32px;font-family:{{ font }};font-size:15px;line-height:1.55;color:#2e2a47;">
+                      {{{ await $slots.main() }}}
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            {{-- Footer --}}
+            <tr>
+              <td align="center" style="padding:24px 24px 0;font-family:{{ font }};font-size:12px;line-height:1.6;color:#6b6b82;">
+                @if($slots.footer)
+                  <p style="margin:0 0 6px;">{{{ await $slots.footer() }}}</p>
+                @end
+                <p style="margin:0;color:#a6a7ba;">{{ brandLabel }} &middot; This is an automated message, so replies aren't read.</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

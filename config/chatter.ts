@@ -1,0 +1,110 @@
+import env from '#start/env'
+
+/**
+ * Social providers Chatter supports. Each is offered only when both
+ * its client id and secret are set in the environment.
+ */
+export const SOCIAL_PROVIDERS = ['google', 'microsoft', 'facebook'] as const
+export type SocialProvider = (typeof SOCIAL_PROVIDERS)[number]
+
+// [client id, client secret] per provider, used to decide which are enabled.
+const credentials: Record<SocialProvider, [string | undefined, unknown]> = {
+  google: [env.get('GOOGLE_CLIENT_ID'), env.get('GOOGLE_CLIENT_SECRET')],
+  microsoft: [env.get('MICROSOFT_CLIENT_ID'), env.get('MICROSOFT_CLIENT_SECRET')],
+  facebook: [env.get('FACEBOOK_CLIENT_ID'), env.get('FACEBOOK_CLIENT_SECRET')],
+}
+
+const chatterConfig = {
+  sms: {
+    /**
+     * How codes are texted: Bird when its key is set (except in tests, which
+     * never text anyone); otherwise logged (development and tests) or not
+     * sent at all (production).
+     */
+    driver: (env.get('BIRD_API_KEY') && env.get('NODE_ENV') !== 'test'
+      ? 'bird'
+      : env.get('NODE_ENV') === 'production'
+        ? 'none'
+        : 'log') as 'bird' | 'log' | 'none',
+    birdApiKey: env.get('BIRD_API_KEY'),
+
+    /**
+     * What a text is assumed to cost, in tenths of a US cent, rounded up.
+     * US: $0.0035 plus up to $0.005 for the carrier. Canada: carriers charge
+     * up to $0.0154, and Bird's own price isn't published, so this is a
+     * cautious guess.
+     */
+    costs: { US: 10, CA: 50 } as Record<string, number>,
+
+    /**
+     * How far each kind of text may take the month's spending: $5 in all.
+     * Only two-factor codes can use the last quarter, so however many new
+     * numbers or phone sign-ins there are (or someone running them up on
+     * purpose, signed out), people with two-factor on can still sign in.
+     */
+    ceilings: { code: 3750, login: 3750, signin: 5000 },
+  },
+
+  auth: {
+    /**
+     * When disabled (the default), the app runs as a single default user.
+     * Visitors are asked only for their name on first run.
+     */
+    enabled: env.get('AUTH_ENABLED', false),
+
+    /**
+     * Email of the single user every request is logged in as when
+     * auth is disabled.
+     */
+    defaultUserEmail: 'default@chatter.local',
+
+    /**
+     * How long a magic link stays valid.
+     */
+    magicLinkTtl: '15m',
+
+    /**
+     * At most one magic link per email address in this window, whichever
+     * IP or page asks for it. Requests inside the window send nothing; the
+     * link already sent stays valid.
+     */
+    magicLinkCooldown: '60s',
+
+    /**
+     * Log magic links instead of emailing them. On by default in
+     * development when no SMTP server is configured.
+     */
+    logMagicLinks: !env.get('SMTP_HOST') && env.get('NODE_ENV') !== 'production',
+
+    /**
+     * Social providers with credentials configured.
+     */
+    providers: SOCIAL_PROVIDERS.filter((name) => {
+      const [id, secret] = credentials[name]
+      return Boolean(id && secret)
+    }) as SocialProvider[],
+  },
+
+  /**
+   * The iOS app (mobile/), a native shell around this site.
+   */
+  ios: {
+    /** Apple team id and bundle id: "<team>.<bundle>" in apple-app-site-association. */
+    teamId: env.get('APPLE_TEAM_ID'),
+    bundleId: env.get('IOS_BUNDLE_ID'),
+
+    /**
+     * APNs token auth (a .p8 key from the Apple developer account). The PEM
+     * may be given with literal "\n"s, as it's a single env line.
+     */
+    apns: {
+      keyId: env.get('APNS_KEY_ID'),
+      privateKey: env.get('APNS_PRIVATE_KEY')?.release().replaceAll('\\n', '\n'),
+      // Development builds get sandbox tokens; TestFlight and App Store builds production ones.
+      sandbox: env.get('APNS_SANDBOX', env.get('NODE_ENV') !== 'production'),
+    },
+  },
+}
+
+export default chatterConfig
+export type ChatterConfig = typeof chatterConfig

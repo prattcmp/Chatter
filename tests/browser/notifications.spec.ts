@@ -1,0 +1,127 @@
+import { test } from '@japa/runner'
+import testUtils from '@adonisjs/core/services/test_utils'
+import type { BrowserContext, Page } from 'playwright'
+import db from '@adonisjs/lucid/services/db'
+import env from '#start/env'
+import User from '#models/user'
+import PushService from '#services/push_service'
+import { settle } from '#tests/e2ee_helpers'
+import { givePassword, overrideConfig } from '#tests/helpers'
+import { fill, follow, submit } from './helpers.js'
+
+const PHONE = 'ab'.repeat(32)
+const contexts: BrowserContext[] = []
+
+/** Makes the page believe it's in the iOS app, with notifications allowed. */
+function pretendToBeTheApp(token: string) {
+  const listeners: Record<string, (event: object) => void> = {}
+  const method = (name: string, rtype = 'promise') => ({ name, rtype })
+  Object.assign(globalThis, {
+    webkit: { messageHandlers: { bridge: { postMessage() {} } } },
+    Capacitor: {
+      PluginHeaders: [
+        {
+          name: 'PushNotifications',
+          methods: [
+            method('checkPermissions'),
+            method('register'),
+            method('addListener', 'callback'),
+            method('removeListener', 'callback'),
+          ],
+        },
+      ],
+      async nativePromise(_plugin: string, name: string) {
+        if (name === 'register') setTimeout(() => listeners.registration({ value: token }))
+        return { receive: 'granted' }
+      },
+      async nativeCallback(
+        _plugin: string,
+        name: string,
+        options: { eventName: string },
+        callback: (event: object) => void
+      ) {
+        if (name === 'addListener') listeners[options.eventName] = callback
+        return options.eventName
+      },
+    },
+  })
+}
+
+async function person(browser: any, email: string, fullName: string, app = false) {
+  await givePassword(await User.create({ email, fullName }))
+  const context: BrowserContext = await browser.newContext({
+    baseURL: env.get('APP_URL'),
+    ...(app && { viewport: { width: 393, height: 852 } }),
+  })
+  contexts.push(context)
+  context.setDefaultTimeout(20_000)
+  if (app) await context.addInitScript(pretendToBeTheApp, PHONE)
+  const page = await context.newPage()
+  await page.goto('/login')
+  await fill(page, 'email', email)
+  await submit(page, '/login')
+  await page.waitForURL('**/auth/check-email')
+  await follow(page, '/login/password')
+  await page.waitForURL('**/login/password')
+  await fill(page, 'password', 'secret-password')
+  await submit(page, '/login/password')
+  await page.waitForURL('**/chats')
+  await page.getByTestId('e2ee-start').click()
+  await page.getByTestId('e2ee-use-password').click()
+  await page.getByTestId('e2ee-choose-password-setup').click()
+  await page.getByTestId('e2ee-recovery-saved').click()
+  await page.locator('[name="message"]').waitFor()
+  return page
+}
+
+async function write(page: Page, text: string) {
+  await page.locator('[name="message"]').fill(text)
+  await page.locator('[name="message"]').press('Enter')
+  await page.getByTestId('message').filter({ hasText: text }).waitFor()
+}
+
+test.group('Browser: chat notifications', (group) => {
+  group.each.teardown(async () => {
+    for (const context of contexts.splice(0)) await context.close()
+  })
+  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+
+  test('the app asks when a chat starts, and the bell changes it later', async ({
+    browser,
+    assert,
+    cleanup,
+  }) => {
+    const push = PushService.fake()
+    cleanup(push.restore)
+    const grace = await person(browser, 'grace@example.com', 'Grace Hopper')
+    const ada = await person(browser, 'ada@example.com', 'Ada Lovelace', true)
+    const prompt = ada.getByTestId('notify-prompt')
+
+    assert.isFalse(await prompt.isVisible())
+    await ada.locator('[name="recipient"]').fill('grace@example.com')
+    await ada.locator('[name="recipient"]').press('Enter')
+    await write(ada, 'Hello Grace')
+    await prompt.waitFor()
+    await ada.getByTestId('notify-on').click()
+    await prompt.waitFor({ state: 'hidden' })
+
+    await grace.getByTestId('chat-link').click()
+    await write(grace, 'Hi Ada')
+    assert.isTrue(await settle(() => push.notified.includes(PHONE)))
+    // Browsers can't get notifications, so they don't ask.
+    assert.isFalse(await grace.getByTestId('notify-prompt').isVisible())
+    assert.isFalse(await grace.getByTestId('notify-toggle').isVisible())
+
+    // Off with the bell; it stays that way and doesn't ask again by itself.
+    await ada.getByRole('button', { name: 'Turn off notifications' }).click()
+    const bell = ada.getByRole('button', { name: 'Turn on notifications' })
+    await bell.waitFor()
+    assert.lengthOf(await db.from('mailbox_notifications'), 0)
+    await ada.reload()
+    await bell.waitFor()
+    assert.isFalse(await prompt.isVisible())
+    await bell.click()
+    await prompt.waitFor()
+  })
+})

@@ -1,0 +1,11 @@
+{
+  "extends": "./frontend/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./inertia",
+    "composite": true
+  },
+  "include": [
+    "./frontend/**/*.ts",
+    "./frontend/**/*.vue"
+  ]
+}

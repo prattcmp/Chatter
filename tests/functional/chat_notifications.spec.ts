@@ -1,0 +1,149 @@
+import { test } from '@japa/runner'
+import type { ApiClient } from '@japa/api-client'
+import { DateTime } from 'luxon'
+import testUtils from '@adonisjs/core/services/test_utils'
+import db from '@adonisjs/lucid/services/db'
+import mail from '@adonisjs/mail/services/main'
+import PushRegistration from '#models/push_registration'
+import User from '#models/user'
+import PushService from '#services/push_service'
+import { TestBrowser } from '#tests/chat_helpers'
+import { settle } from '#tests/e2ee_helpers'
+import { overrideConfig } from '#tests/helpers'
+
+const PHONE = 'ab'.repeat(32)
+const to = (address: string) => ({ address, label: address })
+
+/** Ada (on a phone and a laptop) and Grace, who have both written. */
+async function conversation(client: ApiClient) {
+  const person = (email: string, fullName: string) =>
+    User.create({ email, fullName, emailVerifiedAt: DateTime.now() })
+  const user = await person('ada@example.com', 'Ada')
+  const phone = await TestBrowser.open(client, user)
+  const grace = await TestBrowser.open(client, await person('grace@example.com', 'Grace'))
+  const id = await phone.chat.start([to('grace@example.com')], null, 'Hello')
+  await grace.chat.catchUp()
+  await grace.chat.send(id, 'Hi')
+  await phone.chat.catchUp()
+  const laptop = await TestBrowser.open(client, user, phone)
+  await laptop.chat.catchUp()
+  await grace.chat.catchUp()
+  await phone.chat.catchUp()
+  await PushRegistration.create({ userId: user.id, apnsToken: PHONE })
+  return { user, phone, laptop, grace, id }
+}
+
+const links = () => db.from('mailbox_notifications')
+const pause = () => new Promise((resolve) => setTimeout(resolve, 100))
+
+test.group('Chat notifications', (group) => {
+  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  group.each.setup(() => {
+    mail.fake()
+    return () => mail.restore()
+  })
+
+  test('only replies notify, and only once turned on', async ({ client, assert, cleanup }) => {
+    const { phone, laptop, grace, id } = await conversation(client)
+    const push = PushService.fake()
+    cleanup(push.restore)
+
+    assert.equal(await phone.chat.notifications(id), 'ask')
+    await grace.chat.send(id, 'Not yet')
+    await pause()
+    assert.lengthOf(push.notified, 0)
+
+    await phone.chat.setNotifications(id, PHONE)
+    assert.equal(await phone.chat.notifications(id), 'on')
+    assert.equal(await laptop.chat.notifications(id), 'ask')
+    await grace.chat.send(id, 'Now')
+    assert.isTrue(await settle(() => push.notified.length === 1))
+    assert.deepEqual(push.notified, [PHONE])
+
+    // A name change, and her own message from the laptop.
+    await grace.chat.rename(id, 'G')
+    await laptop.chat.send(id, 'From my laptop')
+    await pause()
+    assert.lengthOf(push.notified, 1)
+    await phone.chat.catchUp()
+    assert.include(phone.transcript(id), 'me: From my laptop')
+
+    await phone.chat.setNotifications(id, null)
+    assert.lengthOf(await links(), 0)
+    await grace.chat.send(id, 'Quiet')
+    await pause()
+    assert.lengthOf(push.notified, 1)
+  })
+
+  test('declining tells the server nothing', async ({ client, assert }) => {
+    const { phone, id } = await conversation(client)
+    await phone.chat.setNotifications(id, null)
+    await phone.reload()
+    assert.equal(await phone.chat.notifications(id), 'off')
+    await phone.chat.refreshNotifications(PHONE)
+    assert.isFalse(phone.requests.some((r) => r.operation === 'mailbox/notify'))
+  })
+
+  test('every message carries a ring, and none repeats, so none stands out', async ({
+    client,
+    assert,
+  }) => {
+    const { phone, laptop, grace, id } = await conversation(client)
+    await grace.chat.send(id, 'One')
+    await grace.chat.send(id, 'Two')
+    const sent = [phone, laptop, grace].flatMap((b) =>
+      b.requests.filter((r) => r.operation === 'mailbox/send').flatMap((r) => r.body.messages)
+    )
+    assert.isAbove(sent.length, 3)
+    for (const message of sent) assert.match(message.ring, /^[\w-]{43}$/)
+    assert.equal(new Set(sent.map((m) => m.ring)).size, sent.length)
+  })
+
+  test("needs the mailbox's read token and a registered phone", async ({ client, assert }) => {
+    const { phone, grace, id } = await conversation(client)
+    await assert.rejects(() => phone.chat.setNotifications(id, 'cd'.repeat(32)), /unregistered/)
+    assert.equal(await phone.chat.notifications(id), 'ask')
+
+    const [{ id: box }] = await phone.chat.boxes()
+    const [{ read }] = await grace.chat.boxes()
+    await grace.anonymous('mailbox/notify', {
+      boxes: [{ id: box, read, ringKey: read }],
+      token: PHONE,
+    })
+    assert.lengthOf(await links(), 0)
+  })
+
+  test('the link goes with the registration, the mailbox, or a new owner of the phone', async ({
+    client,
+    assert,
+  }) => {
+    const { user, phone, id } = await conversation(client)
+    await phone.chat.setNotifications(id, PHONE)
+    assert.lengthOf(await links(), 1)
+    await PushRegistration.query().delete()
+    assert.lengthOf(await links(), 0)
+
+    // Opening the app again registers the phone, and repeats the choice.
+    const register = async (as: User) => {
+      const response = await client
+        .post('/push/registration')
+        .loginAs(as)
+        .json({ token: PHONE })
+        .withCsrfToken()
+      response.assertStatus(204)
+    }
+    await register(user)
+    await phone.chat.refreshNotifications(PHONE)
+    assert.lengthOf(await links(), 1)
+    await register(user)
+    assert.lengthOf(await links(), 1)
+
+    await register(await User.findByOrFail('email', 'grace@example.com'))
+    assert.lengthOf(await links(), 0)
+
+    await phone.chat.refreshNotifications(PHONE)
+    await phone.chat.leaveBrowser()
+    assert.lengthOf(await links(), 0)
+  })
+})

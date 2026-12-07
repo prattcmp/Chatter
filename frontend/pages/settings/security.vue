@@ -1,0 +1,337 @@
+<script setup lang="ts">
+// Settings → Security: set or change the password, turn 2FA on or off.
+// The password never leaves the browser: the current one signs a one-time
+// challenge and the new one is sent only as a public key (with proof).
+import { ref } from 'vue'
+import { usePage } from '@inertiajs/vue3'
+import { Form, Link } from '@adonisjs/inertia/vue'
+import AppLayout from '~/layouts/app.vue'
+import SettingsLayout from '~/layouts/settings.vue'
+import Section from '~/components/section.vue'
+import IphoneSecurity from '~/components/iphone_security.vue'
+import { urlFor } from '~/client'
+import { usePasswordForm } from '~/composables/use_password_form'
+import { useSavedPassword } from '~/composables/use_saved_password'
+import { hasSecureStore } from '~/lib/secure_store'
+import {
+  type Challenge,
+  MIN_PASSWORD_LENGTH,
+  newKeyFor,
+  rememberUnlock,
+  rewrapForNewPassword,
+  signFor,
+} from '~/lib/password'
+import { button, field, link } from '~/styles'
+
+defineOptions({ layout: [AppLayout, SettingsLayout] })
+const props = defineProps<{
+  email: string | null
+  passwordId: string
+  phone: string | null
+  hasPassword: boolean
+  hasTwoFactor: boolean
+  hasAuthenticator: boolean
+  smsTwoFactorPhone: string | null
+  textSent: boolean
+  challenges: { change: Challenge | null; set: Challenge }
+}>()
+
+type User = { id: number; email: string | null; passwordId: string; fullName: string | null }
+const page = usePage<{ user?: User }>()
+const saved = useSavedPassword(() => props.passwordId)
+const currentPassword = ref('')
+const password = ref('')
+const passwordConfirmation = ref('')
+const { processing, errors, submit } = usePasswordForm()
+
+function savePassword() {
+  let derived: Awaited<ReturnType<typeof newKeyFor>> | null = null
+  submit(
+    urlFor('security.update_password'),
+    async () => {
+      derived = await newKeyFor(password.value, props.passwordId, props.challenges.set)
+      const data: Record<string, unknown> = { newKey: derived.newKey, proof: derived.proof }
+      if (props.hasPassword && props.challenges.change) {
+        const current = await signFor(
+          currentPassword.value,
+          props.passwordId,
+          props.challenges.change,
+          'change'
+        )
+        data.currentSignature = current.signature
+        // Carry the password-wrapped encryption key over to the new password.
+        const method = page.props.user
+          ? await rewrapForNewPassword(page.props.user.id, current.keys.unlock, derived.keys.unlock)
+          : null
+        if (method) data.unlockMethod = method
+      }
+      return data
+    },
+    {
+      check: () => {
+        if (password.value.length < MIN_PASSWORD_LENGTH)
+          return { password: `Use at least ${MIN_PASSWORD_LENGTH} characters.` }
+        if (password.value !== passwordConfirmation.value)
+          return { passwordConfirmation: "The passwords don't match." }
+        return null
+      },
+      onSuccess: () => {
+        if (derived) rememberUnlock(props.passwordId, derived.keys)
+        // Keep the copy on this iPhone right.
+        if (saved.saved.value) saved.save(password.value)
+        currentPassword.value = ''
+        password.value = ''
+        passwordConfirmation.value = ''
+      },
+    }
+  )
+}
+</script>
+
+<template>
+  <Section
+    title="Account"
+    :description="
+      email
+        ? 'The email address you sign in with. People can also start a chat with you by your phone number.'
+        : 'You sign in with your phone number. People can start a chat with you by typing it.'
+    "
+  >
+    <div v-if="email" :class="[field.wrapper, 'max-w-sm']">
+      <span id="account-email-label" :class="field.label">Email</span>
+      <p
+        class="text-[14.5px] break-all text-ink"
+        aria-labelledby="account-email-label"
+        data-testid="account-email"
+      >
+        {{ email }}
+      </p>
+    </div>
+    <div :class="[field.wrapper, email ? 'mt-4 max-w-sm' : 'max-w-sm']">
+      <span id="account-phone-label" :class="field.label">Phone number</span>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p
+          :class="['text-[14.5px]', phone ? 'text-ink' : 'text-subtle']"
+          aria-labelledby="account-phone-label"
+          data-testid="account-phone"
+        >
+          {{ phone ?? 'None' }}
+        </p>
+        <Link route="phone.show" :class="link" data-testid="edit-phone">
+          {{ phone ? 'Change' : 'Add a phone number' }}
+        </Link>
+        <Form v-if="phone && email" v-slot="{ processing: removing }" route="phone.destroy">
+          <button type="submit" :class="link" :disabled="removing">Remove</button>
+        </Form>
+      </div>
+    </div>
+  </Section>
+
+  <Section
+    title="Password"
+    :description="
+      hasPassword
+        ? 'Change the password you sign in with.'
+        : email
+          ? 'You sign in with emailed links. Add a password to sign in without opening your inbox.'
+          : 'You sign in with texted codes. Add a password to sign in without waiting for a text.'
+    "
+  >
+    <form
+      :action="urlFor('security.update_password')"
+      method="post"
+      class="flex max-w-sm flex-col gap-4"
+      @submit.prevent="savePassword"
+    >
+      <div v-if="hasPassword" :class="field.wrapper">
+        <label :class="field.label" for="currentPassword">Current password</label>
+        <input
+          id="currentPassword"
+          v-model="currentPassword"
+          name="currentPassword"
+          type="password"
+          :class="field.input"
+          autocomplete="current-password"
+          :aria-invalid="errors.currentPassword ? 'true' : 'false'"
+        />
+        <span v-if="errors.currentPassword" :class="field.error">{{ errors.currentPassword }}</span>
+      </div>
+
+      <div :class="field.wrapper">
+        <label :class="field.label" for="password">New password</label>
+        <input
+          id="password"
+          v-model="password"
+          name="password"
+          type="password"
+          :class="field.input"
+          autocomplete="new-password"
+          :aria-invalid="errors.password ? 'true' : 'false'"
+        />
+        <span v-if="errors.password" :class="field.error">{{ errors.password }}</span>
+      </div>
+
+      <div :class="field.wrapper">
+        <label :class="field.label" for="passwordConfirmation">Confirm new password</label>
+        <input
+          id="passwordConfirmation"
+          v-model="passwordConfirmation"
+          name="passwordConfirmation"
+          type="password"
+          :class="field.input"
+          autocomplete="new-password"
+          :aria-invalid="errors.passwordConfirmation ? 'true' : 'false'"
+        />
+        <span v-if="errors.passwordConfirmation" :class="field.error">
+          {{ errors.passwordConfirmation }}
+        </span>
+      </div>
+
+      <div>
+        <button type="submit" :class="button()" :disabled="processing">
+          {{ processing ? 'One moment…' : hasPassword ? 'Change password' : 'Set password' }}
+        </button>
+      </div>
+    </form>
+  </Section>
+
+  <IphoneSecurity
+    v-if="hasSecureStore() && page.props.user"
+    :user="page.props.user"
+    :has-password="hasPassword"
+    :saved="saved"
+  />
+
+  <Section
+    title="Two-factor authentication"
+    :description="
+      hasTwoFactor
+        ? 'On. Signing in also asks for a code.'
+        : 'Ask for a code on every sign-in, from an authenticator app or by text message.'
+    "
+  >
+    <div class="flex flex-col gap-6">
+      <div class="flex flex-col gap-3">
+        <h3 class="text-[14.5px] font-medium text-ink">Authenticator app</h3>
+        <div v-if="!hasAuthenticator">
+          <Link route="security.setup_two_factor" :class="button({ variant: 'secondary' })">
+            Set up an authenticator app
+          </Link>
+        </div>
+        <Form
+          v-else
+          v-slot="{ processing: busy, errors: formErrors }"
+          route="security.disable_two_factor"
+          class="flex max-w-sm flex-col gap-4"
+        >
+          <p class="text-sm text-muted">On.</p>
+          <div :class="field.wrapper">
+            <label :class="field.label" for="code">Code to turn it off</label>
+            <input
+              id="code"
+              name="code"
+              type="text"
+              :class="field.input"
+              autocomplete="one-time-code"
+              placeholder="123456"
+              :aria-invalid="formErrors.code ? 'true' : 'false'"
+            />
+            <span v-if="formErrors.code" :class="field.error">{{ formErrors.code }}</span>
+          </div>
+          <div>
+            <button type="submit" :class="button({ variant: 'secondary' })" :disabled="busy">
+              Turn off the authenticator app
+            </button>
+          </div>
+        </Form>
+      </div>
+
+      <div class="flex flex-col gap-3">
+        <h3 class="text-[14.5px] font-medium text-ink">Text message</h3>
+        <div v-if="!smsTwoFactorPhone">
+          <Link route="two_factor_sms.show" :class="button({ variant: 'secondary' })">
+            Set up text message codes
+          </Link>
+        </div>
+        <template v-else>
+          <p class="text-sm text-muted" data-testid="sms-two-factor-phone">
+            On. Codes go to {{ smsTwoFactorPhone }}.
+          </p>
+          <Form v-slot="{ processing: sending }" route="two_factor_sms.send_disable_code">
+            <button type="submit" :class="link" :disabled="sending">
+              {{ textSent ? 'Text me another code' : 'Text me a code to turn it off' }}
+            </button>
+          </Form>
+          <Form
+            v-slot="{ processing: busy, errors: formErrors }"
+            route="two_factor_sms.disable"
+            class="flex max-w-sm flex-col gap-4"
+          >
+            <div :class="field.wrapper">
+              <label :class="field.label" for="smsCode">Code to turn it off</label>
+              <input
+                id="smsCode"
+                name="smsCode"
+                type="text"
+                :class="field.input"
+                autocomplete="one-time-code"
+                placeholder="123456"
+                :aria-invalid="formErrors.smsCode ? 'true' : 'false'"
+              />
+              <span v-if="formErrors.smsCode" :class="field.error">{{ formErrors.smsCode }}</span>
+            </div>
+            <div>
+              <button type="submit" :class="button({ variant: 'secondary' })" :disabled="busy">
+                Turn off text message codes
+              </button>
+            </div>
+          </Form>
+        </template>
+      </div>
+    </div>
+  </Section>
+
+  <Section
+    title="Encryption recovery key"
+    description="Unlocks your messages if you lose your passkey and password. Make a new one if you lost it or someone else saw it; the old key then stops working."
+  >
+    <div>
+      <Link route="security.recovery_key" :class="button({ variant: 'secondary' })">
+        Create a new recovery key
+      </Link>
+    </div>
+  </Section>
+
+  <Section
+    v-if="hasTwoFactor"
+    title="Recovery codes"
+    description="Lost your codes or used most of them? Get a new set. The old codes stop working."
+  >
+    <Form
+      v-slot="{ processing: busy, errors: formErrors }"
+      route="security.regenerate_recovery_codes"
+      class="flex max-w-sm flex-col gap-4"
+    >
+      <div :class="field.wrapper">
+        <label :class="field.label" for="recoveryCode">
+          {{ hasAuthenticator ? 'Code from your app' : 'Code from a text' }}
+        </label>
+        <input
+          id="recoveryCode"
+          name="code"
+          type="text"
+          :class="field.input"
+          autocomplete="one-time-code"
+          placeholder="123456"
+          :aria-invalid="formErrors.code ? 'true' : 'false'"
+        />
+        <span v-if="formErrors.code" :class="field.error">{{ formErrors.code }}</span>
+      </div>
+      <div>
+        <button type="submit" :class="button({ variant: 'secondary' })" :disabled="busy">
+          Get new recovery codes
+        </button>
+      </div>
+    </Form>
+  </Section>
+</template>

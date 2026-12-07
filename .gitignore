@@ -1,0 +1,51 @@
+# Dependencies and AdonisJS build
+node_modules
+build
+tmp/*
+!tmp/.gitkeep
+
+# Secrets
+.env
+.env.local
+.env.production.local
+.env.development.local
+.env.*
+!.env.example
+!.env.test
+
+# Frontend assets compiled code
+public/assets
+
+# Build tools specific
+npm-debug.log
+yarn-error.log
+
+# Editors specific
+.fleet
+.idea
+.vscode
+
+# Platform specific
+.DS_Store
+
+# Logs
+logs/
+
+# iOS app (mobile/)
+mobile/ios/App/Pods
+mobile/ios/App/build
+mobile/ios/DerivedData
+mobile/ios/App/App/public
+mobile/ios/App/App/capacitor.config.json
+mobile/ios/App/App/config.xml
+xcuserdata/
+
+# Written by mobile/scripts/write_offline_config.mjs
+mobile/www/server.js
+
+# Local Claude Code state
+.claude/settings.local.json
+.claude/*.lock
+
+# TypeScript build cache
+*.tsbuildinfo

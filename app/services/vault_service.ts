@@ -1,0 +1,88 @@
+import db from '@adonisjs/lucid/services/db'
+import { transact } from '#services/database'
+import { AnonymousError, hashToken, inMonths, notFound, tokenMatches } from '#services/anonymous'
+import PassService, { type Pass } from '#services/pass_service'
+
+const IDLE_MONTHS = 24
+export const MAX_VAULT_BYTES = 200 * 1024 * 1024
+/** Most a single sync response carries (the client asks again for more). */
+const PAGE_ITEMS = 200
+
+export type VaultWrite = { key: string; base: number; body: string }
+
+/**
+ * Encrypted storage for someone's chat list, chat keys, contacts and
+ * history. Its id and token come from their encryption keys, so their
+ * browsers can all find it and nothing here says whose it is.
+ */
+export default class VaultService {
+  static async create(input: { pass: Pass; id: string; token: string }) {
+    await transact(async (trx) => {
+      const existing = await trx.from('vaults').where('id', input.id).first()
+      if (existing) {
+        if (tokenMatches(input.token, existing.token_hash)) return
+        throw new AnonymousError(409, 'taken')
+      }
+      await PassService.spend(input.pass, trx)
+      await trx.table('vaults').insert({
+        id: input.id,
+        token_hash: hashToken(input.token),
+        seq: 0,
+        bytes: 0,
+        expires_on: inMonths(IDLE_MONTHS),
+      })
+    })
+  }
+
+  /** Items written after `after`, oldest first. */
+  static async changes(input: { id: string; token: string; after: number }) {
+    const vault = await db.from('vaults').where('id', input.id).first()
+    if (!vault || !tokenMatches(input.token, vault.token_hash)) throw notFound()
+    const expiration = inMonths(IDLE_MONTHS)
+    if (vault.expires_on < expiration) {
+      await db.from('vaults').where('id', input.id).update({ expires_on: expiration })
+    }
+    const rows = await db
+      .from('vault_items')
+      .where('vault_id', input.id)
+      .where('seq', '>', input.after)
+      .orderBy('seq')
+      .limit(PAGE_ITEMS)
+    return {
+      items: rows.map((r) => ({ key: r.key, seq: r.seq, body: r.body })),
+      more: rows.length === PAGE_ITEMS,
+    }
+  }
+
+  /**
+   * Writes each item only if it's still at the version (`base`) the browser
+   * last saw, 0 for new ones. The rest come back as conflicts to merge, so
+   * two browsers never overwrite each other.
+   */
+  static async write(input: { id: string; token: string; items: VaultWrite[] }) {
+    return transact(async (trx) => {
+      const vault = await trx.from('vaults').where('id', input.id).first()
+      if (!vault || !tokenMatches(input.token, vault.token_hash)) throw notFound()
+      let { seq, bytes } = vault as { seq: number; bytes: number }
+      const saved: { key: string; seq: number }[] = []
+      const conflicts: { key: string; seq: number; body: string | null }[] = []
+
+      for (const item of input.items) {
+        const where = { vault_id: input.id, key: item.key }
+        const current = await trx.from('vault_items').where(where).first()
+        if ((current?.seq ?? 0) !== item.base) {
+          conflicts.push({ key: item.key, seq: current?.seq ?? 0, body: current?.body ?? null })
+          continue
+        }
+        seq++
+        bytes += item.body.length - (current?.body.length ?? 0)
+        if (current) await trx.from('vault_items').where(where).update({ seq, body: item.body })
+        else await trx.table('vault_items').insert({ ...where, seq, body: item.body })
+        saved.push({ key: item.key, seq })
+      }
+      if (bytes > MAX_VAULT_BYTES && bytes > vault.bytes) throw new AnonymousError(413, 'full')
+      await trx.from('vaults').where('id', input.id).update({ seq, bytes })
+      return { saved, conflicts }
+    })
+  }
+}

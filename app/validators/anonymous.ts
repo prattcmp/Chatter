@@ -1,0 +1,93 @@
+import vine from '@vinejs/vine'
+import { b64 } from '#validators/e2ee'
+import { apnsToken } from '#validators/push'
+
+/** 16 random bytes. */
+const id = () => b64(22).minLength(22)
+/** 32 random bytes. */
+const token = () => b64(43).minLength(43)
+/** One encrypted message or entry. */
+const body = () =>
+  vine
+    .string()
+    .minLength(1)
+    .maxLength(96 * 1024)
+
+const pass = () => vine.object({ keyId: id(), message: b64(128), signature: b64(400) })
+const readBox = () => vine.object({ id: id(), read: token() })
+const counter = () => vine.number().withoutDecimals().min(0)
+const target = {
+  address: vine.string().maxLength(254).optional(),
+  card: vine.string().maxLength(512).optional(),
+}
+
+/** One-time keys, and the signature that covers them all. */
+const oneTime = () =>
+  vine.object({ batch: body(), keys: vine.array(body()).minLength(1).maxLength(20) })
+
+/** The most mailboxes one browser asks about at once. */
+export const MAX_BOXES = 1000
+const readBoxes = () => vine.array(readBox()).minLength(1).maxLength(MAX_BOXES)
+
+export const anonymousValidators = {
+  'mailbox/create': vine.create({
+    pass: pass(),
+    id: id(),
+    read: token(),
+    send: token(),
+    bundle: body(),
+    oneTime: oneTime(),
+  }),
+  'mailbox/keys': vine.create({ id: id(), read: token(), oneTime: oneTime() }),
+  'mailbox/bundle': vine.create({ id: id(), send: token() }),
+  'mailbox/send': vine.create({
+    messages: vine
+      .array(
+        vine.object({ id: id(), send: token(), ref: id(), body: body(), ring: token().optional() })
+      )
+      .minLength(1)
+      .maxLength(210),
+  }),
+  'mailbox/read': vine.create({ boxes: readBoxes() }),
+  'mailbox/ack': vine.create({
+    boxes: readBoxes(),
+    ids: vine.array(counter()).maxLength(500),
+  }),
+  'mailbox/remove': vine.create({ boxes: readBoxes() }),
+  'mailbox/notify': vine.create({
+    boxes: vine
+      .array(vine.object({ id: id(), read: token(), ringKey: token() }))
+      .minLength(1)
+      .maxLength(MAX_BOXES),
+    token: apnsToken().nullable(),
+  }),
+  'mailbox/watch': vine.create({ boxes: readBoxes() }),
+  'board/create': vine.create({ pass: pass(), id: id(), token: token() }),
+  'board/post': vine.create({ id: id(), token: token(), ref: id(), body: body() }),
+  'board/read': vine.create({ id: id(), token: token(), after: counter() }),
+  'vault/create': vine.create({ pass: pass(), id: id(), token: token() }),
+  'vault/read': vine.create({ id: id(), token: token(), after: counter() }),
+  'vault/write': vine.create({
+    id: id(),
+    token: token(),
+    items: vine
+      .array(vine.object({ key: token(), base: counter(), body: body() }))
+      .minLength(1)
+      .maxLength(100),
+  }),
+  'door/lookup': vine.create({ pass: pass(), ...target }),
+  'door/invite': vine.create({
+    pass: pass(),
+    ...target,
+    ref: id(),
+    envelopes: vine
+      .array(vine.object({ deviceId: b64(32), body: body() }))
+      .minLength(1)
+      .maxLength(10),
+  }),
+}
+
+export const passesValidator = vine.create({
+  keyId: id(),
+  blinded: vine.array(b64(400)).minLength(1).maxLength(100),
+})

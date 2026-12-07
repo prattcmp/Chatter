@@ -1,0 +1,110 @@
+@import 'tailwindcss';
+
+/* Also scan the Edge layout, which holds the <html> and <body> classes. */
+@source '../../resources/views';
+
+/*
+ * Tailwind configuration only: all styling lives in utility classes in the
+ * templates. Shared class strings (buttons, inputs, ...) are in frontend/styles/.
+ */
+
+/*
+ * Theme. <html data-theme> is "light" or "dark" when the user picked one with
+ * the toggle (app_theme cookie), otherwise "system", which follows the OS.
+ * The `dark:` variant matches an explicit dark theme, or system + OS dark.
+ */
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme='system'], [data-theme='system'] *) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * Raw palette, as light-dark(light, dark) pairs. light-dark() picks a side from
+ * the element's color-scheme, which data-theme sets below, so one list covers
+ * the light, dark and system themes. Re-theme the app by editing these values.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Brand, from the logos (frontend/img/chatter-logo.svg and -dark.svg). */
+  --brand: light-dark(#6a8cff, #8fa6ff);
+  --brand-deep: light-dark(#3a1a86, #b9c6ff);
+  --logo-from: light-dark(#6a8cff, #8fa6ff);
+  --logo-to: light-dark(#3a1a86, #ffffff);
+  --logo-text: light-dark(#3a1a86, #ffffff);
+
+  /* Neutrals, tinted slightly toward the brand violet. */
+  --paper: light-dark(#f6f6fa, #0a0815);
+  --card: light-dark(#ffffff, #120f22);
+  --ink: light-dark(#15112b, #ecebf6);
+  --ink-2: light-dark(#2e2a47, #c6c5d8);
+  --muted: light-dark(#6b6b82, #8d8ca5);
+  --subtle: light-dark(#a6a7ba, #5c5b73);
+  --line: light-dark(#ececf4, #1f1c34);
+  --line-2: light-dark(#dcdde9, #2e2b47);
+  /* Light: deeper than --brand so white text passes WCAG AA (4.9:1). */
+  --btn: light-dark(#4a63e8, #6a8cff);
+  --btn-fg: light-dark(#ffffff, #0a0815);
+  --ring: light-dark(rgba(106, 140, 255, 0.3), rgba(143, 166, 255, 0.28));
+  --field: light-dark(#ffffff, #0d0b1a);
+  --ok: light-dark(#18794e, #3ecf8e);
+  --danger: light-dark(#c0392b, #e0685c);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* Design tokens exposed as Tailwind utilities (bg-card, text-muted, rounded-ui, ...). */
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-btn: var(--btn);
+  --color-btn-fg: var(--btn-fg);
+  --color-ring: var(--ring);
+  --color-field: var(--field);
+  --color-ok: var(--ok);
+  --color-danger: var(--danger);
+}
+
+@theme {
+  /* Lato everywhere (self-hosted, see frontend/app.ts); monospace for code. */
+  --font-sans:
+    'Lato', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --radius-ui: 8px;
+  --radius-card: 14px;
+
+  /* Content chunks rising into place (home and error cards). */
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0, 0, 1) both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 8px;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+}
