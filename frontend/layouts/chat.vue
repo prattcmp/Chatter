@@ -9,7 +9,6 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
-import { Link } from '@adonisjs/inertia/vue'
 import { PanelLeftClose, PanelLeftOpen, SquarePen, Lock } from '@lucide/vue'
 import E2eeGate from '~/components/chat/e2ee_gate.vue'
 import { useE2ee } from '~/composables/use_e2ee'
@@ -226,11 +225,6 @@ if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
         <div class="max-w-[420px] text-center text-sm text-pretty text-muted">
           Chat is between people with accounts, so it needs sign-in turned on. Set
           <code class="font-mono text-ink">AUTH_ENABLED=true</code> and restart the app.
-          <div class="mt-4">
-            <Link route="home" :class="button({ variant: 'secondary', size: 'sm' })"
-              >Back home</Link
-            >
-          </div>
         </div>
       </div>
       <E2eeGate v-else-if="showGate" class="flex-1" @retry="openKeys" />

@@ -170,12 +170,6 @@ const routes = {
     tokens: [[0,"auth"],[0,"magic"],[1,"token"]],
     types: placeholder as Registry['magic_link.store']['types'],
   },
-  'home': {
-    methods: ["GET","HEAD"],
-    pattern: '/',
-    tokens: [[0,"/"]],
-    types: placeholder as Registry['home']['types'],
-  },
   'chats': {
     methods: ["GET","HEAD"],
     pattern: '/chats',

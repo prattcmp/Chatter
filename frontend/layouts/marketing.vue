@@ -15,10 +15,7 @@ const page = usePage()
       <Logo :height="28" />
       <div class="flex items-center gap-2.5">
         <ThemeToggle />
-        <!--
-          Guests are redirected to /start, so "Get started" is a fallback. With auth
-          disabled the default user is always signed in, so it never shows.
-        -->
+        <!-- Error pages show to guests too. -->
         <Link v-if="page.props.user" route="chats" :class="button({ size: 'sm' })">
           Open chats
         </Link>

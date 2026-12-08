@@ -15,7 +15,7 @@ const page = usePage()
   >
     <div class="flex w-full items-center justify-between px-[30px]">
       <!-- The app's only navigation: the logo goes to chats, the gear to settings. -->
-      <Logo :height="28" route="chats" />
+      <Logo :height="28" />
       <div class="flex items-center gap-2.5">
         <ThemeToggle />
         <!--

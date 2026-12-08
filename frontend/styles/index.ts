@@ -9,7 +9,7 @@
 
 export { button, iconButton } from './button'
 export { field } from './field'
-export { link, tag } from './text'
+export { link } from './text'
 export { auth } from './auth'
 export { prose } from './prose'
 export { nav } from './nav'

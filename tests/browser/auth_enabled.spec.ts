@@ -137,6 +137,20 @@ test.group('Browser: auth enabled', (group) => {
     assert.isFalse(sent.some((line) => line.includes('secret-password')))
   })
 
+  test('opening / and signing in with a magic link leads to chats', async ({ visit, cleanup }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+
+    const page = await visit('/')
+    await page.waitForURL('**/login')
+    await fill(page, 'email', 'ada@example.com')
+    await submit(page, '/login')
+    await page.waitForURL('**/auth/check-email')
+    await confirmMagicLink(page, links.lastUrl())
+    await page.waitForURL('**/chats')
+  })
+
   test('a wrong password stays on the password step', async ({ visit }) => {
     await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada' }))
 

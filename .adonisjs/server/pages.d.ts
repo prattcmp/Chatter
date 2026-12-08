@@ -20,7 +20,6 @@ declare module '@adonisjs/inertia/types' {
     'chats/show': ExtractProps<(typeof import('../../frontend/pages/chats/show.vue'))['default']>
     'errors/not_found': ExtractProps<(typeof import('../../frontend/pages/errors/not_found.vue'))['default']>
     'errors/server_error': ExtractProps<(typeof import('../../frontend/pages/errors/server_error.vue'))['default']>
-    'home': ExtractProps<(typeof import('../../frontend/pages/home.vue'))['default']>
     'invites/stop': ExtractProps<(typeof import('../../frontend/pages/invites/stop.vue'))['default']>
     'settings/confirm_link_sent': ExtractProps<(typeof import('../../frontend/pages/settings/confirm_link_sent.vue'))['default']>
     'settings/confirm': ExtractProps<(typeof import('../../frontend/pages/settings/confirm.vue'))['default']>

@@ -12,7 +12,9 @@ test.group('Email entry', (group) => {
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('signed-out visitors are sent to the email page', async ({ client }) => {
-    const response = await client.get('/').redirects(0)
+    assertRedirect(await client.get('/').redirects(0), '/chats')
+
+    const response = await client.get('/chats').redirects(0)
     assertRedirect(response, '/login')
   })
 

@@ -4,6 +4,3 @@ export const link =
 
 /** Small uppercase monospace label, without a color so callers can pick one. */
 export const tagText = 'font-mono text-[11px] tracking-[0.09em] uppercase'
-
-/** Small uppercase monospace label in the subtle color. */
-export const tag = `${tagText} text-subtle`

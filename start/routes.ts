@@ -16,7 +16,6 @@
 */
 
 import { middleware } from '#start/kernel'
-import { isNativeApp } from '#services/native_app'
 import {
   confirmThrottle,
   magicLinkIpThrottle,
@@ -152,23 +151,21 @@ router
   .use(middleware.authEnabled())
 
 /**
+ * The app opens on chat. Outside the signed-in area, so signing in returns
+ * to /chats itself, not here.
+ */
+router.on('/').redirect('chats')
+
+/**
  * Signed-in area. With auth disabled, the auth middleware logs in the
  * default user, so these work the same in both modes.
  */
 router
   .group(() => {
-    // The iOS app opens on chat; the starter page is for browsers.
-    router
-      .get('/', (ctx) =>
-        isNativeApp(ctx.request)
-          ? ctx.response.redirect().toRoute('chats')
-          : ctx.inertia.render('home', {})
-      )
-      .as('home')
     // Old bookmarks: the app now opens on chat.
     router.on('/dashboard').redirect('chats', {}, { status: 301 })
 
-    // Chat (the landing page after sign-in). Chats themselves are at /m/*.
+    // Chat (where sign-in leads). Chats themselves are at /m/*.
     router.get('chats', [controllers.Chats, 'index']).as('chats')
 
     /**
