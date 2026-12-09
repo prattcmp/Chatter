@@ -23,12 +23,22 @@ const groupOf = (name: string) =>
 type Change = { key: string; seq: number; body: string }
 
 const CACHED_KEYS = 'vault/keys'
+const UNWRITTEN_KEYS = 'vault/unwritten'
+/** Most items the server takes at once. */
+const WRITE_ITEMS = 100
+
+type Written = {
+  saved: { key: string; seq: number }[]
+  conflicts: { key: string; seq: number; body: string | null }[]
+}
 
 export class Vault {
   private items = new Map<string, Item>()
   /** The same items by group, so listing one chat doesn't scan them all. */
   private groups = new Map<string, Map<string, Item>>()
   private seq = 0
+  /** Replaced here, but not on the server yet. */
+  private unwritten = new Set<string>()
 
   constructor(
     private readonly keys: VaultKeys,
@@ -43,6 +53,7 @@ export class Vault {
       if (item) this.index(key, item)
     }
     this.seq = (await this.store.get<number>('vault/seq')) ?? 0
+    this.unwritten = new Set(await this.store.get<string[]>(UNWRITTEN_KEYS))
   }
 
   private index(key: string, item: Item) {
@@ -71,6 +82,7 @@ export class Vault {
 
   /** Fetches what other browsers changed. Returns whether anything did. */
   async sync() {
+    await this.writeReplaced()
     let changed = false
     for (let more = true; more;) {
       const page = await this.anonymous<{ items: Change[]; more: boolean }>('vault/read', {
@@ -111,6 +123,49 @@ export class Vault {
   }
 
   /**
+   * Overwrites existing items: here at once, also offline, and on the server
+   * as soon as it can be reached. If another browser changed one meanwhile,
+   * theirs wins.
+   */
+  async replace(changes: { name: string; value: unknown }[]) {
+    if (!changes.length) return
+    for (const { name } of changes) this.unwritten.add(this.key(name))
+    await this.saveUnwritten()
+    for (const { name, value } of changes) {
+      const key = this.key(name)
+      await this.save(key, { seq: this.items.get(key)!.seq, name, value })
+    }
+    try {
+      await this.writeReplaced()
+    } catch {
+      // Goes out with the next sync.
+    }
+  }
+
+  private saveUnwritten() {
+    return this.store.put(UNWRITTEN_KEYS, [...this.unwritten])
+  }
+
+  private async writeReplaced() {
+    while (this.unwritten.size) {
+      const keys = [...this.unwritten].slice(0, WRITE_ITEMS)
+      const items: { key: string; base: number; body: string }[] = []
+      for (const key of keys) {
+        const { seq, name, value } = this.items.get(key)!
+        items.push({ key, base: seq, body: await sealItem(this.keys.key, key, { name, value }) })
+      }
+      const { saved, conflicts } = await this.anonymous<Written>('vault/write', {
+        ...this.id,
+        items,
+      })
+      for (const { key, seq } of saved) await this.save(key, { ...this.items.get(key)!, seq })
+      for (const { key, seq, body } of conflicts) if (body) await this.accept({ key, seq, body })
+      for (const key of keys) this.unwritten.delete(key)
+      await this.saveUnwritten()
+    }
+  }
+
+  /**
    * Changes one item. If another browser changed it meanwhile, `change` runs
    * again on their version, so it must build on what it's given. Returning
    * the same value writes nothing.
@@ -122,10 +177,10 @@ export class Vault {
       const value = change((current?.value as T | undefined) ?? null)
       if (current && value === current.value) return value
       const body = await sealItem(this.keys.key, key, { name, value })
-      const { saved, conflicts } = await this.anonymous<{
-        saved: { key: string; seq: number }[]
-        conflicts: { key: string; seq: number; body: string | null }[]
-      }>('vault/write', { ...this.id, items: [{ key, base: current?.seq ?? 0, body }] })
+      const { saved, conflicts } = await this.anonymous<Written>('vault/write', {
+        ...this.id,
+        items: [{ key, base: current?.seq ?? 0, body }],
+      })
       if (saved.length) {
         await this.save(key, { seq: saved[0].seq, name, value })
         if (!current) await this.saveIndex()

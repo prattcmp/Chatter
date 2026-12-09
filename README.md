@@ -52,6 +52,14 @@ Signing in opens `/chats`: a list of chats on the left (it can be hidden) and th
 
 Everyone has an account name, and can use a different name in any chat (the person icon in the chat's header). A new chat under another name is always separate, so the same person can be in two of your chats without you knowing.
 
+### Disappearing and deleted messages
+
+You choose how long the messages you send last, from 1 minute to 1 year: for all chats (Settings → Messages), one chat (the timer in its header) or one message (the timer next to the message box). The most specific choice wins. The time counts from sending, for every copy, read or not. It can't be changed afterwards, and nobody can set it for someone else's messages.
+
+Deleting your own message deletes it for everyone. Deleting someone else's deletes it on your devices only, and they aren't told.
+
+The browsers do all of this. The time travels inside the encrypted message, the settings are in the vault, and a delete looks like any other message to the server. An erased message leaves an empty entry in the vault (who wrote, when, and under which name), which keeps names working and stops a late copy from bringing it back.
+
 ### What the server never learns
 
 - **Message content and names.** Both are encrypted in the browser. Every message carries its sender's current name for that chat.
@@ -112,6 +120,9 @@ The iOS app has two options in Settings → Security. Both use the Keychain on t
 - **Unverified identities:** until two people compare safety numbers, a malicious server could swap keys. With decoys, it could also keep the decoy keys and read first messages sent to people without an account.
 - **Size of post-quantum signatures:** a key bundle with one-time prekeys is about 27 KB, and a session's first messages (until the recipient replies) are about 21 KB each, because they carry the sender's ML-DSA identity and handshake signature.
 - **The vault:** anyone holding your account keys can read all of it, as with Signal's backups.
+- **Disappearing messages rely on the other person's app.** A screenshot or a modified app can keep one. A device that's off or locked erases its copy the next time Chatter opens there, and never shows it after its time. Timers use each device's clock.
+- **Deletes wait 30 days.** If none of someone's devices connect in that time, they keep the message, unless it had a timer. Backups of the server keep the old encrypted copies until they're replaced.
+- **Deleting a message to someone who hasn't replied yet** goes out as another invitation, so it can notify or email them. Marking it as a delete would tell the server.
 - **Password strength matters.** A stolen database lets an attacker guess passwords offline against the stored login key (each guess costs one Argon2id run), and a correct guess also unlocks that user's keys. Passkeys and recovery keys are not guessable.
 - **The iPhone PIN** stops someone holding the phone, not someone who can break into its Keychain: a PIN that short can then be guessed. If the password is saved too, the iPhone's passcode gets past the PIN.
 - **Forgetting the password** means signing in by email link and unlocking with a passkey or the recovery key; the old password's wrap can't be recovered.

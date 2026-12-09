@@ -296,6 +296,12 @@ const routes = {
     tokens: [[0,"settings"],[0,"security"]],
     types: placeholder as Registry['security.show']['types'],
   },
+  'messages.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/settings/messages',
+    tokens: [[0,"settings"],[0,"messages"]],
+    types: placeholder as Registry['messages.show']['types'],
+  },
   'phone.show': {
     methods: ["GET","HEAD"],
     pattern: '/settings/phone',

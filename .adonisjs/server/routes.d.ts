@@ -52,6 +52,7 @@ export type ScannedRoutes = {
     'push.destroy': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'messages.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'phone.send_code': { paramsTuple?: []; params?: {} }
     'phone.verify': { paramsTuple?: []; params?: {} }
@@ -103,6 +104,7 @@ export type ScannedRoutes = {
     'door.invitations': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'messages.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
@@ -135,6 +137,7 @@ export type ScannedRoutes = {
     'door.invitations': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'messages.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }

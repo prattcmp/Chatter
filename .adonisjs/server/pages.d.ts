@@ -23,6 +23,7 @@ declare module '@adonisjs/inertia/types' {
     'invites/stop': ExtractProps<(typeof import('../../frontend/pages/invites/stop.vue'))['default']>
     'settings/confirm_link_sent': ExtractProps<(typeof import('../../frontend/pages/settings/confirm_link_sent.vue'))['default']>
     'settings/confirm': ExtractProps<(typeof import('../../frontend/pages/settings/confirm.vue'))['default']>
+    'settings/messages': ExtractProps<(typeof import('../../frontend/pages/settings/messages.vue'))['default']>
     'settings/phone': ExtractProps<(typeof import('../../frontend/pages/settings/phone.vue'))['default']>
     'settings/recovery_codes': ExtractProps<(typeof import('../../frontend/pages/settings/recovery_codes.vue'))['default']>
     'settings/recovery_key': ExtractProps<(typeof import('../../frontend/pages/settings/recovery_key.vue'))['default']>

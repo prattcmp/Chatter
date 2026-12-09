@@ -88,6 +88,9 @@ export interface ApiDefinition {
     regenerateRecoveryCodes: typeof routes['security.regenerate_recovery_codes']
     recoveryKey: typeof routes['security.recovery_key']
   }
+  messages: {
+    show: typeof routes['messages.show']
+  }
   phone: {
     show: typeof routes['phone.show']
     sendCode: typeof routes['phone.send_code']

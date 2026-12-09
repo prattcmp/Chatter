@@ -59,6 +59,29 @@ export const MAX_NAME_LENGTH = 50
 /** Most mailboxes (browsers) one member may list. */
 export const MAX_BOXES_PER_MEMBER = 10
 
+const MINUTE = 60
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+/** How long a sender can keep a message, in seconds. Months are 30 days. */
+export const RETENTION_SECONDS = [
+  MINUTE,
+  HOUR,
+  6 * HOUR,
+  12 * HOUR,
+  DAY,
+  3 * DAY,
+  7 * DAY,
+  30 * DAY,
+  90 * DAY,
+  180 * DAY,
+  365 * DAY,
+]
+const MAX_RETENTION = 365 * DAY
+
+/** Seconds until a message disappears, counted from sending. Null: never. */
+export type Retention = number | null
+
 export const newRef = () => toB64(randomBytes(16))
 
 /* ------------------------------- Chat secret ------------------------------ */
@@ -348,13 +371,19 @@ export function cleanName(name: unknown): string {
 
 export type ChatPayload = {
   v: 1
-  /** 'name' announces a new name; 'sync' asks for messages we missed. */
-  type: 'text' | 'name' | 'sync'
+  /**
+   * 'name' announces a new name; 'sync' asks for messages we missed;
+   * 'delete' erases the sender's own text whose ref is in `body`.
+   */
+  type: 'text' | 'name' | 'sync' | 'delete'
   chatId: string
   /** Unique per message, and the same however often it's sent. */
   ref: string
   sentAt: string
+  /** Empty in a text that was deleted or expired (see `isGone`). */
   body: string
+  /** Chosen by the sender, for texts. Nobody can change it afterwards. */
+  ttl: Retention
   /** The sender's name in this chat, on every message. */
   name: string
   /** Lets the reader invite them again. Only with their account name. */
@@ -374,19 +403,36 @@ export type Invitation = {
   messages: ChatPayload[]
 }
 
+const isRef = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{22}$/.test(value)
+
+/** When a message disappears (ms), or null if it stays. */
+export const expiresAt = ({ sentAt, ttl }: Pick<ChatPayload, 'sentAt' | 'ttl'>) =>
+  ttl ? Date.parse(sentAt) + ttl * 1000 : null
+
+/** Deleted or expired: never shown or sent, even before it's been erased. */
+export function isGone(payload: ChatPayload) {
+  if (payload.type !== 'text') return false
+  const expiry = expiresAt(payload)
+  return !payload.body || (expiry !== null && expiry <= Date.now())
+}
+
 export function checkPayload(value: any, chatId: string): ChatPayload {
+  const ttl = value?.type === 'text' ? (value.ttl ?? null) : null
   const valid =
     value?.v === 1 &&
-    ['text', 'name', 'sync'].includes(value.type) &&
+    ['text', 'name', 'sync', 'delete'].includes(value.type) &&
     value.chatId === chatId &&
-    /^[A-Za-z0-9_-]{22}$/.test(value.ref) &&
+    isRef(value.ref) &&
     typeof value.sentAt === 'string' &&
     !Number.isNaN(Date.parse(value.sentAt)) &&
     typeof value.body === 'string' &&
+    (value.type !== 'delete' || isRef(value.body)) &&
+    // Not only the choices above, so adding one doesn't break older browsers.
+    (ttl === null || (Number.isInteger(ttl) && ttl > 0 && ttl <= MAX_RETENTION)) &&
     (value.card === null || (typeof value.card === 'string' && value.card.length <= 512))
   if (!valid) throw new ProtocolError('Malformed message')
   const { type, ref, sentAt, body, card } = value
-  return { v: 1, type, chatId, ref, sentAt, body, name: cleanName(value.name), card }
+  return { v: 1, type, chatId, ref, sentAt, body, ttl, name: cleanName(value.name), card }
 }
 
 /** Opens an invitation from `sender`, checking every part belongs together. */

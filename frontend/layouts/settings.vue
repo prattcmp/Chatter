@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ShieldCheck } from '@lucide/vue'
+import { MessageSquare, ShieldCheck } from '@lucide/vue'
 import Page from '~/components/page.vue'
 import NavLink from '~/components/nav_link.vue'
 import { nav } from '~/styles'
@@ -28,6 +28,10 @@ import { nav } from '~/styles'
         <NavLink route="security.show" :class="nav.sidebarItem">
           <ShieldCheck :size="16" />
           Security
+        </NavLink>
+        <NavLink route="messages.show" :class="nav.sidebarItem">
+          <MessageSquare :size="16" />
+          Messages
         </NavLink>
       </nav>
       <div class="min-w-0 rounded-card border border-line-2 bg-card p-7 max-[720px]:p-5">

@@ -632,6 +632,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/security_controller').default['show']>>>
     }
   }
+  'messages.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/messages'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
   'phone.show': {
     methods: ["GET","HEAD"]
     pattern: '/settings/phone'

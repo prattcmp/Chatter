@@ -238,6 +238,9 @@ router
         // Settings → Security.
         router.get('settings/security', [controllers.Security, 'show']).as('security.show')
 
+        // Settings → Messages (kept in the encrypted vault, not here).
+        router.on('settings/messages').renderInertia('settings/messages', {}).as('messages.show')
+
         // Settings → Phone number (verified by a texted code).
         router.get('settings/phone', [controllers.Phone, 'show']).as('phone.show')
         router

@@ -84,6 +84,26 @@ watchRefs([chat, pushToken], ([client, token]) => {
   if (client && token) quietly(run((c) => c.refreshNotifications(token)))
 })
 
+/* -------------------------- Disappearing messages ------------------------- */
+
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Waits for the next message to expire, looking again at least every minute. */
+function awaitExpiry() {
+  clearTimeout(expiryTimer)
+  const next = chat.value?.nextExpiry()
+  if (!next) return
+  const left = next - Date.now()
+  expiryTimer = setTimeout(left > CATCH_UP_MS ? awaitExpiry : expire, Math.min(left, CATCH_UP_MS))
+}
+
+function expire() {
+  // Off the screen first: erasing may have to wait its turn.
+  version.value++
+  quietly(run((client) => client.eraseExpired()))
+}
+watchRefs([chat, version], awaitExpiry)
+
 /** A new browser joins its chats one by one, the most recent first. */
 async function setUpRest(e2ee: E2eeClient) {
   while (keys === e2ee && (await run((client) => client.setUpNext()))) await wait(SET_UP_PAUSE_MS)

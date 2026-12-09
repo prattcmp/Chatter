@@ -2,6 +2,7 @@ import type { ApiClient } from '@japa/api-client'
 import { EPOCHS, generateDevice } from '#shared/e2ee/keys'
 import { fromStorable, toStorable } from '#shared/e2ee/storable'
 import { ChatClient } from '#shared/chat/client'
+import { isGone } from '#shared/chat/protocol'
 import type { Anonymous, LocalStore } from '#shared/chat/vault'
 import { TestDevice, call } from '#tests/e2ee_helpers'
 import env from '#start/env'
@@ -102,7 +103,7 @@ export class TestBrowser {
     const names = new Map(this.chat.people(chatId).map((p) => [p.memberId, p.name]))
     return this.chat
       .messages(chatId)
-      .filter((m) => m.payload.type === 'text')
+      .filter((m) => m.payload.type === 'text' && !isGone(m.payload))
       .map((m) => `${names.get(m.memberId) ?? 'me'}: ${m.payload.body}`)
   }
 }
