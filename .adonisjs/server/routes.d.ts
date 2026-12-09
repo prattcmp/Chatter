@@ -31,6 +31,8 @@ export type ScannedRoutes = {
     'invites.one_click': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'magic_link.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'magic_link.store': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'legal.terms': { paramsTuple?: []; params?: {} }
+    'legal.privacy': { paramsTuple?: []; params?: {} }
     'chats': { paramsTuple?: []; params?: {} }
     'e2ee.identity': { paramsTuple?: []; params?: {} }
     'e2ee.set_identity': { paramsTuple?: []; params?: {} }
@@ -95,6 +97,8 @@ export type ScannedRoutes = {
     'app_sign_in.callback': { paramsTuple?: []; params?: {} }
     'invites.show': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'magic_link.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'legal.terms': { paramsTuple?: []; params?: {} }
+    'legal.privacy': { paramsTuple?: []; params?: {} }
     'chats': { paramsTuple?: []; params?: {} }
     'e2ee.identity': { paramsTuple?: []; params?: {} }
     'e2ee.devices': { paramsTuple?: []; params?: {} }
@@ -128,6 +132,8 @@ export type ScannedRoutes = {
     'app_sign_in.callback': { paramsTuple?: []; params?: {} }
     'invites.show': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'magic_link.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'legal.terms': { paramsTuple?: []; params?: {} }
+    'legal.privacy': { paramsTuple?: []; params?: {} }
     'chats': { paramsTuple?: []; params?: {} }
     'e2ee.identity': { paramsTuple?: []; params?: {} }
     'e2ee.devices': { paramsTuple?: []; params?: {} }

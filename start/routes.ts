@@ -157,6 +157,13 @@ router
 router.on('/').redirect('chats')
 
 /**
+ * The operator's own Terms and Privacy Policy, if they've added them
+ * (`chatter.legal` in config/chatter.ts). Public, signed in or not.
+ */
+router.get('terms', [controllers.LegalPages, 'terms']).as('legal.terms')
+router.get('privacy', [controllers.LegalPages, 'privacy']).as('legal.privacy')
+
+/**
  * Signed-in area. With auth disabled, the auth middleware logs in the
  * default user, so these work the same in both modes.
  */

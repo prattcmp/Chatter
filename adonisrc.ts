@@ -134,6 +134,11 @@ export default defineConfig({
       pattern: 'resources/emails/**',
       reloadServer: false,
     },
+    {
+      // Your own Terms and Privacy Policy, if present (gitignored; see config/chatter.ts).
+      pattern: 'frontend/pages/legal/**',
+      reloadServer: false,
+    },
   ],
 
   hooks: {

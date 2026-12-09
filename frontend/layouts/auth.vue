@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { usePage } from '@inertiajs/vue3'
 import Logo from '~/components/logo.vue'
 import FlashToasts from '~/components/flash_toasts.vue'
 import ThemeToggle from '~/components/theme_toggle.vue'
+
+const page = usePage()
+const legal = computed(() => page.props.legal)
 </script>
 
 <template>
@@ -19,6 +24,12 @@ import ThemeToggle from '~/components/theme_toggle.vue'
         </div>
         <slot />
       </div>
+      <!-- Plain links: these are HTML files, not Inertia pages (see LegalPagesController). -->
+      <p v-if="legal.terms || legal.privacy" class="text-center text-[12px] text-muted">
+        <a v-if="legal.terms" href="/terms" class="hover:text-ink-2">Terms</a>
+        <span v-if="legal.terms && legal.privacy" class="mx-2" aria-hidden="true">·</span>
+        <a v-if="legal.privacy" href="/privacy" class="hover:text-ink-2">Privacy</a>
+      </p>
     </div>
   </div>
   <FlashToasts />

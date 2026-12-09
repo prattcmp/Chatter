@@ -49,3 +49,4 @@ mobile/www/server.js
 
 # TypeScript build cache
 *.tsbuildinfo
+/frontend/pages/legal/

@@ -24,6 +24,14 @@ See `.env.example` for every setting (SMTP, OAuth apps, rate limiting).
 - **Clean up expired sign-in links** now and then. Used links are deleted right
   away and expired ones on each send, but a daily cron of
   `node ace auth:prune-tokens` keeps the table tidy.
+- **Add your own Terms and Privacy Policy.** None ship with Chatter: whoever
+  runs it writes their own. Save them as HTML at
+  `frontend/pages/legal/terms_and_conditions.html` and `privacy_policy.html`
+  (gitignored; the paths are in `config/chatter.ts`). `/terms` and `/privacy`
+  send the files as-is, with inline styles allowed and scripts blocked, and
+  sign-in and Settings link to them once they exist. Until then those URLs
+  return 404 and no links show. `pnpm deploy:vm` copies the folder into the
+  build.
 
 ### How sign-in protects accounts
 

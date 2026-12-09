@@ -46,6 +46,10 @@ export interface ApiDefinition {
     show: typeof routes['magic_link.show']
     store: typeof routes['magic_link.store']
   }
+  legal: {
+    terms: typeof routes['legal.terms']
+    privacy: typeof routes['legal.privacy']
+  }
   chats: typeof routes['chats']
   e2Ee: {
     identity: typeof routes['e2ee.identity']
