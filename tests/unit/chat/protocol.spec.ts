@@ -20,6 +20,9 @@ import {
   sealItem,
   vaultKeys,
   verifyCharter,
+  RETENTION_SECONDS,
+  checkPayload,
+  isGone,
 } from '#shared/chat/protocol'
 
 const newBox = () => ({ id: newRef(), send: newRef() })
@@ -112,6 +115,7 @@ test.group('Chat protocol', () => {
       ref: newRef(),
       sentAt: new Date().toISOString(),
       body: 'hi',
+      ttl: null,
       name: 'Ace',
       card: null,
     }
@@ -134,6 +138,29 @@ test.group('Chat protocol', () => {
     assert.throws(bad({ messages: [{ ...message, chatId: newRef() }] }))
     assert.throws(() => checkInvitation(invitation, generateIdentity().public))
   }).timeout(10_000)
+
+  test('messages say how long they last, and deletes name one message', ({ assert }) => {
+    const chatId = newRef()
+    const base = { v: 1, type: 'text', chatId, ref: newRef(), body: 'hi', name: 'Ace', card: null }
+    const check = (patch: object) =>
+      checkPayload({ ...base, sentAt: new Date().toISOString(), ...patch }, chatId)
+
+    assert.isNull(check({}).ttl) // from before messages could disappear
+    for (const ttl of [null, ...RETENTION_SECONDS]) assert.equal(check({ ttl }).ttl, ttl)
+    for (const ttl of [0, -60, 1.5, '60', 366 * 86400]) assert.throws(() => check({ ttl }))
+    assert.isNull(check({ type: 'name', ttl: 60 }).ttl)
+
+    const ref = newRef()
+    assert.equal(check({ type: 'delete', body: ref }).body, ref)
+    assert.throws(() => check({ type: 'delete', body: `${ref} ${ref}` }))
+    assert.throws(() => check({ type: 'delete', body: '' }))
+
+    const sentAt = new Date(Date.now() - 61_000).toISOString()
+    assert.isTrue(isGone(check({ sentAt, ttl: 60 })))
+    assert.isFalse(isGone(check({ sentAt, ttl: 3600 })))
+    assert.isFalse(isGone(check({ sentAt })))
+    assert.isTrue(isGone(check({ body: '' })))
+  })
 
   test('sealed items are tied to their place and hide their length', async ({ assert }) => {
     const key = newChatSecret()

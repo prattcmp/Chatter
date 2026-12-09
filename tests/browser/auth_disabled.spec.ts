@@ -32,6 +32,6 @@ test.group('Browser: auth disabled', (group) => {
 
     // A fresh browser context has no session, like a new device.
     const page = await visit('/')
-    await page.assertPath('/')
+    await page.assertPath('/chats')
   })
 })

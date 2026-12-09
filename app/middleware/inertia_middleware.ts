@@ -4,6 +4,7 @@ import UserTransformer from '#transformers/user_transformer'
 import BaseInertiaMiddleware from '@adonisjs/inertia/inertia_middleware'
 import config from '@adonisjs/core/services/config'
 import { isNativeApp } from '#services/native_app'
+import LegalPages from '#services/legal_pages'
 
 export default class InertiaMiddleware extends BaseInertiaMiddleware {
   share(ctx: HttpContext) {
@@ -34,6 +35,8 @@ export default class InertiaMiddleware extends BaseInertiaMiddleware {
       preferences: ctx.inertia.always({ theme }),
       // Running inside the iOS app (mobile/), e.g. to hide web-only UI.
       nativeApp: ctx.inertia.always(isNativeApp(request)),
+      // Which of the operator's Terms and Privacy Policy exist, to link to them.
+      legal: ctx.inertia.always(LegalPages.available()),
     }
   }
 

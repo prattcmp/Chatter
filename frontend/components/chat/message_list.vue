@@ -10,13 +10,16 @@ export type Bubble = {
   notice?: string
   /** sending: in flight. pending: goes out by itself once it can. */
   status?: 'sending' | 'pending'
+  /** When it disappears (ms), if it does. */
+  expiresAt?: number | null
 }
 </script>
 
 <script setup lang="ts">
 /** Messages of the open chat, oldest at the top. */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Lock } from '@lucide/vue'
+import { Ellipsis, Lock, Timer } from '@lucide/vue'
+import { button } from '~/styles'
 
 const props = defineProps<{
   messages: Bubble[]
@@ -24,7 +27,18 @@ const props = defineProps<{
   /** Someone here hasn't written to us yet, so they may not have joined. */
   awaitingJoin?: boolean
 }>()
-const emit = defineEmits<{ loadMore: [] }>()
+const emit = defineEmits<{ loadMore: []; delete: [message: Bubble] }>()
+
+/** The message whose delete button is showing. */
+const acting = ref<string | null>(null)
+
+function remove(message: Bubble) {
+  acting.value = null
+  emit('delete', message)
+}
+
+const expiryLabel = (ms: number) =>
+  `Disappears ${new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
 
 const scroller = ref<HTMLElement | null>(null)
 
@@ -134,7 +148,7 @@ function onScroll() {
         <div
           v-else
           :class="[
-            'flex flex-col',
+            'group flex flex-col',
             message.mine ? 'items-end' : 'items-start',
             startsGroup(index) ? 'mt-3' : 'mt-0.5',
           ]"
@@ -144,15 +158,63 @@ function onScroll() {
             {{ message.label }}
           </span>
           <div
-            :class="[
-              'max-w-[78%] rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
-              message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
-              message.status && 'opacity-60',
-            ]"
-            :title="time(message.sentAt)"
-            :aria-busy="message.status === 'sending' || undefined"
+            :class="['flex w-full items-center gap-1.5', message.mine && 'flex-row-reverse']"
+            @keydown.esc="acting = null"
           >
-            {{ message.body }}
+            <div
+              :class="[
+                'max-w-[78%] rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
+                message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
+                message.status && 'opacity-60',
+              ]"
+              :title="time(message.sentAt)"
+              :aria-busy="message.status === 'sending' || undefined"
+            >
+              {{ message.body }}
+            </div>
+            <span
+              v-if="message.expiresAt"
+              role="img"
+              class="shrink-0 text-subtle"
+              :title="expiryLabel(message.expiresAt)"
+              :aria-label="expiryLabel(message.expiresAt)"
+              data-testid="message-timer"
+            >
+              <Timer :size="12" />
+            </span>
+            <button
+              v-if="message.status !== 'sending'"
+              type="button"
+              :class="[
+                'relative grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-subtle transition-opacity duration-150 after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-ink focus-visible:opacity-100 focus-visible:shadow-[0_0_0_3px_var(--ring)] focus-visible:outline-none',
+                acting === message.id
+                  ? ''
+                  : 'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100',
+              ]"
+              aria-label="Message options"
+              :aria-expanded="acting === message.id"
+              data-testid="message-options"
+              @click="acting = acting === message.id ? null : message.id"
+            >
+              <Ellipsis :size="15" />
+            </button>
+          </div>
+          <div v-if="acting === message.id" class="my-1.5 flex gap-1.5">
+            <button
+              type="button"
+              :class="[button({ variant: 'secondary', size: 'sm' }), 'text-danger!']"
+              data-testid="message-delete"
+              @click="remove(message)"
+            >
+              {{ message.mine ? 'Delete for everyone' : 'Delete for me' }}
+            </button>
+            <button
+              type="button"
+              :class="button({ variant: 'ghost', size: 'sm' })"
+              @click="acting = null"
+            >
+              Cancel
+            </button>
           </div>
           <!-- Keeps its line while hidden so the list doesn't jump. -->
           <span

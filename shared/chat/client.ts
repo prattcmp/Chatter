@@ -37,6 +37,7 @@ import {
   type Invitation,
   type JoinKey,
   type Member,
+  type Retention,
   MAX_INVITED,
   applyEntry,
   boxEntry,
@@ -46,6 +47,8 @@ import {
   checkPayload,
   cleanName,
   createCharter,
+  expiresAt,
+  isGone,
   joinEntry,
   membersOf,
   newChatSecret,
@@ -72,6 +75,8 @@ export type ChatRecord = {
   createdAt: string
   /** Our name here, or null for the account name. */
   name: string | null
+  /** How long our messages here last. Unset: our default for all chats. */
+  retention?: Retention
   /** Started under a chat name: never reopened by typing the same people. */
   separate: boolean
   /** Our card for this chat's members. */
@@ -84,6 +89,19 @@ export type ChatRecord = {
 }
 
 export type ChatMessage = { memberId: string; payload: ChatPayload }
+
+const messageName = (chatId: string, memberId: string, ref: string) =>
+  `message/${chatId}/${memberId}/${ref}`
+
+/**
+ * What stays of a deleted or expired message: who wrote and when, under
+ * which name. Names in a chat come from messages, and it keeps late copies
+ * from bringing the text back.
+ */
+const erased = ({ memberId, payload }: ChatMessage): ChatMessage => ({
+  memberId,
+  payload: { ...payload, body: '' },
+})
 
 /** This browser's part of a chat: its mailbox, sessions and unsaved messages. */
 type LocalChat = {
@@ -114,6 +132,7 @@ type Options = {
   anonymous: Anonymous
 }
 
+const DEFAULT_RETENTION = 'settings/retention'
 const PASSES_KEPT = 20
 const CARDS_KEPT = 5
 /** One-time keys per upload. Each starts one session with one other browser. */
@@ -269,11 +288,13 @@ export class ChatClient {
       .list<ChatRecord>('chat/')
       .map((record) => {
         const messages = this.messages(record.chatId)
-        const lastAt = messages.at(-1)?.payload.sentAt ?? record.createdAt
+        const latest = messages.findLast((m) => m.payload.type !== 'delete')
+        const lastAt = latest?.payload.sentAt ?? record.createdAt
         const unread = messages.some(
           (m) =>
             m.memberId !== record.selfId &&
             m.payload.type === 'text' &&
+            !isGone(m.payload) &&
             m.payload.sentAt > record.readAt
         )
         return { record, messages, lastAt, unread }
@@ -524,7 +545,7 @@ export class ChatClient {
     type: ChatPayload['type'],
     body: string,
     ref = newRef(),
-    sentAt = new Date().toISOString()
+    ttl: Retention = null
   ): ChatPayload {
     const { name, card } = this.record(chatId)
     return {
@@ -532,15 +553,24 @@ export class ChatClient {
       type,
       chatId,
       ref,
-      sentAt,
+      sentAt: new Date().toISOString(),
       body,
+      ttl,
       name: cleanName(name ?? this.options.accountName),
       card: name === null ? card : null,
     }
   }
 
-  /** Creates the chat and sends its first message. `name` null: account name. */
-  async start(recipients: Recipient[], name: string | null, text: string) {
+  /**
+   * Creates the chat and sends its first message. `name` null: account name.
+   * `retention` is for that message, `chatRetention` for all of ours here.
+   */
+  async start(
+    recipients: Recipient[],
+    name: string | null,
+    text: string,
+    { retention, chatRetention }: { retention?: Retention; chatRetention?: Retention } = {}
+  ) {
     if (!recipients.length || recipients.length > MAX_INVITED) {
       throw new Error('Check the recipients and try again.')
     }
@@ -564,6 +594,7 @@ export class ChatClient {
       joinKey: null,
       createdAt: now,
       name: chosen,
+      retention: chatRetention,
       separate: chosen !== null,
       card,
       readAt: now,
@@ -572,20 +603,24 @@ export class ChatClient {
     }))
     // Needed to invite again later; only our own browsers can read them.
     await this.vault.update(`places/${keys.chatId}`, () => invitees)
-    await this.send(keys.chatId, text)
+    await this.send(keys.chatId, text, newRef(), retention)
     return keys.chatId
   }
 
-  /** Saved first, then delivered: retrying with the same `ref` is safe. */
-  async send(chatId: string, text: string, ref = newRef()) {
+  /**
+   * Saved first, then delivered: retrying with the same `ref` is safe.
+   * `retention` is for this message only; unset follows the chat's setting.
+   */
+  async send(chatId: string, text: string, ref = newRef(), retention?: Retention) {
     if (!text.trim() || text.length > MAX_MESSAGE_LENGTH)
       throw new Error('That message is too long.')
-    return this.sendPayload(chatId, this.payload(chatId, 'text', text, ref))
+    const ttl = retention === undefined ? this.retention(chatId) : retention
+    return this.sendPayload(chatId, this.payload(chatId, 'text', text, ref, ttl))
   }
 
   private async sendPayload(chatId: string, payload: ChatPayload) {
     const { selfId } = this.record(chatId)
-    const name = `message/${chatId}/${selfId}/${payload.ref}`
+    const name = messageName(chatId, selfId, payload.ref)
     const saved = await this.vault.update<ChatMessage>(
       name,
       (current) => current ?? { memberId: selfId, payload }
@@ -610,11 +645,15 @@ export class ChatClient {
   }
 
   private async finishSending(chatId: string, name: string) {
-    const { payload } = this.vault.get<ChatMessage>(name)!
-    await this.announce(chatId)
-    await this.readBoard(chatId)
-    await this.deliver(chatId, payload)
-    await this.invite(chatId, true)
+    const message = this.vault.get<ChatMessage>(name)!
+    if (message.payload.type === 'delete') await this.applyDelete(chatId, message)
+    // Deleted or expired before it went out: it never does.
+    if (!isGone(message.payload)) {
+      await this.announce(chatId)
+      await this.readBoard(chatId)
+      await this.deliver(chatId, message.payload)
+      await this.invite(chatId, true)
+    }
     const pending = await this.pending()
     await this.options.store.put(
       'pending',
@@ -724,6 +763,88 @@ export class ChatClient {
     }
   }
 
+  /* -------------------------- Disappearing messages ------------------------- */
+
+  /** How long our messages last where a chat has no setting of its own. */
+  defaultRetention(): Retention {
+    return this.vault.get<{ seconds: Retention }>(DEFAULT_RETENTION)?.seconds ?? null
+  }
+
+  /** For messages sent from now on, like `setRetention`. */
+  async setDefaultRetention(seconds: Retention) {
+    await this.vault.update(DEFAULT_RETENTION, () => ({ seconds }))
+  }
+
+  /** How long our next message in this chat lasts. */
+  retention(chatId: string): Retention {
+    const { retention } = this.record(chatId)
+    return retention === undefined ? this.defaultRetention() : retention
+  }
+
+  /** `undefined` goes back to the default. Other members aren't affected. */
+  async setRetention(chatId: string, retention: Retention | undefined) {
+    await this.updateRecord(chatId, (record) => ({ ...record, retention }))
+  }
+
+  /** Ours disappears for everyone, someone else's only for us. */
+  async deleteMessage(chatId: string, memberId: string, ref: string) {
+    if (memberId === this.record(chatId).selfId) {
+      await this.sendPayload(chatId, this.payload(chatId, 'delete', ref))
+      return
+    }
+    const name = messageName(chatId, memberId, ref)
+    const message = this.vault.get<ChatMessage>(name)
+    if (message?.payload.type === 'text') {
+      await this.vault.replace([{ name, value: erased(message) }])
+    }
+  }
+
+  /**
+   * Erases the text that `memberId`, who sent this, wants gone. Only their
+   * own messages are under their id, so it can't reach anyone else's. If the
+   * text isn't here yet, this takes its place.
+   */
+  private applyDelete(chatId: string, { memberId, payload }: ChatMessage) {
+    return this.vault.update<ChatMessage>(
+      messageName(chatId, memberId, payload.body),
+      (current) => {
+        if (current && (current.payload.type !== 'text' || !current.payload.body)) return current
+        return erased(
+          current ?? { memberId, payload: { ...payload, type: 'text', ref: payload.body } }
+        )
+      }
+    )
+  }
+
+  private texts() {
+    return this.vault
+      .list<ChatRecord>('chat/')
+      .flatMap(({ chatId }) => this.vault.list<ChatMessage>(`message/${chatId}/`))
+      .filter((m) => m.payload.type === 'text' && m.payload.body)
+  }
+
+  /** Erases what has expired, also offline. */
+  async eraseExpired() {
+    await this.vault.replace(
+      this.texts()
+        .filter((m) => isGone(m.payload))
+        .map((m) => ({
+          name: messageName(m.payload.chatId, m.memberId, m.payload.ref),
+          value: erased(m),
+        }))
+    )
+  }
+
+  /** When the next message still showing disappears (ms), if any does. */
+  nextExpiry() {
+    let next: number | null = null
+    for (const { payload } of this.texts()) {
+      const expiry = expiresAt(payload)
+      if (expiry !== null && !isGone(payload)) next = Math.min(next ?? expiry, expiry)
+    }
+    return next
+  }
+
   /* ------------------------------- Invitations ------------------------------ */
 
   /**
@@ -746,8 +867,10 @@ export class ChatClient {
     const box = boxEntry(chatId, record.selfId, this.identity(chatId).secrets, { id, send })
     // As many of our latest messages as fit; the rest follow when they join.
     let size = 0
-    const messages = this.messages(chatId)
-      .filter((m) => m.memberId === record.selfId)
+    const own = this.messages(chatId).filter((m) => m.memberId === record.selfId)
+    const left = own.filter((m) => !isGone(m.payload))
+    // If they've all expired, an empty one still says who this is.
+    const messages = (left.length ? left : own.slice(-1).map(erased))
       .map((m) => m.payload)
       .reverse()
       .filter((p) => (size += utf8(JSON.stringify(p)).length) <= MAX_INVITATION_TEXT)
@@ -857,11 +980,16 @@ export class ChatClient {
     return chatIds
   }
 
-  /** First copy wins: nobody can rewrite a message by sending it again. */
-  private keep(chatId: string, message: ChatMessage) {
-    return this.vault.update<ChatMessage>(
-      `message/${chatId}/${message.memberId}/${message.payload.ref}`,
-      (current) => current ?? message
+  /**
+   * First copy wins: nobody can rewrite a message, or change how long it
+   * lasts, by sending it again.
+   */
+  private async keep(chatId: string, message: ChatMessage) {
+    const { memberId, payload } = message
+    if (payload.type === 'delete') await this.applyDelete(chatId, message)
+    await this.vault.update<ChatMessage>(
+      messageName(chatId, memberId, payload.ref),
+      (current) => current ?? (isGone(payload) ? erased(message) : message)
     )
   }
 
@@ -886,6 +1014,7 @@ export class ChatClient {
 
   /** One round of everything: unsent messages, invitations, mailboxes, new members. */
   async catchUp(all = true) {
+    await this.eraseExpired()
     await this.flush()
     await this.vault.sync()
     for (const { chatId, name } of await this.pending()) await this.finishSending(chatId, name)
@@ -1030,7 +1159,7 @@ export class ChatClient {
     const { selfId } = this.record(chatId)
     const has = new Set(body.split(' '))
     const missing = this.messages(chatId)
-      .filter((m) => m.memberId === selfId && !has.has(m.payload.ref))
+      .filter((m) => m.memberId === selfId && !has.has(m.payload.ref) && !isGone(m.payload))
       .slice(-MAX_SYNC)
     for (const { payload } of missing) await this.deliver(chatId, payload, box)
   }

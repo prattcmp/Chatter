@@ -46,7 +46,10 @@ export interface ApiDefinition {
     show: typeof routes['magic_link.show']
     store: typeof routes['magic_link.store']
   }
-  home: typeof routes['home']
+  legal: {
+    terms: typeof routes['legal.terms']
+    privacy: typeof routes['legal.privacy']
+  }
   chats: typeof routes['chats']
   e2Ee: {
     identity: typeof routes['e2ee.identity']
@@ -88,6 +91,9 @@ export interface ApiDefinition {
     disableTwoFactor: typeof routes['security.disable_two_factor']
     regenerateRecoveryCodes: typeof routes['security.regenerate_recovery_codes']
     recoveryKey: typeof routes['security.recovery_key']
+  }
+  messages: {
+    show: typeof routes['messages.show']
   }
   phone: {
     show: typeof routes['phone.show']

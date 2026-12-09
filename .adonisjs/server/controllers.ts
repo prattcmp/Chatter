@@ -11,6 +11,7 @@ export const controllers = {
   Encryption: () => import('#controllers/encryption_controller'),
   FrontDoor: () => import('#controllers/front_door_controller'),
   Invites: () => import('#controllers/invites_controller'),
+  LegalPages: () => import('#controllers/legal_pages_controller'),
   MagicLink: () => import('#controllers/magic_link_controller'),
   Phone: () => import('#controllers/phone_controller'),
   PushRegistrations: () => import('#controllers/push_registrations_controller'),

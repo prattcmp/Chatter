@@ -7,9 +7,8 @@
  *
  * `defineOptions({ layout: [AppLayout, ChatLayout] })`
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
-import { Link } from '@adonisjs/inertia/vue'
 import { PanelLeftClose, PanelLeftOpen, SquarePen, Lock } from '@lucide/vue'
 import E2eeGate from '~/components/chat/e2ee_gate.vue'
 import { useE2ee } from '~/composables/use_e2ee'
@@ -29,7 +28,7 @@ import { button, iconButton, nav } from '~/styles'
 
 const page = usePage<ChatPageProps>()
 const user = computed(() => page.props.user!)
-const { client, status, offerPasskey, open } = useE2ee()
+const { client, status, error: keysError, offerPasskey, open } = useE2ee()
 const { chat, list, failed, start, catchUp } = useChat()
 
 /* --------------------------------- Sidebar -------------------------------- */
@@ -68,10 +67,14 @@ function openChat(id: string) {
   showChat(id)
 }
 
-function newChat() {
+async function newChat() {
   drawerOpen.value = false
   pendingDraft.value = null
-  showChat(null)
+  if (openChatId.value) return showChat(null)
+  // Already in a new chat: go to the "To:" box, which clearing the draft may
+  // have replaced. Wait no longer than this, or iOS won't open the keyboard.
+  await nextTick()
+  document.querySelector<HTMLInputElement>('[name="recipient"]')?.focus()
 }
 
 function timeLabel(iso: string | null) {
@@ -96,6 +99,18 @@ onMounted(() => {
 const showGate = computed(
   () => page.props.chatEnabled && (status.value !== 'ready' || offerPasskey.value)
 )
+
+/** Only "loading" while something is: the keys can wait on the user for good. */
+const emptyList = computed(() => {
+  if (!page.props.chatEnabled) return ''
+  if (chat.value) {
+    return 'No chats yet. Add someone by email or phone number at the top to start one.'
+  }
+  if (status.value === 'new') return 'Your chats will show up here.'
+  if (status.value === 'locked' || status.value === 'pin') return 'Your chats are locked.'
+  if (failed.value || keysError.value) return "Couldn't load your chats."
+  return 'Loading your chats…'
+})
 
 function load() {
   if (status.value !== 'ready' || !client.value) return
@@ -159,11 +174,11 @@ if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
       </div>
 
       <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
-        <p v-if="!chats.length" class="px-2.5 py-6 text-center text-[13px] text-pretty text-muted">
-          {{ chat ? 'No chats yet. Add' : 'Loading your chats…'
-          }}<template v-if="chat">
-            someone by email or phone number at the top to start one.</template
-          >
+        <p
+          v-if="!chats.length && emptyList"
+          class="px-2.5 py-6 text-center text-[13px] text-pretty text-muted"
+        >
+          {{ emptyList }}
         </p>
         <a
           v-for="item in chats"
@@ -226,11 +241,6 @@ if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
         <div class="max-w-[420px] text-center text-sm text-pretty text-muted">
           Chat is between people with accounts, so it needs sign-in turned on. Set
           <code class="font-mono text-ink">AUTH_ENABLED=true</code> and restart the app.
-          <div class="mt-4">
-            <Link route="home" :class="button({ variant: 'secondary', size: 'sm' })"
-              >Back home</Link
-            >
-          </div>
         </div>
       </div>
       <E2eeGate v-else-if="showGate" class="flex-1" @retry="openKeys" />

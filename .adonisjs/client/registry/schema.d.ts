@@ -359,17 +359,30 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/magic_link_controller').default['store']>>>
     }
   }
-  'home': {
+  'legal.terms': {
     methods: ["GET","HEAD"]
-    pattern: '/'
+    pattern: '/terms'
     types: {
       body: {}
       paramsTuple: []
       params: {}
       query: {}
-      response: unknown
-      errorResponse: unknown
-      rawResponse: ExtractRawResponse<unknown>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/legal_pages_controller').default['terms']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/legal_pages_controller').default['terms']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/legal_pages_controller').default['terms']>>>
+    }
+  }
+  'legal.privacy': {
+    methods: ["GET","HEAD"]
+    pattern: '/privacy'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/legal_pages_controller').default['privacy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/legal_pages_controller').default['privacy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/legal_pages_controller').default['privacy']>>>
     }
   }
   'chats': {
@@ -643,6 +656,19 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/security_controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/security_controller').default['show']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/security_controller').default['show']>>>
+    }
+  }
+  'messages.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/messages'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
     }
   }
   'phone.show': {

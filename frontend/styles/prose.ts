@@ -1,6 +1,6 @@
 import { tagText } from './text'
 
-/** The centered card on the home and error pages. */
+/** The centered card on the error pages. */
 export const prose = {
   screen: 'flex min-h-screen flex-col items-center justify-center px-6 pt-[104px] pb-14',
   // Children rise in one after another (unless reduced motion is preferred).

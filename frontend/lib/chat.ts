@@ -2,6 +2,7 @@
 import { ref, shallowRef } from 'vue'
 import type { CountryCode } from 'libphonenumber-js/min'
 import type { ChatClient, Recipient } from '@shared/chat/client'
+import type { Retention } from '@shared/chat/protocol'
 
 export type ChatPageProps = {
   chatEnabled: boolean
@@ -44,6 +45,35 @@ export function showChat(chatId: string | null) {
   if (chatId) window.location.hash = chatId
   else window.history.pushState(window.history.state, '', '/chats')
   syncOpenChat()
+}
+
+/* -------------------------- Disappearing messages ------------------------- */
+
+const UNITS = [
+  { seconds: 365 * 86400, name: 'year', short: 'y' },
+  { seconds: 30 * 86400, name: 'month', short: 'mo' },
+  { seconds: 86400, name: 'day', short: 'd' },
+  { seconds: 3600, name: 'hour', short: 'h' },
+  { seconds: 60, name: 'minute', short: 'm' },
+]
+
+function inUnits(seconds: number) {
+  // A day reads as "24 hours", next to 6 and 12.
+  const unit = UNITS.find((u) => seconds % u.seconds === 0 && seconds !== 86400) ?? UNITS[3]
+  return { count: seconds / unit.seconds, unit }
+}
+
+/** "6 hours", or "Off". */
+export function retentionLabel(retention: Retention) {
+  if (!retention) return 'Off'
+  const { count, unit } = inUnits(retention)
+  return `${count} ${unit.name}${count === 1 ? '' : 's'}`
+}
+
+/** "6h", for small buttons. */
+export function shortRetention(retention: number) {
+  const { count, unit } = inUnits(retention)
+  return `${count}${unit.short}`
 }
 
 /* --------------------------------- People --------------------------------- */

@@ -1,7 +1,10 @@
 <script setup lang="ts">
 /** Message box: Enter sends, Shift+Enter adds a line. */
-import { nextTick, ref } from 'vue'
-import { SendHorizontal } from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import { SendHorizontal, Timer } from '@lucide/vue'
+import type { Retention } from '@shared/chat/protocol'
+import RetentionSelect from '~/components/chat/retention_select.vue'
+import { retentionLabel, shortRetention } from '~/lib/chat'
 import { iconButton } from '~/styles'
 
 const props = defineProps<{
@@ -10,10 +13,15 @@ const props = defineProps<{
   sending?: boolean
   /** Why the last send failed, shown in red under the box. */
   notice?: string | null
+  /** How long messages in this chat last, unless changed for one of them. */
+  retention: Retention
 }>()
-const emit = defineEmits<{ send: [text: string] }>()
+const emit = defineEmits<{ send: [text: string, retention: Retention] }>()
 
 const text = ref('')
+/** For the next message only. Undefined follows the chat. */
+const chosen = ref<Retention>()
+const lasts = computed(() => (chosen.value === undefined ? props.retention : chosen.value))
 const textarea = ref<HTMLTextAreaElement | null>(null)
 
 function resize() {
@@ -28,8 +36,9 @@ function resize() {
 async function send() {
   const value = text.value.trim()
   if (!value || props.disabled || props.sending) return
-  emit('send', value)
+  emit('send', value, lasts.value)
   text.value = ''
+  chosen.value = undefined
   await nextTick()
   resize()
 }
@@ -42,9 +51,10 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 /** Puts back a message that couldn't be sent, unless something else was typed. */
-async function restore(value: string) {
+async function restore(value: string, retention: Retention) {
   if (text.value) return
   text.value = value
+  if (retention !== props.retention) chosen.value = retention
   await nextTick()
   resize()
 }
@@ -59,6 +69,34 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
     @submit.prevent="send"
   >
     <div class="mx-auto flex max-w-[760px] items-end gap-2">
+      <!-- The select covers the icon, invisibly, so it opens the system's own list. -->
+      <div
+        :class="[
+          iconButton,
+          'size-10 shrink-0 focus-within:border-brand focus-within:shadow-[0_0_0_3px_var(--ring)]',
+          lasts && 'text-ink!',
+          disabled && 'opacity-60',
+        ]"
+        :title="`This message disappears after: ${retentionLabel(lasts)}`"
+      >
+        <span class="flex flex-col items-center" aria-hidden="true">
+          <Timer :size="lasts ? 14 : 17" />
+          <span
+            v-if="lasts"
+            class="text-[10px] leading-tight font-medium"
+            data-testid="message-retention"
+            >{{ shortRetention(lasts) }}</span
+          >
+        </span>
+        <RetentionSelect
+          v-model="chosen"
+          name="messageRetention"
+          aria-label="Delete this message after"
+          class="absolute inset-0 z-10 size-full cursor-pointer text-base opacity-0"
+          :fallback="`Same as this chat (${retentionLabel(retention)})`"
+          :disabled="disabled"
+        />
+      </div>
       <textarea
         ref="textarea"
         v-model="text"

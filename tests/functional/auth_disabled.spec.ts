@@ -13,7 +13,7 @@ test.group('Auth disabled', (group) => {
   group.each.setup(() => overrideConfig('chatter.auth.enabled', false))
 
   test('first visit is sent to the name page', async ({ client }) => {
-    const response = await client.get('/').redirects(0)
+    const response = await client.get('/chats').redirects(0)
     assertRedirect(response, '/start')
 
     const page = await client.get('/start').withInertia()

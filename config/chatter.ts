@@ -104,6 +104,18 @@ const chatterConfig = {
       sandbox: env.get('APNS_SANDBOX', env.get('NODE_ENV') !== 'production'),
     },
   },
+
+  /**
+   * Your own Terms and Privacy Policy, as HTML files relative to the app
+   * root. None ship with Chatter: the default folder is gitignored, and
+   * each operator writes their own. /terms and /privacy serve the files
+   * as-is (404 while missing), and links to them appear once they exist.
+   * `pnpm deploy:vm` copies the folder into the build (see adonisrc.ts).
+   */
+  legal: {
+    terms: 'frontend/pages/legal/terms_and_conditions.html',
+    privacy: 'frontend/pages/legal/privacy_policy.html',
+  },
 }
 
 export default chatterConfig

@@ -10,11 +10,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Link } from '@adonisjs/inertia/vue'
 
-/** `route`: where it links (the app uses its chats; elsewhere the home page). */
-const props = withDefaults(defineProps<{ height?: number; route?: 'home' | 'chats' }>(), {
-  height: 26,
-  route: 'home',
-})
+/** Links to the chats. */
+const props = withDefaults(defineProps<{ height?: number }>(), { height: 26 })
 
 // Unique per instance, so two logos on one page don't share a gradient id.
 const gradientId = `chatter-mark-${useId()}`
@@ -103,7 +100,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Link
-    :route="props.route"
+    route="chats"
     aria-label="Chatter"
     class="inline-flex overflow-hidden transition-[width] duration-[60ms] ease-out motion-reduce:transition-none"
     :style="{ width: `${width}px` }"

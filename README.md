@@ -24,6 +24,14 @@ See `.env.example` for every setting (SMTP, OAuth apps, rate limiting).
 - **Clean up expired sign-in links** now and then. Used links are deleted right
   away and expired ones on each send, but a daily cron of
   `node ace auth:prune-tokens` keeps the table tidy.
+- **Add your own Terms and Privacy Policy.** None ship with Chatter: whoever
+  runs it writes their own. Save them as HTML at
+  `frontend/pages/legal/terms_and_conditions.html` and `privacy_policy.html`
+  (gitignored; the paths are in `config/chatter.ts`). `/terms` and `/privacy`
+  send the files as-is, with inline styles allowed and scripts blocked, and
+  sign-in and Settings link to them once they exist. Until then those URLs
+  return 404 and no links show. `pnpm deploy:vm` copies the folder into the
+  build.
 
 ### How sign-in protects accounts
 
@@ -51,6 +59,14 @@ See `.env.example` for every setting (SMTP, OAuth apps, rate limiting).
 Signing in opens `/chats`: a list of chats on the left (it can be hidden) and the open chat on the right. Add people by email or phone number in the "To:" bar at the top. Changing that list opens the existing chat with exactly those people, or starts a new one. Nothing is created or sent until the first message.
 
 Everyone has an account name, and can use a different name in any chat (the person icon in the chat's header). A new chat under another name is always separate, so the same person can be in two of your chats without you knowing.
+
+### Disappearing and deleted messages
+
+You choose how long the messages you send last, from 1 minute to 1 year: for all chats (Settings → Messages), one chat (the timer in its header) or one message (the timer next to the message box). The most specific choice wins. The time counts from sending, for every copy, read or not. It can't be changed afterwards, and nobody can set it for someone else's messages.
+
+Deleting your own message deletes it for everyone. Deleting someone else's deletes it on your devices only, and they aren't told.
+
+The browsers do all of this. The time travels inside the encrypted message, the settings are in the vault, and a delete looks like any other message to the server. An erased message leaves an empty entry in the vault (who wrote, when, and under which name), which keeps names working and stops a late copy from bringing it back.
 
 ### What the server never learns
 
@@ -112,6 +128,9 @@ The iOS app has two options in Settings → Security. Both use the Keychain on t
 - **Unverified identities:** until two people compare safety numbers, a malicious server could swap keys. With decoys, it could also keep the decoy keys and read first messages sent to people without an account.
 - **Size of post-quantum signatures:** a key bundle with one-time prekeys is about 27 KB, and a session's first messages (until the recipient replies) are about 21 KB each, because they carry the sender's ML-DSA identity and handshake signature.
 - **The vault:** anyone holding your account keys can read all of it, as with Signal's backups.
+- **Disappearing messages rely on the other person's app.** A screenshot or a modified app can keep one. A device that's off or locked erases its copy the next time Chatter opens there, and never shows it after its time. Timers use each device's clock.
+- **Deletes wait 30 days.** If none of someone's devices connect in that time, they keep the message, unless it had a timer. Backups of the server keep the old encrypted copies until they're replaced.
+- **Deleting a message to someone who hasn't replied yet** goes out as another invitation, so it can notify or email them. Marking it as a delete would tell the server.
 - **Password strength matters.** A stolen database lets an attacker guess passwords offline against the stored login key (each guess costs one Argon2id run), and a correct guess also unlocks that user's keys. Passkeys and recovery keys are not guessable.
 - **The iPhone PIN** stops someone holding the phone, not someone who can break into its Keychain: a PIN that short can then be guessed. If the password is saved too, the iPhone's passcode gets past the PIN.
 - **Forgetting the password** means signing in by email link and unlocking with a passkey or the recovery key; the old password's wrap can't be recovered.
@@ -203,3 +222,15 @@ Each OAuth app must allow the callback URL
 `APP_URL`). A full social sign-in needs a person at the provider's login page,
 so the live OAuth tests stop there: reaching it proves the app is set up
 correctly.
+
+## License
+
+The MIT License
+
+Copyright © 2026 Christopher M. Pratt
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

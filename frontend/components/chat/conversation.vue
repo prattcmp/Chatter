@@ -7,14 +7,15 @@
  */
 import { computed, ref, watch } from 'vue'
 import { Head, usePage } from '@inertiajs/vue3'
-import { Bell, BellOff, ShieldCheck, UserPen } from '@lucide/vue'
+import { Bell, BellOff, ShieldCheck, Timer, UserPen } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import { newRef } from '@shared/chat/protocol'
+import { type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
 import { isE164 } from '@shared/phone'
 import Composer from '~/components/chat/composer.vue'
 import MessageList, { type Bubble } from '~/components/chat/message_list.vue'
 import NamePanel from '~/components/chat/name_panel.vue'
 import NotifyPrompt from '~/components/chat/notify_prompt.vue'
+import RetentionPanel from '~/components/chat/retention_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
 import { useChat } from '~/composables/use_chat'
@@ -24,6 +25,7 @@ import {
   chipFor,
   pendingDraft,
   recipientOf,
+  retentionLabel,
   showChat,
   sidebarCollapsed,
   titleOf,
@@ -111,6 +113,53 @@ async function saveName(next: string | null) {
   }
 }
 
+/* -------------------------- Disappearing messages ------------------------- */
+
+const draftRetention = ref<Retention>()
+const showRetention = ref(false)
+const savingRetention = ref(false)
+const defaultRetention = computed(
+  () => (void version.value, chat.value?.defaultRetention() ?? null)
+)
+/** Undefined follows the default. */
+const chatRetention = computed(() =>
+  props.chatId ? record.value?.retention : draftRetention.value
+)
+/** How long our next message lasts, unless the composer says otherwise. */
+const retention = computed(() =>
+  chatRetention.value === undefined ? defaultRetention.value : chatRetention.value
+)
+
+async function saveRetention(next: Retention | undefined) {
+  const chatId = props.chatId
+  if (!chatId) {
+    draftRetention.value = next
+    return
+  }
+  savingRetention.value = true
+  try {
+    await run((client) => client.setRetention(chatId, next))
+  } catch {
+    toast.error("Couldn't save that. Please try again.")
+  } finally {
+    savingRetention.value = false
+  }
+}
+
+async function deleteMessage({ id, memberId }: Bubble) {
+  const chatId = props.chatId
+  if (!chatId) return
+  try {
+    await run((client) => client.deleteMessage(chatId, memberId, id))
+  } catch {
+    // Already gone here: the rest goes out by itself.
+    const message = all.value.find((m) => m.memberId === memberId && m.payload.ref === id)
+    if (message && !isGone(message.payload)) {
+      toast.error("Couldn't delete that message. Please try again.")
+    }
+  }
+}
+
 /* ------------------------------ Notifications ----------------------------- */
 
 /** Null outside the iOS app, and until this phone is part of the chat. */
@@ -153,7 +202,7 @@ const shown = ref(PAGE)
 const showVerify = ref(false)
 const failure = ref<string | null>(null)
 /** On screen at once, until the client has saved them. */
-const sending = ref<{ ref: string; body: string; sentAt: string }[]>([])
+const sending = ref<{ ref: string; body: string; sentAt: string; ttl: Retention }[]>([])
 
 const all = computed(
   () => (void version.value, props.chatId ? (chat.value?.messages(props.chatId) ?? []) : [])
@@ -176,12 +225,26 @@ const bubbles = computed<Bubble[]>(() => {
       if (before?.name !== payload.name) out.push({ ...base, body: '', notice })
       continue
     }
+    if (payload.type !== 'text' || isGone(payload)) continue
     const status = mine && unsent.value.has(payload.ref) ? 'pending' : undefined
-    out.push({ ...base, label: labels.get(memberId) ?? 'Someone', body: payload.body, status })
+    out.push({
+      ...base,
+      label: labels.get(memberId) ?? 'Someone',
+      body: payload.body,
+      status,
+      expiresAt: expiresAt(payload),
+    })
   }
   for (const s of sending.value) {
     if (all.value.some((m) => m.payload.ref === s.ref)) continue
-    out.push({ id: s.ref, memberId: selfId ?? '', mine: true, ...s, status: 'sending' })
+    out.push({
+      id: s.ref,
+      memberId: selfId ?? '',
+      mine: true,
+      ...s,
+      status: 'sending',
+      expiresAt: expiresAt(s),
+    })
   }
   return out
 })
@@ -198,21 +261,27 @@ watch(
 
 const creating = ref(false)
 
-async function send(text: string) {
+async function send(text: string, ttl: Retention) {
   const id = newRef()
   failure.value = null
-  sending.value = [...sending.value, { ref: id, body: text, sentAt: new Date().toISOString() }]
+  const sentAt = new Date().toISOString()
+  sending.value = [...sending.value, { ref: id, body: text, sentAt, ttl }]
   const chatId = props.chatId
   try {
     if (chatId) {
-      await run((client) => client.send(chatId, text, id))
+      await run((client) => client.send(chatId, text, id, ttl))
       return
     }
     creating.value = true
     const known = new Set(chat.value?.list().map((c) => c.record.chatId))
     try {
       const recipients = draftChips.value.map(recipientOf)
-      const created = await run((client) => client.start(recipients, draftName.value, text))
+      const created = await run((client) =>
+        client.start(recipients, draftName.value, text, {
+          retention: ttl,
+          chatRetention: draftRetention.value,
+        })
+      )
       pendingDraft.value = null
       showChat(created)
     } catch (error) {
@@ -226,7 +295,7 @@ async function send(text: string) {
     // Already saved: it shows as pending and goes out by itself.
     if (unsent.value.has(id)) return
     failure.value = `Message failed to send. ${navigator.onLine ? (error as Error).message : "You're offline."}`
-    composer.value?.restore(text)
+    composer.value?.restore(text, ttl)
   } finally {
     creating.value = false
     sending.value = sending.value.filter((s) => s.ref !== id)
@@ -259,9 +328,19 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
         title="Your name in this chat"
         aria-label="Your name in this chat"
         data-testid="open-name"
-        @click="((showName = !showName), (showVerify = false))"
+        @click="((showName = !showName), (showVerify = showRetention = false))"
       >
         <UserPen :size="16" />
+      </button>
+      <button
+        type="button"
+        :class="[iconButton, retention && 'text-ink!']"
+        :title="`Disappearing messages: ${retentionLabel(retention)}`"
+        :aria-label="`Disappearing messages: ${retentionLabel(retention)}`"
+        data-testid="open-retention"
+        @click="((showRetention = !showRetention), (showName = showVerify = false))"
+      >
+        <Timer :size="16" />
       </button>
       <button
         v-if="notify"
@@ -281,7 +360,7 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
         :class="iconButton"
         title="Verify encryption"
         aria-label="Verify encryption"
-        @click="((showVerify = !showVerify), (showName = false))"
+        @click="((showVerify = !showVerify), (showName = showRetention = false))"
       >
         <ShieldCheck :size="16" />
       </button>
@@ -298,6 +377,14 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
       @separate="startDraft(chips, true)"
       @close="showName = false"
     />
+    <RetentionPanel
+      v-if="showRetention"
+      :retention="chatRetention"
+      :default-retention="defaultRetention"
+      :busy="savingRetention"
+      @save="saveRetention"
+      @close="showRetention = false"
+    />
     <VerifyPanel
       v-if="showVerify && chatId"
       :chat-id="chatId"
@@ -311,6 +398,7 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
       :can-load-more="bubbles.length > shown"
       :awaiting-join="people.some((p) => !p.wrote) || !chatId"
       @load-more="shown += PAGE"
+      @delete="deleteMessage"
     />
     <div v-else class="grid flex-1 place-items-center p-6">
       <div class="max-w-[360px] text-center text-sm text-pretty text-muted">
@@ -329,7 +417,9 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
         >
         <p class="mt-3" data-testid="appear-as">
           You'll appear as <span class="font-medium text-ink">{{ name ?? accountName }}</span>.
-          <button type="button" :class="link" @click="showName = true">Change</button>
+          <button type="button" :class="link" @click="((showName = true), (showRetention = false))">
+            Change
+          </button>
         </p>
       </div>
     </div>
@@ -344,6 +434,7 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
       :disabled="!chips.length"
       :sending="creating"
       :notice="failure"
+      :retention="retention"
       :placeholder="chips.length ? 'Write a message' : 'Add someone above to start'"
       @send="send"
     />

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ShieldCheck } from '@lucide/vue'
+import { FileText, Lock, MessageSquare, ShieldCheck } from '@lucide/vue'
 import Page from '~/components/page.vue'
 import NavLink from '~/components/nav_link.vue'
 import { nav } from '~/styles'
+import { computed } from 'vue'
+import { usePage } from '@inertiajs/vue3'
 
 /**
  * Renders the settings heading, a sidebar of links and a card holding the
@@ -10,6 +12,9 @@ import { nav } from '~/styles'
  *
  * `defineOptions({ layout: [AppLayout, SettingsLayout] })`
  */
+
+const page = usePage()
+const legal = computed(() => page.props.legal)
 </script>
 
 <template>
@@ -29,6 +34,19 @@ import { nav } from '~/styles'
           <ShieldCheck :size="16" />
           Security
         </NavLink>
+        <NavLink route="messages.show" :class="nav.sidebarItem">
+          <MessageSquare :size="16" />
+          Messages
+        </NavLink>
+        <!-- Plain links: HTML files, not Inertia pages (see LegalPagesController). -->
+        <a v-if="legal.terms" href="/terms" :class="nav.sidebarItem">
+          <FileText :size="16" />
+          Terms
+        </a>
+        <a v-if="legal.privacy" href="/privacy" :class="nav.sidebarItem">
+          <Lock :size="16" />
+          Privacy
+        </a>
       </nav>
       <div class="min-w-0 rounded-card border border-line-2 bg-card p-7 max-[720px]:p-5">
         <slot />

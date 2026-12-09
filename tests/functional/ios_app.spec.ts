@@ -224,21 +224,6 @@ test.group('iOS app: notifications', (group) => {
   })
 })
 
-test.group('iOS app: home', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-
-  test('the app opens on chat; browsers still get the home page', async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-
-    const app = await client.get('/').header('user-agent', APP_UA).loginAs(user).redirects(0)
-    assertRedirect(app, '/chats')
-
-    const browser = await client.get('/').loginAs(user).redirects(0)
-    browser.assertStatus(200)
-  })
-})
-
 test.group('iOS app: apple-app-site-association', () => {
   test('lists the app for passkeys and links once configured', async ({
     client,

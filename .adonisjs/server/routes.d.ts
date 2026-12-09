@@ -31,7 +31,8 @@ export type ScannedRoutes = {
     'invites.one_click': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'magic_link.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'magic_link.store': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
-    'home': { paramsTuple?: []; params?: {} }
+    'legal.terms': { paramsTuple?: []; params?: {} }
+    'legal.privacy': { paramsTuple?: []; params?: {} }
     'chats': { paramsTuple?: []; params?: {} }
     'e2ee.identity': { paramsTuple?: []; params?: {} }
     'e2ee.set_identity': { paramsTuple?: []; params?: {} }
@@ -53,6 +54,7 @@ export type ScannedRoutes = {
     'push.destroy': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'messages.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'phone.send_code': { paramsTuple?: []; params?: {} }
     'phone.verify': { paramsTuple?: []; params?: {} }
@@ -95,7 +97,8 @@ export type ScannedRoutes = {
     'app_sign_in.callback': { paramsTuple?: []; params?: {} }
     'invites.show': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'magic_link.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
-    'home': { paramsTuple?: []; params?: {} }
+    'legal.terms': { paramsTuple?: []; params?: {} }
+    'legal.privacy': { paramsTuple?: []; params?: {} }
     'chats': { paramsTuple?: []; params?: {} }
     'e2ee.identity': { paramsTuple?: []; params?: {} }
     'e2ee.devices': { paramsTuple?: []; params?: {} }
@@ -105,6 +108,7 @@ export type ScannedRoutes = {
     'door.invitations': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'messages.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
@@ -128,7 +132,8 @@ export type ScannedRoutes = {
     'app_sign_in.callback': { paramsTuple?: []; params?: {} }
     'invites.show': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'magic_link.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
-    'home': { paramsTuple?: []; params?: {} }
+    'legal.terms': { paramsTuple?: []; params?: {} }
+    'legal.privacy': { paramsTuple?: []; params?: {} }
     'chats': { paramsTuple?: []; params?: {} }
     'e2ee.identity': { paramsTuple?: []; params?: {} }
     'e2ee.devices': { paramsTuple?: []; params?: {} }
@@ -138,6 +143,7 @@ export type ScannedRoutes = {
     'door.invitations': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'messages.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }

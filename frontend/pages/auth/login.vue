@@ -2,7 +2,8 @@
 // /login: sign-in when auth is enabled. A phone number (first on phones), an
 // email, or a configured social provider. The server picks which form shows
 // first, so the page doesn't flash the other one.
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { usePage } from '@inertiajs/vue3'
 import AuthLayout from '~/layouts/auth.vue'
 import { Form } from '@adonisjs/inertia/vue'
 import ProviderLogo from '~/components/provider_logo.vue'
@@ -21,6 +22,9 @@ const props = defineProps<{
 
 const method = ref(props.method)
 
+// The operator's own Terms and Privacy Policy, when they've added them.
+const legal = computed(() => usePage().props.legal)
+
 function onProviderClick(event: MouseEvent, provider: string) {
   if (!usesSignInSheet()) return
   event.preventDefault()
@@ -34,7 +38,13 @@ function onProviderClick(event: MouseEvent, provider: string) {
     Enter your {{ method === 'phone' ? 'phone number' : 'email' }} and we'll take it from there.
   </p>
 
-  <Form v-if="method === 'phone'" v-slot="{ processing, errors }" route="auth_entry.store_phone">
+  <!-- Starts over unless there's an error to show: a failed text switches to email. -->
+  <Form
+    v-if="method === 'phone'"
+    v-slot="{ processing, errors }"
+    route="auth_entry.store_phone"
+    :options="{ preserveState: 'errors' }"
+  >
     <div :class="auth.form">
       <div :class="field.wrapper">
         <label :class="field.label" for="phone">Phone number</label>
@@ -82,6 +92,13 @@ function onProviderClick(event: MouseEvent, provider: string) {
       </button>
     </div>
   </Form>
+
+  <p v-if="legal.terms || legal.privacy" :class="auth.footer">
+    By continuing you agree to the
+    <a v-if="legal.terms" href="/terms" :class="link">Terms</a>
+    <template v-if="legal.terms && legal.privacy"> and </template>
+    <a v-if="legal.privacy" href="/privacy" :class="link">Privacy Policy</a>.
+  </p>
 
   <p v-if="canText" :class="auth.footer">
     <button type="button" :class="link" @click="method = method === 'phone' ? 'email' : 'phone'">

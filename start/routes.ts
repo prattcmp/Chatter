@@ -16,7 +16,6 @@
 */
 
 import { middleware } from '#start/kernel'
-import { isNativeApp } from '#services/native_app'
 import {
   confirmThrottle,
   magicLinkIpThrottle,
@@ -152,23 +151,28 @@ router
   .use(middleware.authEnabled())
 
 /**
+ * The app opens on chat. Outside the signed-in area, so signing in returns
+ * to /chats itself, not here.
+ */
+router.on('/').redirect('chats')
+
+/**
+ * The operator's own Terms and Privacy Policy, if they've added them
+ * (`chatter.legal` in config/chatter.ts). Public, signed in or not.
+ */
+router.get('terms', [controllers.LegalPages, 'terms']).as('legal.terms')
+router.get('privacy', [controllers.LegalPages, 'privacy']).as('legal.privacy')
+
+/**
  * Signed-in area. With auth disabled, the auth middleware logs in the
  * default user, so these work the same in both modes.
  */
 router
   .group(() => {
-    // The iOS app opens on chat; the starter page is for browsers.
-    router
-      .get('/', (ctx) =>
-        isNativeApp(ctx.request)
-          ? ctx.response.redirect().toRoute('chats')
-          : ctx.inertia.render('home', {})
-      )
-      .as('home')
     // Old bookmarks: the app now opens on chat.
     router.on('/dashboard').redirect('chats', {}, { status: 301 })
 
-    // Chat (the landing page after sign-in). Chats themselves are at /m/*.
+    // Chat (where sign-in leads). Chats themselves are at /m/*.
     router.get('chats', [controllers.Chats, 'index']).as('chats')
 
     /**
@@ -240,6 +244,9 @@ router
 
         // Settings → Security.
         router.get('settings/security', [controllers.Security, 'show']).as('security.show')
+
+        // Settings → Messages (kept in the encrypted vault, not here).
+        router.on('settings/messages').renderInertia('settings/messages', {}).as('messages.show')
 
         // Settings → Phone number (verified by a texted code).
         router.get('settings/phone', [controllers.Phone, 'show']).as('phone.show')

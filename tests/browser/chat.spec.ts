@@ -230,6 +230,19 @@ test.group('Browser: chat', (group) => {
     }
     const inGrace = (title: string) => grace.getByTestId('chat-link').filter({ hasText: title })
 
+    // "New chat" in a new chat goes to the "To:" box, also from the phone drawer.
+    const newChat = ada.getByTestId('sidebar').getByRole('button', { name: 'New chat' })
+    const visits = await ada.evaluate('window.history.length')
+    await newChat.click()
+    await ada.locator('[name="recipient"]:focus').waitFor()
+    const desktop = ada.viewportSize()!
+    await ada.setViewportSize({ width: 390, height: 844 })
+    await ada.getByTestId('sidebar-show').click()
+    await newChat.click()
+    await ada.locator('[name="recipient"]:focus').waitFor()
+    await ada.setViewportSize(desktop)
+    assert.equal(await ada.evaluate('window.history.length'), visits)
+
     // As herself.
     await addGrace()
     await sendMessage(ada, 'It is Ada')
@@ -276,6 +289,78 @@ test.group('Browser: chat', (group) => {
     for (const context of [laptop, adaContext, graceContext]) await context.close()
   })
 
+  test('messages disappear, and can be deleted', async ({ browser, assert }) => {
+    const pages: Page[] = []
+    for (const name of ['Ada', 'Grace']) {
+      const email = `${name.toLowerCase()}@example.com`
+      await givePassword(await User.create({ email, fullName: name }), 'secret-password')
+      const context = await newBrowser(browser)
+      const page = await context.newPage()
+      await page.clock.install()
+      await signIn(page, email)
+      await setUpWithAccountPassword(page)
+      pages.push(page)
+    }
+    const [ada, grace] = pages
+    const message = (page: Page, text: string) =>
+      page.getByTestId('message').filter({ hasText: text })
+    const remove = async (page: Page, text: string, label: string) => {
+      await message(page, text).hover()
+      await message(page, text).getByTestId('message-options').click()
+      await page.getByRole('button', { name: label }).click()
+      await message(page, text).waitFor({ state: 'detached' })
+    }
+
+    // The default, for all chats.
+    await ada.goto('/settings/messages')
+    await ada.locator('[name="defaultRetention"]').selectOption({ label: '7 days' })
+    await ada.getByText('Saved.').waitFor()
+    await ada.goto('/chats')
+    await ada.locator('[name="recipient"]').fill('grace@example.com')
+    await ada.locator('[name="recipient"]').press('Enter')
+    const period = ada.getByTestId('message-retention')
+    await period.filter({ hasText: '7d' }).waitFor()
+    await sendMessage(ada, 'For a week')
+    await message(ada, 'For a week').getByTestId('message-timer').waitFor()
+    await grace.getByTestId('chat-link').click()
+    await message(grace, 'For a week').getByTestId('message-timer').waitFor()
+
+    // Grace's own messages follow her settings, not Ada's.
+    await sendMessage(grace, 'From Grace')
+    await message(ada, 'From Grace').waitFor()
+    assert.equal(await message(ada, 'From Grace').getByTestId('message-timer').count(), 0)
+
+    // This chat only.
+    await ada.getByTestId('open-retention').click()
+    await ada.locator('[name="chatRetention"]').selectOption({ label: '24 hours' })
+    await period.filter({ hasText: '24h' }).waitFor()
+    await ada.getByTestId('retention-panel').getByRole('button', { name: 'Done' }).click()
+
+    // One message only.
+    await ada.locator('[name="messageRetention"]').selectOption({ label: '1 minute' })
+    await period.filter({ hasText: '1m' }).waitFor()
+    await sendMessage(ada, 'For a minute')
+    await period.filter({ hasText: '24h' }).waitFor()
+    await message(grace, 'For a minute').waitFor()
+    for (const page of pages) {
+      await page.clock.fastForward(61_000)
+      await message(page, 'For a minute').waitFor({ state: 'detached' })
+      await message(page, 'For a week').waitFor()
+    }
+
+    // Someone else's message goes only for you, your own for everyone.
+    await remove(grace, 'For a week', 'Delete for me')
+    await remove(grace, 'From Grace', 'Delete for everyone')
+    await message(ada, 'From Grace').waitFor({ state: 'detached' })
+    assert.isTrue(await message(ada, 'For a week').isVisible())
+
+    // On a phone everything fits.
+    await ada.setViewportSize({ width: 390, height: 844 })
+    await ada.getByTestId('open-retention').click()
+    await ada.getByTestId('retention-panel').waitFor()
+    assert.isTrue(await ada.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  }).timeout(120_000)
+
   test('new browsers unlock with the password (no second prompt) or the recovery key', async ({
     browser,
     assert,
@@ -315,6 +400,8 @@ test.group('Browser: chat', (group) => {
     const tablet = await newBrowser(browser)
     const third = await tablet.newPage()
     await signInWithLink(third, 'ada@example.com', links)
+    // Waiting for the person, so the sidebar mustn't say it's loading.
+    await third.getByTestId('sidebar').getByText('Your chats are locked.').waitFor()
     await third.getByTestId('e2ee-choose-password').click()
     await fill(third, 'e2eeUnlockPassword', 'wrong password')
     await third.locator('[name="e2eeUnlockPassword"]').press('Enter')
@@ -433,6 +520,7 @@ test.group('Browser: chat', (group) => {
     await context.route(/^[^/]+:\/\/[^/]+\/e2ee\//, (route) => route.fulfill(proxyError))
     await ada.reload()
     const error = await ada.getByTestId('e2ee-load-error').textContent()
+    await ada.getByTestId('sidebar').getByText("Couldn't load your chats.").waitFor()
     assert.notInclude(error!, 'JSON')
     await context.unrouteAll()
     await ada.getByTestId('e2ee-retry').click()
