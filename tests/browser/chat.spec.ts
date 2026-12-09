@@ -230,6 +230,19 @@ test.group('Browser: chat', (group) => {
     }
     const inGrace = (title: string) => grace.getByTestId('chat-link').filter({ hasText: title })
 
+    // "New chat" in a new chat goes to the "To:" box, also from the phone drawer.
+    const newChat = ada.getByTestId('sidebar').getByRole('button', { name: 'New chat' })
+    const visits = await ada.evaluate('window.history.length')
+    await newChat.click()
+    await ada.locator('[name="recipient"]:focus').waitFor()
+    const desktop = ada.viewportSize()!
+    await ada.setViewportSize({ width: 390, height: 844 })
+    await ada.getByTestId('sidebar-show').click()
+    await newChat.click()
+    await ada.locator('[name="recipient"]:focus').waitFor()
+    await ada.setViewportSize(desktop)
+    assert.equal(await ada.evaluate('window.history.length'), visits)
+
     // As herself.
     await addGrace()
     await sendMessage(ada, 'It is Ada')
@@ -387,6 +400,8 @@ test.group('Browser: chat', (group) => {
     const tablet = await newBrowser(browser)
     const third = await tablet.newPage()
     await signInWithLink(third, 'ada@example.com', links)
+    // Waiting for the person, so the sidebar mustn't say it's loading.
+    await third.getByTestId('sidebar').getByText('Your chats are locked.').waitFor()
     await third.getByTestId('e2ee-choose-password').click()
     await fill(third, 'e2eeUnlockPassword', 'wrong password')
     await third.locator('[name="e2eeUnlockPassword"]').press('Enter')
@@ -505,6 +520,7 @@ test.group('Browser: chat', (group) => {
     await context.route(/^[^/]+:\/\/[^/]+\/e2ee\//, (route) => route.fulfill(proxyError))
     await ada.reload()
     const error = await ada.getByTestId('e2ee-load-error').textContent()
+    await ada.getByTestId('sidebar').getByText("Couldn't load your chats.").waitFor()
     assert.notInclude(error!, 'JSON')
     await context.unrouteAll()
     await ada.getByTestId('e2ee-retry').click()
