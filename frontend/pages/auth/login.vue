@@ -34,7 +34,13 @@ function onProviderClick(event: MouseEvent, provider: string) {
     Enter your {{ method === 'phone' ? 'phone number' : 'email' }} and we'll take it from there.
   </p>
 
-  <Form v-if="method === 'phone'" v-slot="{ processing, errors }" route="auth_entry.store_phone">
+  <!-- Starts over unless there's an error to show: a failed text switches to email. -->
+  <Form
+    v-if="method === 'phone'"
+    v-slot="{ processing, errors }"
+    route="auth_entry.store_phone"
+    :options="{ preserveState: 'errors' }"
+  >
     <div :class="auth.form">
       <div :class="field.wrapper">
         <label :class="field.label" for="phone">Phone number</label>

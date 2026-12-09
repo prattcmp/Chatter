@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
+import SmsService from '#services/sms_service'
 import {
   enableTwoFactor,
   fakeMagicLinks,
@@ -214,6 +215,26 @@ test.group('Browser: auth enabled', (group) => {
     await fill(page, 'code', totpCode(secret, 1))
     await submit(page, '/login/verify')
     await page.waitForURL('**/chats')
+  })
+
+  test('when a text fails, the email form takes over and says why', async ({ visit, cleanup }) => {
+    cleanup(SmsService.fake().restore)
+    cleanup(overrideConfig('chatter.sms.ceilings', { code: 0, login: 0, signin: 0 }))
+
+    const page = await visit('/login?method=phone')
+    for (const phone of ['+14155550100', '+14155550101']) {
+      await fill(page, 'phone', phone)
+      await submit(page, '/login/phone')
+      await page.locator('[name="email"]').waitFor({ timeout: 5000 })
+      await page.locator('[data-sonner-toast][data-type="error"]').waitFor({ timeout: 5000 })
+      // Again from here, where the URL already says email.
+      await page.getByRole('button', { name: 'Use your phone number instead' }).click()
+    }
+
+    // A mistake in the number keeps the phone form, with the error.
+    await fill(page, 'phone', '123')
+    await submit(page, '/login/phone')
+    await page.locator('[name="phone"][aria-invalid="true"]').waitFor({ timeout: 5000 })
   })
 
   test('offers only configured social providers', async ({ visit, assert, cleanup }) => {
