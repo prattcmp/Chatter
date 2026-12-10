@@ -17,6 +17,7 @@ import NamePanel from '~/components/chat/name_panel.vue'
 import NotifyPrompt from '~/components/chat/notify_prompt.vue'
 import RetentionPanel from '~/components/chat/retention_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
+import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
 import { useChat } from '~/composables/use_chat'
 import {
@@ -51,6 +52,28 @@ const record = computed(
 const people = computed(
   () => (void version.value, props.chatId ? (chat.value?.people(props.chatId) ?? []) : [])
 )
+
+/* -------------------------------- Requests -------------------------------- */
+
+/** Someone else's new chat, not accepted yet: only who it's from shows. */
+const isRequest = computed(() => record.value?.request === 'pending')
+const answering = ref(false)
+
+async function answerRequest(accept: boolean) {
+  const chatId = props.chatId!
+  answering.value = true
+  try {
+    await run((client) => (accept ? client.acceptRequest(chatId) : client.declineRequest(chatId)))
+    if (!accept) {
+      toast.success('Request declined.')
+      showChat(null)
+    }
+  } catch {
+    toast.error("Couldn't save that. Please try again.")
+  } finally {
+    answering.value = false
+  }
+}
 
 /* ------------------------------- Recipients ------------------------------- */
 
@@ -251,10 +274,12 @@ const bubbles = computed<Bubble[]>(() => {
 
 // Reading what's on screen. Only our own browsers learn about it.
 watch(
-  () => all.value.at(-1)?.payload.ref,
+  () => (isRequest.value ? null : all.value.at(-1)?.payload.ref),
   (latest) => {
     const chatId = props.chatId
-    if (chatId && latest) run((client) => client.markRead(chatId)).catch(() => undefined)
+    if (chatId && latest && !isRequest.value) {
+      run((client) => client.markRead(chatId)).catch(() => undefined)
+    }
   },
   { immediate: true }
 )
@@ -323,6 +348,7 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
         @update:model-value="onChips"
       />
       <button
+        v-if="!isRequest"
         type="button"
         :class="iconButton"
         title="Your name in this chat"
@@ -333,6 +359,7 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
         <UserPen :size="16" />
       </button>
       <button
+        v-if="!isRequest"
         type="button"
         :class="[iconButton, retention && 'text-ink!']"
         :title="`Disappearing messages: ${retentionLabel(retention)}`"
@@ -392,8 +419,16 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
       @close="showVerify = false"
     />
 
+    <RequestPanel
+      v-if="isRequest"
+      :from="people[0]?.name ?? 'Someone'"
+      :others="Math.max(people.length - 1, 0)"
+      :busy="answering"
+      @accept="answerRequest(true)"
+      @decline="answerRequest(false)"
+    />
     <MessageList
-      v-if="chatId || bubbles.length"
+      v-else-if="chatId || bubbles.length"
       :messages="bubbles.slice(-shown)"
       :can-load-more="bubbles.length > shown"
       :awaiting-join="people.some((p) => !p.wrote) || !chatId"
@@ -425,11 +460,12 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
     </div>
 
     <NotifyPrompt
-      v-if="notify === 'ask' || (notify === 'off' && askAgain)"
+      v-if="!isRequest && (notify === 'ask' || (notify === 'off' && askAgain))"
       :busy="savingNotify"
       @choose="setNotify"
     />
     <Composer
+      v-if="!isRequest"
       ref="composer"
       :disabled="!chips.length"
       :sending="creating"

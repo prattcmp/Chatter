@@ -87,6 +87,11 @@ export const anonymousValidators = {
   }),
 }
 
+/** An Ed25519 (43 chars) and ML-DSA-87 (3456 chars) public key, base64url. */
+export const proofValidator = vine.create({
+  key: vine.object({ ed: b64(43).minLength(43), pq: b64(3456).minLength(3456) }),
+})
+
 export const passesValidator = vine.create({
   keyId: id(),
   blinded: vine.array(b64(400)).minLength(1).maxLength(100),

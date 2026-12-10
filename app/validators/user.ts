@@ -84,3 +84,8 @@ export const smsTwoFactorValidator = vine.create({
 export const smsTwoFactorOffValidator = vine.create({
   smsCode: vine.string().trim().minLength(6).maxLength(32),
 })
+
+/** Settings → Messages: who can send you chat requests. */
+export const messageRequestsValidator = vine.create({
+  messageRequests: vine.enum(['open', 'ask', 'block'] as const),
+})

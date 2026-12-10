@@ -1,11 +1,14 @@
 <script setup lang="ts">
-// Settings → Messages: how long your messages last unless a chat says
-// otherwise. Kept in the encrypted vault, so the server never learns it and
-// the keys have to be unlocked here.
+// Settings → Messages. Who can send you chat requests is kept on the server,
+// so requests you turn away don't notify you. Everything else (your
+// allowlist, how long your messages last) is in the encrypted vault, so the
+// server never learns it and the keys have to be unlocked here.
 import { computed, onMounted, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
-import { Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '@adonisjs/inertia/vue'
+import { X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import type { MessageRequests } from '@shared/chat/client'
 import type { Retention } from '@shared/chat/protocol'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
@@ -13,9 +16,10 @@ import RetentionSelect from '~/components/chat/retention_select.vue'
 import Section from '~/components/section.vue'
 import { useChat } from '~/composables/use_chat'
 import { useE2ee } from '~/composables/use_e2ee'
-import { button, field, link } from '~/styles'
+import { button, field, iconButton, link } from '~/styles'
 
 defineOptions({ layout: [AppLayout, SettingsLayout] })
+const props = defineProps<{ messageRequests: MessageRequests }>()
 
 const page = usePage()
 const { client, status, error, open } = useE2ee()
@@ -36,6 +40,56 @@ async function retry() {
 }
 
 const needsUnlock = computed(() => ['new', 'locked', 'pin'].includes(status.value))
+
+/* -------------------------------- Requests -------------------------------- */
+
+const REQUEST_OPTIONS: { value: MessageRequests; label: string; hint: string }[] = [
+  {
+    value: 'open',
+    label: 'Show requests with their messages',
+    hint: 'New chats appear right away, messages and all.',
+  },
+  {
+    value: 'ask',
+    label: 'Ask me first',
+    hint: "You see who it's from, and their messages once you accept. If you decline, they aren't told.",
+  },
+  {
+    value: 'block',
+    label: 'Turn all requests away',
+    hint: "New chats are dropped without notifying you, and the sender isn't told. Chats you're already in carry on.",
+  },
+]
+const requests = ref<MessageRequests>(props.messageRequests)
+
+/* -------------------------------- Allowlist ------------------------------- */
+
+const allowlist = computed(() => (void version.value, chat.value?.allowlist() ?? []))
+const newEntry = ref('')
+const entryError = ref<string | null>(null)
+const savingList = ref(false)
+
+async function saveList(next: string[]) {
+  entryError.value = null
+  savingList.value = true
+  try {
+    await run((c) => c.setAllowlist(next))
+    return true
+  } catch (e) {
+    entryError.value = (e as Error).message || "Couldn't save that. Please try again."
+    return false
+  } finally {
+    savingList.value = false
+  }
+}
+
+async function addEntry() {
+  const entry = newEntry.value.trim()
+  if (!entry) return
+  if (await saveList([...allowlist.value, entry])) newEntry.value = ''
+}
+
+/* -------------------------- Disappearing messages ------------------------- */
 
 const saving = ref(false)
 /** Shown while it's being saved. */
@@ -59,6 +113,112 @@ async function save(value: Retention = null) {
 </script>
 
 <template>
+  <Section
+    title="Message requests"
+    description="What happens when someone you haven't chatted with starts a chat with you."
+  >
+    <Form
+      v-slot="{ processing }"
+      route="messages.update_requests"
+      class="flex max-w-lg flex-col gap-4"
+    >
+      <fieldset class="flex flex-col gap-3">
+        <legend class="sr-only">Message requests</legend>
+        <label
+          v-for="option in REQUEST_OPTIONS"
+          :key="option.value"
+          class="flex cursor-pointer gap-3"
+        >
+          <input
+            v-model="requests"
+            type="radio"
+            name="messageRequests"
+            :value="option.value"
+            class="mt-1 accent-brand"
+            :data-testid="`requests-${option.value}`"
+          />
+          <span class="flex flex-col gap-0.5">
+            <span class="text-sm font-medium">{{ option.label }}</span>
+            <span :class="field.hint">{{ option.hint }}</span>
+          </span>
+        </label>
+      </fieldset>
+      <div>
+        <button
+          type="submit"
+          :class="button({ size: 'sm' })"
+          :disabled="processing || requests === messageRequests"
+        >
+          Save
+        </button>
+      </div>
+    </Form>
+  </Section>
+
+  <Section
+    title="Allowlist"
+    description="Chats from these emails and phone numbers skip the request step. It only works when they write under their account name and have verified that address with us. Your list is encrypted: we never see it."
+  >
+    <p v-if="needsUnlock" class="text-sm text-muted">
+      Your allowlist is encrypted.
+      <Link route="chats" :class="link">Unlock your chats</Link> to change it.
+    </p>
+    <div v-else-if="!chat && (error || failed)" class="text-sm text-muted">
+      Couldn't load your allowlist.
+      <button type="button" :class="['mt-3 block', button({ size: 'sm' })]" @click="retry">
+        Try again
+      </button>
+    </div>
+    <p v-else-if="!chat" class="text-sm text-muted">Loading…</p>
+    <div v-else class="flex max-w-lg flex-col gap-4">
+      <ul v-if="allowlist.length" class="flex flex-col gap-1" data-testid="allowlist">
+        <li
+          v-for="address in allowlist"
+          :key="address"
+          class="flex items-center justify-between gap-2 rounded-ui border border-line px-3 py-1.5 text-sm"
+        >
+          <span class="truncate">{{ address }}</span>
+          <button
+            type="button"
+            :class="iconButton"
+            :aria-label="`Remove ${address}`"
+            :disabled="savingList"
+            @click="saveList(allowlist.filter((a) => a !== address))"
+          >
+            <X :size="14" />
+          </button>
+        </li>
+      </ul>
+      <form class="flex flex-col gap-1.5" @submit.prevent="addEntry">
+        <label :class="field.label" for="allowlistEntry">Add an email or phone number</label>
+        <div class="flex gap-2">
+          <input
+            id="allowlistEntry"
+            v-model="newEntry"
+            type="text"
+            autocomplete="off"
+            autocapitalize="off"
+            placeholder="name@example.com or +1 555 123 4567"
+            :class="[field.input, 'min-w-0 flex-1']"
+            :aria-invalid="entryError ? 'true' : 'false'"
+          />
+          <button
+            type="submit"
+            :class="button({ size: 'sm' })"
+            :disabled="savingList || !newEntry.trim()"
+          >
+            Add
+          </button>
+        </div>
+        <span v-if="entryError" :class="field.error">{{ entryError }}</span>
+        <span :class="field.hint">
+          When you write to someone under your account name, their browser can check your verified
+          email or phone number against their allowlist the same way.
+        </span>
+      </form>
+    </div>
+  </Section>
+
   <Section
     title="Disappearing messages"
     description="Messages you send are deleted for everyone this long after you send them, even if they haven't been read."

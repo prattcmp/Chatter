@@ -580,6 +580,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['card']>>>
     }
   }
+  'door.proof': {
+    methods: ["POST"]
+    pattern: '/door/proof'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/anonymous').proofValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/anonymous').proofValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['proof']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['proof']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['proof']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'door.invitations': {
     methods: ["GET","HEAD"]
     pattern: '/door/invitations'
@@ -666,9 +679,22 @@ export interface Registry {
       paramsTuple: []
       params: {}
       query: {}
-      response: unknown
-      errorResponse: unknown
-      rawResponse: ExtractRawResponse<unknown>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['show']>>>
+    }
+  }
+  'messages.update_requests': {
+    methods: ["POST"]
+    pattern: '/settings/messages/requests'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/user').messageRequestsValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/user').messageRequestsValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'phone.show': {

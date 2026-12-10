@@ -90,7 +90,10 @@ export default class FrontDoorService {
     })
     if (!fresh) return
 
-    // Neither is awaited, so neither shows in how long this takes.
+    // Neither is awaited, so neither shows in how long this takes. Someone
+    // who turns requests away isn't notified: only allowlisted senders get
+    // through, and only their browser can tell who those are.
+    if (target.user?.messageRequests === 'block') return
     if (target.user) {
       transmit.broadcast(`users/${target.user.id}`, { type: 'invitation' })
       PushService.notifyInvitation(target.user.id)

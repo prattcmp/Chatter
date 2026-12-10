@@ -272,6 +272,12 @@ const routes = {
     tokens: [[0,"door"],[0,"card"]],
     types: placeholder as Registry['door.card']['types'],
   },
+  'door.proof': {
+    methods: ["POST"],
+    pattern: '/door/proof',
+    tokens: [[0,"door"],[0,"proof"]],
+    types: placeholder as Registry['door.proof']['types'],
+  },
   'door.invitations': {
     methods: ["GET","HEAD"],
     pattern: '/door/invitations',
@@ -313,6 +319,12 @@ const routes = {
     pattern: '/settings/messages',
     tokens: [[0,"settings"],[0,"messages"]],
     types: placeholder as Registry['messages.show']['types'],
+  },
+  'messages.update_requests': {
+    methods: ["POST"],
+    pattern: '/settings/messages/requests',
+    tokens: [[0,"settings"],[0,"messages"],[0,"requests"]],
+    types: placeholder as Registry['messages.update_requests']['types'],
   },
   'phone.show': {
     methods: ["GET","HEAD"],

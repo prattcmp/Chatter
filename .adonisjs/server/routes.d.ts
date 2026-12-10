@@ -48,6 +48,7 @@ export type ScannedRoutes = {
     'door.pass_key': { paramsTuple?: []; params?: {} }
     'door.passes': { paramsTuple?: []; params?: {} }
     'door.card': { paramsTuple?: []; params?: {} }
+    'door.proof': { paramsTuple?: []; params?: {} }
     'door.invitations': { paramsTuple?: []; params?: {} }
     'door.ack': { paramsTuple?: []; params?: {} }
     'push.store': { paramsTuple?: []; params?: {} }
@@ -55,6 +56,7 @@ export type ScannedRoutes = {
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
+    'messages.update_requests': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'phone.send_code': { paramsTuple?: []; params?: {} }
     'phone.verify': { paramsTuple?: []; params?: {} }
@@ -171,8 +173,10 @@ export type ScannedRoutes = {
     'e2ee.register_device': { paramsTuple?: []; params?: {} }
     'e2ee.renew_keys': { paramsTuple?: []; params?: {} }
     'door.passes': { paramsTuple?: []; params?: {} }
+    'door.proof': { paramsTuple?: []; params?: {} }
     'door.ack': { paramsTuple?: []; params?: {} }
     'push.store': { paramsTuple?: []; params?: {} }
+    'messages.update_requests': { paramsTuple?: []; params?: {} }
     'phone.send_code': { paramsTuple?: []; params?: {} }
     'phone.verify': { paramsTuple?: []; params?: {} }
     'phone.cancel': { paramsTuple?: []; params?: {} }

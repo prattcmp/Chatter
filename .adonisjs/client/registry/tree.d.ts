@@ -68,6 +68,7 @@ export interface ApiDefinition {
     passKey: typeof routes['door.pass_key']
     passes: typeof routes['door.passes']
     card: typeof routes['door.card']
+    proof: typeof routes['door.proof']
     invitations: typeof routes['door.invitations']
     ack: typeof routes['door.ack']
   }
@@ -94,6 +95,7 @@ export interface ApiDefinition {
   }
   messages: {
     show: typeof routes['messages.show']
+    updateRequests: typeof routes['messages.update_requests']
   }
   phone: {
     show: typeof routes['phone.show']

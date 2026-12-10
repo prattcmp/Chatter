@@ -13,6 +13,7 @@ export const controllers = {
   Invites: () => import('#controllers/invites_controller'),
   LegalPages: () => import('#controllers/legal_pages_controller'),
   MagicLink: () => import('#controllers/magic_link_controller'),
+  Messages: () => import('#controllers/messages_controller'),
   Phone: () => import('#controllers/phone_controller'),
   PushRegistrations: () => import('#controllers/push_registrations_controller'),
   Security: () => import('#controllers/security_controller'),

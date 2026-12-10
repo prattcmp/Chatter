@@ -1,10 +1,11 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import AddressProofService from '#services/address_proof_service'
 import { AnonymousError } from '#services/anonymous'
 import DefaultUserService from '#services/default_user_service'
 import E2eeService, { DEVICE_HEADER } from '#services/e2ee_service'
 import FrontDoorService from '#services/front_door_service'
 import PassService from '#services/pass_service'
-import { passesValidator } from '#validators/anonymous'
+import { passesValidator, proofValidator } from '#validators/anonymous'
 import { ackValidator } from '#validators/chat'
 
 /**
@@ -56,7 +57,18 @@ export default class FrontDoorController {
   async invitations(ctx: HttpContext) {
     const device = await this.device(ctx)
     if (!device) return
-    return { invitations: await FrontDoorService.waiting(device) }
+    return {
+      invitations: await FrontDoorService.waiting(device),
+      requests: ctx.auth.getUserOrFail().messageRequests,
+      proofKey: AddressProofService.publicKey(),
+    }
+  }
+
+  /** Signed and forgotten: nothing about this request is kept. */
+  async proof(ctx: HttpContext) {
+    if (this.refuse(ctx)) return
+    const { key } = await ctx.request.validateUsing(proofValidator)
+    return { proof: AddressProofService.issue(ctx.auth.getUserOrFail(), key) }
   }
 
   async ack(ctx: HttpContext) {

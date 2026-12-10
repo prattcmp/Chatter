@@ -199,6 +199,43 @@ test.group('Browser: chat', (group) => {
     await graceContext.close()
   })
 
+  test('with "Ask me first", a new chat shows only its sender until accepted', async ({
+    browser,
+    assert,
+  }) => {
+    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
+    await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
+
+    const graceContext = await newBrowser(browser)
+    const grace = await graceContext.newPage()
+    await signIn(grace, 'grace@example.com')
+    await setUpWithAccountPassword(grace)
+    await grace.goto('/settings/messages')
+    await grace.getByTestId('requests-ask').check()
+    await grace.getByRole('button', { name: 'Save' }).click()
+    await grace.getByText('Saved.').waitFor()
+
+    const adaContext = await newBrowser(browser)
+    const ada = await adaContext.newPage()
+    await signIn(ada, 'ada@example.com')
+    await setUpWithAccountPassword(ada)
+    await ada.locator('[name="recipient"]').fill('grace@example.com')
+    await ada.locator('[name="recipient"]').press('Enter')
+    await sendMessage(ada, 'Hello Grace')
+    await ada.waitForURL(/\/chats#/)
+
+    await grace.goto('/chats')
+    await grace.getByTestId('chat-link').filter({ hasText: 'Message request' }).click()
+    await grace.getByTestId('request-panel').filter({ hasText: 'Ada Lovelace' }).waitFor()
+    assert.equal(await grace.getByText('Hello Grace').count(), 0)
+    assert.equal(await grace.locator('[name="message"]').count(), 0)
+
+    await grace.getByTestId('request-accept').click()
+    await grace.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
+    await sendMessage(grace, 'Hi Ada')
+    await ada.getByTestId('message').filter({ hasText: 'Hi Ada' }).waitFor()
+  })
+
   test('one person can be two people, and change names', async ({ browser, assert }) => {
     await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
     await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))

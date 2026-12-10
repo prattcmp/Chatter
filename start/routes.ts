@@ -221,6 +221,7 @@ router
         router.get('pass-key', [controllers.FrontDoor, 'passKey']).as('door.pass_key')
         router.post('passes', [controllers.FrontDoor, 'passes']).as('door.passes').use(passThrottle)
         router.get('card', [controllers.FrontDoor, 'card']).as('door.card')
+        router.post('proof', [controllers.FrontDoor, 'proof']).as('door.proof')
         router.get('invitations', [controllers.FrontDoor, 'invitations']).as('door.invitations')
         router.post('invitations/ack', [controllers.FrontDoor, 'ack']).as('door.ack')
       })
@@ -245,8 +246,12 @@ router
         // Settings → Security.
         router.get('settings/security', [controllers.Security, 'show']).as('security.show')
 
-        // Settings → Messages (kept in the encrypted vault, not here).
-        router.on('settings/messages').renderInertia('settings/messages', {}).as('messages.show')
+        // Settings → Messages. Most of it is kept in the encrypted vault; who
+        // can send requests is here, so turned-away requests don't notify.
+        router.get('settings/messages', [controllers.Messages, 'show']).as('messages.show')
+        router
+          .post('settings/messages/requests', [controllers.Messages, 'updateRequests'])
+          .as('messages.update_requests')
 
         // Settings → Phone number (verified by a texted code).
         router.get('settings/phone', [controllers.Phone, 'show']).as('phone.show')

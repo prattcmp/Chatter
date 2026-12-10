@@ -58,7 +58,8 @@ function toggleSidebar() {
 const chats = computed(() =>
   list.value.map(({ record, lastAt, unread }) => {
     const people = chat.value!.people(record.chatId)
-    return { id: record.chatId, title: titleOf(people), lastAt, unread }
+    const request = record.request === 'pending'
+    return { id: record.chatId, title: titleOf(people), lastAt, unread, request }
   })
 )
 
@@ -205,7 +206,8 @@ if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
               }}</span>
             </span>
             <span class="flex items-center gap-1 text-[12px] font-normal text-subtle">
-              <Lock :size="10" /> End-to-end encrypted
+              <template v-if="item.request">Message request</template>
+              <template v-else><Lock :size="10" /> End-to-end encrypted</template>
               <span
                 v-if="item.unread"
                 class="ml-auto size-2 rounded-full bg-brand"

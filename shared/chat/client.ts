@@ -28,6 +28,17 @@ import {
   openFrom,
   sealFor,
 } from '../e2ee/session.js'
+import {
+  type AddressProof,
+  type PublicKeyB64,
+  PROOF_RENEW_MS,
+  addressHash,
+  claimedHashes,
+  makeClaim,
+  normalizeAddress,
+  proofKeyOf,
+  proofUsable,
+} from './address_proof.js'
 import { type Pass, type SignedIn, fetchPasses } from './passes.js'
 import {
   type BoardEntry,
@@ -86,7 +97,16 @@ export type ChatRecord = {
   invited: (Recipient & { memberId: string; devices: string[] })[]
   /** Identities as first seen (memberId to fingerprint). */
   pins: Record<string, string>
+  /**
+   * A chat someone started with us that we haven't accepted yet: only who
+   * it's from is shown. Declined ones are kept (emptied) so the same chat
+   * can't come back as a new request.
+   */
+  request?: 'pending' | 'declined'
 }
+
+/** Who may start chats with us (kept on the server, so turned-away ones don't notify). */
+export type MessageRequests = 'open' | 'ask' | 'block'
 
 export type ChatMessage = { memberId: string; payload: ChatPayload }
 
@@ -133,6 +153,8 @@ type Options = {
 }
 
 const DEFAULT_RETENTION = 'settings/retention'
+const ALLOWLIST = 'settings/allowlist'
+const PROOF = 'address-proof'
 const PASSES_KEPT = 20
 const CARDS_KEPT = 5
 /** One-time keys per upload. Each starts one session with one other browser. */
@@ -286,6 +308,7 @@ export class ChatClient {
   list() {
     return this.vault
       .list<ChatRecord>('chat/')
+      .filter((record) => record.request !== 'declined')
       .map((record) => {
         const messages = this.messages(record.chatId)
         const latest = messages.findLast((m) => m.payload.type !== 'delete')
@@ -333,6 +356,7 @@ export class ChatClient {
   contacts() {
     const found = new Map<string, Recipient & { chatId: string }>()
     for (const { record } of this.list()) {
+      if (record.request) continue // not someone we've agreed to talk to
       for (const person of this.people(record.chatId)) {
         if (person.card) {
           found.set(person.card, { card: person.card, label: person.name, chatId: record.chatId })
@@ -349,7 +373,7 @@ export class ChatClient {
   find(recipients: Recipient[]) {
     const wanted = recipients.map((r) => r.card ?? r.address)
     for (const { record } of this.list()) {
-      if (record.separate) continue
+      if (record.separate || record.request) continue
       const people = this.people(record.chatId)
       const used = new Set<string | undefined>()
       const matches =
@@ -876,6 +900,11 @@ export class ChatClient {
       .filter((p) => (size += utf8(JSON.stringify(p)).length) <= MAX_INVITATION_TEXT)
       .reverse()
 
+    // Under our account name, show the verified addresses behind it, so
+    // people who allowlisted us needn't accept a request. Never under a
+    // chat name: that would say who's behind it.
+    const proof = record.name === null && !record.separate ? await this.addressProof() : null
+
     for (const { memberId, address, card, devices } of missing) {
       const target = card ? { card } : { address }
       let bundles = this.doors.get(memberId)
@@ -898,6 +927,15 @@ export class ChatClient {
         joinKey,
         box,
         messages,
+        ...(proof && {
+          sender: makeClaim(
+            this.options.account.identity.secrets,
+            proof,
+            chatId,
+            memberId,
+            this.identity(chatId).public
+          ),
+        }),
       }
       const envelopes: { deviceId: string; body: string }[] = []
       for (const bundle of fresh) {
@@ -925,11 +963,19 @@ export class ChatClient {
     if (recheck) this.rechecked.set(chatId, Date.now())
   }
 
-  /** Picks up invitations sent to our account. Returns the chats involved. */
+  /**
+   * Picks up invitations sent to our account. Returns the chats involved.
+   * New chats follow our `requests` setting, unless the sender proves an
+   * address on our allowlist. Turning one away says nothing to anyone:
+   * the sender can't tell it from not having been read yet.
+   */
   async receiveInvitations() {
-    const { invitations } = await this.options.signedIn<{
+    const { invitations, requests, proofKey } = await this.options.signedIn<{
       invitations: { id: number; body: string }[]
+      requests: MessageRequests
+      proofKey: PublicKeyB64
     }>('GET', '/door/invitations')
+    const allowed = new Set(this.allowlist().map(addressHash))
     const chatIds: string[] = []
     for (const { body } of invitations) {
       let opened: ReturnType<typeof checkInvitation>
@@ -944,8 +990,24 @@ export class ChatClient {
       }
       const { invitation, keys, messages } = opened
       const { charter, memberId, joinKey, secret } = invitation
+      const existing = this.vault.get<ChatRecord>(`chat/${keys.chatId}`)
+      if (existing?.request === 'declined') continue
+      let request: ChatRecord['request']
+      if (!existing && requests !== 'open') {
+        const hashes = claimedHashes(
+          proofKey,
+          invitation.sender,
+          keys.chatId,
+          memberId,
+          charter.creator.identity
+        )
+        if (!hashes.some((h) => allowed.has(h))) {
+          if (requests === 'block') continue
+          request = 'pending'
+        }
+      }
       const createdAt = new Date().toISOString()
-      const card = this.vault.get(`chat/${keys.chatId}`) ? null : await this.takeCard()
+      const card = existing ? null : await this.takeCard()
       await this.vault.update<ChatRecord>(
         `chat/${keys.chatId}`,
         (current) =>
@@ -962,8 +1024,11 @@ export class ChatClient {
             readAt: '',
             invited: [],
             pins: { [charter.creator.memberId]: fingerprint(charter.creator.identity) },
+            ...(request && { request }),
           }
       )
+      // Another browser may have declined it just now.
+      if (this.vault.get<ChatRecord>(`chat/${keys.chatId}`)?.request === 'declined') continue
       for (const payload of messages) {
         await this.keep(keys.chatId, {
           memberId: charter.creator.memberId,
@@ -1028,6 +1093,7 @@ export class ChatClient {
       await this.invite(record.chatId, false)
     }
     await this.stockUp()
+    await this.renewAddressProof()
   }
 
   /** Reads our mailboxes. Returns the chats that got something new. */
@@ -1162,6 +1228,66 @@ export class ChatClient {
       .filter((m) => m.memberId === selfId && !has.has(m.payload.ref) && !isGone(m.payload))
       .slice(-MAX_SYNC)
     for (const { payload } of missing) await this.deliver(chatId, payload, box)
+  }
+
+  /* -------------------------------- Requests -------------------------------- */
+
+  /** Emails and phone numbers whose chats skip the request step. */
+  allowlist(): string[] {
+    return this.vault.get<{ addresses: string[] }>(ALLOWLIST)?.addresses ?? []
+  }
+
+  /** Throws on an entry that isn't an email or a US/Canadian number. */
+  async setAllowlist(entries: string[]) {
+    const addresses = entries.map((entry) => {
+      const address = normalizeAddress(entry)
+      if (!address) throw new Error(`"${entry}" isn't an email address or phone number.`)
+      return address
+    })
+    await this.vault.update(ALLOWLIST, () => ({ addresses: [...new Set(addresses)] }))
+  }
+
+  /** Shows the request's messages. The sender learns nothing until we write. */
+  async acceptRequest(chatId: string) {
+    await this.updateRecord(chatId, ({ request: _, ...record }) => record)
+  }
+
+  /** Erases its messages here and ignores the chat from now on. Tells nobody. */
+  async declineRequest(chatId: string) {
+    await this.updateRecord(chatId, (record) => ({ ...record, request: 'declined' }))
+    await this.vault.replace(
+      this.messages(chatId).map((m) => ({
+        name: messageName(chatId, m.memberId, m.payload.ref),
+        value: erased(m),
+      }))
+    )
+  }
+
+  /**
+   * Our verified addresses, signed by the server, if we have any. Fetched
+   * ahead of time (and kept for days), so asking for one can't be timed
+   * back to an invitation.
+   */
+  private async addressProof() {
+    const proof = await this.options.store.get<AddressProof>(PROOF)
+    return proofUsable(proof) ? proof : null
+  }
+
+  private async renewAddressProof() {
+    const current = await this.options.store.get<AddressProof>(PROOF)
+    if (current && Date.parse(current.expires) - Date.now() > PROOF_RENEW_MS) return
+    const { key } = proofKeyOf(this.options.account.identity.secrets)
+    try {
+      const { proof } = await this.options.signedIn<{ proof: AddressProof }>(
+        'POST',
+        '/door/proof',
+        { key }
+      )
+      await this.options.store.put(PROOF, proof)
+    } catch (error) {
+      // Optional: without one, people's request settings apply to us as usual.
+      console.warn('Address proof not renewed', (error as Error).message)
+    }
   }
 
   /* ------------------------------ Notifications ----------------------------- */

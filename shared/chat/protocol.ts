@@ -48,6 +48,7 @@ import {
   sha256Hash,
 } from '../e2ee/primitives.js'
 import { pad, unpad } from '../e2ee/padding.js'
+import type { AddressClaim } from './address_proof.js'
 
 const label = (purpose: string) => utf8(`Chatter-chat-v1/${purpose}`)
 const derive = (secret: Uint8Array, purpose: string, length: number) =>
@@ -401,6 +402,8 @@ export type Invitation = {
   /** The sender's browser, so the reader can answer before reading the board. */
   box: BoxEntry
   messages: ChatPayload[]
+  /** The sender's verified addresses, for the reader's allowlist. Optional. */
+  sender?: AddressClaim
 }
 
 const isRef = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{22}$/.test(value)
