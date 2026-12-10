@@ -1,12 +1,18 @@
 # Chatter
 
 ## Disclaimer
-This project was started for educational purposes and is [licensed under the MIT License](#License). You are welcome to contribute to it, fork it, or report on security issues to [security@tochatter.app](mailto:security@tochatter.app). I make no guarantees or warranties about the security, quality, performance, or safety of the code.
+This project was started for educational purposes and is [licensed under the MIT License](#License). You are welcome to contribute to it, fork it, or report on security issues to [security@tochatter.app](mailto:security@tochatter.app). I make no guarantees or warranties about the security, quality, performance, or safety of the code or application.
 
 Security researchers should test following recognized ethical hacking practices and guidelines, such as:
 - [OWASP Web Security Testing Guide](https://owasp.org/www-project-web-security-testing-guide/)
 - [Penetration Testing Execution Standard (PTES)](http://www.pentest-standard.org/)
 - [NIST SP 800-115](https://csrc.nist.gov/pubs/sp/800/115/final)
+
+## Live Demo
+
+Live Demo: [https://tochatter.app](https://tochatter.app)
+
+While I try to ensure that it is safe and secure, I make no guarantees or warranties about the security, quality, performance, or safety of this application. Use at your own risk.
 
 ## Authentication
 
