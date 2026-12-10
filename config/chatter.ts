@@ -14,18 +14,29 @@ const credentials: Record<SocialProvider, [string | undefined, unknown]> = {
   facebook: [env.get('FACEBOOK_CLIENT_ID'), env.get('FACEBOOK_CLIENT_SECRET')],
 }
 
+export function smsDriver(input: {
+  enabled: boolean | undefined
+  hasKey: boolean
+  nodeEnv: string
+}): 'bird' | 'log' | 'none' {
+  if (input.enabled === false) return 'none'
+  if (input.hasKey && input.nodeEnv !== 'test') return 'bird'
+  return input.nodeEnv === 'production' ? 'none' : 'log'
+}
+
 const chatterConfig = {
   sms: {
     /**
-     * How codes are texted: Bird when its key is set (except in tests, which
-     * never text anyone); otherwise logged (development and tests) or not
-     * sent at all (production).
+     * How codes are texted: not at all with SMS_ENABLED=false; Bird when its
+     * key is set (except in tests, which never text anyone); otherwise logged
+     * (development and tests) or not sent at all (production). With 'none',
+     * every way of using a phone number for codes is hidden.
      */
-    driver: (env.get('BIRD_API_KEY') && env.get('NODE_ENV') !== 'test'
-      ? 'bird'
-      : env.get('NODE_ENV') === 'production'
-        ? 'none'
-        : 'log') as 'bird' | 'log' | 'none',
+    driver: smsDriver({
+      enabled: env.get('SMS_ENABLED'),
+      hasKey: Boolean(env.get('BIRD_API_KEY')),
+      nodeEnv: env.get('NODE_ENV'),
+    }),
     birdApiKey: env.get('BIRD_API_KEY'),
 
     /**

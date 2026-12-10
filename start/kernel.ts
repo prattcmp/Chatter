@@ -38,4 +38,5 @@ export const middleware = router.named({
   auth: () => import('#middleware/auth_middleware'),
   authEnabled: () => import('#middleware/auth_enabled_middleware'),
   recentlyConfirmed: () => import('#middleware/recently_confirmed_middleware'),
+  smsEnabled: () => import('#middleware/sms_enabled_middleware'),
 })

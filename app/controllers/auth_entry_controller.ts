@@ -2,6 +2,7 @@ import config from '@adonisjs/core/services/config'
 import KnownPhone from '#services/known_phone'
 import MagicLinkService from '#services/magic_link_service'
 import { INTENDED_KEY } from '#services/session_version_service'
+import SmsService from '#services/sms_service'
 import SignInService from '#services/sign_in_service'
 import TwoFactorService from '#services/two_factor_service'
 import { oauthFailure, PROVIDER_LABELS } from '#services/social_auth_service'
@@ -63,7 +64,7 @@ export default class AuthEntryController {
      * other form). An asked-for method wins, and an invite's email means
      * email. No phone option while texts can't go out at all.
      */
-    const canText = config.get<string>('chatter.sms.driver') !== 'none'
+    const canText = SmsService.available
     const asked = request.qs().method
     const method = !canText
       ? 'email'
@@ -99,7 +100,7 @@ export default class AuthEntryController {
    */
   async storePhone(ctx: HttpContext) {
     const { request, response, session } = ctx
-    if (config.get<string>('chatter.sms.driver') === 'none') {
+    if (!SmsService.available) {
       return response.redirect().toRoute('auth_entry.create')
     }
     const { phone: typed } = await request.validateUsing(phoneValidator)
@@ -200,9 +201,10 @@ export default class AuthEntryController {
     }
     // Text-only accounts get their code without asking (once per sign-in,
     // while it's valid); accounts with an app too get a button instead.
+    const canText = user.hasSmsTwoFactor && SmsService.available
     let textFailed = false
     if (
-      user.hasSmsTwoFactor &&
+      canText &&
       !user.hasAuthenticator &&
       !TwoFactorService.textedCodePending(ctx.session, user) &&
       !ctx.session.get('two_factor.auto_texted')
@@ -212,7 +214,7 @@ export default class AuthEntryController {
     }
     return ctx.inertia.render('auth/verify', {
       hasAuthenticator: user.hasAuthenticator,
-      canText: user.hasSmsTwoFactor,
+      canText,
       // Only the end of the number: whoever is here has the first factor, not the phone.
       phoneEnding: user.twoFactorPhone?.slice(-2) ?? null,
       textSent: TwoFactorService.textedCodePending(ctx.session, user),
@@ -224,7 +226,9 @@ export default class AuthEntryController {
   async sendText(ctx: HttpContext) {
     const user = await SignInService.pendingUser(ctx)
     if (!user) return ctx.response.redirect().toRoute('auth_entry.create')
-    if (!user.hasSmsTwoFactor) return ctx.response.redirect().toRoute('auth_entry.verify')
+    if (!user.hasSmsTwoFactor || !SmsService.available) {
+      return ctx.response.redirect().toRoute('auth_entry.verify')
+    }
     const outcome = await TwoFactorService.sendTextedCode(ctx.session, user)
     if (outcome !== 'sent') {
       ctx.session.flash(

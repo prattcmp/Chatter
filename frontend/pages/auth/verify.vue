@@ -24,6 +24,8 @@ function instructions() {
     : ''
   if (props.hasAuthenticator)
     return `${sent}Enter the 6-digit code from your authenticator app${props.textSent ? ' or the text' : ''}, or one of your recovery codes.`
+  // Text-only two-factor while this server can't text.
+  if (!props.canText) return 'Text messages are turned off here. Enter one of your recovery codes.'
   return `${sent}Enter the 6-digit code, or one of your recovery codes.`
 }
 </script>

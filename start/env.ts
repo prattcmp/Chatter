@@ -59,6 +59,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   |----------------------------------------------------------
   */
   BIRD_API_KEY: Env.schema.secret.optional(),
+  /** false turns texting off everywhere, even with a key. Unset: on when there's a key. */
+  SMS_ENABLED: Env.schema.boolean.optional(),
 
   /*
   |----------------------------------------------------------

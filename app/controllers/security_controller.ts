@@ -9,6 +9,7 @@ import { changePasswordValidator, confirmValidator, twoFactorCodeValidator } fro
 import type { HttpContext } from '@adonisjs/core/http'
 import { formatPhone } from '#shared/phone'
 import SmsCodeService from '#services/sms_code_service'
+import SmsService from '#services/sms_service'
 
 /** Session slot for a code texted to confirm it's you (phone-only accounts). */
 const CONFIRM_TEXT_SLOT = 'confirm.sms_code'
@@ -30,6 +31,7 @@ export default class SecurityController {
       hasTwoFactor: user.hasTwoFactor,
       hasAuthenticator: user.hasAuthenticator,
       smsTwoFactorPhone: user.twoFactorPhone ? formatPhone(user.twoFactorPhone) : null,
+      canText: SmsService.available,
       textSent: TwoFactorService.textedCodePending(session, user),
       challenges: {
         change: user.hasPassword ? await PasswordAuthService.issue(session, 'change') : null,
@@ -193,7 +195,7 @@ export default class SecurityController {
       email: user.email,
       passwordId: user.passwordId,
       // No email to send a link to: a code texted to the account's number.
-      canText: !user.email && Boolean(user.phone),
+      canText: !user.email && Boolean(user.phone) && SmsService.available,
       textSent:
         Boolean(user.phone) &&
         SmsCodeService.pending(session, CONFIRM_TEXT_SLOT)?.phone === user.phone,
@@ -264,7 +266,9 @@ export default class SecurityController {
    */
   async sendConfirmText({ auth, response, session }: HttpContext) {
     const user = auth.getUserOrFail()
-    if (user.email || !user.phone) return response.redirect().toRoute('security.confirm')
+    if (user.email || !user.phone || !SmsService.available) {
+      return response.redirect().toRoute('security.confirm')
+    }
     const outcome = await SmsCodeService.send(session, {
       slot: CONFIRM_TEXT_SLOT,
       phone: user.phone,

@@ -25,6 +25,11 @@ export type SmsPurpose = 'code' | 'login' | 'signin'
 export default class SmsService {
   private static captured: Sms[] | null = null
 
+  /** Whether codes can be texted at all. When not, nothing offers to. */
+  static get available() {
+    return config.get<string>('chatter.sms.driver') !== 'none'
+  }
+
   /** Whether Bird makes and checks the codes, rather than us. */
   static get usesBird() {
     return !this.captured && config.get<string>('chatter.sms.driver') === 'bird'

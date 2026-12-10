@@ -32,6 +32,8 @@ const props = defineProps<{
   hasTwoFactor: boolean
   hasAuthenticator: boolean
   smsTwoFactorPhone: string | null
+  /** Whether this server texts codes at all (SMS_ENABLED). */
+  canText: boolean
   textSent: boolean
   challenges: { change: Challenge | null; set: Challenge }
 }>()
@@ -117,7 +119,7 @@ function savePassword() {
         >
           {{ phone ?? 'None' }}
         </p>
-        <Link route="phone.show" :class="link" data-testid="edit-phone">
+        <Link v-if="canText" route="phone.show" :class="link" data-testid="edit-phone">
           {{ phone ? 'Change' : 'Add a phone number' }}
         </Link>
         <Form v-if="phone && email" v-slot="{ processing: removing }" route="phone.destroy">
@@ -246,7 +248,7 @@ function savePassword() {
         </Form>
       </div>
 
-      <div class="flex flex-col gap-3">
+      <div v-if="canText || smsTwoFactorPhone" class="flex flex-col gap-3">
         <h3 class="text-[14.5px] font-medium text-ink">Text message</h3>
         <div v-if="!smsTwoFactorPhone">
           <Link route="two_factor_sms.show" :class="button({ variant: 'secondary' })">
@@ -257,7 +259,11 @@ function savePassword() {
           <p class="text-sm text-muted" data-testid="sms-two-factor-phone">
             On. Codes go to {{ smsTwoFactorPhone }}.
           </p>
-          <Form v-slot="{ processing: sending }" route="two_factor_sms.send_disable_code">
+          <Form
+            v-if="canText"
+            v-slot="{ processing: sending }"
+            route="two_factor_sms.send_disable_code"
+          >
             <button type="submit" :class="link" :disabled="sending">
               {{ textSent ? 'Text me another code' : 'Text me a code to turn it off' }}
             </button>
@@ -268,7 +274,11 @@ function savePassword() {
             class="flex max-w-sm flex-col gap-4"
           >
             <div :class="field.wrapper">
-              <label :class="field.label" for="smsCode">Code to turn it off</label>
+              <label :class="field.label" for="smsCode">{{
+                canText
+                  ? 'Code to turn it off'
+                  : 'Code from your authenticator app, or a recovery code'
+              }}</label>
               <input
                 id="smsCode"
                 name="smsCode"

@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import SmsService from '#services/sms_service'
 
 /**
  * Optional step after signing up (and confirming the name on /start):
@@ -13,6 +14,9 @@ export default class AccountSetupController {
     if (user.hasTwoFactor) {
       return response.redirect().toRoute('chats')
     }
-    return inertia.render('auth/setup', { hasTwoFactor: user.hasTwoFactor })
+    return inertia.render('auth/setup', {
+      hasTwoFactor: user.hasTwoFactor,
+      canText: SmsService.available,
+    })
   }
 }

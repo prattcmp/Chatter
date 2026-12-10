@@ -254,16 +254,23 @@ router
           .as('messages.update_requests')
 
         // Settings → Phone number (verified by a texted code).
-        router.get('settings/phone', [controllers.Phone, 'show']).as('phone.show')
+        // Removing works even while texting is off; the rest needs a code.
+        router
+          .get('settings/phone', [controllers.Phone, 'show'])
+          .as('phone.show')
+          .use(middleware.smsEnabled())
         router
           .post('settings/phone', [controllers.Phone, 'sendCode'])
           .as('phone.send_code')
-          .use(phoneCodeThrottle)
+          .use([middleware.smsEnabled(), phoneCodeThrottle])
         router
           .post('settings/phone/verify', [controllers.Phone, 'verify'])
           .as('phone.verify')
-          .use(phoneVerifyThrottle)
-        router.post('settings/phone/cancel', [controllers.Phone, 'cancel']).as('phone.cancel')
+          .use([middleware.smsEnabled(), phoneVerifyThrottle])
+        router
+          .post('settings/phone/cancel', [controllers.Phone, 'cancel'])
+          .as('phone.cancel')
+          .use(middleware.smsEnabled())
         router.post('settings/phone/remove', [controllers.Phone, 'destroy']).as('phone.destroy')
 
         // "Confirm it's you", required before any security change below.
@@ -321,26 +328,31 @@ router
               .as('security.recovery_key')
 
             // Text message codes (2FA by SMS).
+            // Turning it off works while texting is off (with an app or
+            // recovery code); everything that texts doesn't.
             router
               .get('settings/security/two-factor/sms', [controllers.TwoFactorSms, 'show'])
               .as('two_factor_sms.show')
+              .use(middleware.smsEnabled())
             router
               .post('settings/security/two-factor/sms', [controllers.TwoFactorSms, 'sendCode'])
               .as('two_factor_sms.send_code')
-              .use(phoneCodeThrottle)
+              .use([middleware.smsEnabled(), phoneCodeThrottle])
             router
               .post('settings/security/two-factor/sms/verify', [controllers.TwoFactorSms, 'verify'])
               .as('two_factor_sms.verify')
-              .use(phoneVerifyThrottle)
+              .use([middleware.smsEnabled(), phoneVerifyThrottle])
             router
               .post('settings/security/two-factor/sms/cancel', [controllers.TwoFactorSms, 'cancel'])
               .as('two_factor_sms.cancel')
+              .use(middleware.smsEnabled())
             router
               .post('settings/security/two-factor/sms/code', [
                 controllers.TwoFactorSms,
                 'sendDisableCode',
               ])
               .as('two_factor_sms.send_disable_code')
+              .use(middleware.smsEnabled())
             router
               .post('settings/security/two-factor/sms/disable', [
                 controllers.TwoFactorSms,

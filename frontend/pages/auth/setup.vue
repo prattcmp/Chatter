@@ -8,21 +8,25 @@ import { Link } from '@adonisjs/inertia/vue'
 import { auth, button, link } from '~/styles'
 
 defineOptions({ layout: AuthLayout })
-defineProps<{ hasTwoFactor: boolean }>()
+defineProps<{ hasTwoFactor: boolean; canText: boolean }>()
 </script>
 
 <template>
   <h1 :class="auth.title">Secure your account</h1>
   <p :class="auth.subtitle">
-    Optional. Two-factor authentication asks for a code when you sign in, from an authenticator app
-    or a text message.
+    Optional. Two-factor authentication asks for a code when you sign in, from an authenticator
+    app<template v-if="canText"> or a text message</template>.
   </p>
 
   <div v-if="!hasTwoFactor" :class="auth.form">
     <Link route="security.setup_two_factor" :class="button({ block: true })">
       Use an authenticator app
     </Link>
-    <Link route="two_factor_sms.show" :class="button({ variant: 'secondary', block: true })">
+    <Link
+      v-if="canText"
+      route="two_factor_sms.show"
+      :class="button({ variant: 'secondary', block: true })"
+    >
       Use text (SMS) messages
     </Link>
   </div>
