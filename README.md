@@ -12,7 +12,7 @@ Security researchers should test following recognized ethical hacking practices 
 
 Live Demo: [https://tochatter.app](https://tochatter.app)
 
-While I try to ensure that it is safe and secure, I make no guarantees or warranties about the security, quality, performance, or safety of this application. Use at your own risk.
+__*While I try to ensure that it is safe and secure, I make no guarantees or warranties about the security, quality, performance, or safety of this application. Use at your own risk.*__
 
 ## Authentication
 
