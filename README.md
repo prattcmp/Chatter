@@ -1,5 +1,13 @@
 # Chatter
 
+## Disclaimer
+This project was started for educational purposes and is [licensed under the MIT License](#License). You are welcome to contribute to it, fork it, or report on security issues to [security@tochatter.app](mailto:security@tochatter.app). I make no guarantees or warranties about the security, quality, performance, or safety of the code.
+
+Security researchers should test following recognized ethical hacking practices and guidelines, such as:
+- [OWASP Web Security Testing Guide](https://owasp.org/www-project-web-security-testing-guide/)
+- [Penetration Testing Execution Standard (PTES)](http://www.pentest-standard.org/)
+- [NIST SP 800-115](https://csrc.nist.gov/pubs/sp/800/115/final)
+
 ## Authentication
 
 Auth is off by default. Set `AUTH_ENABLED=true` in `.env` to require sign-in.
