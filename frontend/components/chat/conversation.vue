@@ -22,6 +22,7 @@ import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
 import type { OutgoingImage } from '@shared/chat/client'
 import { useChat } from '~/composables/use_chat'
+import { ApiError } from '~/lib/e2ee/api'
 import { prepareImage } from '~/lib/images'
 import {
   type ChatPageProps,
@@ -360,14 +361,45 @@ async function send(text: string, ttl: Retention, image?: OutgoingImage) {
   } catch (error) {
     // Already saved: it shows as pending and goes out by itself.
     if (unsent.value.has(id)) return
-    const what = image ? 'Image' : 'Message'
-    failure.value = `${what} failed to send. ${navigator.onLine ? (error as Error).message : "You're offline."}`
+    failure.value = sendFailure(error, Boolean(image))
     if (text) composer.value?.restore(text, ttl)
   } finally {
     creating.value = false
     sending.value = sending.value.filter((s) => s.ref !== id)
     if (url) URL.revokeObjectURL(url)
   }
+}
+
+/**
+ * Why a send failed, in words. The server answers with short codes
+ * ("failed", "full"), which mean nothing to people; the chat client's own
+ * errors are already sentences.
+ */
+function sendFailure(error: unknown, image: boolean) {
+  const what = image ? 'image' : 'message'
+  if (!navigator.onLine) return `You're offline. Connect and send the ${what} again.`
+  if (!(error instanceof ApiError)) {
+    const message = (error as Error)?.message
+    return message
+      ? `Couldn't send the ${what}. ${message}`
+      : `Couldn't send the ${what}. Please try again.`
+  }
+  const { status, body } = error
+  switch (body?.error) {
+    case 'full':
+      return 'Your encrypted storage is full. Delete some images or chats to make room.'
+    case 'too_large':
+      return 'That image is too large to send. Try a smaller one.'
+    case 'too_many_passes':
+      return "You've sent a lot today. Please try again tomorrow."
+    case 'slow_down':
+      return 'Too much at once. Wait a moment, then try again.'
+  }
+  if (status === 413) return 'That image is too large to send. Try a smaller one.'
+  if (status >= 500 || body?.error === 'failed') {
+    return `Chatter couldn't send the ${what} just now. Please try again in a moment.`
+  }
+  return `Couldn't send the ${what}. Please try again.`
 }
 
 /** Resizes the image here first, which also strips where it was taken. */
