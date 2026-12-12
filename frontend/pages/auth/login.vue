@@ -95,7 +95,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
 
   <p v-if="legal.terms || legal.privacy" :class="auth.footer">
     By continuing you agree to the
-    <a v-if="legal.terms" href="/terms" :class="link">Terms</a>
+    <a v-if="legal.terms" href="/terms" :class="link">Terms and Conditions</a>
     <template v-if="legal.terms && legal.privacy"> and </template>
     <a v-if="legal.privacy" href="/privacy" :class="link">Privacy Policy</a>.
   </p>
