@@ -8,6 +8,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "bootstrap": "node scripts/setup.mjs",
     "start": "node bin/server.js",
     "build": "node ace build",
     "dev": "node ace serve --hmr",
