@@ -14,6 +14,90 @@ Live Demo: [https://tochatter.app](https://tochatter.app)
 
 __*While I try to ensure that it is safe and secure, I make no guarantees or warranties about the security, quality, performance, or safety of this application. Use at your own risk.*__
 
+## Getting started
+
+You don't need anything installed except Git. The setup script installs Node
+and pnpm if they're missing, and asks before it does. Then it creates `.env`
+with a fresh `APP_KEY` and sets up a local SQLite database. Run it again
+whenever you like: it never overwrites your settings.
+
+### Windows
+
+In PowerShell or Command Prompt:
+
+```powershell
+winget install --id Git.Git --exact     # skip if you already have Git
+git clone https://github.com/prattcmp/Chatter.git
+cd Chatter
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```
+
+If the script installed Node, **open a new terminal** in the `Chatter` folder
+so it picks up Node. Then run:
+
+```powershell
+pnpm dev
+```
+
+The script installs [fnm](https://github.com/Schniz/fnm) (a Node version
+manager) with `winget`, then Node 26 and pnpm. `-ExecutionPolicy Bypass`
+applies to that one run and doesn't change your system's settings.
+
+### macOS and Linux
+
+In Terminal:
+
+```sh
+git clone https://github.com/prattcmp/Chatter.git
+cd Chatter
+./scripts/setup.sh
+pnpm dev
+```
+
+The script installs [fnm](https://github.com/Schniz/fnm) (with Homebrew on
+macOS if you have it), Node 26 and pnpm. fnm adds a few lines to your shell's
+startup file (`~/.zshrc` or `~/.bashrc`) so new terminals find Node. If
+`pnpm dev` says a command isn't found, open a new terminal and try again.
+
+macOS asks to install Git the first time you run `git`. On Linux, install it
+with your package manager, for example `sudo apt install git`. On a minimal
+Linux system, the fnm installer also needs `curl` and `unzip`.
+
+### Then
+
+Open [http://localhost:3333](http://localhost:3333). Sign-in is off by
+default, so Chatter runs as a single local account and only asks for a name.
+To try real accounts, set `AUTH_ENABLED=true` in `.env` and restart
+`pnpm dev`. Magic links print in the terminal instead of being emailed until
+you configure SMTP (see [Authentication](#authentication)).
+
+Every other setting, such as email, social sign-in, texted codes and the
+iPhone app, is optional and explained in `.env.example`.
+
+### Setting it up yourself
+
+If you already use Node 24 or newer, or would rather not run the scripts:
+
+1. Install [Node.js](https://nodejs.org) 24 or newer (`.nvmrc` has the version
+   we use) and [pnpm](https://pnpm.io/installation).
+2. `pnpm install`
+3. `pnpm run bootstrap` creates `.env` and `APP_KEY` and runs the migrations.
+   It's `scripts/setup.mjs` and works the same on every OS.
+4. `pnpm dev`
+
+### If something goes wrong
+
+- **`node` or `pnpm` isn't found** right after setup: open a new terminal.
+  Installers change `PATH` only for terminals opened afterwards.
+- **Windows still runs an old Node:** an older Node from nodejs.org's installer
+  takes priority over fnm's. Uninstall it under Settings → Apps.
+- **`winget` isn't recognized:** install "App Installer" from the Microsoft
+  Store, or install [Node.js](https://nodejs.org) yourself and follow
+  [Setting it up yourself](#setting-it-up-yourself).
+- **Port 3333 is in use:** change `PORT` in `.env`.
+- **Start over with an empty database:** stop `pnpm dev`, delete
+  `tmp/db.sqlite3*`, and run `pnpm run bootstrap`.
+
 ## Authentication
 
 Auth is off by default. Set `AUTH_ENABLED=true` in `.env` to require sign-in.
