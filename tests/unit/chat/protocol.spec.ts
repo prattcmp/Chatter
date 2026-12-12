@@ -16,8 +16,12 @@ import {
   membersOf,
   newChatSecret,
   newRef,
+  openBytes,
   openItem,
+  openVaultBlob,
+  sealBytes,
   sealItem,
+  sealVaultBlob,
   vaultKeys,
   verifyCharter,
   RETENTION_SECONDS,
@@ -170,6 +174,61 @@ test.group('Chat protocol', () => {
     assert.deepEqual(await openItem(key, 'a', short), { text: 'x' })
     await assert.rejects(() => openItem(key, 'b', short))
     await assert.rejects(() => openItem(newChatSecret(), 'a', short))
+  })
+
+  test('image messages carry a well-formed key, or none once erased', ({ assert }) => {
+    const chatId = newRef()
+    const image = {
+      id: newRef(),
+      token: toB64(newChatSecret()),
+      key: toB64(newChatSecret()),
+      hash: toB64(newChatSecret()),
+      mime: 'image/jpeg',
+      width: 800,
+      height: 600,
+      bytes: 1000,
+    }
+    const base = { v: 1, type: 'image', chatId, ref: newRef(), body: '', name: 'Ace', card: null }
+    const check = (patch: object) =>
+      checkPayload({ ...base, sentAt: new Date().toISOString(), image, ...patch }, chatId)
+
+    assert.deepEqual(check({}).image, image)
+    assert.equal(check({ ttl: 60 }).ttl, 60)
+    assert.isFalse(isGone(check({})))
+    assert.isTrue(isGone(check({ image: null })))
+    assert.isFalse(isGone(check({ image: null, body: 'caption' })))
+    const extra = check({ image: { ...image, url: 'https://evil.example' } }).image
+    assert.notProperty(extra, 'url')
+    for (const patch of [
+      { mime: 'image/svg+xml' },
+      { width: 0 },
+      { height: 1.5 },
+      { bytes: 7 * 1024 * 1024 },
+      { key: 'short' },
+      { token: '!'.repeat(43) },
+    ]) {
+      assert.throws(() => check({ image: { ...image, ...patch } }))
+    }
+    // Texts never pick up an image.
+    assert.notProperty(check({ type: 'text', body: 'hi' }), 'image')
+  })
+
+  test('images open only with their key and hash, and hide their size', async ({ assert }) => {
+    const photo = new Uint8Array(1000).fill(7)
+    const { key, hash, sealed } = await sealBytes(photo)
+    assert.deepEqual(await openBytes(key, hash, sealed), photo)
+    const smaller = await sealBytes(photo.slice(0, 10))
+    assert.equal(smaller.sealed.length, sealed.length)
+
+    const changed = sealed.slice()
+    changed[20] ^= 1
+    await assert.rejects(() => openBytes(key, hash, changed), 'Image was changed')
+    await assert.rejects(() => openBytes(toB64(newChatSecret()), hash, sealed))
+
+    const vaultKey = newChatSecret()
+    const kept = await sealVaultBlob(vaultKey, 'a', photo)
+    assert.deepEqual(await openVaultBlob(vaultKey, 'a', kept), photo)
+    await assert.rejects(() => openVaultBlob(vaultKey, 'b', kept))
   })
 
   test('names are one visible line of at most 50 characters', ({ assert }) => {

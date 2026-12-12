@@ -192,6 +192,8 @@ test.group('Anonymous mailboxes', (group) => {
       'chat_board_entries',
       'vaults',
       'vault_items',
+      'vault_blobs',
+      'blobs',
       'pass_keys',
       'spent_passes',
       'pass_allowances',
@@ -323,6 +325,73 @@ test.group('Boards and vaults', (group) => {
     assert.equal(outsider.status, 404)
   })
 
+  test('an image costs a pass, and only its token fetches it', async ({ client, assert }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 1)
+    const blob = { id: newId(), token: newToken() }
+    const put = (pass: Pass) => anon('blob/put', { ...blob, pass, body: 'c2VhbGVk', days: 30 })
+
+    assert.equal(await statusOf(put(passes[0])), 200)
+    const again = await anon('blob/put', {
+      id: newId(),
+      token: newToken(),
+      pass: passes[0],
+      body: 'x',
+      days: 1,
+    })
+    assert.equal(again.status, 402) // the pass is spent
+    assert.equal(await statusOf(put(passes[0])), 409) // and the id taken
+
+    const fetched = await anon('blob/get', blob)
+    assert.deepEqual(fetched.body, { body: 'c2VhbGVk' })
+    assert.equal(await statusOf(anon('blob/get', { id: blob.id, token: newToken() })), 404)
+
+    const tooBig = await anon('blob/put', {
+      ...blob,
+      pass: passes[0],
+      body: 'a'.repeat(8_600_001),
+      days: 1,
+    })
+    assert.oneOf(tooBig.status, [413, 422])
+  })
+
+  test('a vault keeps each image once and counts it towards its size', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 1)
+    const vault = { id: newId(), token: newToken() }
+    await anon('vault/create', { ...vault, pass: passes[0] })
+    const key = newToken()
+    const bytes = async () => {
+      const row = await db.from('vaults').where('id', vault.id).first()
+      return row.bytes
+    }
+
+    await anon('vault/blob/put', { ...vault, key, body: 'first' })
+    await anon('vault/blob/put', { ...vault, key, body: 'second' }) // another browser
+    assert.deepEqual(await bodyOf(anon('vault/blob/get', { ...vault, key })), { body: 'first' })
+    assert.equal(await bytes(), 'first'.length)
+    // Never part of a sync.
+    const synced = await bodyOf(anon('vault/read', { ...vault, after: 0 }))
+    assert.deepEqual(synced.items, [])
+
+    const outsider = await anon('vault/blob/get', { id: vault.id, token: newToken(), key })
+    assert.equal(outsider.status, 404)
+
+    await anon('vault/blob/remove', { ...vault, keys: [key] })
+    assert.deepEqual(await bodyOf(anon('vault/blob/get', { ...vault, key })), { body: null })
+    assert.equal(await bytes(), 0)
+
+    await db
+      .from('vaults')
+      .where('id', vault.id)
+      .update({ bytes: 200 * 1024 * 1024 })
+    const full = await anon('vault/blob/put', { ...vault, key, body: 'more' })
+    assert.equal(full.status, 413)
+  })
+
   test('expired data is deleted', async ({ client, assert }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const { passes } = await getPasses(client, ada, 2)
@@ -332,7 +401,11 @@ test.group('Boards and vaults', (group) => {
       await anon('mailbox/send', { messages: [{ id, send, ref: newId(), body: 'sealed' }] })
     }
     await db.from('mailboxes').where('id', old.id).update({ expires_on: '2020-01-01' })
+    await db
+      .table('blobs')
+      .insert({ id: newId(), token_hash: 'x', body: 'old', expires_on: '2020-01-01' })
     await pruneExpired()
+    assert.lengthOf(await db.from('blobs'), 0)
     const left = await db.from('mailbox_messages')
     assert.deepEqual(
       left.map((m) => m.mailbox_id),

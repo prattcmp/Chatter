@@ -1,14 +1,14 @@
 <script setup lang="ts">
 // Settings → Messages. Who can send you chat requests is kept on the server,
 // so requests you turn away don't notify you. Everything else (your
-// allowlist, how long your messages last) is in the encrypted vault, so the
-// server never learns it and the keys have to be unlocked here.
+// allowlist, images, how long your messages last) is in the encrypted vault,
+// so the server never learns it and the keys have to be unlocked here.
 import { computed, onMounted, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
 import { Form, Link } from '@adonisjs/inertia/vue'
 import { X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { MessageRequests } from '@shared/chat/client'
+import type { ImageSetting, MessageRequests } from '@shared/chat/client'
 import type { Retention } from '@shared/chat/protocol'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
@@ -87,6 +87,44 @@ async function addEntry() {
   const entry = newEntry.value.trim()
   if (!entry) return
   if (await saveList([...allowlist.value, entry])) newEntry.value = ''
+}
+
+/* --------------------------------- Images --------------------------------- */
+
+const IMAGE_OPTIONS: { value: ImageSetting; label: string; hint: string }[] = [
+  {
+    value: 'auto',
+    label: 'Show images automatically',
+    hint: 'Images are downloaded and kept in your encrypted vault as they arrive.',
+  },
+  {
+    value: 'ask',
+    label: 'Ask me for each image',
+    hint: 'Nothing is downloaded until you tap "Show image". Declining deletes it, and the sender isn\'t told.',
+  },
+  {
+    value: 'block',
+    label: 'Block all images',
+    hint: "Images are deleted without being downloaded, and the sender isn't told. Texts still arrive.",
+  },
+]
+const savingImages = ref(false)
+const chosenImages = ref<ImageSetting>('auto')
+const images = computed(() =>
+  savingImages.value ? chosenImages.value : (void version.value, chat.value?.images() ?? 'auto')
+)
+
+async function saveImages(value: ImageSetting) {
+  chosenImages.value = value
+  savingImages.value = true
+  try {
+    await run((c) => c.setImages(value))
+    toast.success('Saved.')
+  } catch {
+    toast.error("Couldn't save that. Please try again.")
+  } finally {
+    savingImages.value = false
+  }
 }
 
 /* -------------------------- Disappearing messages ------------------------- */
@@ -217,6 +255,41 @@ async function save(value: Retention = null) {
         </span>
       </form>
     </div>
+  </Section>
+
+  <Section
+    title="Images"
+    description="Images people send you. It applies to images you haven't seen yet, too. Your choice is encrypted: we never see it."
+  >
+    <p v-if="needsUnlock" class="text-sm text-muted">
+      This setting is encrypted.
+      <Link route="chats" :class="link">Unlock your chats</Link> to change it.
+    </p>
+    <div v-else-if="!chat && (error || failed)" class="text-sm text-muted">
+      Couldn't load this setting.
+      <button type="button" :class="['mt-3 block', button({ size: 'sm' })]" @click="retry">
+        Try again
+      </button>
+    </div>
+    <p v-else-if="!chat" class="text-sm text-muted">Loading…</p>
+    <fieldset v-else class="flex max-w-lg flex-col gap-3" :disabled="savingImages">
+      <legend class="sr-only">Images</legend>
+      <label v-for="option in IMAGE_OPTIONS" :key="option.value" class="flex cursor-pointer gap-3">
+        <input
+          type="radio"
+          name="images"
+          :value="option.value"
+          :checked="images === option.value"
+          class="mt-1 accent-brand"
+          :data-testid="`images-${option.value}`"
+          @change="saveImages(option.value)"
+        />
+        <span class="flex flex-col gap-0.5">
+          <span class="text-sm font-medium">{{ option.label }}</span>
+          <span :class="field.hint">{{ option.hint }}</span>
+        </span>
+      </label>
+    </fieldset>
   </Section>
 
   <Section

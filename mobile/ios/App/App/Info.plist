@@ -22,8 +22,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to send in a chat. It's encrypted before it leaves your iPhone.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use the password you saved on this iPhone.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save images from your chats to your photos.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

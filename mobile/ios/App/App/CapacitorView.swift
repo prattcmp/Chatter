@@ -1,5 +1,6 @@
 import AuthenticationServices
 import Capacitor
+import Photos
 import SwiftUI
 import WebKit
 
@@ -32,6 +33,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(secureStore)
         bridge?.registerPluginInstance(WebAuthSessionPlugin())
         bridge?.registerPluginInstance(AppearancePlugin())
+        bridge?.registerPluginInstance(PhotosPlugin())
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
         // it transparent for the first load only, then restores the saved value,
@@ -267,5 +269,41 @@ final class WebAuthSessionPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticati
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+}
+
+/// Saves an image someone opened in a chat to the photo library.
+///
+/// The page decrypts it and hands over the bytes; nothing is written anywhere
+/// else. Asks only for add-only access, so the app can never read the
+/// library: a chat can't learn anything about the photos already there.
+@objc(PhotosPlugin)
+final class PhotosPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "PhotosPlugin"
+    let jsName = "Photos"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func save(_ call: CAPPluginCall) {
+        guard let base64 = call.getString("data"), let data = Data(base64Encoded: base64), UIImage(data: data) != nil else {
+            call.reject("Expected an image")
+            return
+        }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                call.resolve(["saved": false, "denied": true])
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }) { success, error in
+                if success {
+                    call.resolve(["saved": true])
+                } else {
+                    call.reject(error?.localizedDescription ?? "Couldn't save the image")
+                }
+            }
+        }
     }
 }

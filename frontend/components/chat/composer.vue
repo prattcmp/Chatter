@@ -1,7 +1,7 @@
 <script setup lang="ts">
-/** Message box: Enter sends, Shift+Enter adds a line. */
-import { computed, nextTick, ref } from 'vue'
-import { SendHorizontal, Timer } from '@lucide/vue'
+/** Message box: Enter sends, Shift+Enter adds a line. With an image, the text is its caption. */
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { ImagePlus, SendHorizontal, Timer, X } from '@lucide/vue'
 import type { Retention } from '@shared/chat/protocol'
 import RetentionSelect from '~/components/chat/retention_select.vue'
 import { retentionLabel, shortRetention } from '~/lib/chat'
@@ -16,7 +16,30 @@ const props = defineProps<{
   /** How long messages in this chat last, unless changed for one of them. */
   retention: Retention
 }>()
-const emit = defineEmits<{ send: [text: string, retention: Retention] }>()
+const emit = defineEmits<{
+  send: [text: string, retention: Retention]
+  sendImage: [file: File, caption: string, retention: Retention]
+}>()
+
+/** The image picked for the next message, and a preview of it. */
+const image = ref<{ file: File; url: string } | null>(null)
+const picker = ref<HTMLInputElement | null>(null)
+
+function pick(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  clearImage()
+  image.value = { file, url: URL.createObjectURL(file) }
+  textarea.value?.focus()
+}
+
+function clearImage() {
+  if (image.value) URL.revokeObjectURL(image.value.url)
+  image.value = null
+}
+onBeforeUnmount(clearImage)
 
 const text = ref('')
 /** For the next message only. Undefined follows the chat. */
@@ -35,8 +58,11 @@ function resize() {
 
 async function send() {
   const value = text.value.trim()
-  if (!value || props.disabled || props.sending) return
-  emit('send', value, lasts.value)
+  if ((!value && !image.value) || props.disabled || props.sending) return
+  if (image.value) {
+    emit('sendImage', image.value.file, value, lasts.value)
+    clearImage()
+  } else emit('send', value, lasts.value)
   text.value = ''
   chosen.value = undefined
   await nextTick()
@@ -68,6 +94,19 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
     class="border-t border-line bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
     @submit.prevent="send"
   >
+    <div v-if="image" class="mx-auto mb-2 flex max-w-[760px]" data-testid="composer-image">
+      <div class="relative">
+        <img :src="image.url" alt="Image to send" class="max-h-28 rounded-ui border border-line" />
+        <button
+          type="button"
+          :class="[iconButton, 'absolute -top-2 -right-2 size-6 bg-card']"
+          aria-label="Remove image"
+          @click="clearImage"
+        >
+          <X :size="13" />
+        </button>
+      </div>
+    </div>
     <div class="mx-auto flex max-w-[760px] items-end gap-2">
       <!-- The select covers the icon, invisibly, so it opens the system's own list. -->
       <div
@@ -97,6 +136,25 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
           :disabled="disabled"
         />
       </div>
+      <button
+        type="button"
+        :class="[iconButton, 'size-10 shrink-0']"
+        :disabled="disabled"
+        aria-label="Add an image"
+        title="Add an image"
+        data-testid="add-image"
+        @click="picker?.click()"
+      >
+        <ImagePlus :size="17" />
+      </button>
+      <input
+        ref="picker"
+        type="file"
+        accept="image/*"
+        class="hidden"
+        data-testid="image-input"
+        @change="pick"
+      />
       <textarea
         ref="textarea"
         v-model="text"
@@ -104,7 +162,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
         rows="1"
         maxlength="10000"
         :disabled="disabled"
-        :placeholder="placeholder ?? 'Write a message'"
+        :placeholder="image ? 'Add a caption' : (placeholder ?? 'Write a message')"
         aria-label="Message"
         class="max-h-[200px] min-h-10 flex-1 resize-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-ui border border-line-2 bg-field px-3 py-2 text-[14.5px] pointer-coarse:text-base text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-subtle focus:border-brand focus:shadow-[0_0_0_3px_var(--ring)] focus:outline-none disabled:opacity-60"
         @input="resize"
@@ -116,7 +174,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
           iconButton,
           'size-10 border-transparent bg-btn text-btn-fg hover:bg-btn hover:text-btn-fg disabled:opacity-70 dark:text-white dark:hover:text-white',
         ]"
-        :disabled="disabled || sending || !text.trim()"
+        :disabled="disabled || sending || (!text.trim() && !image)"
         aria-label="Send"
       >
         <SendHorizontal :size="17" />

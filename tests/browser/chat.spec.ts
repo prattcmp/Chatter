@@ -236,6 +236,64 @@ test.group('Browser: chat', (group) => {
     await ada.getByTestId('message').filter({ hasText: 'Hi Ada' }).waitFor()
   })
 
+  test('images are sent encrypted, asked about, shown and saved', async ({ browser, assert }) => {
+    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
+    await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
+
+    // Grace wants to be asked about each image.
+    const graceContext = await newBrowser(browser)
+    const grace = await graceContext.newPage()
+    await signIn(grace, 'grace@example.com')
+    await setUpWithAccountPassword(grace)
+    await grace.goto('/settings/messages')
+    await grace.getByTestId('images-ask').check()
+    await grace.getByText('Saved.').waitFor()
+
+    const adaContext = await newBrowser(browser)
+    const ada = await adaContext.newPage()
+    await signIn(ada, 'ada@example.com')
+    await setUpWithAccountPassword(ada)
+    // The chat starts with the image itself.
+    await ada.locator('[name="recipient"]').fill('grace@example.com')
+    await ada.locator('[name="recipient"]').press('Enter')
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    )
+    await ada
+      .getByTestId('image-input')
+      .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png })
+    await ada.getByTestId('composer-image').waitFor()
+    await sendMessage(ada, 'A tiny sunset')
+    await ada.waitForURL(/\/chats#/)
+    const sent = ada.getByTestId('message').filter({ hasText: 'A tiny sunset' })
+    await sent.locator('img').waitFor()
+
+    // Grace sees only that there's an image until she asks for it.
+    await grace.goto('/chats')
+    await grace.getByTestId('chat-link').click()
+    const received = grace.getByTestId('message').filter({ hasText: 'A tiny sunset' })
+    await received.getByTestId('image-ask').waitFor()
+    assert.equal(await received.locator('img').count(), 0)
+    await received.getByTestId('image-show').click()
+    await received.locator('img').waitFor()
+
+    // Opened full screen, it can be saved (a download outside the iPhone app).
+    await received.getByRole('button', { name: 'Open image' }).click()
+    await grace.getByTestId('image-viewer').waitFor()
+    const [download] = await Promise.all([
+      grace.waitForEvent('download'),
+      grace.getByTestId('image-save').click(),
+    ])
+    assert.match(download.suggestedFilename(), /^Chatter .+\.jpeg$/)
+    await grace.keyboard.press('Escape')
+
+    // Kept in her vault: still there after a reload, without asking again.
+    await grace.reload()
+    await grace.getByTestId('chat-link').click()
+    await received.locator('img').waitFor()
+  })
+
   test('one person can be two people, and change names', async ({ browser, assert }) => {
     await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
     await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
@@ -485,10 +543,11 @@ test.group('Browser: chat', (group) => {
     await setUpWithNewPassword(grace, 'grace-password')
     await grace.goto('/settings/security')
     await grace.getByTestId('edit-phone').click()
-    await fill(grace, 'phone', '415 555 0123')
+    await fill(grace, 'phone', '555 0123')
     await grace.locator('[name="phone"]').press('Enter')
     await grace.getByTestId('phone-error').waitFor()
-    await fill(grace, 'phone', '+1 415 555 0123')
+    // Ten digits, punctuated any way, count as a US or Canadian number.
+    await fill(grace, 'phone', '(415) 555-0123')
     await grace.locator('[name="phone"]').press('Enter')
     await grace.locator('[name="code"]').waitFor()
     const code = /\b(\d{6})\b/.exec(sms.sent.at(-1)!.body)![1]
