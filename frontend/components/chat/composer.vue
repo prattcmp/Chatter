@@ -172,7 +172,8 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
         type="submit"
         :class="[
           iconButton,
-          'size-10 border-transparent bg-btn text-btn-fg hover:bg-btn hover:text-btn-fg disabled:opacity-70 dark:text-white dark:hover:text-white',
+          // White in both themes; `!` beats iconButton's own muted/ink colors.
+          'size-10 border-transparent bg-btn text-white! hover:bg-btn hover:text-white! disabled:opacity-70',
         ]"
         :disabled="disabled || sending || (!text.trim() && !image)"
         aria-label="Send"
