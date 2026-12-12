@@ -125,6 +125,7 @@ async function receive() {
         // Our other browsers may have written to the vault too.
         await client.vault.sync()
         await client.receive()
+        await client.settleImages()
       })
     )
   }

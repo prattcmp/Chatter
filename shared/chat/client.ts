@@ -18,7 +18,7 @@ import {
   sameIdentity,
   verifyBundle,
 } from '../e2ee/keys.js'
-import { sha256Hash } from '../e2ee/primitives.js'
+import { DecryptError, ProtocolError, sha256Hash } from '../e2ee/primitives.js'
 import { ChainStartMissingError, decodeHeader } from '../e2ee/ratchet.js'
 import { safetyNumber } from '../e2ee/safety_number.js'
 import {
@@ -45,10 +45,12 @@ import {
   type Box,
   type Charter,
   type ChatPayload,
+  type ImageRef,
   type Invitation,
   type JoinKey,
   type Member,
   type Retention,
+  MAX_IMAGE_BYTES,
   MAX_INVITED,
   applyEntry,
   boxEntry,
@@ -59,14 +61,17 @@ import {
   cleanName,
   createCharter,
   expiresAt,
+  isContent,
   isGone,
   joinEntry,
   membersOf,
   newChatSecret,
   newRef,
+  openBytes,
   openItem,
   ringFor,
   ringKey,
+  sealBytes,
   sealItem,
   vaultKeys,
 } from './protocol.js'
@@ -108,10 +113,30 @@ export type ChatRecord = {
 /** Who may start chats with us (kept on the server, so turned-away ones don't notify). */
 export type MessageRequests = 'open' | 'ask' | 'block'
 
-export type ChatMessage = { memberId: string; payload: ChatPayload }
+/** Who may send us images: everyone, only once we say so, or nobody. */
+export type ImageSetting = 'auto' | 'ask' | 'block'
+
+/**
+ * What we did with someone's image, the same in all our browsers. Unset:
+ * not decided yet. 'lost' couldn't be fetched (expired or tampered with).
+ */
+export type ImageState = 'ask' | 'saved' | 'declined' | 'blocked' | 'lost'
+
+export type ChatMessage = { memberId: string; payload: ChatPayload; imageState?: ImageState }
+
+/** An image to send, already resized (and stripped of its metadata). */
+export type OutgoingImage = {
+  bytes: Uint8Array
+  mime: ImageRef['mime']
+  width: number
+  height: number
+}
 
 const messageName = (chatId: string, memberId: string, ref: string) =>
   `message/${chatId}/${memberId}/${ref}`
+/** Where an image is kept in the vault, next to its message. */
+const imageName = (chatId: string, memberId: string, ref: string) =>
+  `image/${chatId}/${memberId}/${ref}`
 
 /**
  * What stays of a deleted or expired message: who wrote and when, under
@@ -120,7 +145,7 @@ const messageName = (chatId: string, memberId: string, ref: string) =>
  */
 const erased = ({ memberId, payload }: ChatMessage): ChatMessage => ({
   memberId,
-  payload: { ...payload, body: '' },
+  payload: { ...payload, body: '', ...(payload.type === 'image' && { image: null }) },
 })
 
 /** This browser's part of a chat: its mailbox, sessions and unsaved messages. */
@@ -154,6 +179,9 @@ type Options = {
 
 const DEFAULT_RETENTION = 'settings/retention'
 const ALLOWLIST = 'settings/allowlist'
+const IMAGES = 'settings/images'
+/** How long the server keeps an image for people to fetch (days). */
+const IMAGE_DAYS = 30
 const PROOF = 'address-proof'
 const PASSES_KEPT = 20
 const CARDS_KEPT = 5
@@ -169,6 +197,17 @@ const MAX_HELD = 20
 const MAX_INVITATION_TEXT = 24_000
 const MAX_SYNC = 500
 export const MAX_MESSAGE_LENGTH = 10_000
+
+function checkText(text: string) {
+  if (!text.trim() || text.length > MAX_MESSAGE_LENGTH) throw new Error('That message is too long.')
+}
+
+function checkImage(image: OutgoingImage, caption: string) {
+  if (caption.length > MAX_MESSAGE_LENGTH) throw new Error('That message is too long.')
+  if (!image.bytes.length || image.bytes.length > MAX_IMAGE_BYTES) {
+    throw new Error('That image is too large.')
+  }
+}
 
 /** As the server stores them: it hands out one of `keys` at a time. */
 function packKeys({ batch, opks, pqOpks }: OneTimeUpload) {
@@ -316,7 +355,7 @@ export class ChatClient {
         const unread = messages.some(
           (m) =>
             m.memberId !== record.selfId &&
-            m.payload.type === 'text' &&
+            isContent(m.payload) &&
             !isGone(m.payload) &&
             m.payload.sentAt > record.readAt
         )
@@ -586,20 +625,35 @@ export class ChatClient {
   }
 
   /**
-   * Creates the chat and sends its first message. `name` null: account name.
-   * `retention` is for that message, `chatRetention` for all of ours here.
+   * Creates the chat and sends its first message: `text`, or `image` with
+   * `text` as its caption. `name` null: account name. `retention` is for
+   * that message, `chatRetention` for all of ours here.
    */
   async start(
     recipients: Recipient[],
     name: string | null,
     text: string,
-    { retention, chatRetention }: { retention?: Retention; chatRetention?: Retention } = {}
+    {
+      retention,
+      chatRetention,
+      image,
+    }: { retention?: Retention; chatRetention?: Retention; image?: OutgoingImage } = {}
   ) {
     if (!recipients.length || recipients.length > MAX_INVITED) {
       throw new Error('Check the recipients and try again.')
     }
     const chosen = name === null ? null : cleanName(name)
     if (chosen === '') throw new Error('Enter a name.')
+    if (image) checkImage(image, text)
+    else checkText(text)
+    // Uploaded before the chat exists: if this fails, there's no empty chat left behind.
+    const ttl =
+      retention !== undefined
+        ? retention
+        : chatRetention !== undefined
+          ? chatRetention
+          : this.defaultRetention()
+    const uploaded = image && (await this.uploadImage(image, ttl))
     const card = chosen === null ? await this.takeCard() : null
 
     const secret = newChatSecret()
@@ -627,7 +681,8 @@ export class ChatClient {
     }))
     // Needed to invite again later; only our own browsers can read them.
     await this.vault.update(`places/${keys.chatId}`, () => invitees)
-    await this.send(keys.chatId, text, newRef(), retention)
+    if (uploaded) await this.sendUploaded(keys.chatId, uploaded, text, newRef(), ttl)
+    else await this.send(keys.chatId, text, newRef(), retention)
     return keys.chatId
   }
 
@@ -636,18 +691,71 @@ export class ChatClient {
    * `retention` is for this message only; unset follows the chat's setting.
    */
   async send(chatId: string, text: string, ref = newRef(), retention?: Retention) {
-    if (!text.trim() || text.length > MAX_MESSAGE_LENGTH)
-      throw new Error('That message is too long.')
+    checkText(text)
     const ttl = retention === undefined ? this.retention(chatId) : retention
     return this.sendPayload(chatId, this.payload(chatId, 'text', text, ref, ttl))
   }
 
-  private async sendPayload(chatId: string, payload: ChatPayload) {
+  /**
+   * Seals the image once and uploads it for the whole chat, keeps it in our
+   * vault, then sends everyone the key. Retrying with the same `ref` doesn't
+   * upload it again.
+   */
+  async sendImage(
+    chatId: string,
+    image: OutgoingImage,
+    caption = '',
+    ref = newRef(),
+    retention?: Retention
+  ) {
+    checkImage(image, caption)
+    const { selfId } = this.record(chatId)
+    const existing = this.vault.get<ChatMessage>(messageName(chatId, selfId, ref))
+    if (existing) return this.sendPayload(chatId, existing.payload)
+
+    const ttl = retention === undefined ? this.retention(chatId) : retention
+    const uploaded = await this.uploadImage(image, ttl)
+    return this.sendUploaded(chatId, uploaded, caption, ref, ttl)
+  }
+
+  /** Seals the image for the whole chat and puts it where members can fetch it. */
+  private async uploadImage(image: OutgoingImage, ttl: Retention) {
+    const { key, hash, sealed } = await sealBytes(image.bytes)
+    const id = toB64(randomBytes(16))
+    const token = toB64(randomBytes(32))
+    // Nobody needs it after the message itself is gone.
+    const days = ttl ? Math.min(IMAGE_DAYS, Math.max(1, Math.ceil(ttl / 86_400))) : IMAGE_DAYS
+    await this.spend((pass) =>
+      this.options.anonymous('blob/put', { pass, id, token, body: toB64(sealed), days })
+    )
+    const { mime, width, height, bytes } = image
+    const ref: ImageRef = { id, token, key, hash, mime, width, height, bytes: bytes.length }
+    return { bytes, ref }
+  }
+
+  /** Keeps our copy in the vault, then tells everyone where the image is. */
+  private async sendUploaded(
+    chatId: string,
+    uploaded: { bytes: Uint8Array; ref: ImageRef },
+    caption: string,
+    ref: string,
+    ttl: Retention
+  ) {
+    const { selfId } = this.record(chatId)
+    await this.vault.putBlob(imageName(chatId, selfId, ref), uploaded.bytes)
+    const payload: ChatPayload = {
+      ...this.payload(chatId, 'image', caption, ref, ttl),
+      image: uploaded.ref,
+    }
+    return this.sendPayload(chatId, payload, 'saved')
+  }
+
+  private async sendPayload(chatId: string, payload: ChatPayload, imageState?: ImageState) {
     const { selfId } = this.record(chatId)
     const name = messageName(chatId, selfId, payload.ref)
     const saved = await this.vault.update<ChatMessage>(
       name,
-      (current) => current ?? { memberId: selfId, payload }
+      (current) => current ?? { memberId: selfId, payload, ...(imageState && { imageState }) }
     )
     const others = await this.pending()
     await this.options.store.put('pending', [
@@ -718,7 +826,7 @@ export class ChatClient {
     const { selfId, secret } = this.record(chatId)
     for (const member of local.members) {
       // Notifies them about something new to read, not a copy or a catch-up.
-      const rings = payload.type === 'text' && !only && member.memberId !== selfId
+      const rings = isContent(payload) && !only && member.memberId !== selfId
       if (!member.identity) continue
       for (const box of member.boxes) {
         if (box.id === local.box.id || (only && box.id !== only)) continue
@@ -816,11 +924,23 @@ export class ChatClient {
       await this.sendPayload(chatId, this.payload(chatId, 'delete', ref))
       return
     }
-    const name = messageName(chatId, memberId, ref)
-    const message = this.vault.get<ChatMessage>(name)
-    if (message?.payload.type === 'text') {
-      await this.vault.replace([{ name, value: erased(message) }])
-    }
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    if (message && isContent(message.payload)) await this.erase([message])
+  }
+
+  /** Empties messages here (and on the server), and drops their images. */
+  private async erase(messages: ChatMessage[], imageState?: ImageState) {
+    await this.vault.replace(
+      messages.map((m) => ({
+        name: messageName(m.payload.chatId, m.memberId, m.payload.ref),
+        value: { ...erased(m), ...(imageState && { imageState }) },
+      }))
+    )
+    await this.vault.removeBlobs(
+      messages
+        .filter((m) => m.payload.type === 'image')
+        .map((m) => imageName(m.payload.chatId, m.memberId, m.payload.ref))
+    )
   }
 
   /**
@@ -828,41 +948,36 @@ export class ChatClient {
    * own messages are under their id, so it can't reach anyone else's. If the
    * text isn't here yet, this takes its place.
    */
-  private applyDelete(chatId: string, { memberId, payload }: ChatMessage) {
-    return this.vault.update<ChatMessage>(
-      messageName(chatId, memberId, payload.body),
-      (current) => {
-        if (current && (current.payload.type !== 'text' || !current.payload.body)) return current
-        return erased(
-          current ?? { memberId, payload: { ...payload, type: 'text', ref: payload.body } }
-        )
-      }
-    )
+  private async applyDelete(chatId: string, { memberId, payload }: ChatMessage) {
+    const before = this.vault.get<ChatMessage>(messageName(chatId, memberId, payload.body))
+    await this.vault.update<ChatMessage>(messageName(chatId, memberId, payload.body), (current) => {
+      if (current && (!isContent(current.payload) || isGone(current.payload))) return current
+      return erased(
+        current ?? { memberId, payload: { ...payload, type: 'text', ref: payload.body } }
+      )
+    })
+    if (before?.payload.type === 'image') {
+      await this.vault.removeBlobs([imageName(chatId, memberId, payload.body)])
+    }
   }
 
-  private texts() {
+  /** Texts and images that haven't been erased yet. */
+  private contents() {
     return this.vault
       .list<ChatRecord>('chat/')
       .flatMap(({ chatId }) => this.vault.list<ChatMessage>(`message/${chatId}/`))
-      .filter((m) => m.payload.type === 'text' && m.payload.body)
+      .filter((m) => isContent(m.payload) && (m.payload.body || m.payload.image))
   }
 
   /** Erases what has expired, also offline. */
   async eraseExpired() {
-    await this.vault.replace(
-      this.texts()
-        .filter((m) => isGone(m.payload))
-        .map((m) => ({
-          name: messageName(m.payload.chatId, m.memberId, m.payload.ref),
-          value: erased(m),
-        }))
-    )
+    await this.erase(this.contents().filter((m) => isGone(m.payload)))
   }
 
   /** When the next message still showing disappears (ms), if any does. */
   nextExpiry() {
     let next: number | null = null
-    for (const { payload } of this.texts()) {
+    for (const { payload } of this.contents()) {
       const expiry = expiresAt(payload)
       if (expiry !== null && !isGone(payload)) next = Math.min(next ?? expiry, expiry)
     }
@@ -1087,6 +1202,7 @@ export class ChatClient {
     let more = await this.setUpNext()
     if (all) while (more) more = await this.setUpNext()
     await this.receive()
+    await this.settleImages()
     for (const { record } of this.list()) {
       if (!record.invited.some((i) => !record.pins[i.memberId])) continue
       await this.readBoard(record.chatId)
@@ -1247,20 +1363,118 @@ export class ChatClient {
     await this.vault.update(ALLOWLIST, () => ({ addresses: [...new Set(addresses)] }))
   }
 
-  /** Shows the request's messages. The sender learns nothing until we write. */
+  /**
+   * Shows the request's messages. The sender learns nothing until we write.
+   * Its images follow our image setting from now on.
+   */
   async acceptRequest(chatId: string) {
     await this.updateRecord(chatId, ({ request: _, ...record }) => record)
+    await this.settleImages()
   }
 
   /** Erases its messages here and ignores the chat from now on. Tells nobody. */
   async declineRequest(chatId: string) {
     await this.updateRecord(chatId, (record) => ({ ...record, request: 'declined' }))
-    await this.vault.replace(
-      this.messages(chatId).map((m) => ({
-        name: messageName(chatId, m.memberId, m.payload.ref),
-        value: erased(m),
-      }))
+    await this.erase(this.messages(chatId))
+  }
+
+  /* --------------------------------- Images --------------------------------- */
+
+  /** Whether images others send are fetched by themselves, on request, or never. */
+  images(): ImageSetting {
+    return this.vault.get<{ images: ImageSetting }>(IMAGES)?.images ?? 'auto'
+  }
+
+  /** For images we haven't decided about yet, including ones already waiting. */
+  async setImages(images: ImageSetting) {
+    await this.vault.update(IMAGES, () => ({ images }))
+    await this.settleImages()
+  }
+
+  /**
+   * Decides about new images from others, by our setting. Nothing is fetched
+   * from a chat we haven't accepted: that would tell the sender it was read.
+   * A failed download is tried again next time.
+   */
+  async settleImages() {
+    const setting = this.images()
+    for (const record of this.vault.list<ChatRecord>('chat/')) {
+      if (record.request) continue
+      for (const message of this.messages(record.chatId)) {
+        const { memberId, payload, imageState } = message
+        if (payload.type !== 'image' || !payload.image || imageState) continue
+        if (memberId === record.selfId || isGone(payload)) continue
+        if (setting === 'block') await this.erase([message], 'blocked')
+        else if (setting === 'ask') await this.setImageState(message, 'ask')
+        else {
+          try {
+            await this.fetchImage(record.chatId, memberId, payload.ref)
+          } catch (error) {
+            console.warn('Image not fetched yet', (error as Error).message)
+          }
+        }
+      }
+    }
+  }
+
+  /** Changes what we did with an image, unless another browser decided first. */
+  private async setImageState(message: ChatMessage, state: ImageState) {
+    const { chatId, ref } = message.payload
+    const result = await this.vault.update<ChatMessage>(
+      messageName(chatId, message.memberId, ref),
+      (current) =>
+        !current || (current.imageState && current.imageState !== 'ask')
+          ? current!
+          : { ...current, imageState: state }
     )
+    return result?.imageState
+  }
+
+  /**
+   * Downloads someone's image, checks it's the one they sent, and keeps it
+   * in our vault. For "Show image", or by itself if our setting allows.
+   */
+  async fetchImage(chatId: string, memberId: string, ref: string) {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    if (!message || message.payload.type !== 'image') throw new Error('Unknown image')
+    const { image } = message.payload
+    if (message.imageState === 'saved') return
+    if (!image || isGone(message.payload)) throw new Error('This image is no longer available.')
+
+    let bytes: Uint8Array
+    try {
+      const { body } = await this.options.anonymous<{ body: string }>('blob/get', {
+        id: image.id,
+        token: image.token,
+      })
+      bytes = await openBytes(image.key, image.hash, fromB64(body))
+    } catch (error) {
+      const broken = error instanceof ProtocolError || error instanceof DecryptError
+      if (statusOf(error) !== 404 && !broken) throw error // offline: try again later
+      await this.setImageState(message, 'lost')
+      return
+    }
+    const name = imageName(chatId, memberId, ref)
+    await this.vault.putBlob(name, bytes)
+    // Declined in another browser meanwhile: theirs stands.
+    if ((await this.setImageState(message, 'saved')) !== 'saved') {
+      await this.vault.removeBlobs([name])
+    }
+  }
+
+  /** Erases the image here without fetching it. The sender isn't told. */
+  async declineImage(chatId: string, memberId: string, ref: string) {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    if (message?.payload.type === 'image') await this.erase([message], 'declined')
+  }
+
+  /** The image's bytes from our vault, or null if we don't have it. */
+  async loadImage(chatId: string, memberId: string, ref: string) {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    const image = message?.payload.image
+    if (!image || message.imageState !== 'saved') return null
+    const bytes = await this.vault.getBlob(imageName(chatId, memberId, ref))
+    return bytes && { bytes, mime: image.mime }
   }
 
   /**

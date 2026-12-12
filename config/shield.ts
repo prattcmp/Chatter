@@ -32,7 +32,8 @@ const shieldConfig = defineConfig({
       scriptSrc: ["'self'", '@nonce'],
       // A nonce here would make browsers ignore 'unsafe-inline', so it's either/or.
       styleSrc: relaxedForVite ? ["'self'", "'unsafe-inline'"] : ["'self'", '@nonce'],
-      imgSrc: ["'self'", 'data:'],
+      // blob: shows images decrypted in the page; they never come from elsewhere.
+      imgSrc: ["'self'", 'data:', 'blob:'],
       fontSrc: ["'self'", 'data:'],
       connectSrc: relaxedForVite ? ["'self'", 'ws:', 'wss:'] : ["'self'"],
       objectSrc: ["'none'"],

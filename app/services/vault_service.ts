@@ -85,4 +85,52 @@ export default class VaultService {
       return { saved, conflicts }
     })
   }
+
+  private static async owned(trx: { from: typeof db.from }, input: { id: string; token: string }) {
+    const vault = await trx.from('vaults').where('id', input.id).first()
+    if (!vault || !tokenMatches(input.token, vault.token_hash)) throw notFound()
+    return vault as { id: string; bytes: number }
+  }
+
+  /**
+   * Keeps an image. Every browser that saves it writes the same key, so the
+   * first one wins and the rest change nothing. It counts towards the
+   * vault's size like everything else.
+   */
+  static async putBlob(input: { id: string; token: string; key: string; body: string }) {
+    await transact(async (trx) => {
+      const vault = await this.owned(trx, input)
+      const where = { vault_id: input.id, key: input.key }
+      if (await trx.from('vault_blobs').where(where).first()) return
+      const bytes = vault.bytes + input.body.length
+      if (bytes > MAX_VAULT_BYTES) throw new AnonymousError(413, 'full')
+      await trx.table('vault_blobs').insert({ ...where, body: input.body })
+      await trx.from('vaults').where('id', input.id).update({ bytes })
+    })
+  }
+
+  /** `body` is null if there's no such image. */
+  static async getBlob(input: { id: string; token: string; key: string }) {
+    await this.owned(db, input)
+    const row = await db.from('vault_blobs').where({ vault_id: input.id, key: input.key }).first()
+    return { body: (row?.body as string | undefined) ?? null }
+  }
+
+  static async removeBlobs(input: { id: string; token: string; keys: string[] }) {
+    await transact(async (trx) => {
+      const vault = await this.owned(trx, input)
+      const rows = await trx
+        .from('vault_blobs')
+        .where('vault_id', input.id)
+        .whereIn('key', input.keys)
+        .select('key', trx.raw('length(body) as size'))
+      if (!rows.length) return
+      const freed = rows.reduce((sum, row) => sum + Number(row.size), 0)
+      await trx.from('vault_blobs').where('vault_id', input.id).whereIn('key', input.keys).delete()
+      await trx
+        .from('vaults')
+        .where('id', input.id)
+        .update({ bytes: Math.max(0, vault.bytes - freed) })
+    })
+  }
 }

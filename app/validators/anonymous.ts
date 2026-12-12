@@ -13,6 +13,14 @@ const body = () =>
     .minLength(1)
     .maxLength(96 * 1024)
 
+/** One sealed image, base64url: just under 8 MiB of characters. */
+const blobBody = () =>
+  vine
+    .string()
+    .minLength(1)
+    .maxLength(8_600_000)
+    .regex(/^[A-Za-z0-9_-]+$/)
+
 const pass = () => vine.object({ keyId: id(), message: b64(128), signature: b64(400) })
 const readBox = () => vine.object({ id: id(), read: token() })
 const counter = () => vine.number().withoutDecimals().min(0)
@@ -75,6 +83,21 @@ export const anonymousValidators = {
       .minLength(1)
       .maxLength(100),
   }),
+  'vault/blob/put': vine.create({ id: id(), token: token(), key: token(), body: blobBody() }),
+  'vault/blob/get': vine.create({ id: id(), token: token(), key: token() }),
+  'vault/blob/remove': vine.create({
+    id: id(),
+    token: token(),
+    keys: vine.array(token()).minLength(1).maxLength(100),
+  }),
+  'blob/put': vine.create({
+    pass: pass(),
+    id: id(),
+    token: token(),
+    body: blobBody(),
+    days: vine.number().withoutDecimals().min(1).max(30),
+  }),
+  'blob/get': vine.create({ id: id(), token: token() }),
   'door/lookup': vine.create({ pass: pass(), ...target }),
   'door/invite': vine.create({
     pass: pass(),

@@ -12,6 +12,7 @@ import { toast } from 'vue-sonner'
 import { type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
 import { isE164 } from '@shared/phone'
 import Composer from '~/components/chat/composer.vue'
+import type { BubbleImage } from '~/components/chat/image_bubble.vue'
 import MessageList, { type Bubble } from '~/components/chat/message_list.vue'
 import NamePanel from '~/components/chat/name_panel.vue'
 import NotifyPrompt from '~/components/chat/notify_prompt.vue'
@@ -19,7 +20,9 @@ import RetentionPanel from '~/components/chat/retention_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
+import type { OutgoingImage } from '@shared/chat/client'
 import { useChat } from '~/composables/use_chat'
+import { prepareImage } from '~/lib/images'
 import {
   type ChatPageProps,
   type Chip,
@@ -225,7 +228,15 @@ const shown = ref(PAGE)
 const showVerify = ref(false)
 const failure = ref<string | null>(null)
 /** On screen at once, until the client has saved them. */
-const sending = ref<{ ref: string; body: string; sentAt: string; ttl: Retention }[]>([])
+const sending = ref<
+  {
+    ref: string
+    body: string
+    sentAt: string
+    ttl: Retention
+    image?: { url: string; width: number; height: number; bytes: number }
+  }[]
+>([])
 
 const all = computed(
   () => (void version.value, props.chatId ? (chat.value?.messages(props.chatId) ?? []) : [])
@@ -236,7 +247,7 @@ const bubbles = computed<Bubble[]>(() => {
   const selfId = record.value?.selfId
   const last = new Map<string, { name: string; account: boolean }>()
   const out: Bubble[] = []
-  for (const { memberId, payload } of all.value) {
+  for (const { memberId, payload, imageState } of all.value) {
     const mine = memberId === selfId
     const before = last.get(memberId)
     last.set(memberId, { name: payload.name, account: payload.card !== null })
@@ -248,17 +259,29 @@ const bubbles = computed<Bubble[]>(() => {
       if (before?.name !== payload.name) out.push({ ...base, body: '', notice })
       continue
     }
-    if (payload.type !== 'text' || isGone(payload)) continue
     const status = mine && unsent.value.has(payload.ref) ? 'pending' : undefined
-    out.push({
-      ...base,
-      label: labels.get(memberId) ?? 'Someone',
-      body: payload.body,
-      status,
-      expiresAt: expiresAt(payload),
-    })
+    const label = labels.get(memberId) ?? 'Someone'
+    if (payload.type === 'image') {
+      const expiry = expiresAt(payload)
+      if (expiry !== null && expiry <= Date.now()) continue
+      // Blocked or declined: a note stays. Deleted by its sender: nothing does.
+      const noted = imageState === 'blocked' || imageState === 'declined'
+      if (isGone(payload) && !noted) continue
+      const { width = 4, height = 3, bytes = 0 } = payload.image ?? {}
+      const image: BubbleImage = {
+        chatId: payload.chatId,
+        state: imageState ?? 'waiting',
+        width,
+        height,
+        bytes,
+      }
+      out.push({ ...base, label, body: payload.body, status, expiresAt: expiry, image })
+      continue
+    }
+    if (payload.type !== 'text' || isGone(payload)) continue
+    out.push({ ...base, label, body: payload.body, status, expiresAt: expiresAt(payload) })
   }
-  for (const s of sending.value) {
+  for (const { image, ...s } of sending.value) {
     if (all.value.some((m) => m.payload.ref === s.ref)) continue
     out.push({
       id: s.ref,
@@ -267,6 +290,9 @@ const bubbles = computed<Bubble[]>(() => {
       ...s,
       status: 'sending',
       expiresAt: expiresAt(s),
+      ...(image && {
+        image: { ...image, chatId: props.chatId ?? '', state: 'sending', preview: image.url },
+      }),
     })
   }
   return out
@@ -286,15 +312,29 @@ watch(
 
 const creating = ref(false)
 
-async function send(text: string, ttl: Retention) {
+/**
+ * Sends a text, or an image with `text` as its caption, starting the chat
+ * first in a draft. It shows at once, while it's sealed and delivered.
+ */
+async function send(text: string, ttl: Retention, image?: OutgoingImage) {
   const id = newRef()
   failure.value = null
   const sentAt = new Date().toISOString()
-  sending.value = [...sending.value, { ref: id, body: text, sentAt, ttl }]
+  const url =
+    image && URL.createObjectURL(new Blob([image.bytes as BlobPart], { type: image.mime }))
+  const preview = image && {
+    url: url!,
+    width: image.width,
+    height: image.height,
+    bytes: image.bytes.length,
+  }
+  sending.value = [...sending.value, { ref: id, body: text, sentAt, ttl, image: preview }]
   const chatId = props.chatId
   try {
     if (chatId) {
-      await run((client) => client.send(chatId, text, id, ttl))
+      await run((client) =>
+        image ? client.sendImage(chatId, image, text, id, ttl) : client.send(chatId, text, id, ttl)
+      )
       return
     }
     creating.value = true
@@ -305,6 +345,7 @@ async function send(text: string, ttl: Retention) {
         client.start(recipients, draftName.value, text, {
           retention: ttl,
           chatRetention: draftRetention.value,
+          image,
         })
       )
       pendingDraft.value = null
@@ -319,12 +360,27 @@ async function send(text: string, ttl: Retention) {
   } catch (error) {
     // Already saved: it shows as pending and goes out by itself.
     if (unsent.value.has(id)) return
-    failure.value = `Message failed to send. ${navigator.onLine ? (error as Error).message : "You're offline."}`
-    composer.value?.restore(text, ttl)
+    const what = image ? 'Image' : 'Message'
+    failure.value = `${what} failed to send. ${navigator.onLine ? (error as Error).message : "You're offline."}`
+    if (text) composer.value?.restore(text, ttl)
   } finally {
     creating.value = false
     sending.value = sending.value.filter((s) => s.ref !== id)
+    if (url) URL.revokeObjectURL(url)
   }
+}
+
+/** Resizes the image here first, which also strips where it was taken. */
+async function sendImage(file: File, caption: string, ttl: Retention) {
+  failure.value = null
+  let image: OutgoingImage
+  try {
+    image = await prepareImage(file)
+  } catch (error) {
+    failure.value = (error as Error).message
+    return
+  }
+  await send(caption, ttl, image)
 }
 
 const composer = ref<InstanceType<typeof Composer> | null>(null)
@@ -473,6 +529,7 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
       :retention="retention"
       :placeholder="chips.length ? 'Write a message' : 'Add someone above to start'"
       @send="send"
+      @send-image="sendImage"
     />
   </div>
 </template>

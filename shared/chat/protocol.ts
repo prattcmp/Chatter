@@ -164,6 +164,62 @@ export async function openItem<T>(key: Uint8Array, context: string, sealed: stri
   return JSON.parse(fromUtf8(unpad(padded))) as T
 }
 
+/* --------------------------------- Images --------------------------------- */
+
+/** Most bytes one sealed image may have, so it fits in one request. */
+export const MAX_IMAGE_BYTES = 6 * 1024 * 1024
+/** Images are padded to this, so the server only learns a rough size. */
+const IMAGE_BLOCK = 64 * 1024
+
+function padBlock(bytes: Uint8Array, block: number) {
+  const out = new Uint8Array(Math.ceil((bytes.length + 1) / block) * block)
+  out.set(bytes)
+  out[bytes.length] = 0x80
+  return out
+}
+
+function unpadBlock(padded: Uint8Array) {
+  let end = padded.length - 1
+  while (end >= 0 && padded[end] === 0) end--
+  if (end < 0 || padded[end] !== 0x80) throw new ProtocolError('Invalid padding')
+  return padded.slice(0, end)
+}
+
+/**
+ * Seals an image once for everyone in the chat, under a key of its own
+ * that only travels inside their (ratchet-encrypted) messages. The hash
+ * lets them check it before opening it.
+ */
+export async function sealBytes(bytes: Uint8Array) {
+  const key = randomBytes(32)
+  const iv = randomBytes(GCM_IV_LEN)
+  const ad = label('image')
+  const sealed = concat(iv, await aesGcmEncrypt(key, iv, padBlock(bytes, IMAGE_BLOCK), ad))
+  return { key: toB64(key), hash: toB64(sha256Hash(sealed)), sealed }
+}
+
+export async function openBytes(key: string, hash: string, sealed: Uint8Array) {
+  if (toB64(sha256Hash(sealed)) !== hash) throw new ProtocolError('Image was changed')
+  const ad = label('image')
+  const iv = sealed.slice(0, GCM_IV_LEN)
+  return unpadBlock(await aesGcmDecrypt(fromB64(key), iv, sealed.slice(GCM_IV_LEN), ad))
+}
+
+/** An image kept in someone's vault, tied to its (hashed) name there. */
+export async function sealVaultBlob(key: Uint8Array, context: string, bytes: Uint8Array) {
+  const salt = randomBytes(32)
+  const ad = lp(label('vault-blob'), utf8(context))
+  const okm = hkdf(key, salt, ad, 32 + GCM_IV_LEN)
+  const padded = padBlock(bytes, IMAGE_BLOCK)
+  return concat(salt, await aesGcmEncrypt(okm.slice(0, 32), okm.slice(32), padded, ad))
+}
+
+export async function openVaultBlob(key: Uint8Array, context: string, sealed: Uint8Array) {
+  const ad = lp(label('vault-blob'), utf8(context))
+  const okm = hkdf(key, sealed.slice(0, 32), ad, 32 + GCM_IV_LEN)
+  return unpadBlock(await aesGcmDecrypt(okm.slice(0, 32), okm.slice(32), sealed.slice(32), ad))
+}
+
 /* --------------------------------- Charter -------------------------------- */
 
 /** The private half of an invited member's place in the chat. */
@@ -374,9 +430,10 @@ export type ChatPayload = {
   v: 1
   /**
    * 'name' announces a new name; 'sync' asks for messages we missed;
-   * 'delete' erases the sender's own text whose ref is in `body`.
+   * 'delete' erases the sender's own text or image whose ref is in `body`.
+   * 'image' has its caption in `body`.
    */
-  type: 'text' | 'name' | 'sync' | 'delete'
+  type: 'text' | 'image' | 'name' | 'sync' | 'delete'
   chatId: string
   /** Unique per message, and the same however often it's sent. */
   ref: string
@@ -389,6 +446,23 @@ export type ChatPayload = {
   name: string
   /** Lets the reader invite them again. Only with their account name. */
   card: string | null
+  /** Where to fetch an image, and how to open it. Null once erased. */
+  image?: ImageRef | null
+}
+
+/**
+ * An image sealed once for the whole chat. `id` and `token` find it on the
+ * server; `key` opens it, and `hash` checks it's what was sent.
+ */
+export type ImageRef = {
+  id: string
+  token: string
+  key: string
+  hash: string
+  mime: 'image/jpeg' | 'image/png' | 'image/webp'
+  width: number
+  height: number
+  bytes: number
 }
 
 export type Invitation = {
@@ -412,18 +486,46 @@ const isRef = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{2
 export const expiresAt = ({ sentAt, ttl }: Pick<ChatPayload, 'sentAt' | 'ttl'>) =>
   ttl ? Date.parse(sentAt) + ttl * 1000 : null
 
+/** Texts and images: what people write, as opposed to housekeeping. */
+export const isContent = (payload: Pick<ChatPayload, 'type'>) =>
+  payload.type === 'text' || payload.type === 'image'
+
 /** Deleted or expired: never shown or sent, even before it's been erased. */
 export function isGone(payload: ChatPayload) {
-  if (payload.type !== 'text') return false
+  if (!isContent(payload)) return false
   const expiry = expiresAt(payload)
-  return !payload.body || (expiry !== null && expiry <= Date.now())
+  if (expiry !== null && expiry <= Date.now()) return true
+  return !payload.body && !payload.image
+}
+
+const isB64 = (value: unknown, length: number) =>
+  typeof value === 'string' && value.length === length && /^[A-Za-z0-9_-]+$/.test(value)
+const isSize = (value: unknown) => Number.isInteger(value) && (value as number) > 0
+
+function checkImage(value: any): ImageRef | null {
+  if (value === null || value === undefined) return null
+  const valid =
+    isB64(value.id, 22) &&
+    isB64(value.token, 43) &&
+    isB64(value.key, 43) &&
+    isB64(value.hash, 43) &&
+    ['image/jpeg', 'image/png', 'image/webp'].includes(value.mime) &&
+    isSize(value.width) &&
+    value.width <= 16_384 &&
+    isSize(value.height) &&
+    value.height <= 16_384 &&
+    isSize(value.bytes) &&
+    value.bytes <= MAX_IMAGE_BYTES
+  if (!valid) throw new ProtocolError('Malformed message')
+  const { id, token, key, hash, mime, width, height, bytes } = value
+  return { id, token, key, hash, mime, width, height, bytes }
 }
 
 export function checkPayload(value: any, chatId: string): ChatPayload {
-  const ttl = value?.type === 'text' ? (value.ttl ?? null) : null
+  const ttl = isContent(value ?? {}) ? (value.ttl ?? null) : null
   const valid =
     value?.v === 1 &&
-    ['text', 'name', 'sync', 'delete'].includes(value.type) &&
+    ['text', 'image', 'name', 'sync', 'delete'].includes(value.type) &&
     value.chatId === chatId &&
     isRef(value.ref) &&
     typeof value.sentAt === 'string' &&
@@ -435,7 +537,19 @@ export function checkPayload(value: any, chatId: string): ChatPayload {
     (value.card === null || (typeof value.card === 'string' && value.card.length <= 512))
   if (!valid) throw new ProtocolError('Malformed message')
   const { type, ref, sentAt, body, card } = value
-  return { v: 1, type, chatId, ref, sentAt, body, ttl, name: cleanName(value.name), card }
+  const payload: ChatPayload = {
+    v: 1,
+    type,
+    chatId,
+    ref,
+    sentAt,
+    body,
+    ttl,
+    name: cleanName(value.name),
+    card,
+  }
+  if (type === 'image') payload.image = checkImage(value.image)
+  return payload
 }
 
 /** Opens an invitation from `sender`, checking every part belongs together. */

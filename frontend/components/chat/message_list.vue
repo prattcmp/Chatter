@@ -1,4 +1,6 @@
 <script lang="ts">
+import type { BubbleImage } from '~/components/chat/image_bubble.vue'
+
 /** One line in the chat: a message, or a notice that someone changed their name. */
 export type Bubble = {
   id: string
@@ -12,6 +14,8 @@ export type Bubble = {
   status?: 'sending' | 'pending'
   /** When it disappears (ms), if it does. */
   expiresAt?: number | null
+  /** An image, with `body` as its caption. */
+  image?: BubbleImage
 }
 </script>
 
@@ -19,6 +23,7 @@ export type Bubble = {
 /** Messages of the open chat, oldest at the top. */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Ellipsis, Lock, Timer } from '@lucide/vue'
+import ImageBubble from '~/components/chat/image_bubble.vue'
 import { button } from '~/styles'
 
 const props = defineProps<{
@@ -162,6 +167,34 @@ function onScroll() {
             @keydown.esc="acting = null"
           >
             <div
+              v-if="message.image"
+              :class="[
+                'flex max-w-[78%] flex-col gap-0.5',
+                message.mine ? 'items-end' : 'items-start',
+              ]"
+              :title="time(message.sentAt)"
+              :aria-busy="message.status === 'sending' || undefined"
+            >
+              <ImageBubble
+                :image="message.image"
+                :member-id="message.memberId"
+                :message-ref="message.id"
+                :sent-at="message.sentAt"
+                :mine="message.mine"
+              />
+              <div
+                v-if="message.body"
+                :class="[
+                  'rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
+                  message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
+                  message.status && 'opacity-60',
+                ]"
+              >
+                {{ message.body }}
+              </div>
+            </div>
+            <div
+              v-else
               :class="[
                 'max-w-[78%] rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
                 message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',

@@ -2,9 +2,9 @@
  * The state one person's browsers share: chats, keys, names and history.
  * The server stores it encrypted, under an id it can't connect to them.
  */
-import { toB64, utf8 } from '../e2ee/bytes.js'
+import { fromB64, toB64, utf8 } from '../e2ee/bytes.js'
 import { hmacSha256 } from '../e2ee/primitives.js'
-import { type VaultKeys, openItem, sealItem } from './protocol.js'
+import { type VaultKeys, openItem, openVaultBlob, sealItem, sealVaultBlob } from './protocol.js'
 
 export type Anonymous = <T>(operation: string, body: object) => Promise<T>
 
@@ -24,6 +24,9 @@ type Change = { key: string; seq: number; body: string }
 
 const CACHED_KEYS = 'vault/keys'
 const UNWRITTEN_KEYS = 'vault/unwritten'
+const UNREMOVED_BLOBS = 'vault/unremoved'
+/** Images kept in memory once opened, newest last. */
+const BLOBS_CACHED = 40
 /** Most items the server takes at once. */
 const WRITE_ITEMS = 100
 
@@ -39,6 +42,9 @@ export class Vault {
   private seq = 0
   /** Replaced here, but not on the server yet. */
   private unwritten = new Set<string>()
+  /** Images erased here, but not on the server yet. */
+  private unremoved = new Set<string>()
+  private blobs = new Map<string, Uint8Array>()
 
   constructor(
     private readonly keys: VaultKeys,
@@ -54,6 +60,7 @@ export class Vault {
     }
     this.seq = (await this.store.get<number>('vault/seq')) ?? 0
     this.unwritten = new Set(await this.store.get<string[]>(UNWRITTEN_KEYS))
+    this.unremoved = new Set(await this.store.get<string[]>(UNREMOVED_BLOBS))
   }
 
   private index(key: string, item: Item) {
@@ -83,6 +90,7 @@ export class Vault {
   /** Fetches what other browsers changed. Returns whether anything did. */
   async sync() {
     await this.writeReplaced()
+    await this.removeBlobsNow()
     let changed = false
     for (let more = true; more;) {
       const page = await this.anonymous<{ items: Change[]; more: boolean }>('vault/read', {
@@ -192,5 +200,67 @@ export class Vault {
       }
     }
     throw new Error('Your chats are changing in another window. Try again.')
+  }
+
+  /* ---------------------------------- Images --------------------------------- */
+
+  /**
+   * Images are kept apart from items: `sync` never fetches them, so each
+   * browser only downloads the ones it shows. Every browser that saves the
+   * same image writes the same name, and the first one wins.
+   */
+  async putBlob(name: string, bytes: Uint8Array) {
+    const key = this.key(name)
+    const body = toB64(await sealVaultBlob(this.keys.key, key, bytes))
+    await this.anonymous('vault/blob/put', { ...this.id, key, body })
+    this.cache(key, bytes)
+  }
+
+  /** Null if it isn't there (never saved, or erased). */
+  async getBlob(name: string) {
+    const key = this.key(name)
+    const cached = this.blobs.get(key)
+    if (cached) return this.cache(key, cached)
+    const { body } = await this.anonymous<{ body: string | null }>('vault/blob/get', {
+      ...this.id,
+      key,
+    })
+    if (!body) return null
+    return this.cache(key, await openVaultBlob(this.keys.key, key, fromB64(body)))
+  }
+
+  private cache(key: string, bytes: Uint8Array) {
+    this.blobs.delete(key)
+    this.blobs.set(key, bytes)
+    for (const oldest of this.blobs.keys()) {
+      if (this.blobs.size <= BLOBS_CACHED) break
+      this.blobs.delete(oldest)
+    }
+    return bytes
+  }
+
+  /** Erases images here at once, and on the server as soon as it can be reached. */
+  async removeBlobs(names: string[]) {
+    if (!names.length) return
+    for (const name of names) {
+      const key = this.key(name)
+      this.blobs.delete(key)
+      this.unremoved.add(key)
+    }
+    await this.store.put(UNREMOVED_BLOBS, [...this.unremoved])
+    try {
+      await this.removeBlobsNow()
+    } catch {
+      // Goes out with the next sync.
+    }
+  }
+
+  private async removeBlobsNow() {
+    while (this.unremoved.size) {
+      const keys = [...this.unremoved].slice(0, WRITE_ITEMS)
+      await this.anonymous('vault/blob/remove', { ...this.id, keys })
+      for (const key of keys) this.unremoved.delete(key)
+      await this.store.put(UNREMOVED_BLOBS, [...this.unremoved])
+    }
   }
 }

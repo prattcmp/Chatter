@@ -77,6 +77,22 @@ export function syncNativeTheme(theme: Theme) {
   Appearance.setTheme({ theme }).catch((error) => console.warn('Theme sync failed', error))
 }
 
+/* ---------------------------------- Photos -------------------------------- */
+
+/** The app's own plugin (mobile/ios/App/App/CapacitorView.swift). */
+const Photos = registerPlugin<{
+  save(options: { data: string }): Promise<{ saved: boolean; denied?: boolean }>
+}>('Photos')
+
+/** Whether images can go straight into the iPhone's photo library. */
+export const canSaveToPhotos = () => available('Photos')
+
+/** Adds an image to the photo library (standard base64). False if not allowed. */
+export async function saveToPhotoLibrary(data: string) {
+  const { saved } = await Photos.save({ data })
+  return saved
+}
+
 /* ------------------------------ Notifications ------------------------------ */
 
 const PUSH_TIMEOUT_MS = 15_000

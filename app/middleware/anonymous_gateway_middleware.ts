@@ -6,6 +6,7 @@ import logger from '@adonisjs/core/services/logger'
 import { errors } from '@vinejs/vine'
 import type { Infer } from '@vinejs/vine/types'
 import { AnonymousError } from '#services/anonymous'
+import BlobService from '#services/blob_service'
 import DefaultUserService from '#services/default_user_service'
 import FrontDoorService from '#services/front_door_service'
 import MailboxService, { type ReadBox } from '#services/mailbox_service'
@@ -34,12 +35,17 @@ const handlers: Handlers = {
   'vault/create': (input) => VaultService.create(input),
   'vault/read': (input) => VaultService.changes(input),
   'vault/write': (input) => VaultService.write(input),
+  'vault/blob/put': (input) => VaultService.putBlob(input),
+  'vault/blob/get': (input) => VaultService.getBlob(input),
+  'vault/blob/remove': (input) => VaultService.removeBlobs(input),
+  'blob/put': (input) => BlobService.put(input),
+  'blob/get': (input) => BlobService.get(input),
   'door/lookup': (input) => FrontDoorService.lookup(input),
   'door/invite': (input) => FrontDoorService.invite(input),
 }
 
 const PREFIX = '/m/'
-/** A first message to 200 browsers, each with its signed handshake. */
+/** A first message to 200 browsers, each with its signed handshake, or one image. */
 const MAX_BODY_BYTES = 10 * 1024 * 1024
 /** Generous: a whole office can share one address. */
 const REQUESTS_PER_MINUTE = 3000
