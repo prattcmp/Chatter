@@ -6,12 +6,46 @@ import type { OutgoingImage } from '@shared/chat/client'
 import { MAX_IMAGE_BYTES } from '@shared/chat/protocol'
 import { canSaveToPhotos, saveToPhotoLibrary } from '~/lib/native'
 
-/** Longest side, in pixels: sharp on a phone, a fraction of a camera's size. */
-const MAX_SIDE = 2048
-const QUALITIES = [0.85, 0.75, 0.6, 0.45]
+/**
+ * Longest side, in pixels: full-screen sharp on any phone or laptop, and
+ * about half the pixels of a 12-megapixel photo.
+ */
+const MAX_SIDE = 3072
+/** Tried in turn until the image fits; most photos go out at the first. */
+const QUALITIES = [0.92, 0.88, 0.82, 0.75, 0.65, 0.5]
+
+type Drawable = ImageBitmap | HTMLCanvasElement
+
+function draw(source: Drawable, width: number, height: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')!
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = 'high'
+  // Transparent areas would turn black in a JPEG.
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, width, height)
+  context.drawImage(source, 0, 0, width, height)
+  return canvas
+}
 
 /**
- * Redraws a picked image as a JPEG of at most 2048px. Drawing it anew also
+ * Shrinks in halves, then to the exact size. One big step skips most of
+ * the pixels and looks soft and jagged; halving averages them all.
+ */
+function resize(bitmap: ImageBitmap, width: number, height: number) {
+  let source: Drawable = bitmap
+  let [w, h] = [bitmap.width, bitmap.height]
+  while (w / 2 >= width && h / 2 >= height) {
+    ;[w, h] = [Math.round(w / 2), Math.round(h / 2)]
+    source = draw(source, w, h)
+  }
+  return draw(source, width, height)
+}
+
+/**
+ * Redraws a picked image as a JPEG of at most 3072px. Drawing it anew also
  * leaves out everything else the file carried, like where it was taken.
  * Turned the way the camera held it, then saved upright.
  */
@@ -25,14 +59,7 @@ export async function prepareImage(file: Blob): Promise<OutgoingImage> {
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
   const width = Math.max(1, Math.round(bitmap.width * scale))
   const height = Math.max(1, Math.round(bitmap.height * scale))
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d')!
-  // Transparent areas would turn black in a JPEG.
-  context.fillStyle = '#fff'
-  context.fillRect(0, 0, width, height)
-  context.drawImage(bitmap, 0, 0, width, height)
+  const canvas = resize(bitmap, width, height)
   bitmap.close()
 
   for (const quality of QUALITIES) {
