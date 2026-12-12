@@ -61,6 +61,19 @@ export class AuthTokenSchema extends BaseModel {
   declare userId: number | null
 }
 
+export class BlobSchema extends BaseModel {
+  static $columns = ['body', 'expiresOn', 'id', 'tokenHash'] as const
+  $columns = BlobSchema.$columns
+  @column()
+  declare body: string
+  @column()
+  declare expiresOn: string
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare tokenHash: string
+}
+
 export class ChatBoardEntrySchema extends BaseModel {
   static $columns = ['boardId', 'body', 'id', 'ref'] as const
   $columns = ChatBoardEntrySchema.$columns
@@ -452,6 +465,17 @@ export class UserSchema extends BaseModel {
   declare twoFactorSecret: string | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime | null
+}
+
+export class VaultBlobSchema extends BaseModel {
+  static $columns = ['body', 'key', 'vaultId'] as const
+  $columns = VaultBlobSchema.$columns
+  @column()
+  declare body: string
+  @column()
+  declare key: string
+  @column({ isPrimary: true })
+  declare vaultId: string
 }
 
 export class VaultItemSchema extends BaseModel {
