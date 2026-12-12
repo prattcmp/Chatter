@@ -21,12 +21,12 @@ export default class PhoneController {
   async sendCode(ctx: HttpContext) {
     const { request, response, session } = ctx
     const { phone: typed } = await request.validateUsing(phoneValidator)
-    const phone = normalizePhone(typed)
+    const phone = normalizePhone(typed, 'US')
     if (!phone) {
       session.flashInputErrors({
-        phone: isUnsupportedPhone(typed)
+        phone: isUnsupportedPhone(typed, 'US')
           ? 'Only US and Canadian numbers can be added for now.'
-          : 'Enter the whole number with its country code, like +1 555 123 4567.',
+          : 'Enter a 10-digit number, like (555) 123-4567.',
       })
       return response.redirect().back()
     }

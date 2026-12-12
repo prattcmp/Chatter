@@ -33,7 +33,7 @@ defineProps<{ suggestedPhone: string | null; pendingPhone: string | null }>()
           type="tel"
           inputmode="tel"
           autocomplete="tel"
-          placeholder="+1 555 123 4567"
+          placeholder="(555) 123-4567"
           :value="suggestedPhone ?? ''"
           autofocus
           :class="field.input"

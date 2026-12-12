@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Settings → Phone number. Enter a number (with its country code), then the
+ * Settings → Phone number. Enter a number (10 digits is fine), then the
  * code texted to it. People who start a chat with that number reach you,
  * so it's saved only once the code comes back.
  */
@@ -33,7 +33,7 @@ defineProps<{ phone: string | null; pendingPhone: string | null }>()
           type="tel"
           inputmode="tel"
           autocomplete="tel"
-          placeholder="+1 555 123 4567"
+          placeholder="(555) 123-4567"
           autofocus
           :class="field.input"
           :aria-invalid="errors.phone ? 'true' : 'false'"

@@ -170,7 +170,24 @@ test.group('Phone numbers / adding one', (group) => {
     assert.isNull(bob.phone)
   })
 
-  test('numbers without a country code are refused, with nothing texted', async ({
+  test('10-digit numbers count as US or Canadian, however they are punctuated', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const sent = fakeSms(cleanup)
+    const bob = await person('bob@example.com', 'Bob Babbage')
+    // Three formats, staying within the 3-codes-a-day limit for one number.
+    for (const typed of ['4155550123', '415-555-0123', '(415) 555 - 0123']) {
+      await requestCode(client, bob, typed)
+    }
+    assert.deepEqual(
+      sent.map((text) => text.to),
+      [BOB_PHONE, BOB_PHONE, BOB_PHONE]
+    )
+  })
+
+  test('numbers that are too short are refused, with nothing texted', async ({
     client,
     assert,
     cleanup,
@@ -182,11 +199,11 @@ test.group('Phone numbers / adding one', (group) => {
       .loginAs(bob)
       .withCsrfToken()
       .header('referer', '/settings/phone')
-      .form({ phone: '415 555 0123' })
+      .form({ phone: '555 0123' })
       .redirects(0)
     response.assertStatus(302)
     response.assertFlashMessage('inputErrorsBag', {
-      phone: ['Enter the whole number with its country code, like +1 555 123 4567.'],
+      phone: ['Enter a 10-digit number, like (555) 123-4567.'],
     })
     assert.lengthOf(sent, 0)
   })

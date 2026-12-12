@@ -36,12 +36,12 @@ export default class TwoFactorSmsController {
     const { request, response, session, auth } = ctx
     if (auth.getUserOrFail().hasSmsTwoFactor) return response.redirect().toRoute('security.show')
     const { phone: typed, shareForMessaging } = await request.validateUsing(smsTwoFactorValidator)
-    const phone = normalizePhone(typed)
+    const phone = normalizePhone(typed, 'US')
     if (!phone) {
       session.flashInputErrors({
-        phone: isUnsupportedPhone(typed)
+        phone: isUnsupportedPhone(typed, 'US')
           ? 'Only US and Canadian numbers can be used for now.'
-          : 'Enter the whole number with its country code, like +1 555 123 4567.',
+          : 'Enter a 10-digit number, like (555) 123-4567.',
       })
       return response.redirect().back()
     }
