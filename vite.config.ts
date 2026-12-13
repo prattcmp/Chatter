@@ -36,6 +36,14 @@ export default defineConfig(({ mode, command }) => {
     // public/ is served by the server as it is; the web build writes into it.
     publicDir: false,
 
+    // Only the browser bundle: there's no server rendering. (`node ace build`
+    // runs Vite's buildApp, which would otherwise try an SSR build too.)
+    builder: {
+      buildApp: async (builder) => {
+        await builder.build(builder.environments.client)
+      },
+    },
+
     build: native
       ? { outDir: 'mobile/www', emptyOutDir: true }
       : { outDir: 'public', emptyOutDir: false },
