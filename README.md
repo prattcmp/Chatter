@@ -254,7 +254,8 @@ Backups run daily and before each deploy, keeping 14 of each. Copy them and
 ## Testing
 
 ```sh
-pnpm test                # unit, functional and browser tests
+pnpm test                # unit and functional tests
+pnpm test:all            # unit, functional and browser tests (deploys run this)
 pnpm test:browser        # browser tests only
 ```
 
