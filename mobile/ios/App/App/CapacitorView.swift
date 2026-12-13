@@ -362,7 +362,8 @@ private final class BackgroundTaskBox {
 @MainActor
 final class BackgroundSender {
     static let shared = BackgroundSender()
-    static let identifier = "\(Bundle.main.bundleIdentifier ?? "app.tochatter.chatter").send"
+    /// A constant string, so safe to read from `register()` off the main actor.
+    nonisolated static let identifier = "\(Bundle.main.bundleIdentifier ?? "app.tochatter.chatter").send"
     /// iOS rarely wakes an app more often than this anyway.
     private static let soonest: TimeInterval = 15 * 60
 
