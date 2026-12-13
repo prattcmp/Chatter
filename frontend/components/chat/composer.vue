@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /** Message box: Enter sends, Shift+Enter adds a line. With an image, the text is its caption. */
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ImagePlus, SendHorizontal, Timer, X } from '@lucide/vue'
 import type { Retention } from '@shared/chat/protocol'
 import RetentionSelect from '~/components/chat/retention_select.vue'
-import { retentionLabel, shortRetention } from '~/lib/chat'
+import { retentionLabel, shareDraft, shortRetention } from '~/lib/chat'
 import { iconButton } from '~/styles'
 
 const props = defineProps<{
@@ -84,6 +84,25 @@ async function restore(value: string, retention: Retention) {
   await nextTick()
   resize()
 }
+
+/** Something shared from another app (iOS), waiting to be sent here. */
+watch(
+  shareDraft,
+  async (share) => {
+    if (!share) return
+    shareDraft.value = null
+    if (share.image) {
+      clearImage()
+      image.value = { file: share.image, url: URL.createObjectURL(share.image) }
+    }
+    // Added to whatever was already typed, rather than replacing it.
+    if (share.text)
+      text.value = text.value.trim() ? `${text.value.trim()}\n${share.text}` : share.text
+    await nextTick()
+    resize()
+  },
+  { immediate: true }
+)
 
 defineExpose({ focus: () => textarea.value?.focus(), restore })
 </script>

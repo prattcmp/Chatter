@@ -15,5 +15,10 @@
 		<string>webcredentials:tochatter.app</string>
 		<string>applinks:tochatter.app</string>
 	</array>
+	<!-- Shared with the share extension, which leaves what was shared there. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(CHATTER_APP_GROUP)</string>
+	</array>
 </dict>
 </plist>

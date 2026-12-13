@@ -15,7 +15,7 @@ import { setUpNativeApp } from '~/lib/native'
 
 const appName = import.meta.env.VITE_APP_NAME || 'Chatter'
 
-createInertiaApp({
+const started = createInertiaApp({
   title: (title) => (title ? `${title} - ${appName}` : appName),
   resolve: (name) => {
     return resolvePageComponent(
@@ -35,5 +35,6 @@ createInertiaApp({
 
 setUpConnectionErrors()
 
-// Inside the iOS app: universal links and notification taps.
-setUpNativeApp().catch((error) => console.warn('App setup failed', error))
+// Inside the iOS app: universal links, notification taps and shares. Only
+// once the first page is up: what launched the app may visit another.
+started.then(setUpNativeApp).catch((error) => console.warn('App setup failed', error))

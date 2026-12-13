@@ -9,17 +9,18 @@
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { usePage } from '@inertiajs/vue3'
-import { PanelLeftClose, PanelLeftOpen, SquarePen, Lock } from '@lucide/vue'
+import { PanelLeftClose, PanelLeftOpen, SquarePen, Lock, Share, X } from '@lucide/vue'
 import E2eeGate from '~/components/chat/e2ee_gate.vue'
 import { useE2ee } from '~/composables/use_e2ee'
 import { useChat } from '~/composables/use_chat'
 import { useChatStream } from '~/composables/use_chat_stream'
-import { enablePushNotifications } from '~/lib/native'
+import { enablePushNotifications, incomingShare } from '~/lib/native'
 import {
   type ChatPageProps,
   initialsOf,
   openChatId,
   pendingDraft,
+  shareDraft,
   showChat,
   sidebarCollapsed,
   titleOf,
@@ -65,11 +66,13 @@ const chats = computed(() =>
 
 function openChat(id: string) {
   drawerOpen.value = false
+  handOverShare()
   showChat(id)
 }
 
 async function newChat() {
   drawerOpen.value = false
+  handOverShare()
   pendingDraft.value = null
   if (openChatId.value) return showChat(null)
   // Already in a new chat: go to the "To:" box, which clearing the draft may
@@ -77,6 +80,40 @@ async function newChat() {
   await nextTick()
   document.querySelector<HTMLInputElement>('[name="recipient"]')?.focus()
 }
+
+/* --------------------------------- Sharing -------------------------------- */
+
+/**
+ * Shared from another app (iOS share sheet): the list asks which chat it's
+ * for, opening the drawer on a phone. The chat's composer then holds it until
+ * you send it, so nothing goes out without a last look.
+ */
+watch(
+  incomingShare,
+  (share) => {
+    if (share && window.matchMedia('(max-width: 720px)').matches) drawerOpen.value = true
+    else if (share && collapsed.value) collapsed.value = false
+  },
+  { immediate: true }
+)
+
+function handOverShare() {
+  if (!incomingShare.value) return
+  shareDraft.value = incomingShare.value
+  incomingShare.value = null
+}
+
+function cancelShare() {
+  incomingShare.value = null
+  drawerOpen.value = false
+}
+
+const sharing = computed(() => {
+  const share = incomingShare.value
+  if (!share) return ''
+  if (share.image) return 'a photo'
+  return /^https?:\/\/\S+$/.test(share.text.trim()) ? 'a link' : 'some text'
+})
 
 function timeLabel(iso: string | null) {
   if (!iso) return ''
@@ -172,6 +209,25 @@ if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
             <PanelLeftClose :size="16" />
           </button>
         </div>
+      </div>
+
+      <div
+        v-if="sharing"
+        class="flex shrink-0 items-center gap-2 border-b border-line bg-paper px-3 py-2.5 text-[13px]"
+        role="status"
+        data-testid="share-banner"
+      >
+        <Share :size="14" class="shrink-0 text-muted" aria-hidden="true" />
+        <span class="flex-1 text-pretty">Choose a chat to send {{ sharing }} to.</span>
+        <button
+          type="button"
+          :class="[iconButton, 'size-7']"
+          title="Don't send it"
+          aria-label="Don't send it"
+          @click="cancelShare"
+        >
+          <X :size="14" />
+        </button>
       </div>
 
       <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">

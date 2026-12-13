@@ -7,7 +7,7 @@
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { router } from '@inertiajs/vue3'
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
 import { api } from '~/lib/e2ee/api'
 import { randomBytes, toB64, utf8 } from '@shared/e2ee/bytes'
@@ -168,6 +168,42 @@ export function forgetPushToken() {
   pushToken.value = null
 }
 
+/* ---------------------------------- Sharing ------------------------------- */
+
+/** The app's own plugin (mobile/ios/App/App/ShareInboxPlugin.swift). */
+const ShareInbox = registerPlugin<{
+  take(): Promise<{ text?: string; image?: string }>
+  addListener(event: 'shared', listener: () => void): Promise<{ remove(): Promise<void> }>
+}>('ShareInbox')
+
+/** A link, text or photo shared to Chatter from another app, until it's given a chat. */
+export type IncomingShare = { text: string; image: File | null }
+
+/**
+ * What was just shared to Chatter from another app's share sheet, until
+ * the chat list asks which chat it's for (see layouts/chat.vue).
+ */
+export const incomingShare = shallowRef<IncomingShare | null>(null)
+
+function fromBase64(data: string) {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+/** Picks up a share the extension left for the app, and goes to the chats. */
+async function takeShare() {
+  const { text, image } = await ShareInbox.take().catch(() => ({}) as Record<string, never>)
+  if (!text && !image) return
+  incomingShare.value = {
+    text: text ?? '',
+    // The extension already made it a JPEG without the photo's metadata.
+    image: image ? new File([fromBase64(image)], 'Shared image.jpg', { type: 'image/jpeg' }) : null,
+  }
+  if (location.pathname !== '/chats') router.visit('/chats')
+}
+
 /* --------------------------------- Startup -------------------------------- */
 
 /** Opens a same-site URL (universal link or notification) inside the app. */
@@ -198,5 +234,11 @@ export async function setUpNativeApp() {
     await PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) =>
       openNotification(notification.data)
     )
+  }
+
+  if (available('ShareInbox')) {
+    // Shared while the app was in the background, or what launched it.
+    await ShareInbox.addListener('shared', takeShare)
+    await takeShare()
   }
 }
