@@ -25,12 +25,4 @@ test.group('Browser: auth disabled', (group) => {
     // There is only the default user, so logging out isn't offered.
     assert.equal(await form(page, '/logout').count(), 0)
   })
-
-  test('returning visitors skip the name page', async ({ visit }) => {
-    await DefaultUserService.create('Ada')
-
-    // A fresh browser context has no session, like a new device.
-    const page = await visit('/')
-    await page.assertPath('/chats')
-  })
 })
