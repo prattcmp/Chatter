@@ -5,7 +5,7 @@
  */
 import type { ApiClient, ApiRequest } from '@japa/api-client'
 import { randomBytes, toB64, fromUtf8 } from '#shared/e2ee/bytes'
-import { EPOCHS, generateDevice, generateIdentity } from '#shared/e2ee/keys'
+import { EPOCHS, type IdentityKeys, generateDevice, generateIdentity } from '#shared/e2ee/keys'
 import {
   newAccountMasterKey,
   newHistoryKey,
@@ -17,6 +17,26 @@ import type { LocalDevice } from '#shared/e2ee/session'
 import type User from '#models/user'
 
 type Method = 'get' | 'post' | 'put' | 'delete'
+
+/**
+ * Key generation takes ~75 ms per account, so test accounts take theirs
+ * from a ring of ready ones. 40 is more than any test creates, so keys are
+ * unique within a test; reusing them across tests is fine because the
+ * database is emptied in between. Copies, because the client wipes used
+ * one-time keys in place.
+ */
+const KEY_RING_SIZE = 40
+const keyRing: { identity: IdentityKeys; device: ReturnType<typeof generateDevice> }[] = []
+let nextKeys = 0
+
+function accountKeys() {
+  const slot = nextKeys++ % KEY_RING_SIZE
+  if (!keyRing[slot]) {
+    const identity = generateIdentity()
+    keyRing[slot] = { identity, device: generateDevice(identity, EPOCHS) }
+  }
+  return structuredClone(keyRing[slot])
+}
 
 export class TestDevice {
   constructor(
@@ -30,7 +50,7 @@ export class TestDevice {
 
   /** Sets up an identity (with a recovery key) and registers one device. */
   static async create(client: ApiClient, user: User) {
-    const identity = generateIdentity()
+    const { identity, device } = accountKeys()
     const amk = newAccountMasterKey()
     const salt = randomBytes(16)
     const identityResponse = await call(client, user, null, 'put', '/e2ee/identity', {
@@ -51,7 +71,7 @@ export class TestDevice {
     })
     identityResponse.assertStatus(200)
 
-    const { registration, secrets } = generateDevice(identity, EPOCHS)
+    const { registration, secrets } = device
     const deviceResponse = await call(client, user, null, 'post', '/e2ee/devices', {
       name: 'Test browser',
       registration,
