@@ -53,21 +53,6 @@ test.group('Email entry', (group) => {
     assert.lengthOf(await User.all(), 0)
   })
 
-  test('a passwordless account gets a login link', async ({ client, assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await User.create({ email: 'ada@example.com' })
-
-    const response = await client
-      .post('/login')
-      .form({ email: 'ada@example.com' })
-      .withCsrfToken()
-      .redirects(0)
-
-    assertRedirect(response, '/auth/check-email')
-    assert.equal(links.sent()[0].purpose, 'login')
-  })
-
   test('every email gets the same response, so accounts cannot be discovered', async ({
     client,
     assert,
@@ -88,9 +73,14 @@ test.group('Email entry', (group) => {
     for (const response of responses) {
       assertRedirect(response, '/auth/check-email')
     }
+    // Accounts get a login link; anyone else a signup link.
     assert.deepEqual(
-      links.sent().map((mail) => mail.email),
-      emails
+      links.sent().map((mail) => [mail.email, mail.purpose]),
+      [
+        ['password@example.com', 'login'],
+        ['passwordless@example.com', 'login'],
+        ['nobody@example.com', 'signup'],
+      ]
     )
   })
 

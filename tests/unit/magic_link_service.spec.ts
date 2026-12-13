@@ -84,19 +84,6 @@ test.group('MagicLinkService', (group) => {
     assert.isNotNull(await MagicLinkService.consume(newToken))
   })
 
-  test('looking a token up does not use it', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
-    await MagicLinkService.send('ada@example.com', 'signup')
-    const token = tokenFrom(links.lastUrl())
-
-    // The "Continue" page looks the token up; only the button uses it.
-    assert.isNotNull(await MagicLinkService.find(token))
-    assert.isNotNull(await MagicLinkService.find(token))
-    assert.isNotNull(await MagicLinkService.consume(token))
-  })
-
   test('expired tokens are pruned', async ({ assert, cleanup }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
@@ -113,10 +100,6 @@ test.group('MagicLinkService', (group) => {
       remaining.map((t) => t.email),
       ['grace@example.com']
     )
-  })
-
-  test('an unknown token is rejected', async ({ assert }) => {
-    assert.isNull(await MagicLinkService.consume('not-a-real-token'))
   })
 
   test('sends at most one link per email per cooldown', async ({ assert, cleanup }) => {

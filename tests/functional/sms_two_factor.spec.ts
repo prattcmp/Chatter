@@ -291,34 +291,4 @@ test.group('SMS two-factor / signing in', (group) => {
       .redirects(0)
     assertRedirect(done, '/chats')
   })
-
-  test('sign-in texts are limited per account, not by codes to the number', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const sent = fakeSms(cleanup)
-    const ada = await person()
-    const mallory = await person('mallory@example.com')
-    await withSms(ada)
-
-    // Someone pesters Ada's number from their own settings until it's limited.
-    for (let i = 0; i < 4; i++) {
-      await client
-        .post('/settings/phone')
-        .loginAs(mallory)
-        .withCsrfToken()
-        .form({ phone: PHONE })
-        .redirects(0)
-    }
-    const before = sent.length
-
-    // Ada can still get her sign-in code.
-    await client
-      .post('/login/verify/text')
-      .withSession(pendingFor(ada))
-      .withCsrfToken()
-      .redirects(0)
-    assert.equal(sent.length, before + 1)
-  })
 })

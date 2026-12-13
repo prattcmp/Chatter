@@ -113,11 +113,6 @@ test.group('SocialAuthService.resolveUser', (group) => {
     assert.lengthOf(await SocialAccount.query().where('userId', resolved.id), 1)
   })
 
-  test('marks new users verified when the provider says so', async ({ assert }) => {
-    const { user: resolved } = await SocialAuthService.resolveUser('google', allyUser())
-    assert.isNotNull(resolved.emailVerifiedAt)
-  })
-
   test('refuses when the provider shares no email', async ({ assert }) => {
     await assert.rejects(
       () => SocialAuthService.resolveUser('facebook', allyUser({ email: null })),

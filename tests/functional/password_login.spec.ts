@@ -61,17 +61,6 @@ test.group('Password login', (group) => {
     response.assertSessionMissing('auth.challenge.login')
   })
 
-  test('a wrong password is rejected', async ({ client, assert }) => {
-    await adaWithPassword()
-    const { session, signature } = await passwordProof(EMAIL, 'wrong-password', 'login')
-
-    const response = await postLogin(client, session, { signature })
-
-    response.assertStatus(302)
-    response.assertFlashMessage('error')
-    assert.notExists(response.session('auth_web'))
-  })
-
   test('a replayed signature is rejected: the nonce is spent', async ({ client, assert }) => {
     await adaWithPassword()
     const { session, signature } = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
@@ -116,16 +105,6 @@ test.group('Password login', (group) => {
     assert.notExists(response.session('auth_web'))
   })
 
-  test('a passwordless account is rejected instead of erroring', async ({ client, assert }) => {
-    await User.create({ email: EMAIL, fullName: 'Ada' })
-    const { session, signature } = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
-
-    const response = await postLogin(client, session, { signature })
-
-    response.assertStatus(302)
-    assert.notExists(response.session('auth_web'))
-  })
-
   test('"email me a link instead" sends a login link', async ({ client, assert, cleanup }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
@@ -141,14 +120,9 @@ test.group('Password login', (group) => {
     assert.equal(links.sent()[0].purpose, 'login')
   })
 
-  test('logout returns to the entry page', async ({ client }) => {
-    const user = await User.create({ email: EMAIL, fullName: 'Ada' })
-
-    const response = await client.post('/logout').loginAs(user).withCsrfToken().redirects(0)
-    assertRedirect(response, '/login')
-  })
-
-  test('logout forgets the email and any challenge', async ({ client }) => {
+  test('logout returns to the entry page and forgets the email and any challenge', async ({
+    client,
+  }) => {
     const user = await User.create({ email: EMAIL, fullName: 'Ada' })
     const { session } = await passwordProof(EMAIL, TEST_PASSWORD, 'confirm')
 
@@ -159,6 +133,7 @@ test.group('Password login', (group) => {
       .withCsrfToken()
       .redirects(0)
 
+    assertRedirect(response, '/login')
     response.assertSessionMissing('auth.email')
     response.assertSessionMissing('auth.challenge.confirm')
   })

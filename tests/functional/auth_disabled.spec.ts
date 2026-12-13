@@ -70,4 +70,12 @@ test.group('Auth disabled', (group) => {
       response.assertStatus(404)
     }
   })
+
+  test('two-factor and account pages respond 404', async ({ client }) => {
+    const user = await DefaultUserService.create('Ada')
+    for (const url of ['/login/verify', '/settings/security', '/account/setup']) {
+      const response = await client.get(url).loginAs(user).redirects(0)
+      response.assertStatus(404)
+    }
+  })
 })

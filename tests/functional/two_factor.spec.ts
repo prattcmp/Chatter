@@ -94,22 +94,6 @@ test.group('Two-factor sign-in', (group) => {
     assert.exists(response.session('auth_web'))
   })
 
-  test('a wrong code is rejected', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    await enableTwoFactor(user)
-
-    const response = await client
-      .post('/login/verify')
-      .withSession(pendingFor(user))
-      .header('referrer', '/login/verify')
-      .form({ code: '000000' })
-      .withCsrfToken()
-      .redirects(0)
-
-    assertRedirect(response, '/login/verify')
-    assert.notExists(response.session('auth_web'))
-  })
-
   test('an expired or missing pending sign-in starts over', async ({ client }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     await enableTwoFactor(user)
@@ -121,7 +105,7 @@ test.group('Two-factor sign-in', (group) => {
     assertRedirect(missing, '/login')
   })
 
-  test('allows 5 code attempts, then responds 429', async ({ client }) => {
+  test('a wrong code is rejected, 5 times, then 429', async ({ client, assert }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     await enableTwoFactor(user)
 
@@ -135,8 +119,9 @@ test.group('Two-factor sign-in', (group) => {
         .redirects(0)
 
     for (let i = 0; i < 5; i++) {
-      const allowed = await attempt()
-      allowed.assertStatus(302)
+      const rejected = await attempt()
+      assertRedirect(rejected, '/login/verify')
+      assert.notExists(rejected.session('auth_web'))
     }
     const blocked = await attempt()
     blocked.assertStatus(429)
@@ -235,35 +220,6 @@ test.group('Security settings', (group) => {
 
     await change('old-password')
     assert.isTrue(await passwordIs(user, 'new-password'))
-  })
-
-  test('a passwordless account can set a first password', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const request = await changePasswordRequest(user.email!, null, 'new-password')
-
-    await client
-      .post('/settings/security/password')
-      .loginAs(user)
-      .withSession(recentlyConfirmed(request.session))
-      .json(request.body)
-      .withCsrfToken()
-      .redirects(0)
-
-    assert.isTrue(await passwordIs(user, 'new-password'))
-  })
-})
-
-test.group('Two-factor routes with auth disabled', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', false))
-
-  test('respond 404', async ({ client }) => {
-    const user = await User.create({ email: 'default@chatter.local', fullName: 'Ada' })
-
-    for (const url of ['/login/verify', '/settings/security', '/account/setup']) {
-      const response = await client.get(url).loginAs(user).redirects(0)
-      response.assertStatus(404)
-    }
   })
 })
 

@@ -6,6 +6,7 @@ import {
   changePasswordRequest,
   fakeMagicLinks,
   overrideConfig,
+  passwordIs,
   recentlyConfirmed,
   resetDatabase,
 } from '#tests/helpers'
@@ -16,7 +17,7 @@ test.group('Session hardening', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('a password change cancels sign-in links still in the inbox', async ({
+  test('a first password works, and cancels sign-in links still in the inbox', async ({
     client,
     assert,
     cleanup,
@@ -36,6 +37,7 @@ test.group('Session hardening', (group) => {
       .withCsrfToken()
       .redirects(0)
 
+    assert.isTrue(await passwordIs(user, 'new-password'))
     assert.lengthOf(await AuthToken.all(), 0)
   })
 
