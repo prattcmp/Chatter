@@ -5,6 +5,11 @@
  * browsers use the real EventSource.
  */
 const RETRY_MS = 3000
+/**
+ * Transmit pings every 30s (config/transmit.ts): this long without a word,
+ * the connection died silently (as after iOS suspends the app). Reconnect.
+ */
+const IDLE_MS = 75_000
 
 export class HeaderEventSource extends EventTarget {
   #controller: AbortController | null = null
@@ -25,19 +30,28 @@ export class HeaderEventSource extends EventTarget {
 
   async #connect() {
     while (!this.#closed) {
-      this.#controller = new AbortController()
+      const controller = new AbortController()
+      this.#controller = controller
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const heard = () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => controller.abort(), IDLE_MS)
+      }
+      heard()
       try {
         const response = await fetch(this.url, {
           headers: { Accept: 'text/event-stream', ...this.headers() },
           credentials: 'omit',
           cache: 'no-store',
-          signal: this.#controller.signal,
+          signal: controller.signal,
         })
         if (!response.ok || !response.body) throw new Error(`Stream failed (${response.status})`)
         this.dispatchEvent(new Event('open'))
-        await this.#read(response.body)
+        await this.#read(response.body, heard)
       } catch {
         if (this.#closed) return
+      } finally {
+        clearTimeout(timer)
       }
       this.dispatchEvent(new Event('error'))
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
@@ -45,13 +59,14 @@ export class HeaderEventSource extends EventTarget {
   }
 
   /** Server-sent events: `data:` lines, one event per blank line. */
-  async #read(body: NonNullable<Response['body']>) {
+  async #read(body: NonNullable<Response['body']>, heard: () => void) {
     const reader = body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ''
     let data: string[] = []
     for (;;) {
       const { done, value } = await reader.read()
       if (done) return
+      heard()
       buffer += value
       const lines = buffer.split(/\r?\n/)
       buffer = lines.pop() ?? ''

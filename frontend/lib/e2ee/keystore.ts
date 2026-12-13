@@ -20,15 +20,37 @@ const DB_NAME = 'chatter-e2ee'
 const STORE = 'kv'
 const PIN_MARKER = 'pin'
 
+/**
+ * How long one read or write may take. It takes milliseconds; one that
+ * hasn't finished by now never will (a dead connection, see below), and it
+ * would hold up everything queued behind the account's lock.
+ */
+const TIMEOUT_MS = 15_000
+/** For the few that go through every record (re-sealing for a PIN). */
+const BULK_TIMEOUT_MS = 120_000
+
+export class StorageTimeoutError extends Error {
+  constructor() {
+    super("This device's storage isn't responding. Try again.")
+  }
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null
 
 function openDb() {
   if (dbPromise) return dbPromise
   const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1)
+    const timer = setTimeout(() => {
+      if (dbPromise === opening) dbPromise = null
+      reject(new StorageTimeoutError())
+    }, TIMEOUT_MS)
     request.onupgradeneeded = () => request.result.createObjectStore(STORE)
     request.onsuccess = () => {
+      clearTimeout(timer)
       const db = request.result
+      // Given up on (timed out, or dropped meanwhile): the next call has its own.
+      if (dbPromise !== opening) return db.close()
       // Closed under us (iOS can drop it while the app is in the background):
       // the next call opens a new one.
       db.onclose = () => {
@@ -37,6 +59,7 @@ function openDb() {
       resolve(db)
     }
     request.onerror = () => {
+      clearTimeout(timer)
       if (dbPromise === opening) dbPromise = null
       reject(request.error)
     }
@@ -56,7 +79,11 @@ export function reconnectKeystore() {
   stale?.then((db) => db.close()).catch(() => undefined)
 }
 
-function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>) {
+function run<T>(
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => IDBRequest<T>,
+  timeoutMs = TIMEOUT_MS
+) {
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
@@ -68,10 +95,29 @@ function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRe
           reconnectKeystore()
           throw error
         }
+        const timer = setTimeout(() => {
+          // Aborted, so it can't land later behind the next caller's back.
+          try {
+            tx.abort()
+          } catch {
+            // Already finished or finishing.
+          }
+          reconnectKeystore()
+          reject(new StorageTimeoutError())
+        }, timeoutMs)
         const request = work(tx.objectStore(STORE))
-        tx.oncomplete = () => resolve(request.result)
-        tx.onerror = () => reject(tx.error)
-        tx.onabort = () => reject(tx.error)
+        tx.oncomplete = () => {
+          clearTimeout(timer)
+          resolve(request.result)
+        }
+        tx.onerror = () => {
+          clearTimeout(timer)
+          reject(tx.error)
+        }
+        tx.onabort = () => {
+          clearTimeout(timer)
+          reject(tx.error ?? new StorageTimeoutError())
+        }
       })
   )
 }
@@ -199,18 +245,26 @@ export class Keystore {
   private async sealAgain(key: CryptoKey, pin: boolean) {
     const keyName = this.name('storage-key')
     const range = everythingOf(this.userId)
-    const names = await run('readonly', (s) => s.getAllKeys(range))
-    const values = await run<(Sealed | unknown)[]>('readonly', (s) => s.getAll(range))
+    const names = await run('readonly', (s) => s.getAllKeys(range), BULK_TIMEOUT_MS)
+    const values = await run<(Sealed | unknown)[]>(
+      'readonly',
+      (s) => s.getAll(range),
+      BULK_TIMEOUT_MS
+    )
     const moved: [IDBValidKey, Sealed][] = []
     for (const [i, name] of names.entries()) {
       if (name === keyName) continue
       const { iv, ct } = values[i] as Sealed
       moved.push([name, await seal(key, await aesGcmDecryptWithKey(this.requireKey(), iv, ct))])
     }
-    await run('readwrite', (s) => {
-      for (const [name, value] of moved) s.put(value, name)
-      return s.put(pin ? PIN_MARKER : key, keyName)
-    })
+    await run(
+      'readwrite',
+      (s) => {
+        for (const [name, value] of moved) s.put(value, name)
+        return s.put(pin ? PIN_MARKER : key, keyName)
+      },
+      BULK_TIMEOUT_MS
+    )
     this.key = key
     this.pin = pin
   }
@@ -218,10 +272,14 @@ export class Keystore {
   /** Forgets the local data and the PIN, and starts over with a new key. */
   async reset() {
     const key = await newKey()
-    await run('readwrite', (s) => {
-      s.delete(everythingOf(this.userId))
-      return s.put(key, this.name('storage-key'))
-    })
+    await run(
+      'readwrite',
+      (s) => {
+        s.delete(everythingOf(this.userId))
+        return s.put(key, this.name('storage-key'))
+      },
+      BULK_TIMEOUT_MS
+    )
     this.key = key
     this.pin = false
     if (hasSecureStore())
@@ -263,10 +321,14 @@ export class Keystore {
    */
   async wipe() {
     const key = this.requireKey()
-    await run('readwrite', (s) => {
-      s.delete(everythingOf(this.userId))
-      return s.put(this.pin ? PIN_MARKER : key, this.name('storage-key'))
-    })
+    await run(
+      'readwrite',
+      (s) => {
+        s.delete(everythingOf(this.userId))
+        return s.put(this.pin ? PIN_MARKER : key, this.name('storage-key'))
+      },
+      BULK_TIMEOUT_MS
+    )
   }
 }
 

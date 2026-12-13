@@ -664,6 +664,51 @@ test.group('Browser: chat', (group) => {
     await ada.locator('[name="message"]').waitFor()
   })
 
+  test('a send that never ends gives up, and goes out once it can', async ({ browser }) => {
+    const pages: Page[] = []
+    const browsers: BrowserContext[] = []
+    for (const name of ['Ada', 'Grace']) {
+      const email = `${name.toLowerCase()}@example.com`
+      await givePassword(await User.create({ email, fullName: name }), 'secret-password')
+      const context = await newBrowser(browser)
+      const page = await context.newPage()
+      await page.clock.install()
+      await signIn(page, email)
+      await setUpWithAccountPassword(page)
+      pages.push(page)
+      browsers.push(context)
+    }
+    const [ada, grace] = pages
+    const message = (page: Page, text: string) =>
+      page.getByTestId('message').filter({ hasText: text })
+
+    await ada.locator('[name="recipient"]').fill('grace@example.com')
+    await ada.locator('[name="recipient"]').press('Enter')
+    await sendMessage(ada, 'Hello')
+    await grace.getByTestId('chat-link').click()
+    await message(grace, 'Hello').waitFor()
+    // Once she replies, messages go straight to her mailbox.
+    await sendMessage(grace, 'Hi Ada')
+    await message(ada, 'Hi Ada').waitFor()
+
+    // The connection dies silently mid-send (as after iOS suspends the app).
+    // Before, this held every chat operation up for good, even once back.
+    // Only the first one hangs (for good: never unrouted); retries go through.
+    let stall = true
+    await browsers[0].route('**/m/mailbox/send', (route) => {
+      if (!stall) return route.continue()
+      stall = false
+      return new Promise(() => undefined)
+    })
+    const stalled = ada.waitForRequest('**/m/mailbox/send')
+    await sendMessage(ada, 'Stuck for a while')
+    await stalled
+    await ada.clock.fastForward(31_000)
+    // The next retry, or catch-up at the latest.
+    await ada.clock.fastForward(61_000)
+    await message(grace, 'Stuck for a while').waitFor()
+  })
+
   test('settings show the email and make a new recovery key that replaces the old one', async ({
     browser,
     assert,
