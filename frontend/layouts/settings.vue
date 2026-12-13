@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { FileText, Lock, MessageSquare, ShieldCheck } from '@lucide/vue'
+import { MessageSquare, ShieldCheck } from '@lucide/vue'
 import Page from '~/components/page.vue'
 import NavLink from '~/components/nav_link.vue'
 import { nav } from '~/styles'
-import { computed } from 'vue'
-import { usePage } from '@inertiajs/vue3'
 
 /**
  * Renders the settings heading, a sidebar of links and a card holding the
@@ -12,9 +10,6 @@ import { usePage } from '@inertiajs/vue3'
  *
  * `defineOptions({ layout: [AppLayout, SettingsLayout] })`
  */
-
-const page = usePage()
-const legal = computed(() => page.props.legal)
 </script>
 
 <template>
