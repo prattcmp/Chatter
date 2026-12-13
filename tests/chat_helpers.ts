@@ -1,3 +1,4 @@
+import { constants, randomBytes, sign } from 'node:crypto'
 import type { ApiClient } from '@japa/api-client'
 import { EPOCHS, generateDevice } from '#shared/e2ee/keys'
 import { fromStorable, toStorable } from '#shared/e2ee/storable'
@@ -7,6 +8,7 @@ import type { Anonymous, LocalStore } from '#shared/chat/vault'
 import { TestDevice, call } from '#tests/e2ee_helpers'
 import env from '#start/env'
 import type User from '#models/user'
+import PassService, { type Pass } from '#services/pass_service'
 
 /** IndexedDB stand-in: values are copied, as they would be. */
 export class MemoryStore implements LocalStore {
@@ -25,6 +27,32 @@ export class MemoryStore implements LocalStore {
     this.data.delete(key)
   }
 }
+
+/**
+ * Passes signed directly with the server's key. Blinding them as a browser
+ * does takes a few hundred milliseconds of pure-JS RSA per browser, so
+ * test browsers start with a stock; tests/functional/mailboxes.spec.ts
+ * covers the real, blinded way.
+ */
+export async function signedPasses(count: number): Promise<Pass[]> {
+  const key = await PassService['current']()
+  return Array.from({ length: count }, () => {
+    const message = randomBytes(64)
+    const signature = sign('sha384', message, {
+      key: key.privateKey,
+      padding: constants.RSA_PKCS1_PSS_PADDING,
+      saltLength: 48,
+    })
+    return {
+      keyId: key.id,
+      message: message.toString('base64url'),
+      signature: signature.toString('base64url'),
+    }
+  })
+}
+
+/** Enough that most tests never fetch more (the client tops up below 8). */
+const STARTING_PASSES = 40
 
 class RequestError extends Error {
   constructor(
@@ -66,6 +94,7 @@ export class TestBrowser {
       device = await TestDevice.create(http, user)
     }
     const browser = new TestBrowser(http, device)
+    await browser.store.put('passes', await signedPasses(STARTING_PASSES))
     await browser.reload()
     return browser
   }

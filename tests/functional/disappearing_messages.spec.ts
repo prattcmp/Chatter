@@ -1,11 +1,10 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const HOUR = 3600
 const DAY = 24 * HOUR
@@ -43,6 +42,7 @@ async function chatOf(ada: TestBrowser, ...others: [string, TestBrowser][]) {
 const selfIn = (browser: TestBrowser, id: string) => browser.chat.record(id).selfId
 const refOf = (browser: TestBrowser, id: string, body: string) =>
   browser.chat.messages(id).find((m) => m.payload.body === body)!.payload.ref
+/** Whether `text` is anywhere in storage. Use texts with a space, which base64 never has. */
 const stored = (browser: TestBrowser, text: string) =>
   [...browser.store.data.values()].some((value) => value.includes(text))
 const sends = (browser: TestBrowser) =>
@@ -55,7 +55,7 @@ const later = (seconds: number) => {
 }
 
 test.group('Disappearing messages', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => {
     mail.fake()
@@ -165,18 +165,18 @@ test.group('Disappearing messages', (group) => {
     const id = await chatOf(ada, ['Grace', grace], ['Alan', alan])
     const second = await TestBrowser.open(client, ada.device.user, ada)
     await second.chat.catchUp()
-    await ada.chat.send(id, 'oops')
+    await ada.chat.send(id, 'oops, wrong chat')
     for (const b of [grace, alan, second]) {
       await b.chat.catchUp()
-      assert.isTrue(stored(b, 'oops'))
+      assert.isTrue(stored(b, 'oops, wrong chat'))
     }
 
     // From another browser than the one that sent it.
-    await second.chat.deleteMessage(id, selfIn(ada, id), refOf(ada, id, 'oops'))
+    await second.chat.deleteMessage(id, selfIn(ada, id), refOf(ada, id, 'oops, wrong chat'))
     for (const b of [ada, grace, alan, second]) {
       await b.chat.catchUp()
-      assert.isFalse(stored(b, 'oops'))
-      assert.notInclude(b.transcript(id).join(), 'oops')
+      assert.isFalse(stored(b, 'oops, wrong chat'))
+      assert.notInclude(b.transcript(id).join(), 'oops, wrong chat')
       assert.include(b.transcript(id).join(), 'Hello')
     }
   })
@@ -236,12 +236,12 @@ test.group('Disappearing messages', (group) => {
     const grace = await browserOf(client, 'Grace')
     const id = await chatOf(ada, ['Grace', grace])
     const ours = ada.chat as any
-    const text = ours.payload(id, 'text', 'overtaken')
+    const text = ours.payload(id, 'text', 'overtaken by its delete')
     await ada.chat.deleteMessage(id, selfIn(ada, id), text.ref)
     await grace.chat.catchUp()
     await ours.deliver(id, text)
     await grace.chat.catchUp()
-    assert.isFalse(stored(grace, 'overtaken'))
+    assert.isFalse(stored(grace, 'overtaken by its delete'))
     assert.notInclude(grace.transcript(id), 'Ada: overtaken')
   })
 
@@ -260,7 +260,7 @@ test.group('Disappearing messages', (group) => {
   test('names and replies still work once everything is gone', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace'), to('Alan')], null, 'brief', { retention: 60 })
+    const id = await ada.chat.start([to('Grace'), to('Alan')], null, 'a brief one', { retention: 60 })
     await grace.chat.catchUp()
     later(61)
     await grace.chat.catchUp()
@@ -275,7 +275,7 @@ test.group('Disappearing messages', (group) => {
     await ada.chat.catchUp()
     await alan.chat.catchUp()
     assert.deepEqual(alan.transcript(id), [])
-    assert.isFalse(stored(alan, 'brief'))
+    assert.isFalse(stored(alan, 'a brief one'))
     assert.equal(alan.chat.people(id)[0].name, 'Ada')
     assert.isFalse(alan.chat.list()[0].unread)
 
