@@ -175,6 +175,8 @@ type Options = {
   store: LocalStore
   signedIn: SignedIn
   anonymous: Anonymous
+  /** The clock, for tests. */
+  now?: () => number
 }
 
 const DEFAULT_RETENTION = 'settings/retention'
@@ -190,7 +192,25 @@ const ONE_TIME_KEYS = 6
 /** Stop adding keys if they're taken but never used. */
 const MAX_UNUSED_KEYS = 60
 const PASSES_LOW = 8
-const RECHECK_MS = 10 * 60_000
+const SECOND = 1000
+const MINUTE = 60 * SECOND
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+/**
+ * How often to look again for people who haven't joined, by how long ago
+ * we last wrote: often at first, when they're most likely signing up, then
+ * less and less. After 30 days (when invitations expire) not at all, until
+ * we write again. Each look costs a pass.
+ */
+const RECHECKS: [age: number, every: number][] = [
+  [5 * MINUTE, 30 * SECOND],
+  [30 * MINUTE, MINUTE],
+  [HOUR, 10 * MINUTE],
+  [DAY, HOUR],
+  [7 * DAY, 6 * HOUR],
+  [30 * DAY, DAY],
+]
+const RECHECKS_KEY = 'rechecks'
 /** Tries before giving up on a message whose chain never started. */
 const MAX_HELD = 20
 /** An invitation must fit in one envelope; later messages follow by sync. */
@@ -237,7 +257,6 @@ export class ChatClient {
   private readonly chats = new Map<string, LocalChat>()
   private readonly identities = new Map<string, IdentityKeys>()
   private readonly held = new Map<number, number>()
-  private readonly rechecked = new Map<string, number>()
   private passes: Pass[] = []
   private cards: string[] = []
   /** Front-door keys, so each message to someone who hasn't joined isn't a lookup. */
@@ -616,7 +635,7 @@ export class ChatClient {
       type,
       chatId,
       ref,
-      sentAt: new Date().toISOString(),
+      sentAt: new Date(this.now()).toISOString(),
       body,
       ttl,
       name: cleanName(name ?? this.options.accountName),
@@ -660,7 +679,7 @@ export class ChatClient {
     const keys = chatKeys(secret)
     const identity = this.identity(keys.chatId)
     const { charter, invitees } = createCharter(keys.chatId, identity, recipients.length)
-    const now = new Date().toISOString()
+    const now = new Date(this.now()).toISOString()
     await this.spend((pass) =>
       this.options.anonymous('board/create', { id: keys.boardId, token: keys.boardToken, pass })
     )
@@ -998,7 +1017,8 @@ export class ChatClient {
     const places = this.vault.get<{ memberId: string; joinKey: JoinKey }[]>(`places/${chatId}`)
     if (!places) return // someone else's chat
     const missing = record.invited.filter((i) => !record.pins[i.memberId])
-    const recheck = Date.now() - (this.rechecked.get(chatId) ?? 0) >= RECHECK_MS
+    const due = await this.recheckDue(chatId)
+    const recheck = due !== null && due <= this.now()
     if (!missing.length || (!message && !recheck)) return
 
     const local = await this.local(chatId)
@@ -1075,7 +1095,37 @@ export class ChatClient {
         ),
       }))
     }
-    if (recheck) this.rechecked.set(chatId, Date.now())
+    if (recheck) await this.markRechecked(chatId)
+  }
+
+  private now() {
+    return this.options.now?.() ?? Date.now()
+  }
+
+  /** When we last looked for this chat's people, kept across reloads (and tabs). */
+  private async rechecks() {
+    return (await this.options.store.get<Record<string, number>>(RECHECKS_KEY)) ?? {}
+  }
+
+  private async markRechecked(chatId: string) {
+    const rechecks = await this.rechecks()
+    await this.options.store.put(RECHECKS_KEY, { ...rechecks, [chatId]: this.now() })
+  }
+
+  /**
+   * When to look again for people in this chat who haven't joined, or null
+   * if nobody's missing or we stopped (30 days after we last wrote).
+   */
+  private async recheckDue(chatId: string) {
+    const record = this.record(chatId)
+    if (!this.vault.get(`places/${chatId}`)) return null // someone else's chat
+    if (!record.invited.some((i) => !record.pins[i.memberId])) return null
+    const ours = this.messages(chatId).findLast((m) => m.memberId === record.selfId)
+    const wrote = Date.parse(ours?.payload.sentAt ?? record.createdAt)
+    const every = RECHECKS.find(([age]) => this.now() - wrote < age)?.[1]
+    if (every === undefined) return null
+    const rechecks = await this.rechecks()
+    return (rechecks[chatId] ?? 0) + every
   }
 
   /**
@@ -1197,19 +1247,56 @@ export class ChatClient {
     await this.eraseExpired()
     await this.flush()
     await this.vault.sync()
-    for (const { chatId, name } of await this.pending()) await this.finishSending(chatId, name)
+    await this.sendPending()
     await this.receiveInvitations()
     let more = await this.setUpNext()
     if (all) while (more) more = await this.setUpNext()
     await this.receive()
     await this.settleImages()
+    // Who has joined since: free, unlike looking them up again.
     for (const { record } of this.list()) {
-      if (!record.invited.some((i) => !record.pins[i.memberId])) continue
-      await this.readBoard(record.chatId)
-      await this.invite(record.chatId, false)
+      if (record.invited.some((i) => !record.pins[i.memberId])) await this.readBoard(record.chatId)
     }
     await this.stockUp()
     await this.renewAddressProof()
+  }
+
+  /**
+   * Only what goes out: unsent messages, and people who haven't joined if
+   * it's time to look for them again. Quick enough for the moment after
+   * someone leaves the app.
+   */
+  async sendPending() {
+    await this.flush()
+    for (const { chatId, name } of await this.pending()) await this.finishSending(chatId, name)
+    for (const { record } of this.list()) {
+      const due = await this.recheckDue(record.chatId)
+      if (due === null || due > this.now()) continue
+      await this.readBoard(record.chatId)
+      try {
+        await this.invite(record.chatId, false)
+      } catch (error) {
+        // Out of passes for today: try again at the next slot, not right away.
+        if (statusOf(error) !== 429) throw error
+        await this.markRechecked(record.chatId)
+      }
+    }
+  }
+
+  /**
+   * When `sendPending` next has something to do (ms): now while anything
+   * is unsent, else the next look for someone who hasn't joined. Null if
+   * nothing is waiting.
+   */
+  async nextRetry() {
+    const [pending, outbox] = await Promise.all([this.pending(), this.outbox()])
+    if (pending.length || outbox.length) return this.now()
+    let next: number | null = null
+    for (const { record } of this.list()) {
+      const due = await this.recheckDue(record.chatId)
+      if (due !== null) next = Math.min(next ?? due, due)
+    }
+    return next
   }
 
   /** Reads our mailboxes. Returns the chats that got something new. */

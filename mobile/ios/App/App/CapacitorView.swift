@@ -1,4 +1,5 @@
 import AuthenticationServices
+import BackgroundTasks
 import Capacitor
 import Photos
 import SwiftUI
@@ -34,6 +35,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(WebAuthSessionPlugin())
         bridge?.registerPluginInstance(AppearancePlugin())
         bridge?.registerPluginInstance(PhotosPlugin())
+        BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
         // it transparent for the first load only, then restores the saved value,
@@ -63,6 +65,38 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
 
     @objc private func didEnterBackground() {
         leftAt = .now
+        // iOS freezes the page within seconds of leaving the app. Asking for
+        // background time lets a message being sent finish going out.
+        let application = UIApplication.shared
+        let task = BackgroundTaskBox()
+        task.id = application.beginBackgroundTask(withName: "Send pending messages") {
+            task.end()
+        }
+        Task { @MainActor in
+            BackgroundSender.schedule(after: await sendPendingInPage())
+            task.end()
+        }
+    }
+
+    // MARK: - Sending in the background
+
+    /// Whether the page may work while the app is in the background. With a
+    /// PIN, not past the time it would have locked: the key is in memory
+    /// only until the app is reopened, and is never used longer than chosen.
+    private var mayWorkInBackground: Bool {
+        guard secureStore.isUnlocked, let leftAt else { return true }
+        return .now - leftAt < Self.relockAfter
+    }
+
+    /// Lets the page send what's unsent and look again for people who haven't
+    /// joined. Returns when to do it next (ms since 1970), or nil.
+    func sendPendingInPage() async -> Double? {
+        guard mayWorkInBackground, let webView else { return nil }
+        let result = try? await webView.callAsyncJavaScript(
+            "return window.chatterSendPending ? await window.chatterSendPending() : null",
+            contentWorld: .page
+        )
+        return (result as? NSNumber)?.doubleValue
     }
 
     /// Away too long: forget the key, and reload so the page forgets it too.
@@ -307,3 +341,79 @@ final class PhotosPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 }
+
+/// Ends a background task once, whichever comes first: the work, or iOS
+/// running out of patience.
+@MainActor
+private final class BackgroundTaskBox {
+    var id: UIBackgroundTaskIdentifier = .invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
+/// Wakes the app now and then, while messages are unsent or people we wrote
+/// to haven't joined, so the page can try again. iOS decides when (later
+/// with Low Power Mode, never for an app the person swiped away); the page
+/// only says when it would like to (see `chatterSendPending`).
+@MainActor
+final class BackgroundSender {
+    static let shared = BackgroundSender()
+    static let identifier = "\(Bundle.main.bundleIdentifier ?? "app.tochatter.chatter").send"
+    /// iOS rarely wakes an app more often than this anyway.
+    private static let soonest: TimeInterval = 15 * 60
+
+    weak var controller: ChatterBridgeViewController?
+
+    /// Called from `didFinishLaunching`: iOS requires it before launch ends.
+    nonisolated static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
+            MainActor.assumeIsolated {
+                BackgroundSender.shared.handle(task as! BGAppRefreshTask)
+            }
+        }
+    }
+
+    /// Asks to be woken at `next` (ms since 1970), or not at all if nil.
+    static func schedule(after next: Double?) {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        guard let next else { return }
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        let wanted = Date(timeIntervalSince1970: next / 1000)
+        request.earliestBeginDate = max(wanted, Date().addingTimeInterval(soonest))
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            // Background App Refresh is off, or this is the simulator: the
+            // next time the app is opened sends everything anyway.
+        }
+    }
+
+    private func handle(_ task: BGAppRefreshTask) {
+        // The page isn't loaded (the app was relaunched in the background):
+        // nothing to do until it's opened, which sends everything.
+        guard let controller else {
+            task.setTaskCompleted(success: true)
+            return
+        }
+        var done = false
+        let finish = { (success: Bool) in
+            guard !done else { return }
+            done = true
+            task.setTaskCompleted(success: success)
+        }
+        let work = Task { @MainActor in
+            let next = await controller.sendPendingInPage()
+            BackgroundSender.schedule(after: next)
+            finish(true)
+        }
+        task.expirationHandler = {
+            work.cancel()
+            MainActor.assumeIsolated { finish(false) }
+        }
+    }
+}
+

@@ -158,10 +158,100 @@ test.group('Anonymous chat', (group) => {
     const grace = await browserOf(client, 'Grace')
     await grace.chat.catchUp()
     assert.lengthOf(grace.chat.list(), 0)
-    await ada.reload() // checks again for people who haven't joined
-    await ada.chat.catchUp()
+    ada.offset = 31_000 // the next look for people who haven't joined
+    await ada.chat.sendPending()
     await grace.chat.catchUp()
     assert.deepEqual(grace.transcript(id), ['Ada Full: Join me', 'Ada Full: Please'])
+  })
+
+  test("people who haven't joined are looked for often at first, then less, then not", async ({
+    client,
+    assert,
+  }) => {
+    const ada = await browserOf(client, 'Ada')
+    const id = await ada.chat.start([to('Grace')], null, 'Join me')
+    const lookups = () => ada.requests.filter((r) => r.operation === 'door/lookup').length
+    const MIN = 60_000
+    const HOUR = 60 * MIN
+    const DAY = 24 * HOUR
+    let seen = lookups()
+    /** Whether `sendPending` at this time looked again. */
+    const looksAt = async (offset: number) => {
+      ada.offset = offset
+      await ada.chat.sendPending()
+      const looked = lookups() > seen
+      seen = lookups()
+      return looked
+    }
+
+    assert.isFalse(await looksAt(10_000)) // just looked, when the chat started
+    await ada.reload()
+    assert.isFalse(await looksAt(20_000)) // a reload doesn't start over
+    assert.isTrue(await looksAt(31_000)) // every 30s for 5 minutes
+    assert.isFalse(await looksAt(50_000))
+    assert.isTrue(await looksAt(10 * MIN)) // then every minute
+    assert.isFalse(await looksAt(10 * MIN + 30_000))
+    assert.isTrue(await looksAt(45 * MIN)) // every 10 minutes
+    assert.isFalse(await looksAt(50 * MIN))
+    assert.isTrue(await looksAt(2 * DAY)) // every 6 hours after a day
+    assert.isFalse(await looksAt(2 * DAY + HOUR))
+    assert.isTrue(await looksAt(20 * DAY)) // daily after a week
+    assert.isFalse(await looksAt(31 * DAY)) // and never after 30 days
+    assert.isNull(await ada.chat.nextRetry())
+
+    // Writing again looks at once, and starts over.
+    await ada.chat.send(id, 'Still there?')
+    assert.isAbove(lookups(), seen)
+    seen = lookups()
+    assert.isFalse(await looksAt(31 * DAY + 10_000))
+    assert.isTrue(await looksAt(31 * DAY + 31_000))
+  })
+
+  test('nextRetry says when there is something to send, and when there is not', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await browserOf(client, 'Ada')
+    const grace = await browserOf(client, 'Grace')
+    const id = await ada.chat.start([to('Grace')], null, 'Hi')
+    // Grace hasn't written back, so she may not have joined: look again in 30s.
+    const next = await ada.chat.nextRetry()
+    assert.closeTo(next! - Date.now(), 30_000, 5_000)
+
+    // Saved, but the connection drops before it goes out.
+    const real = ada.anonymous
+    ada.anonymous = async (operation, body) => {
+      // She hasn't joined, so it goes to her front door.
+      if (operation === 'door/invite') throw new TypeError('offline')
+      return real(operation, body)
+    }
+    await ada.reload()
+    await assert.rejects(() => ada.chat.send(id, 'Offline'))
+    const unsent = await ada.chat.nextRetry()
+    assert.closeTo(unsent! - Date.now(), 0, 2_000) // something unsent: now
+    ada.anonymous = real
+    await ada.reload()
+
+    await ada.chat.sendPending()
+    await grace.chat.catchUp()
+    await grace.chat.send(id, 'Hello')
+    await ada.chat.catchUp()
+    assert.isNull(await ada.chat.nextRetry()) // she's joined, nothing waits
+  })
+
+  test('running out of passes skips a look, without failing the send', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await browserOf(client, 'Ada')
+    await ada.chat.start([to('Grace')], null, 'Join me')
+    await ada.store.put('passes', [])
+    await db.from('pass_allowances').where('user_id', ada.device.user.id).update({ issued: 10_000 })
+    ada.offset = 31_000
+    await ada.chat.sendPending()
+    // Tried again at the next slot, not at once.
+    const next = await ada.chat.nextRetry()
+    assert.isAbove(next!, Date.now() + 31_000)
   })
 
   test('group members reach each other without sharing addresses', async ({ client, assert }) => {
@@ -237,8 +327,13 @@ test.group('Anonymous chat', (group) => {
     await assert.rejects(() => ada.chat.send(id, 'Three', ref))
     assert.deepEqual(await ada.chat.unsent(), [ref])
     await ada.reload()
-    await ada.chat.catchUp()
+    // Only sending, as when someone leaves the app: nothing is read.
+    const before = ada.requests.length
+    await ada.chat.sendPending()
     assert.deepEqual(await ada.chat.unsent(), [])
+    const used = ada.requests.slice(before).map((r) => r.operation)
+    assert.notInclude(used, 'mailbox/read')
+    assert.notInclude(used, 'vault/read')
     await grace.chat.catchUp()
     assert.deepEqual(grace.transcript(id), ['Ada Full: One', 'me: Two', 'Ada Full: Three'])
   })

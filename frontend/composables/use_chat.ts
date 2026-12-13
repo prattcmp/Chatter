@@ -25,6 +25,13 @@ let keys: E2eeClient | null = null
 let stopWatching: AbortController | null = null
 let timer: ReturnType<typeof setInterval> | undefined
 
+declare global {
+  interface Window {
+    /** Called by the iOS app (CapacitorView.swift). */
+    chatterSendPending?: () => Promise<number | null>
+  }
+}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Does something with the client, one tab and one thing at a time. */
@@ -78,7 +85,57 @@ function catchUp() {
 window.addEventListener('online', catchUp)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') catchUp()
+  // Leaving: get what's unsent out while we still can (the iOS app gives us time).
+  else quietly(sendPending())
 })
+
+/* --------------------------------- Sending -------------------------------- */
+
+/** Fastest retry while the page is open; rechecks start every 30s. */
+const RETRY_MIN_MS = 15_000
+/** iOS gives an app about 30s after it's left. */
+const BACKGROUND_MS = 25_000
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+let sendingPending: Promise<number | null> | null = null
+
+/**
+ * Sends what's unsent and looks again for people who haven't joined, if
+ * it's time. Returns when to do it next (ms), or null.
+ */
+function sendPending(): Promise<number | null> {
+  if (!chat.value) return Promise.resolve(null)
+  sendingPending ??= run(async (client) => {
+    await client.sendPending()
+    return client.nextRetry()
+  })
+    .catch(async (error) => {
+      console.warn('Sending failed', error)
+      return (await chat.value?.nextRetry()) ?? null
+    })
+    .finally(() => (sendingPending = null))
+  return sendingPending
+}
+
+/** Sooner than the next catch-up when something's due: a recheck, or a retry. */
+async function scheduleRetry() {
+  clearTimeout(retryTimer)
+  const next = await chat.value?.nextRetry()
+  if (next === null || next === undefined) return
+  const delay = Math.max(next - Date.now(), RETRY_MIN_MS)
+  if (delay >= CATCH_UP_MS) return // the catch-up comes first anyway
+  retryTimer = setTimeout(() => quietly(sendPending()), delay)
+}
+watchRefs([chat, version], () => quietly(scheduleRetry()))
+
+/**
+ * For the iOS app, when it's left or woken in the background: sends what it
+ * can in the time iOS allows, and says when to wake it next.
+ */
+window.chatterSendPending = () =>
+  Promise.race([
+    sendPending(),
+    wait(BACKGROUND_MS).then(async () => (await chat.value?.nextRetry()) ?? null),
+  ])
 
 watchRefs([chat, pushToken], ([client, token]) => {
   if (client && token) quietly(run((c) => c.refreshNotifications(token)))
@@ -166,6 +223,7 @@ async function watch() {
 
 function stop() {
   clearInterval(timer)
+  clearTimeout(retryTimer)
   keys = null
   chat.value = null
   stopWatching?.abort()

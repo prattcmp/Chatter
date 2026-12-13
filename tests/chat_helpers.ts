@@ -41,6 +41,8 @@ export class TestBrowser {
   /** What it sent without an account. */
   readonly requests: { operation: string; body: any }[] = []
   offline = false
+  /** Moves this browser's clock ahead (ms), for schedules. */
+  offset = 0
   chat!: ChatClient
 
   private constructor(
@@ -75,6 +77,7 @@ export class TestBrowser {
       accountName: this.device.user.fullName ?? '',
       store: this.store,
       anonymous: this.anonymous,
+      now: () => Date.now() + this.offset,
       signedIn: async (method, path, body) => {
         if (this.offline) throw new TypeError('offline')
         const verb = method === 'GET' ? 'get' : 'post'

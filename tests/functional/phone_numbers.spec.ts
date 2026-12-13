@@ -285,7 +285,7 @@ test.group('Phone numbers / chatting by number', (group) => {
     const user = await person('bob@example.com', 'Bob Babbage')
     const bob = await TestBrowser.open(client, user)
     await PhoneService.assign(user, BOB_PHONE)
-    await ada.reload()
+    ada.offset = 31_000 // Ada's next look for people who haven't joined
     await ada.chat.catchUp()
     await bob.chat.catchUp()
     assert.deepEqual(bob.transcript(id), ['Ada Lovelace: Join me!'])
