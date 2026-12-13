@@ -148,12 +148,15 @@ test.group('Anonymous chat', (group) => {
     assert.notMatch(JSON.stringify(bodies), /example\.com/)
   }).timeout(60_000)
 
-  test('a new name replaces the old one everywhere, from then on', async ({ client, assert }) => {
+  test('a new name arrives with the next message, and leaves no record', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const id = await ada.chat.start([to('Grace')], null, 'One')
     await grace.chat.catchUp()
-    await grace.chat.rename(id, 'Gigi') // before writing: waits for the reply
+    await grace.chat.rename(id, 'Gigi')
     await ada.chat.catchUp()
     assert.equal(ada.chat.people(id)[0].name, 'grace@example.com')
     await grace.chat.send(id, 'Two')
@@ -161,15 +164,23 @@ test.group('Anonymous chat', (group) => {
     assert.deepEqual(ada.transcript(id), ['me: One', 'Gigi: Two'])
     assert.lengthOf(ada.chat.contacts(), 0)
 
+    // Nothing is sent: Grace sees it once Ada writes again, on every message.
     assert.lengthOf(grace.chat.contacts(), 1)
     await ada.chat.rename(id, 'Zed')
     await grace.chat.catchUp()
-    assert.deepEqual(grace.transcript(id), ['Zed: One', 'me: Two'])
+    assert.equal(grace.chat.people(id)[0].name, 'Ada Full')
+    await ada.chat.send(id, 'Three')
+    await grace.chat.catchUp()
+    assert.deepEqual(grace.transcript(id), ['Zed: One', 'me: Two', 'Zed: Three'])
     assert.lengthOf(grace.chat.contacts(), 0)
 
     await ada.chat.rename(id, null)
+    await ada.chat.send(id, 'Four')
     await grace.chat.catchUp()
     assert.equal(grace.chat.people(id)[0].name, 'Ada Full')
+    for (const browser of [ada, grace]) {
+      assert.isFalse(browser.chat.messages(id).some((m) => m.payload.type === 'name'))
+    }
   })
 
   test('someone who signs up later gets the messages', async ({ client, assert }) => {

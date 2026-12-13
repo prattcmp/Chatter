@@ -429,7 +429,8 @@ export function cleanName(name: unknown): string {
 export type ChatPayload = {
   v: 1
   /**
-   * 'name' announces a new name; 'sync' asks for messages we missed;
+   * 'name' is from older browsers, which announced new names (ignored);
+   * 'sync' asks for messages we missed;
    * 'delete' erases the sender's own text or image whose ref is in `body`.
    * 'image' has its caption in `body`.
    */

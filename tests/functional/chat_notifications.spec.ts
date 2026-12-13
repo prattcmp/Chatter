@@ -60,7 +60,7 @@ test.group('Chat notifications', (group) => {
     assert.isTrue(await settle(() => push.notified.length === 1))
     assert.deepEqual(push.notified, [PHONE])
 
-    // A name change, and her own message from the laptop.
+    // A name change (sends nothing), and her own message from the laptop.
     await grace.chat.rename(id, 'G')
     await laptop.chat.send(id, 'From my laptop')
     await pause()

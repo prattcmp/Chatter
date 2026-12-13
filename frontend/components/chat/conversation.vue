@@ -246,20 +246,10 @@ const all = computed(
 const bubbles = computed<Bubble[]>(() => {
   const labels = new Map(people.value.map((p) => [p.memberId, p.name]))
   const selfId = record.value?.selfId
-  const last = new Map<string, { name: string; account: boolean }>()
   const out: Bubble[] = []
   for (const { memberId, payload, imageState } of all.value) {
     const mine = memberId === selfId
-    const before = last.get(memberId)
-    last.set(memberId, { name: payload.name, account: payload.card !== null })
     const base = { id: payload.ref, memberId, mine, sentAt: payload.sentAt }
-    if (payload.type === 'name') {
-      // Don't repeat someone's account name after they stopped using it.
-      const who = mine ? null : before && !before.account ? before.name : 'A member'
-      const notice = who ? `${who} is now ${payload.name}` : `You're now ${payload.name}`
-      if (before?.name !== payload.name) out.push({ ...base, body: '', notice })
-      continue
-    }
     const status = mine && unsent.value.has(payload.ref) ? 'pending' : undefined
     const label = labels.get(memberId) ?? 'Someone'
     if (payload.type === 'image') {

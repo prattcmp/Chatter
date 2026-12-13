@@ -357,13 +357,17 @@ test.group('Browser: chat', (group) => {
     const seen = await grace.locator('section:has([name="message"])').textContent()
     assert.notInclude(seen!, 'Ada')
 
-    // A new name shows up live, also on the old message.
+    // A new name comes with the next message, also on the old one, and the
+    // chat keeps no record of the change: telling people is up to her.
     await sendMessage(grace, 'Who is this?')
     await ada.getByTestId('message').filter({ hasText: 'Who is this?' }).waitFor()
     await ada.getByTestId('open-name').click()
     await rename('Zed')
-    await grace.getByTestId('name-notice').filter({ hasText: 'Nova is now Zed' }).waitFor()
+    await sendMessage(ada, 'Still me')
+    await grace.getByTestId('message').filter({ hasText: 'Still me' }).waitFor()
     await grace.getByTestId('message').filter({ hasText: 'It is Nova' }).getByText('Zed').waitFor()
+    const shown = await grace.locator('section:has([name="message"])').textContent()
+    assert.notInclude(shown!, 'is now')
     await grace.reload()
     await grace.getByTestId('recipient-chip').filter({ hasText: 'Zed' }).waitFor()
     await inGrace('Ada Lovelace').waitFor()

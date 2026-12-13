@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
 
-/** One line in the chat: a message, or a notice that someone changed their name. */
+/** One message in the chat. */
 export type Bubble = {
   id: string
   memberId: string
@@ -9,7 +9,6 @@ export type Bubble = {
   sentAt: string
   body: string
   label?: string
-  notice?: string
   /** sending: in flight. pending: goes out by itself once it can. */
   status?: 'sending' | 'pending'
   /** When it disappears (ms), if it does. */
@@ -48,7 +47,7 @@ const expiryLabel = (ms: number) =>
 const scroller = ref<HTMLElement | null>(null)
 
 /** Our latest message: "Delivered" or "Pending" goes under it. */
-const lastMineId = computed(() => props.messages.findLast((m) => m.mine && !m.notice)?.id ?? null)
+const lastMineId = computed(() => props.messages.findLast((m) => m.mine)?.id ?? null)
 
 /**
  * "Delivered" once every message of ours went out and everyone here has
@@ -106,7 +105,7 @@ function time(iso: string | null) {
 /** Group consecutive messages from the same person. */
 function startsGroup(index: number) {
   const [before, current] = [props.messages[index - 1], props.messages[index]]
-  return !before || Boolean(before.notice) || before.memberId !== current.memberId
+  return !before || before.memberId !== current.memberId
 }
 
 /**
@@ -143,15 +142,7 @@ function onScroll() {
         <Lock :size="11" /> Messages are end-to-end encrypted with post-quantum keys.
       </p>
       <template v-for="(message, index) in messages" :key="message.id">
-        <p
-          v-if="message.notice"
-          class="my-3 text-center text-[12px] text-pretty text-muted"
-          data-testid="name-notice"
-        >
-          {{ message.notice }}
-        </p>
         <div
-          v-else
           :class="[
             'group flex flex-col',
             message.mine ? 'items-end' : 'items-start',

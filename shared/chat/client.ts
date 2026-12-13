@@ -384,7 +384,13 @@ export class ChatClient {
   }
 
   messages(chatId: string) {
-    return this.vault.list<ChatMessage>(`message/${chatId}/`).sort(byTime)
+    return (
+      this.vault
+        .list<ChatMessage>(`message/${chatId}/`)
+        // Name changes kept before they stopped being recorded.
+        .filter((m) => m.payload.type !== 'name')
+        .sort(byTime)
+    )
   }
 
   /** Everyone else, under the name they use here now. */
@@ -813,20 +819,19 @@ export class ChatClient {
   }
 
   /**
-   * Changes our name here for everyone, from now on. `null` goes back to the
-   * account name. Waits for our first message if we haven't written yet.
+   * Changes our name here. `null` goes back to the account name. Nothing is
+   * sent and the chat keeps no record of it: the others see the new name on
+   * our next message (and on our earlier ones from then on), and telling
+   * them is up to us.
    */
   async rename(chatId: string, name: string | null) {
     const chosen = name === null ? null : cleanName(name)
     if (chosen === '') throw new Error('Enter a name.')
-    const { card: existing, selfId } = this.record(chatId)
+    const { card: existing } = this.record(chatId)
     const card = chosen === null ? (existing ?? (await this.takeCard())) : existing
     await this.updateRecord(chatId, (record) =>
       record.name === chosen && record.card === card ? record : { ...record, name: chosen, card }
     )
-    if (this.messages(chatId).some((m) => m.memberId === selfId)) {
-      await this.sendPayload(chatId, this.payload(chatId, 'name', ''))
-    }
   }
 
   async markRead(chatId: string) {
@@ -1216,6 +1221,8 @@ export class ChatClient {
    */
   private async keep(chatId: string, message: ChatMessage) {
     const { memberId, payload } = message
+    // Older browsers still announce name changes. Not kept: see `rename`.
+    if (payload.type === 'name') return
     if (payload.type === 'delete') await this.applyDelete(chatId, message)
     await this.vault.update<ChatMessage>(
       messageName(chatId, memberId, payload.ref),
