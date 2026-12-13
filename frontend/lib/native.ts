@@ -93,6 +93,25 @@ export async function saveToPhotoLibrary(data: string) {
   return saved
 }
 
+/* ------------------------------ Link previews ------------------------------ */
+
+/** The app's own plugin (mobile/ios/App/App/CapacitorView.swift). */
+const LinkPreviews = registerPlugin<{
+  fetch(options: { url: string }): Promise<{ title?: string; thumb?: string }>
+}>('LinkPreview')
+
+/**
+ * Whether this device can make link previews. Only the app can: a web page
+ * can't read other sites, and we won't fetch them for it (our server would
+ * then learn what people send).
+ */
+export const canPreviewLinks = () => available('LinkPreview')
+
+/** The title and a small JPEG (base64) for `url`, fetched by this phone. */
+export async function fetchLinkPreview(url: string) {
+  return LinkPreviews.fetch({ url })
+}
+
 /* ------------------------------ Notifications ------------------------------ */
 
 const PUSH_TIMEOUT_MS = 15_000

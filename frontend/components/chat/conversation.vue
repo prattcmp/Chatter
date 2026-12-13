@@ -21,6 +21,7 @@ import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
 import type { OutgoingImage } from '@shared/chat/client'
+import type { LinkPreview } from '@shared/chat/links'
 import { useChat } from '~/composables/use_chat'
 import { ApiError } from '~/lib/e2ee/api'
 import { prepareImage } from '~/lib/images'
@@ -236,6 +237,7 @@ const sending = ref<
     sentAt: string
     ttl: Retention
     image?: { url: string; width: number; height: number; bytes: number }
+    preview?: LinkPreview
   }[]
 >([])
 
@@ -270,7 +272,14 @@ const bubbles = computed<Bubble[]>(() => {
       continue
     }
     if (payload.type !== 'text' || isGone(payload)) continue
-    out.push({ ...base, label, body: payload.body, status, expiresAt: expiresAt(payload) })
+    out.push({
+      ...base,
+      label,
+      body: payload.body,
+      status,
+      expiresAt: expiresAt(payload),
+      preview: payload.preview,
+    })
   }
   for (const { image, ...s } of sending.value) {
     if (all.value.some((m) => m.payload.ref === s.ref)) continue
@@ -307,7 +316,12 @@ const creating = ref(false)
  * Sends a text, or an image with `text` as its caption, starting the chat
  * first in a draft. It shows at once, while it's sealed and delivered.
  */
-async function send(text: string, ttl: Retention, image?: OutgoingImage) {
+async function send(
+  text: string,
+  ttl: Retention,
+  image?: OutgoingImage,
+  linkPreview?: LinkPreview
+) {
   const id = newRef()
   failure.value = null
   const sentAt = new Date().toISOString()
@@ -319,12 +333,17 @@ async function send(text: string, ttl: Retention, image?: OutgoingImage) {
     height: image.height,
     bytes: image.bytes.length,
   }
-  sending.value = [...sending.value, { ref: id, body: text, sentAt, ttl, image: preview }]
+  sending.value = [
+    ...sending.value,
+    { ref: id, body: text, sentAt, ttl, image: preview, preview: linkPreview },
+  ]
   const chatId = props.chatId
   try {
     if (chatId) {
       await run((client) =>
-        image ? client.sendImage(chatId, image, text, id, ttl) : client.send(chatId, text, id, ttl)
+        image
+          ? client.sendImage(chatId, image, text, id, ttl)
+          : client.send(chatId, text, id, ttl, linkPreview)
       )
       return
     }
@@ -337,6 +356,7 @@ async function send(text: string, ttl: Retention, image?: OutgoingImage) {
           retention: ttl,
           chatRetention: draftRetention.value,
           image,
+          preview: linkPreview,
         })
       )
       pendingDraft.value = null
@@ -550,7 +570,7 @@ const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat')
       :notice="failure"
       :retention="retention"
       :placeholder="chips.length ? 'Write a message' : 'Add someone above to start'"
-      @send="send"
+      @send="(text, ttl, linkPreview) => send(text, ttl, undefined, linkPreview)"
       @send-image="sendImage"
     />
   </div>

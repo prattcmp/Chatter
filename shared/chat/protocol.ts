@@ -49,6 +49,7 @@ import {
 } from '../e2ee/primitives.js'
 import { pad, unpad } from '../e2ee/padding.js'
 import type { AddressClaim } from './address_proof.js'
+import { type LinkPreview, checkPreview } from './links.js'
 
 const label = (purpose: string) => utf8(`Chatter-chat-v1/${purpose}`)
 const derive = (secret: Uint8Array, purpose: string, length: number) =>
@@ -449,6 +450,8 @@ export type ChatPayload = {
   card: string | null
   /** Where to fetch an image, and how to open it. Null once erased. */
   image?: ImageRef | null
+  /** A text's link preview, made by the sender's device. */
+  preview?: LinkPreview
 }
 
 /**
@@ -550,6 +553,10 @@ export function checkPayload(value: any, chatId: string): ChatPayload {
     card,
   }
   if (type === 'image') payload.image = checkImage(value.image)
+  if (type === 'text') {
+    const preview = checkPreview(value.preview, body)
+    if (preview) payload.preview = preview
+  }
   return payload
 }
 

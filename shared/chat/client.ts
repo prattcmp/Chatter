@@ -39,6 +39,7 @@ import {
   proofKeyOf,
   proofUsable,
 } from './address_proof.js'
+import { type LinkPreview, checkPreview } from './links.js'
 import { type Pass, type SignedIn, fetchPasses } from './passes.js'
 import {
   type BoardEntry,
@@ -143,7 +144,7 @@ const imageName = (chatId: string, memberId: string, ref: string) =>
  * which name. Names in a chat come from messages, and it keeps late copies
  * from bringing the text back.
  */
-const erased = ({ memberId, payload }: ChatMessage): ChatMessage => ({
+const erased = ({ memberId, payload: { preview: _, ...payload } }: ChatMessage): ChatMessage => ({
   memberId,
   payload: { ...payload, body: '', ...(payload.type === 'image' && { image: null }) },
 })
@@ -662,7 +663,14 @@ export class ChatClient {
       retention,
       chatRetention,
       image,
-    }: { retention?: Retention; chatRetention?: Retention; image?: OutgoingImage } = {}
+      preview,
+    }: {
+      retention?: Retention
+      chatRetention?: Retention
+      image?: OutgoingImage
+      /** For a text: what its first link shows (see `send`). */
+      preview?: LinkPreview
+    } = {}
   ) {
     if (!recipients.length || recipients.length > MAX_INVITED) {
       throw new Error('Check the recipients and try again.')
@@ -707,18 +715,29 @@ export class ChatClient {
     // Needed to invite again later; only our own browsers can read them.
     await this.vault.update(`places/${keys.chatId}`, () => invitees)
     if (uploaded) await this.sendUploaded(keys.chatId, uploaded, text, newRef(), ttl)
-    else await this.send(keys.chatId, text, newRef(), retention)
+    else await this.send(keys.chatId, text, newRef(), retention, preview)
     return keys.chatId
   }
 
   /**
    * Saved first, then delivered: retrying with the same `ref` is safe.
    * `retention` is for this message only; unset follows the chat's setting.
+   * `preview` goes along only if it's for a link in `text`, cleaned the way
+   * readers will clean it.
    */
-  async send(chatId: string, text: string, ref = newRef(), retention?: Retention) {
+  async send(
+    chatId: string,
+    text: string,
+    ref = newRef(),
+    retention?: Retention,
+    preview?: LinkPreview
+  ) {
     checkText(text)
     const ttl = retention === undefined ? this.retention(chatId) : retention
-    return this.sendPayload(chatId, this.payload(chatId, 'text', text, ref, ttl))
+    const payload = this.payload(chatId, 'text', text, ref, ttl)
+    const checked = preview && checkPreview(preview, text)
+    if (checked) payload.preview = checked
+    return this.sendPayload(chatId, payload)
   }
 
   /**

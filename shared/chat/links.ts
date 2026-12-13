@@ -1,0 +1,125 @@
+/**
+ * Web links in message text: finding them, and the preview a sender may
+ * attach to one.
+ *
+ * Previews are made by the sender's own device while writing (the iOS app
+ * fetches the page natively) and travel inside the encrypted message, so
+ * neither our server nor the people reading ever contact the linked site.
+ */
+
+export type TextPart = { text: string } | { text: string; href: string }
+
+/**
+ * Bare names like "example.com" become links only with one of these
+ * endings, so "notes.txt" or "v1.2" stay text. With https:// or www. any
+ * ending works.
+ */
+const BARE_TLDS =
+  'com|org|net|io|dev|app|co|ai|gov|edu|me|info|biz|tv|xyz|us|uk|ca|au|de|fr|nl|eu|es|it|ch|se|no|jp|in|be|at|nz|ie'
+
+/** Not after a letter, "@", "." or "/", so e-mail addresses and paths stay text. */
+const LINK = new RegExp(
+  String.raw`(?<![\p{L}\p{N}@./_-])(?:https?:\/\/[^\s<>"]+|www\.[^\s<>"]+|(?:[a-z0-9-]+\.)+(?:${BARE_TLDS})(?![\p{L}\p{N}_-])(?:[/?#][^\s<>"]*)?)`,
+  'giu'
+)
+
+/** Characters that end a sentence more often than they end a link. */
+const TRAILING = /[.,;:!?'"*_~]+$/
+
+/** Drops trailing punctuation, and closing brackets nothing in the link opened. */
+function trim(candidate: string) {
+  let link = candidate
+  for (;;) {
+    const before = link
+    link = link.replace(TRAILING, '')
+    for (const [open, close] of ['()', '[]', '{}']) {
+      if (link.endsWith(close) && count(link, open) < count(link, close)) link = link.slice(0, -1)
+    }
+    if (link === before) return link
+  }
+}
+
+const count = (text: string, char: string) => text.split(char).length - 1
+
+/** The address to open, or null if `text` isn't a web link we'd follow. */
+export function linkHref(text: string) {
+  const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`
+  try {
+    const url = new URL(withScheme)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (!url.hostname.includes('.') || url.username || url.password) return null
+    return url.href
+  } catch {
+    return null
+  }
+}
+
+/** Splits message text into plain runs and links, in order. */
+export function linkify(body: string): TextPart[] {
+  const parts: TextPart[] = []
+  let last = 0
+  for (const match of body.matchAll(LINK)) {
+    const text = trim(match[0])
+    const href = text && linkHref(text)
+    if (!href) continue
+    if (match.index > last) parts.push({ text: body.slice(last, match.index) })
+    parts.push({ text, href })
+    last = match.index + text.length
+  }
+  if (last < body.length) parts.push({ text: body.slice(last) })
+  return parts
+}
+
+/** The first link in `body`, as written there. */
+export function firstLink(body: string) {
+  for (const part of linkify(body)) if ('href' in part) return part.text
+  return null
+}
+
+/** What a sender's device found at a link in their message. */
+export type LinkPreview = {
+  /** The link as written in the message, so the card can't point elsewhere. */
+  url: string
+  title: string
+  /** A small JPEG, base64. */
+  thumb?: string
+}
+
+export const MAX_PREVIEW_TITLE = 200
+/** Keeps a message with its preview well inside one envelope. */
+export const MAX_PREVIEW_THUMB = 24_000
+
+const cleanTitle = (title: string) =>
+  [
+    ...title
+      .normalize('NFKC')
+      .replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  ]
+    .slice(0, MAX_PREVIEW_TITLE)
+    .join('')
+    .trim()
+
+/**
+ * A preview from someone else's message, or null if it isn't one we'll
+ * show. It's dropped rather than rejecting the message: the text still
+ * counts. Its link must be one the message shows.
+ */
+export function checkPreview(value: any, body: string): LinkPreview | null {
+  if (!value || typeof value !== 'object') return null
+  const { url, title, thumb } = value
+  if (typeof url !== 'string' || typeof title !== 'string') return null
+  if (!linkify(body).some((part) => 'href' in part && part.text === url)) return null
+  const cleaned = cleanTitle(title)
+  if (!cleaned) return null
+  const preview: LinkPreview = { url, title: cleaned }
+  if (
+    typeof thumb === 'string' &&
+    thumb.length <= MAX_PREVIEW_THUMB &&
+    /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(thumb)
+  ) {
+    preview.thumb = thumb
+  }
+  return preview
+}

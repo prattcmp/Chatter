@@ -189,6 +189,29 @@ test.group('Browser: chat', (group) => {
     assert.equal(await ada.getByTestId('message-status').count(), 1)
     assert.equal(await ada.getByTestId('send-notice').count(), 0)
 
+    // Links in messages open outside the chat, without saying where from.
+    await sendMessage(ada, 'Notes at example.com/notes.')
+    const link = grace
+      .getByTestId('message')
+      .filter({ hasText: 'Notes at' })
+      .getByTestId('message-link')
+    await link.waitFor()
+    assert.equal(await link.textContent(), 'example.com/notes')
+    assert.equal(await link.getAttribute('href'), 'https://example.com/notes')
+    assert.equal(await link.getAttribute('target'), '_blank')
+    assert.include(await link.getAttribute('rel'), 'noreferrer')
+
+    // A message's text can be copied from its options.
+    await graceContext.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const notes = grace.getByTestId('message').filter({ hasText: 'Notes at' })
+    await notes.getByTestId('message-options').click()
+    await notes.getByTestId('message-copy').click()
+    await grace.getByText('Copied').waitFor()
+    assert.equal(
+      await grace.evaluate('navigator.clipboard.readText()'),
+      'Notes at example.com/notes.'
+    )
+
     // The sidebar can be hidden and shown again.
     await ada.getByTestId('sidebar-hide').click()
     await ada.getByTestId('sidebar-show').click()

@@ -1,6 +1,7 @@
 import AuthenticationServices
 import BackgroundTasks
 import Capacitor
+import LinkPresentation
 import Photos
 import SwiftUI
 import WebKit
@@ -36,6 +37,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(AppearancePlugin())
         bridge?.registerPluginInstance(PhotosPlugin())
         bridge?.registerPluginInstance(ShareInboxPlugin())
+        bridge?.registerPluginInstance(LinkPreviewPlugin())
         BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
@@ -340,6 +342,85 @@ final class PhotosPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
         }
+    }
+}
+
+/// Makes the preview for a link someone is about to send: its title and a
+/// small JPEG. The phone fetches the page itself, like Messages does, and the
+/// preview goes inside the encrypted message, so readers never contact the
+/// site and our server never sees the link.
+@objc(LinkPreviewPlugin)
+final class LinkPreviewPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "LinkPreviewPlugin"
+    let jsName = "LinkPreview"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "fetch", returnType: CAPPluginReturnPromise)
+    ]
+
+    /// Longest side of the thumbnail, in pixels.
+    private static let thumbSide: CGFloat = 360
+    /// Base64 characters; the page drops anything larger (MAX_PREVIEW_THUMB).
+    private static let maxThumb = 24_000
+
+    @objc func fetch(_ call: CAPPluginCall) {
+        guard let string = call.getString("url"), let url = URL(string: string),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http"
+        else {
+            call.reject("Expected a web address")
+            return
+        }
+        Task { @MainActor in
+            let provider = LPMetadataProvider()
+            provider.timeout = 8
+            do {
+                let metadata = try await provider.startFetchingMetadata(for: url)
+                var result: [String: Any] = [:]
+                if let title = metadata.title { result["title"] = title }
+                if let image = await Self.image(from: metadata.imageProvider ?? metadata.iconProvider),
+                   let thumb = Self.thumbnail(image) {
+                    result["thumb"] = thumb
+                }
+                call.resolve(result)
+            } catch {
+                call.reject("No preview")
+            }
+        }
+    }
+
+    private static func image(from provider: NSItemProvider?) async -> UIImage? {
+        guard let provider, provider.canLoadObject(ofClass: UIImage.self) else { return nil }
+        return await withCheckedContinuation { continuation in
+            provider.loadObject(ofClass: UIImage.self) { object, _ in
+                continuation.resume(returning: object as? UIImage)
+            }
+        }
+    }
+
+    /// Scaled down and re-encoded, which also drops any metadata it carried.
+    private static func thumbnail(_ image: UIImage) -> String? {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return nil }
+        var side = thumbSide
+        while side >= 120 {
+            let scale = min(1, side / max(size.width, size.height))
+            let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let scaled = UIGraphicsImageRenderer(size: target, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: target))
+                image.draw(in: CGRect(origin: .zero, size: target))
+            }
+            for quality in [0.7, 0.5, 0.35] as [CGFloat] {
+                if let data = scaled.jpegData(compressionQuality: quality) {
+                    let base64 = data.base64EncodedString()
+                    if base64.count <= maxThumb { return base64 }
+                }
+            }
+            side *= 0.75
+        }
+        return nil
     }
 }
 

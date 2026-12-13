@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { LinkPreview } from '@shared/chat/links'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
 
 /** One message in the chat. */
@@ -15,6 +16,8 @@ export type Bubble = {
   expiresAt?: number | null
   /** An image, with `body` as its caption. */
   image?: BubbleImage
+  /** A text's link preview, from its sender. */
+  preview?: LinkPreview
 }
 </script>
 
@@ -22,7 +25,10 @@ export type Bubble = {
 /** Messages of the open chat, oldest at the top. */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Ellipsis, Lock, Timer } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import ImageBubble from '~/components/chat/image_bubble.vue'
+import LinkCard from '~/components/chat/link_card.vue'
+import MessageText from '~/components/chat/message_text.vue'
 import { button } from '~/styles'
 
 const props = defineProps<{
@@ -35,6 +41,33 @@ const emit = defineEmits<{ loadMore: []; delete: [message: Bubble] }>()
 
 /** The message whose delete button is showing. */
 const acting = ref<string | null>(null)
+
+/**
+ * Copies a message's text. The clipboard API needs a secure page; plain
+ * http (a dev server on the LAN) falls back to the older copy command.
+ */
+async function copy(message: Bubble) {
+  acting.value = null
+  try {
+    if (navigator.clipboard) await navigator.clipboard.writeText(message.body)
+    else copyWithCommand(message.body)
+    toast.success('Copied')
+  } catch {
+    toast.error("Couldn't copy the message.")
+  }
+}
+
+function copyWithCommand(text: string) {
+  const field = document.createElement('textarea')
+  field.value = text
+  field.setAttribute('readonly', '')
+  field.style.cssText = 'position:fixed;opacity:0;pointer-events:none'
+  document.body.append(field)
+  field.select()
+  const copied = document.execCommand('copy')
+  field.remove()
+  if (!copied) throw new Error('Copy failed')
+}
 
 function remove(message: Bubble) {
   acting.value = null
@@ -181,20 +214,28 @@ function onScroll() {
                   message.status && 'opacity-60',
                 ]"
               >
-                {{ message.body }}
+                <MessageText :body="message.body" />
               </div>
             </div>
             <div
               v-else
               :class="[
-                'max-w-[78%] rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
-                message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
+                'flex max-w-[78%] flex-col gap-1',
+                message.mine ? 'items-end' : 'items-start',
                 message.status && 'opacity-60',
               ]"
               :title="time(message.sentAt)"
               :aria-busy="message.status === 'sending' || undefined"
             >
-              {{ message.body }}
+              <div
+                :class="[
+                  'max-w-full rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
+                  message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
+                ]"
+              >
+                <MessageText :body="message.body" />
+              </div>
+              <LinkCard v-if="message.preview" :preview="message.preview" />
             </div>
             <span
               v-if="message.expiresAt"
@@ -224,6 +265,15 @@ function onScroll() {
             </button>
           </div>
           <div v-if="acting === message.id" class="my-1.5 flex gap-1.5">
+            <button
+              v-if="message.body"
+              type="button"
+              :class="button({ variant: 'secondary', size: 'sm' })"
+              data-testid="message-copy"
+              @click="copy(message)"
+            >
+              Copy
+            </button>
             <button
               type="button"
               :class="[button({ variant: 'secondary', size: 'sm' }), 'text-danger!']"

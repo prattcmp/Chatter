@@ -1,10 +1,13 @@
 <script setup lang="ts">
 /** Message box: Enter sends, Shift+Enter adds a line. With an image, the text is its caption. */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ImagePlus, SendHorizontal, Timer, X } from '@lucide/vue'
+import { ImagePlus, LoaderCircle, SendHorizontal, Timer, X } from '@lucide/vue'
+import { type LinkPreview, firstLink, linkHref } from '@shared/chat/links'
 import type { Retention } from '@shared/chat/protocol'
+import LinkCard from '~/components/chat/link_card.vue'
 import RetentionSelect from '~/components/chat/retention_select.vue'
 import { retentionLabel, shareDraft, shortRetention } from '~/lib/chat'
+import { canPreviewLinks, fetchLinkPreview } from '~/lib/native'
 import { iconButton } from '~/styles'
 
 const props = defineProps<{
@@ -17,7 +20,7 @@ const props = defineProps<{
   retention: Retention
 }>()
 const emit = defineEmits<{
-  send: [text: string, retention: Retention]
+  send: [text: string, retention: Retention, preview?: LinkPreview]
   sendImage: [file: File, caption: string, retention: Retention]
 }>()
 
@@ -47,6 +50,52 @@ const chosen = ref<Retention>()
 const lasts = computed(() => (chosen.value === undefined ? props.retention : chosen.value))
 const textarea = ref<HTMLTextAreaElement | null>(null)
 
+/*
+ * Link previews, in the app only (see canPreviewLinks). This phone fetches
+ * the first link once typing pauses; the preview then goes inside the
+ * encrypted message. Removing it keeps it off for that link.
+ */
+const PREVIEW_DELAY_MS = 700
+const preview = ref<LinkPreview | null>(null)
+/** The link being fetched. */
+const previewing = ref<string | null>(null)
+const dismissed = new Set<string>()
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+
+watch([text, image], ([value, picked]) => {
+  clearTimeout(previewTimer)
+  const link = picked || !canPreviewLinks() ? null : firstLink(value)
+  if (preview.value && preview.value.url !== link) preview.value = null
+  if (previewing.value !== link) previewing.value = null
+  if (!link || dismissed.has(link) || preview.value || previewing.value) return
+  previewTimer = setTimeout(() => loadPreview(link), PREVIEW_DELAY_MS)
+})
+onBeforeUnmount(() => clearTimeout(previewTimer))
+
+async function loadPreview(link: string) {
+  const href = linkHref(link)
+  if (!href) return
+  previewing.value = link
+  try {
+    const { title, thumb } = await fetchLinkPreview(href)
+    if (previewing.value === link && title) {
+      preview.value = { url: link, title, ...(thumb && { thumb }) }
+    }
+  } catch {
+    // No preview: the link still goes, as text. Not asked again while typing.
+    dismissed.add(link)
+  } finally {
+    if (previewing.value === link) previewing.value = null
+  }
+}
+
+function dismissPreview() {
+  const link = preview.value?.url ?? previewing.value
+  if (link) dismissed.add(link)
+  preview.value = null
+  previewing.value = null
+}
+
 function resize() {
   const el = textarea.value
   if (!el) return
@@ -62,8 +111,11 @@ async function send() {
   if (image.value) {
     emit('sendImage', image.value.file, value, lasts.value)
     clearImage()
-  } else emit('send', value, lasts.value)
+  } else emit('send', value, lasts.value, preview.value ?? undefined)
   text.value = ''
+  preview.value = null
+  previewing.value = null
+  dismissed.clear()
   chosen.value = undefined
   await nextTick()
   resize()
@@ -121,6 +173,31 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
           :class="[iconButton, 'absolute -top-2 -right-2 size-6 bg-card']"
           aria-label="Remove image"
           @click="clearImage"
+        >
+          <X :size="13" />
+        </button>
+      </div>
+    </div>
+    <div
+      v-else-if="preview || previewing"
+      class="mx-auto mb-2 flex max-w-[760px]"
+      data-testid="composer-link"
+    >
+      <div class="relative max-w-[340px] min-w-0">
+        <LinkCard v-if="preview" :preview="preview" compact />
+        <p
+          v-else
+          class="flex items-center gap-2 rounded-[16px] border border-line px-3 py-2 text-[12.5px] text-muted"
+          role="status"
+        >
+          <LoaderCircle :size="13" class="animate-spin" /> Getting a preview…
+        </p>
+        <button
+          type="button"
+          :class="[iconButton, 'absolute -top-2 -right-2 size-6 bg-card']"
+          aria-label="Send without a preview"
+          title="Send without a preview"
+          @click="dismissPreview"
         >
           <X :size="13" />
         </button>
