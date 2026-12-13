@@ -85,6 +85,16 @@ async function person(browser: any, email: string, fullName: string, app = false
   return page
 }
 
+/** Waits until this phone is (or isn't) linked to a mailbox. */
+async function linked(expected: boolean) {
+  for (let i = 0; i < 200; i++) {
+    const rows = await db.from('mailbox_notifications')
+    if (rows.length > 0 === expected) return true
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  return false
+}
+
 async function write(page: Page, text: string) {
   await page.locator('[name="message"]').fill(text)
   await page.locator('[name="message"]').press('Enter')
@@ -98,7 +108,7 @@ test.group('Browser: chat notifications', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('the app asks when a chat starts, and the bell changes it later', async ({
+  test('the app notifies by default, and the chat menu turns it off and on', async ({
     browser,
     assert,
     cleanup,
@@ -107,32 +117,40 @@ test.group('Browser: chat notifications', (group) => {
     cleanup(push.restore)
     const grace = await person(browser, 'grace@example.com', 'Grace Hopper')
     const ada = await person(browser, 'ada@example.com', 'Ada Lovelace', true)
-    const prompt = ada.getByTestId('notify-prompt')
 
-    assert.isFalse(await prompt.isVisible())
     await ada.locator('[name="recipient"]').fill('grace@example.com')
     await ada.locator('[name="recipient"]').press('Enter')
     await write(ada, 'Hello Grace')
-    await prompt.waitFor()
-    await ada.getByTestId('notify-on').click()
-    await prompt.waitFor({ state: 'hidden' })
+    // Nothing to answer first: the new chat is linked to the phone by itself.
+    assert.isTrue(await linked(true))
 
     await grace.getByTestId('chat-link').click()
     await write(grace, 'Hi Ada')
     assert.isTrue(await settle(() => push.notified.includes(PHONE)))
-    // Browsers can't get notifications, so they don't ask.
-    assert.isFalse(await grace.getByTestId('notify-prompt').isVisible())
+    // Browsers can't get notifications, and have room for the buttons in a row.
     assert.isFalse(await grace.getByTestId('notify-toggle').isVisible())
+    assert.isFalse(await grace.getByTestId('chat-actions').isVisible())
+    assert.isTrue(await grace.getByTestId('open-name').isVisible())
 
-    // Off with the bell; it stays that way and doesn't ask again by itself.
-    await ada.getByRole('button', { name: 'Turn off notifications' }).click()
-    const bell = ada.getByRole('button', { name: 'Turn on notifications' })
-    await bell.waitFor()
-    assert.lengthOf(await db.from('mailbox_notifications'), 0)
+    // At phone width the buttons are in one menu.
+    const menu = ada.getByTestId('chat-actions')
+    assert.isFalse(await ada.getByTestId('open-name').isVisible())
+    await menu.click()
+    await ada.getByRole('menuitem', { name: 'Turn off notifications' }).click()
+    assert.isTrue(await linked(false))
+
+    // It stays off, and comes back on from the same menu.
     await ada.reload()
-    await bell.waitFor()
-    assert.isFalse(await prompt.isVisible())
-    await bell.click()
-    await prompt.waitFor()
+    await menu.click()
+    await ada.getByRole('menuitem', { name: 'Turn on notifications' }).click()
+    assert.isTrue(await linked(true))
+
+    // The other items open their panels.
+    await menu.click()
+    await ada.getByTestId('open-retention').click()
+    await ada.getByTestId('open-retention').waitFor({ state: 'hidden' })
+    await menu.click()
+    await ada.getByRole('menuitem', { name: 'Verify encryption' }).click()
+    assert.isFalse(await ada.getByRole('menu').isVisible())
   })
 })

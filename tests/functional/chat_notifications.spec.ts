@@ -43,19 +43,25 @@ test.group('Chat notifications', (group) => {
     return () => mail.restore()
   })
 
-  test('only replies notify, and only once turned on', async ({ client, assert, cleanup }) => {
+  test('on by default once the phone has a token, until turned off', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
     const { phone, laptop, grace, id } = await conversation(client)
     const push = PushService.fake()
     cleanup(push.restore)
 
-    assert.equal(await phone.chat.notifications(id), 'ask')
+    // On, but the server doesn't know the phone until it gets a token.
+    assert.equal(await phone.chat.notifications(id), 'on')
+    assert.equal(await laptop.chat.notifications(id), 'on')
     await grace.chat.send(id, 'Not yet')
     await pause()
     assert.lengthOf(push.notified, 0)
 
-    await phone.chat.setNotifications(id, PHONE)
-    assert.equal(await phone.chat.notifications(id), 'on')
-    assert.equal(await laptop.chat.notifications(id), 'ask')
+    assert.deepEqual(await phone.chat.unnotified(PHONE), [id])
+    await phone.chat.refreshNotifications(PHONE)
+    assert.deepEqual(await phone.chat.unnotified(PHONE), [])
     await grace.chat.send(id, 'Now')
     assert.isTrue(await settle(() => push.notified.length === 1))
     assert.deepEqual(push.notified, [PHONE])
@@ -68,7 +74,10 @@ test.group('Chat notifications', (group) => {
     await phone.chat.catchUp()
     assert.include(phone.transcript(id), 'me: From my laptop')
 
+    // Off still reaches the server after the app restarts.
+    await phone.reload()
     await phone.chat.setNotifications(id, null)
+    assert.equal(await phone.chat.notifications(id), 'off')
     assert.lengthOf(await links(), 0)
     await grace.chat.send(id, 'Quiet')
     await pause()
@@ -128,7 +137,8 @@ test.group('Chat notifications', (group) => {
   test("needs the mailbox's read token and a registered phone", async ({ client, assert }) => {
     const { phone, grace, id } = await conversation(client)
     await assert.rejects(() => phone.chat.setNotifications(id, 'cd'.repeat(32)), /unregistered/)
-    assert.equal(await phone.chat.notifications(id), 'ask')
+    await assert.rejects(() => phone.chat.refreshNotifications('cd'.repeat(32)), /unregistered/)
+    assert.lengthOf(await links(), 0)
 
     const [{ id: box }] = await phone.chat.boxes()
     const [{ read }] = await grace.chat.boxes()
@@ -159,6 +169,7 @@ test.group('Chat notifications', (group) => {
       response.assertStatus(204)
     }
     await register(user)
+    await phone.reload()
     await phone.chat.refreshNotifications(PHONE)
     assert.lengthOf(await links(), 1)
     await register(user)
@@ -167,6 +178,7 @@ test.group('Chat notifications', (group) => {
     await register(await User.findByOrFail('email', 'grace@example.com'))
     assert.lengthOf(await links(), 0)
 
+    await phone.reload()
     await phone.chat.refreshNotifications(PHONE)
     await phone.chat.leaveBrowser()
     assert.lengthOf(await links(), 0)

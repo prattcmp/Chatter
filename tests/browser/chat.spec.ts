@@ -477,6 +477,7 @@ test.group('Browser: chat', (group) => {
 
     // On a phone everything fits.
     await ada.setViewportSize({ width: 390, height: 844 })
+    await ada.getByTestId('chat-actions').click()
     await ada.getByTestId('open-retention').click()
     await ada.getByTestId('retention-panel').waitFor()
     assert.isTrue(await ada.evaluate('document.documentElement.scrollWidth <= innerWidth'))
