@@ -7,11 +7,14 @@ import './css/app.css'
 import 'vue-sonner/style.css'
 import { createApp } from 'vue'
 import AppShell from '~/app_shell'
-import { router } from '~/router'
+import { router, saveOfflinePages } from '~/router'
 import { bundled } from '~/lib/http'
 import { loadSessionJar } from '~/lib/session_jar'
 import { setUpNativeApp } from '~/lib/native'
 import { registerServiceWorker } from '~/lib/offline'
+
+/** After the first page, before Settings copies are fetched in the background. */
+const OFFLINE_COPY_DELAY_MS = 3000
 
 async function start() {
   // The iOS app's session comes from the Keychain before the first request.
@@ -20,11 +23,14 @@ async function start() {
   await router.isReady()
 }
 
+const started = start()
+
 // Inside the iOS app: universal links, notification taps and shares. Only
 // once the first page is up: what launched the app may visit another.
-start()
-  .then(setUpNativeApp)
-  .catch((error) => console.warn('App setup failed', error))
+started.then(setUpNativeApp).catch((error) => console.warn('App setup failed', error))
+
+// Once things settle, keep a copy of Settings so it opens offline too.
+void started.then(() => setTimeout(() => void saveOfflinePages(), OFFLINE_COPY_DELAY_MS))
 
 // On the website: keep a copy of the app so it opens offline.
 registerServiceWorker()

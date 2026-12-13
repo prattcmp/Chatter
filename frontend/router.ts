@@ -14,7 +14,13 @@ import {
   type RouteRecordRaw,
 } from 'vue-router'
 import { ApiError, OfflineError, request } from '~/lib/http'
-import { appState, ensureAppState, forgetAppState, forgetSavedAppState } from '~/lib/app_state'
+import {
+  PAGE_CACHE_PREFIX,
+  appState,
+  ensureAppState,
+  forgetAppState,
+  forgetSavedAppState,
+} from '~/lib/app_state'
 import { showFlash } from '~/lib/flash'
 
 const pages = import.meta.glob('./pages/**/*.vue')
@@ -24,7 +30,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     /** Shown without asking the server (its data, if any, comes from a form's reply). */
     local?: boolean
-    /** Can open offline with the last data it had (the chats). */
+    /** Can open offline with the last data it had (the chats, Settings). */
     offline?: boolean
   }
 }
@@ -50,6 +56,13 @@ const SERVER_PAGES: [path: string, name: string][] = [
   ['/settings/security/recovery-key', 'settings/recovery_key'],
 ]
 
+/**
+ * Pages besides the chats that open offline, as they last looked: much of
+ * Settings lives on the device (PIN lock, saved password, the vault's
+ * allowlist and image and disappearing-message settings).
+ */
+const OFFLINE_PAGES = ['/settings/security', '/settings/messages']
+
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/chats' },
   // Old bookmarks: the app opens on chat.
@@ -63,6 +76,7 @@ const routes: RouteRecordRaw[] = [
   ...SERVER_PAGES.map(([path, name]): RouteRecordRaw => ({
     path,
     component: page(name),
+    meta: { offline: OFFLINE_PAGES.includes(path) },
     props: propsFor,
   })),
   // New recovery codes: only in the reply that made them (see nextPageProps).
@@ -137,7 +151,35 @@ export function retryPage() {
   void router.replace({ path: router.currentRoute.value.fullPath, force: true })
 }
 
-const OFFLINE_KEY = (path: string) => `chatter.page:${path}`
+const OFFLINE_KEY = (path: string) => `${PAGE_CACHE_PREFIX}${path}`
+
+/** The page shows what it had last time, because the server couldn't be reached. */
+export const pageFromCache = ref(false)
+
+/**
+ * Keeps a copy of the pages that open offline, so they do even if they
+ * weren't visited while online. Run once after the app starts; quiet about
+ * any failure (the copies just stay as they were).
+ */
+export async function saveOfflinePages() {
+  if (!appState.user || !appState.authEnabled || appState.offline) return
+  const here = router.currentRoute.value.path
+  for (const path of OFFLINE_PAGES) {
+    if (path === here) continue
+    try {
+      const reply = await request('GET', path)
+      if (!reply.next) remember(path, withoutFlash(reply.body, false))
+    } catch {
+      // Offline or refused: keep the last copy.
+    }
+  }
+}
+
+// Back online on a page shown from its copy: load it for real, so its forms
+// (and password challenges) work again.
+window.addEventListener('online', () => {
+  if (pageFromCache.value) retryPage()
+})
 
 function remember(path: string, props: Record<string, unknown>) {
   try {
@@ -159,12 +201,16 @@ function remembered(path: string): Record<string, unknown> | null {
 /** Where to go when the server says we aren't signed in. */
 const signInPage = () => (appState.authEnabled ? '/login' : '/start')
 
-function withoutFlash(body: unknown) {
+/** The page's data without its toast, which is shown unless `show` is false. */
+function withoutFlash(body: unknown, show = true) {
   if (!body || typeof body !== 'object') return {}
   const { flash, ...props } = body as Record<string, unknown>
-  showFlash(flash as never)
+  if (show) showFlash(flash as never)
   return props
 }
+
+/** Whether the page being opened comes from its copy (applied once it's shown). */
+let fromCache = false
 
 /** Once a page is shown, only its data needs keeping. */
 function forgetOthers(route: RouteLocationNormalized) {
@@ -191,7 +237,11 @@ router.beforeEach(async () => {
 
 router.beforeResolve(async (to, from) => {
   // Switching chats only changes the #fragment, which the server never sees.
-  if (onlyHashChanged(to, from)) return true
+  if (onlyHashChanged(to, from)) {
+    fromCache = pageFromCache.value
+    return true
+  }
+  fromCache = false
 
   if (to.meta.local) {
     setProps(to, handedOver ?? {})
@@ -219,6 +269,7 @@ router.beforeResolve(async (to, from) => {
       const props = to.meta.offline ? remembered(to.path) : null
       if (props && appState.user) {
         setProps(to, props)
+        fromCache = true
         pageFailure.value = null
       } else {
         pageFailure.value = 'offline'
@@ -244,6 +295,7 @@ let signOutAfterNavigation = false
 
 router.afterEach((to, _from, failure) => {
   if (loadedPage && !failure) pageVersion.value++
+  if (!failure) pageFromCache.value = fromCache
   loadedPage = false
   forgetOthers(to)
   if (signOutAfterNavigation) {

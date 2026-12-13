@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { MessageSquare, ShieldCheck } from '@lucide/vue'
+import { CloudOff, MessageSquare, ShieldCheck } from '@lucide/vue'
 import Page from '~/components/page.vue'
 import NavLink from '~/components/nav_link.vue'
+import { pageFromCache } from '~/router'
 import { nav } from '~/styles'
 
 /**
@@ -14,6 +15,18 @@ import { nav } from '~/styles'
 
 <template>
   <Page title="Settings" description="Manage your account settings and preferences.">
+    <p
+      v-if="pageFromCache"
+      class="mb-4 flex items-start gap-2 rounded-card border border-line px-4 py-3 text-[13.5px] text-pretty text-muted"
+      role="status"
+      data-testid="settings-offline"
+    >
+      <CloudOff :size="16" class="mt-0.5 shrink-0" />
+      <span>
+        You're offline. This is how your settings looked last time, and changes to your account need
+        a connection. Settings kept on this device still work.
+      </span>
+    </p>
     <div
       class="grid grid-cols-[240px_minmax(0,1fr)] items-start gap-6 max-[720px]:grid-cols-[minmax(0,1fr)] max-[720px]:gap-4"
     >

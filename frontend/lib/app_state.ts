@@ -27,6 +27,13 @@ type ServerState = {
 
 const STORAGE_KEY = 'chatter.app_state'
 
+/**
+ * Where the pages that open offline keep their last data (router.ts), one
+ * key per path. The Security page's holds the email and phone numbers, so
+ * these go when the account does.
+ */
+export const PAGE_CACHE_PREFIX = 'chatter.page:'
+
 const state = reactive({
   authEnabled: true,
   user: null as User | null,
@@ -98,12 +105,15 @@ export function ensureAppState() {
 }
 
 /**
- * Signing out: delete the saved copy, so the app can't open offline as this
- * account. The screen keeps showing it until the sign-out reply moves on.
+ * Signing out: delete the saved copy and the pages kept for offline, so the
+ * app can't open offline as this account. The screen keeps showing it until
+ * the sign-out reply moves on.
  */
 export function forgetSavedAppState() {
   try {
     localStorage.removeItem(STORAGE_KEY)
+    const pages = Object.keys(localStorage).filter((key) => key.startsWith(PAGE_CACHE_PREFIX))
+    for (const key of pages) localStorage.removeItem(key)
   } catch {
     // Nothing saved.
   }
