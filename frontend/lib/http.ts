@@ -19,6 +19,20 @@ import { loadSessionJar, peekSessionJar, saveSessionJar } from '~/lib/session_ja
 export const UNREACHABLE = "Can't reach Chatter. Check your connection and try again."
 export const SERVER_TROUBLE = 'Chatter is having trouble right now. Try again in a moment.'
 
+/**
+ * How long a request may take before it counts as unreachable. Without a
+ * limit, a connection that died silently (as after iOS suspends the app)
+ * would keep a request open, and whatever waits on it, for good.
+ */
+export const REQUEST_TIMEOUT_MS = 30_000
+
+/** Like AbortSignal.timeout, but on setTimeout, which tests can fast-forward. */
+export function deadline(ms: number) {
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms)
+  return controller.signal
+}
+
 const NEXT_HEADER = 'X-Chatter-Next'
 const PAGE_HEADER = 'X-Chatter-Page'
 const SESSION_HEADER = 'X-Chatter-Session'
@@ -159,12 +173,16 @@ export async function request<T = any>(
     // The iOS app's session is in the jar, not in cookies.
     credentials: bundled ? 'omit' : 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body),
+    // Also covers reading the body below.
+    signal: deadline(REQUEST_TIMEOUT_MS),
   }).catch(() => {
     throw new OfflineError()
   })
   await keepSession(response)
   // A proxy's error page isn't JSON.
-  const text = await response.text()
+  const text = await response.text().catch(() => {
+    throw new OfflineError()
+  })
   let parsed: any = null
   try {
     parsed = text ? JSON.parse(text) : null
