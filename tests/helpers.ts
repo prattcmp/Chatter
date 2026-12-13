@@ -32,14 +32,15 @@ let tables: string[] | null = null
  * the server refills the pool in the background whenever one is claimed.
  */
 export async function resetDatabase() {
-  tables ??= (
-    await db
+  if (!tables) {
+    const rows: { name: string }[] = await db
       .from('sqlite_master')
       .where('type', 'table')
       .whereNot('name', 'like', 'sqlite_%')
       .whereNot('name', 'like', 'adonis_schema%')
       .select('name')
-  ).map((row: { name: string }) => row.name)
+    tables = rows.map((row) => row.name)
+  }
 
   const [{ foreign_keys: foreignKeys }] = await db.rawQuery('PRAGMA foreign_keys')
   if (foreignKeys) await db.rawQuery('PRAGMA foreign_keys = OFF')

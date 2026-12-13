@@ -260,7 +260,9 @@ test.group('Disappearing messages', (group) => {
   test('names and replies still work once everything is gone', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace'), to('Alan')], null, 'a brief one', { retention: 60 })
+    const id = await ada.chat.start([to('Grace'), to('Alan')], null, 'a brief one', {
+      retention: 60,
+    })
     await grace.chat.catchUp()
     later(61)
     await grace.chat.catchUp()
