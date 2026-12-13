@@ -43,7 +43,8 @@ export async function signInWithProvider(provider: string) {
   const digest = await crypto.subtle.digest('SHA-256', utf8(verifier))
   const challenge = toB64(new Uint8Array(digest))
 
-  const url = new URL(apiUrl(`/auth/${encodeURIComponent(provider)}/app`))
+  // Older app builds load the site itself: there the path is same-origin.
+  const url = new URL(apiUrl(`/auth/${encodeURIComponent(provider)}/app`), location.href)
   url.searchParams.set('challenge', challenge)
 
   const result = await WebAuthSession.start({

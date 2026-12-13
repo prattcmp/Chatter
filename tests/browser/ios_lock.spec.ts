@@ -295,7 +295,8 @@ test.group('Browser: iOS app lock', (group) => {
     )
 
     // Signed out by the server, not by choice: the saved password stays.
-    // (The app's session is the Keychain jar, not cookies.)
+    // (Cookies where the app loads the site; the Keychain jar where it's bundled.)
+    await page.context().clearCookies()
     await page.evaluate(() => {
       const k = JSON.parse(localStorage.getItem('fake-keychain') ?? '{}')
       delete k.session

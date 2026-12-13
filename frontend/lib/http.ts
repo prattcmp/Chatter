@@ -23,8 +23,12 @@ const NEXT_HEADER = 'X-Chatter-Next'
 const PAGE_HEADER = 'X-Chatter-Page'
 const SESSION_HEADER = 'X-Chatter-Session'
 
-/** Running as the iOS app's bundled copy (not a browser on the website). */
-export const bundled = Capacitor.isNativePlatform()
+/**
+ * Running as the iOS app's bundled copy, from capacitor://localhost. Older
+ * app builds load the website itself (https) inside the app instead: they
+ * keep using cookies, like a browser.
+ */
+export const bundled = Capacitor.isNativePlatform() && location.protocol === 'capacitor:'
 
 /**
  * Where the server is: this origin on the website; set at build time for

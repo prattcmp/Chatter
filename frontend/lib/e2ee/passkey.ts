@@ -16,6 +16,7 @@
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { fromB64, randomBytes, toB64 } from '@shared/e2ee/bytes'
+import { bundled } from '~/lib/http'
 
 /**
  * The iOS app's bundled page runs on capacitor://localhost, where WebKit
@@ -39,7 +40,8 @@ const NativePasskey = registerPlugin<{
   }): Promise<NativeResult>
   evaluate(options: { passkeys: { credentialId: string; salt: string }[] }): Promise<NativeResult>
 }>('Passkey')
-const native = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Passkey')
+/** Only the bundled app: older builds load the website, where WebAuthn works as in Safari. */
+const native = () => bundled && Capacitor.isPluginAvailable('Passkey')
 
 const toStandard = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
 const fromStandard = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
@@ -79,7 +81,7 @@ async function forgetPasskey(rawId: ArrayBuffer) {
 }
 
 export function passkeysAvailable() {
-  if (Capacitor.isNativePlatform()) return native()
+  if (bundled) return native()
   return typeof window !== 'undefined' && 'PublicKeyCredential' in window && !!navigator.credentials
 }
 
