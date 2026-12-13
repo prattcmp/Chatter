@@ -23,8 +23,6 @@ const to = (name: string) => {
   return { address, label: address }
 }
 
-const onlyChat = (browser: TestBrowser) => browser.chat.list()[0].record.chatId
-
 test.group('Anonymous chat', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
@@ -41,10 +39,17 @@ test.group('Anonymous chat', (group) => {
     const grace = await browserOf(client, 'Grace')
     const id = await ada.chat.start([to('Grace')], null, 'Hello')
     assert.equal(ada.chat.people(id)[0].name, 'grace@example.com')
+    const keysLeft = async (browser: TestBrowser) => {
+      const { secrets } = (await browser.store.get<any>(`local/${id}`))!
+      return [Object.keys(secrets.opks).length, Object.keys(secrets.pqOpks).length]
+    }
+    assert.deepEqual(await keysLeft(ada), [6, 6])
 
     await grace.chat.catchUp()
     assert.deepEqual(grace.transcript(id), ['Ada Full: Hello'])
     assert.isTrue(grace.chat.list()[0].unread)
+    // Message requests are open by default: no request to accept.
+    assert.isUndefined(grace.chat.record(id).request)
 
     // Reading it tells Ada nothing: Grace may not even have an account.
     await ada.chat.catchUp()
@@ -53,8 +58,11 @@ test.group('Anonymous chat', (group) => {
     await grace.chat.catchUp()
     assert.deepEqual(grace.transcript(id), ['Ada Full: Hello', 'Ada Full: Are you there?'])
 
+    // Each first message uses up one of the other side's keys.
     await grace.chat.send(id, 'Hi Ada')
+    assert.lengthOf(await db.from('mailbox_prekeys'), 11)
     await ada.chat.catchUp()
+    assert.deepEqual(await keysLeft(ada), [5, 5])
     await ada.chat.send(id, 'Great')
     await grace.chat.catchUp()
     await grace.reload()
@@ -69,6 +77,11 @@ test.group('Anonymous chat', (group) => {
     const [adas] = await ada.chat.safetyNumbers(id)
     const [graces] = await grace.chat.safetyNumbers(id)
     assert.equal(adas.number, graces.number)
+
+    // Running low gets topped up.
+    await db.from('mailbox_prekeys').delete()
+    await ada.chat.catchUp()
+    assert.lengthOf(await db.from('mailbox_prekeys'), 6)
   })
 
   test('two chats with the same person look like two people', async ({ client, assert }) => {
@@ -78,9 +91,9 @@ test.group('Anonymous chat', (group) => {
     const secret = await ada.chat.start([to('Grace')], 'Ace', 'From Ace')
     for (const id of [open, secret]) {
       await grace.chat.catchUp()
-      await grace.chat.send(id, 'Hi')
+      await grace.chat.send(id, 'Hi there')
       await ada.chat.catchUp()
-      await ada.chat.send(id, 'Again')
+      await ada.chat.send(id, 'Once again')
       await grace.chat.catchUp()
     }
     assert.equal(grace.chat.people(open)[0].name, 'Ada Full')
@@ -123,6 +136,16 @@ test.group('Anonymous chat', (group) => {
     assert.equal(ada.chat.find([to('Grace')]), open)
     const card = grace.chat.contacts()[0]
     assert.equal(grace.chat.find([card]), open)
+
+    // Names, texts and addresses never reach the server in the clear.
+    // (Texts with a space or quotes, which base64 never has.)
+    const sent = [...ada.requests, ...grace.requests]
+    const bodies = sent.filter((r) => !r.operation.startsWith('door/'))
+    assert.notMatch(
+      JSON.stringify(sent),
+      /From Ada|From Ace|Hi there|Once again|"Ace"|Ada Full|Grace Full/
+    )
+    assert.notMatch(JSON.stringify(bodies), /example\.com/)
   }).timeout(60_000)
 
   test('a new name replaces the old one everywhere, from then on', async ({ client, assert }) => {
@@ -356,27 +379,6 @@ test.group('Anonymous chat', (group) => {
     assert.lengthOf(await db.from('mailbox_messages').where('mailbox_id', box.id), 0)
   })
 
-  test("each first message uses a key that's then gone", async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace')], null, 'One')
-    const keysLeft = async (browser: TestBrowser) => {
-      const { secrets } = (await browser.store.get<any>(`local/${id}`))!
-      return [Object.keys(secrets.opks).length, Object.keys(secrets.pqOpks).length]
-    }
-    assert.deepEqual(await keysLeft(ada), [6, 6])
-    await grace.chat.catchUp()
-    await grace.chat.send(id, 'Two')
-    assert.lengthOf(await db.from('mailbox_prekeys'), 11)
-    await ada.chat.catchUp()
-    assert.deepEqual(await keysLeft(ada), [5, 5])
-
-    // Running low gets topped up.
-    await db.from('mailbox_prekeys').delete()
-    await ada.chat.catchUp()
-    assert.lengthOf(await db.from('mailbox_prekeys'), 6)
-  })
-
   test('two tabs of one browser take turns safely', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
@@ -396,21 +398,4 @@ test.group('Anonymous chat', (group) => {
     assert.deepEqual(texts, ['0', 'g0', 'a0', 'g1', 'a1', 'g2', 'a2', 'g3', 'a3'])
     assert.lengthOf(second.messages(id), 9)
   }).timeout(60_000)
-
-  test('names, text and addresses never reach the server in the clear', async ({
-    client,
-    assert,
-  }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace')], 'SecretAce', 'SecretText')
-    await grace.chat.catchUp()
-    await grace.chat.send(id, 'SecretReply')
-    await ada.chat.catchUp()
-    const sent = [...ada.requests, ...grace.requests]
-    const bodies = sent.filter((r) => !r.operation.startsWith('door/'))
-    assert.notMatch(JSON.stringify(sent), /SecretAce|SecretText|SecretReply|Ada Full|Grace Full/)
-    assert.notMatch(JSON.stringify(bodies), /example\.com/)
-    assert.equal(onlyChat(grace), id)
-  })
 })

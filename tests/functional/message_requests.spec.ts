@@ -7,7 +7,9 @@ import User from '#models/user'
 import AddressProofService from '#services/address_proof_service'
 import PushService from '#services/push_service'
 import { claimedHashes, makeClaim, proofKeyOf } from '#shared/chat/address_proof'
+import { generateIdentity } from '#shared/e2ee/keys'
 import { TestBrowser } from '#tests/chat_helpers'
+import { TestDevice } from '#tests/e2ee_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const person = (name: string, extra: Partial<User> = {}) =>
@@ -40,15 +42,6 @@ test.group('Message requests', (group) => {
   group.each.setup(() => {
     mail.fake()
     return () => mail.restore()
-  })
-
-  test('open shows the message at once, as before', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace')], null, 'Hello')
-    await grace.chat.catchUp()
-    assert.isUndefined(grace.chat.record(id).request)
-    assert.deepEqual(grace.transcript(id), ['Ada Full: Hello'])
   })
 
   test('ask shows only the sender until accepted', async ({ client, assert }) => {
@@ -145,11 +138,11 @@ test.group('Message requests', (group) => {
     await assert.rejects(() => grace.chat.setAllowlist(['not an address']))
   })
 
-  test('a claim only counts for the chat and place it was made for', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const account = ada.device.local.identity.secrets
-    const proof = AddressProofService.issue(ada.device.user, proofKeyOf(account).key)
-    const sender = ada.device.local.identity.public
+  test('a claim only counts for the chat and place it was made for', async ({ assert }) => {
+    const identity = generateIdentity()
+    const account = identity.secrets
+    const proof = AddressProofService.issue(await person('Ada'), proofKeyOf(account).key)
+    const sender = identity.public
     const claim = makeClaim(account, proof, 'chat-a', 'member-a', sender)
     const serverKey = AddressProofService.publicKey()
 
@@ -161,7 +154,7 @@ test.group('Message requests', (group) => {
   })
 
   test('the proof endpoint stores nothing', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
+    const ada = await TestDevice.create(client, await person('Ada'))
     const tables = async () => {
       const rows = await db.rawQuery("select name from sqlite_master where type = 'table'")
       const counts: Record<string, number> = {}
@@ -172,8 +165,8 @@ test.group('Message requests', (group) => {
       return counts
     }
     const before = await tables()
-    const key = proofKeyOf(ada.device.local.identity.secrets).key
-    const response = await ada.device.call(client, 'post', '/door/proof', { key })
+    const key = proofKeyOf(ada.local.identity.secrets).key
+    const response = await ada.call(client, 'post', '/door/proof', { key })
     response.assertStatus(200)
     assert.lengthOf(response.body().proof.hashes, 1)
     assert.deepEqual(await tables(), before)
