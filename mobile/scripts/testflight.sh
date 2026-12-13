@@ -33,8 +33,12 @@ setting() { sed -nE "s/^[[:space:]]*$1 = ([^;]+);/\1/p" "$pbxproj" | head -1; }
 
 [ -n "$build" ] || build=$(($(setting CURRENT_PROJECT_VERSION) + 1))
 version=$(setting MARKETING_VERSION)
-# Never .env's URL, which is usually the dev server.
-url=https://$(plutil -extract WKAppBoundDomains.0 raw "$app/App/Info.plist")
+# Never .env's URL, which is usually the dev server: the real domain from
+# WKAppBoundDomains (which also lists localhost, where the bundled page runs).
+domain=$(plutil -extract WKAppBoundDomains json -o - "$app/App/Info.plist" |
+  node -e 'const d = JSON.parse(require("node:fs").readFileSync(0, "utf8")).find((h) => h !== "localhost"); if (!d) process.exit(1); process.stdout.write(d)') ||
+  { echo "No server domain in WKAppBoundDomains (Info.plist)" >&2; exit 1; }
+url=https://$domain
 
 echo "==> Chatter $version ($build) for $url"
 # Afterward, point the Xcode project back at .env's URL for local runs.
