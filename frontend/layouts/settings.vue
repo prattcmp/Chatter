@@ -38,15 +38,6 @@ const legal = computed(() => page.props.legal)
           <MessageSquare :size="16" />
           Messages
         </NavLink>
-        <!-- Plain links: HTML files, not Inertia pages (see LegalPagesController). -->
-        <a v-if="legal.terms" href="/terms" :class="nav.sidebarItem">
-          <FileText :size="16" />
-          Terms
-        </a>
-        <a v-if="legal.privacy" href="/privacy" :class="nav.sidebarItem">
-          <Lock :size="16" />
-          Privacy
-        </a>
       </nav>
       <div class="min-w-0 rounded-card border border-line-2 bg-card p-7 max-[720px]:p-5">
         <slot />
