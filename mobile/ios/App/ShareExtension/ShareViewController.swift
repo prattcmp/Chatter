@@ -15,17 +15,29 @@ import UniformTypeIdentifiers
 final class ShareViewController: UIViewController {
     private static let maxSide = 3072
 
+    /// Read while the extension comes on screen, so the app opens sooner.
+    private var reading: Task<ShareInbox.Share, Never>?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
+        let providers = items.flatMap { $0.attachments ?? [] }
+        reading = Task { await Self.collect(from: providers) }
+    }
+
+    /// There's nothing to show, but iOS puts every share extension in a
+    /// sheet. The sheet is drawn in this process, so hiding the window keeps
+    /// it from flashing up empty while the app opens.
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        view.window?.alpha = 0
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         Task { @MainActor in
-            let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-            let share = await Self.collect(from: items.flatMap { $0.attachments ?? [] })
-            guard share.hasContent, (try? ShareInbox.save(share)) != nil else {
+            guard let share = await reading?.value, share.hasContent, (try? ShareInbox.save(share)) != nil else {
                 return fail("Chatter couldn't open that. Try sharing a link, some text or a photo.")
             }
             guard let url = ShareInbox.appURL, openApp(url) else {
@@ -36,6 +48,8 @@ final class ShareViewController: UIViewController {
     }
 
     private func fail(_ message: String) {
+        view.window?.alpha = 1
+        view.backgroundColor = .systemBackground
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
             self?.extensionContext?.completeRequest(returningItems: nil)
