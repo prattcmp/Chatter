@@ -3,7 +3,7 @@
 // The password never leaves the browser: it signs a one-time challenge.
 import { ref } from 'vue'
 import AuthLayout from '~/layouts/auth.vue'
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 import { urlFor } from '~/client'
 import SavePassword from '~/components/save_password.vue'
 import { usePasswordForm } from '~/composables/use_password_form'

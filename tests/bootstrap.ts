@@ -10,7 +10,6 @@ import { chromium } from 'playwright'
 import { browserClient } from '@japa/browser-client'
 import { shieldApiClient } from '@adonisjs/shield/plugins/api_client'
 import { authApiClient } from '@adonisjs/auth/plugins/api_client'
-import { inertiaApiClient } from '@adonisjs/inertia/plugins/api_client'
 import { authBrowserClient } from '@adonisjs/auth/plugins/browser_client'
 import { sessionApiClient } from '@adonisjs/session/plugins/api_client'
 import { sessionBrowserClient } from '@adonisjs/session/plugins/browser_client'
@@ -28,9 +27,8 @@ export const plugins: Config['plugins'] = [
   assert(),
   pluginAdonisJS(app),
   dbAssertions(app),
-  // HTTP requests for functional tests, with session, CSRF, login and Inertia helpers.
+  // HTTP requests for functional tests, with session, CSRF and login helpers.
   apiClient(),
-  inertiaApiClient(app),
   sessionApiClient(app),
   shieldApiClient(),
   authApiClient(app),

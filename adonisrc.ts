@@ -1,4 +1,3 @@
-import { indexPages } from '@adonisjs/inertia'
 import { indexEntities } from '@adonisjs/core/generators'
 import { defineConfig } from '@adonisjs/core/app'
 import { generateRegistry } from '@tuyau/core/hooks'
@@ -29,7 +28,6 @@ export default defineConfig({
     () => import('@adonisjs/core/commands'),
     () => import('@adonisjs/lucid/commands'),
     () => import('@adonisjs/session/commands'),
-    () => import('@adonisjs/inertia/commands'),
     () => import('@adonisjs/mail/commands'),
   ],
 
@@ -57,7 +55,6 @@ export default defineConfig({
     () => import('@adonisjs/static/static_provider'),
     () => import('@adonisjs/lucid/database_provider'),
     () => import('@adonisjs/cors/cors_provider'),
-    () => import('@adonisjs/inertia/inertia_provider'),
     () => import('@adonisjs/auth/auth_provider'),
     () => import('#providers/api_provider'),
     () => import('@adonisjs/mail/mail_provider'),
@@ -122,6 +119,7 @@ export default defineConfig({
   */
   metaFiles: [
     {
+      // Email templates.
       pattern: 'resources/views/**/*.edge',
       reloadServer: false,
     },
@@ -144,9 +142,8 @@ export default defineConfig({
   hooks: {
     init: [
       indexEntities({
-        transformers: { enabled: true, withSharedProps: true },
+        transformers: { enabled: true },
       }),
-      indexPages({ framework: 'vue3', source: 'frontend/pages' }),
       generateRegistry(),
     ],
     buildStarting: [() => import('@adonisjs/vite/build_hook')],

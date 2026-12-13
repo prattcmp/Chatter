@@ -42,8 +42,8 @@ test.group('Legal pages (files present)', (group) => {
   }
 
   test('pages are told both exist, to link to them', async ({ client }) => {
-    const response = await client.get('/login').withInertia()
-    response.assertInertiaPropsContains({ legal: { terms: true, privacy: true } })
+    const response = await client.get('/app-state').accept('json')
+    response.assertBodyContains({ legal: { terms: true, privacy: true } })
   })
 })
 
@@ -63,7 +63,7 @@ test.group('Legal pages (no files)', (group) => {
   }
 
   test('pages are told neither exists, so no links show', async ({ client }) => {
-    const response = await client.get('/login').withInertia()
-    response.assertInertiaPropsContains({ legal: { terms: false, privacy: false } })
+    const response = await client.get('/app-state').accept('json')
+    response.assertBodyContains({ legal: { terms: false, privacy: false } })
   })
 })

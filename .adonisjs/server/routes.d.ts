@@ -6,6 +6,7 @@ export type ScannedRoutes = {
   ALL: {
     'health': { paramsTuple?: []; params?: {} }
     'well_known.aasa': { paramsTuple?: []; params?: {} }
+    'app_state.show': { paramsTuple?: []; params?: {} }
     'start.create': { paramsTuple?: []; params?: {} }
     'start.store': { paramsTuple?: []; params?: {} }
     'auth_entry.create': { paramsTuple?: []; params?: {} }
@@ -87,6 +88,7 @@ export type ScannedRoutes = {
   GET: {
     'health': { paramsTuple?: []; params?: {} }
     'well_known.aasa': { paramsTuple?: []; params?: {} }
+    'app_state.show': { paramsTuple?: []; params?: {} }
     'start.create': { paramsTuple?: []; params?: {} }
     'auth_entry.create': { paramsTuple?: []; params?: {} }
     'session.create': { paramsTuple?: []; params?: {} }
@@ -122,6 +124,7 @@ export type ScannedRoutes = {
   HEAD: {
     'health': { paramsTuple?: []; params?: {} }
     'well_known.aasa': { paramsTuple?: []; params?: {} }
+    'app_state.show': { paramsTuple?: []; params?: {} }
     'start.create': { paramsTuple?: []; params?: {} }
     'auth_entry.create': { paramsTuple?: []; params?: {} }
     'session.create': { paramsTuple?: []; params?: {} }

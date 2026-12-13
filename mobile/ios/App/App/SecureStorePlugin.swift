@@ -18,10 +18,14 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = [
         "pinKey", "createPin", "unlockPin", "changePin", "removePin",
         "passwordStatus", "savePassword", "readPassword", "removePassword",
+        "readSession", "saveSession", "removeSession",
     ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
     private static let pinService = "app.chatter.pin"
     private static let passwordService = "app.chatter.password"
+    private static let sessionService = "app.chatter.session"
+    /// One session per install: the server's cookies, whoever is signed in.
+    private static let sessionAccount = "server"
     private static let installedKey = "chatterSecureStoreInstalled"
     private static let maxTries = 10
     private static let rounds: UInt32 = 600_000
@@ -54,7 +58,7 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
                 !UserDefaults.standard.bool(forKey: Self.installedKey)
             else { return }
             self.queue.sync {
-                for service in [Self.pinService, Self.passwordService] {
+                for service in [Self.pinService, Self.passwordService, Self.sessionService] {
                     SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
                 }
             }
@@ -221,14 +225,61 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // MARK: - Server session
+
+    /// The server's cookies (session, remember-me, CSRF token) as the page's
+    /// JSON jar. The bundled app's origin can't hold them as cookies (see
+    /// frontend/lib/session_jar.ts). Read on every launch, so no Face ID;
+    /// never synced or restored to another phone.
+    @objc func readSession(_ call: CAPPluginCall) {
+        run(call, account: Self.sessionAccount) { account in
+            var query = self.item(Self.sessionService, account)
+            query[kSecReturnData] = true
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            if status == errSecItemNotFound { return ["jar": NSNull()] }
+            try self.check(status)
+            return ["jar": (result as? Data).flatMap { String(data: $0, encoding: .utf8) } ?? NSNull()]
+        }
+    }
+
+    @objc func saveSession(_ call: CAPPluginCall) {
+        guard let jar = call.getString("jar") else {
+            call.reject("Expected a jar")
+            return
+        }
+        run(call, account: Self.sessionAccount) { account in
+            let query = self.item(Self.sessionService, account)
+            let data = Data(jar.utf8)
+            let status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+            guard status == errSecItemNotFound else {
+                try self.check(status)
+                return [:]
+            }
+            var new = query
+            // Readable after the first unlock, so a notification tap can open the app signed in.
+            new[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            new[kSecValueData] = data
+            try self.check(SecItemAdd(new as CFDictionary, nil))
+            return [:]
+        }
+    }
+
+    @objc func removeSession(_ call: CAPPluginCall) {
+        run(call, account: Self.sessionAccount) { account in
+            try self.delete(Self.sessionService, account)
+            return [:]
+        }
+    }
+
     // MARK: - Keychain
 
-    /// Runs `work` for the call's `account`, only for the app's own site.
+    /// Runs `work` for the call's `account` (or a fixed one), only for the app's own pages.
     private func run(
-        _ call: CAPPluginCall, on queue: DispatchQueue? = nil,
+        _ call: CAPPluginCall, account fixed: String? = nil, on queue: DispatchQueue? = nil,
         _ work: @escaping (String) throws -> [String: Any]
     ) {
-        guard let account = call.getString("account"), !account.isEmpty else {
+        guard let account = fixed ?? call.getString("account"), !account.isEmpty else {
             call.reject("Expected an account")
             return
         }

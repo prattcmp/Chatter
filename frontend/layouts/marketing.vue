@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { usePage } from '@inertiajs/vue3'
-import { Link } from '@adonisjs/inertia/vue'
+import { useAppState } from '~/lib/app_state'
+import { Link } from '~/components/navigation'
 import Logo from '~/components/logo.vue'
 import FlashToasts from '~/components/flash_toasts.vue'
 import ThemeToggle from '~/components/theme_toggle.vue'
 import { button } from '~/styles'
 
-const page = usePage()
+const appState = useAppState()
 </script>
 
 <template>
@@ -16,11 +16,9 @@ const page = usePage()
       <div class="flex items-center gap-2.5">
         <ThemeToggle />
         <!-- Error pages show to guests too. -->
-        <Link v-if="page.props.user" route="chats" :class="button({ size: 'sm' })">
-          Open chats
-        </Link>
+        <Link v-if="appState.user" route="chats" :class="button({ size: 'sm' })"> Open chats </Link>
         <Link
-          v-else-if="page.props.authEnabled"
+          v-else-if="appState.authEnabled"
           route="auth_entry.create"
           :class="button({ size: 'sm' })"
           >Get started</Link

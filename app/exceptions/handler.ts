@@ -1,8 +1,9 @@
 import app from '@adonisjs/core/services/app'
 import { type HttpContext, ExceptionHandler } from '@adonisjs/core/http'
-import type { StatusPageRange, StatusPageRenderer } from '@adonisjs/core/types/http'
 import { errors as limiterErrors } from '@adonisjs/limiter'
+import { errors as shieldErrors } from '@adonisjs/shield'
 import { formatWait } from '#shared/wait'
+import { wantsJson } from '#services/client_request'
 
 export default class HttpExceptionHandler extends ExceptionHandler {
   /**
@@ -28,37 +29,29 @@ export default class HttpExceptionHandler extends ExceptionHandler {
   }
 
   /**
-   * Status pages are used to display a custom HTML pages for certain error
-   * codes. You might want to enable them in production only, but feel
-   * free to enable them in development as well.
-   */
-  protected renderStatusPages = app.inProduction
-
-  /**
-   * Status pages is a collection of error code range and a callback
-   * to return the HTML contents to send as a response.
-   */
-  protected statusPages: Record<StatusPageRange, StatusPageRenderer> = {
-    '404': (_, { inertia }) => inertia.render('errors/not_found', {}),
-    '500..599': (_, { inertia }) => inertia.render('errors/server_error', {}),
-  }
-
-  /**
    * The method is used for handling errors and returning
    * response to the client
    */
   async handle(error: unknown, ctx: HttpContext) {
     /**
-     * Rate limits hit from the app (Inertia requests) go back to the page
-     * with a toast instead of a bare 429. Other clients still get the 429
-     * with Retry-After.
+     * Rate limits hit from the app say how long to wait, as a toast. Every
+     * client gets the 429 with Retry-After.
      */
-    if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS && ctx.request.header('x-inertia')) {
-      ctx.session.flash(
-        'error',
-        `Too many attempts. Try again in ${formatWait(error.response.availableIn)}.`
-      )
-      return ctx.response.redirect().back()
+    if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS && wantsJson(ctx.request)) {
+      const { availableIn } = error.response
+      ctx.response.header('Retry-After', String(availableIn))
+      return ctx.response.tooManyRequests({
+        flash: { error: `Too many attempts. Try again in ${formatWait(availableIn)}.` },
+      })
+    }
+    /**
+     * Shield sends a stale CSRF token back to the previous page. The app
+     * gets a 403 it can explain (its token refreshes with every response).
+     */
+    if (error instanceof shieldErrors.E_BAD_CSRF_TOKEN && wantsJson(ctx.request)) {
+      return ctx.response.forbidden({
+        flash: { error: 'This page was open too long. Try again.' },
+      })
     }
     return super.handle(error, ctx)
   }

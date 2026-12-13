@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** How long your messages in one chat last. Everyone else chooses for theirs. */
 import { Timer } from '@lucide/vue'
-import { Link } from '@adonisjs/inertia/vue'
+import { Link } from '~/components/navigation'
 import type { Retention } from '@shared/chat/protocol'
 import RetentionSelect from '~/components/chat/retention_select.vue'
 import { retentionLabel } from '~/lib/chat'

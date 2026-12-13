@@ -5,36 +5,26 @@ import '@fontsource/lato/400-italic.css'
 import '@fontsource/lato/700.css'
 import './css/app.css'
 import 'vue-sonner/style.css'
-import { client } from '~/client'
-import { createInertiaApp } from '@inertiajs/vue3'
-import { TuyauProvider } from '@adonisjs/inertia/vue'
-import { createApp, type DefineComponent, h } from 'vue'
-import { resolvePageComponent } from '@adonisjs/inertia/helpers'
-import { setUpConnectionErrors } from '~/lib/connection'
+import { createApp } from 'vue'
+import AppShell from '~/app_shell'
+import { router } from '~/router'
+import { bundled } from '~/lib/http'
+import { loadSessionJar } from '~/lib/session_jar'
 import { setUpNativeApp } from '~/lib/native'
+import { registerServiceWorker } from '~/lib/offline'
 
-const appName = import.meta.env.VITE_APP_NAME || 'Chatter'
-
-const started = createInertiaApp({
-  title: (title) => (title ? `${title} - ${appName}` : appName),
-  resolve: (name) => {
-    return resolvePageComponent(
-      `./pages/${name}.vue`,
-      import.meta.glob<DefineComponent>('./pages/**/*.vue')
-    )
-  },
-  setup({ el, App, props, plugin }) {
-    createApp({ render: () => h(TuyauProvider, { client }, { default: () => h(App, props) }) })
-      .use(plugin)
-      .mount(el)
-  },
-  progress: {
-    color: '#6A8CFF',
-  },
-})
-
-setUpConnectionErrors()
+async function start() {
+  // The iOS app's session comes from the Keychain before the first request.
+  if (bundled) await loadSessionJar()
+  createApp(AppShell).use(router).mount('#app')
+  await router.isReady()
+}
 
 // Inside the iOS app: universal links, notification taps and shares. Only
 // once the first page is up: what launched the app may visit another.
-started.then(setUpNativeApp).catch((error) => console.warn('App setup failed', error))
+start()
+  .then(setUpNativeApp)
+  .catch((error) => console.warn('App setup failed', error))
+
+// On the website: keep a copy of the app so it opens offline.
+registerServiceWorker()

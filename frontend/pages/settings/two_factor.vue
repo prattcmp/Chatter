@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Enrolling in 2FA: scan the QR code (or type the key), then confirm with a code.
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'

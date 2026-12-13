@@ -4,6 +4,7 @@ import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
 import TwoFactorService from '#services/two_factor_service'
 import {
+  assertNext,
   assertRedirect,
   changePasswordRequest,
   enableTwoFactor,
@@ -135,9 +136,8 @@ test.group('Security settings', (group) => {
   test('shows the account status', async ({ client }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
-    const response = await client.get('/settings/security').loginAs(user).withInertia()
-    response.assertInertiaComponent('settings/security')
-    response.assertInertiaPropsContains({ hasPassword: false, hasTwoFactor: false })
+    const response = await client.get('/settings/security').loginAs(user).accept('json')
+    response.assertBodyContains({ hasPassword: false, hasTwoFactor: false })
   })
 
   test('turning on 2FA needs a code for the secret being set up', async ({ client, assert }) => {
@@ -148,8 +148,8 @@ test.group('Security settings', (group) => {
       .get('/settings/security/two-factor')
       .loginAs(user)
       .withSession(recentlyConfirmed())
-      .withInertia()
-    setup.assertInertiaComponent('settings/two_factor')
+      .accept('json')
+    assert.properties(setup.body(), ['qrSvg', 'manualKey'])
     const secret = setup.session('two_factor.pending_secret') as string
 
     const response = await client
@@ -158,10 +158,10 @@ test.group('Security settings', (group) => {
       .withSession(recentlyConfirmed({ 'two_factor.pending_secret': secret }))
       .form({ code: totpCode(secret) })
       .withCsrfToken()
-      .withInertia()
+      .accept('json')
 
-    response.assertInertiaComponent('settings/recovery_codes')
-    const codes = response.body().props.recoveryCodes as string[]
+    assertNext(response, '/settings/security/recovery-codes')
+    const codes = response.body().recoveryCodes as string[]
     assert.lengthOf(codes, 8)
     await user.refresh()
     assert.isTrue(user.hasTwoFactor)
@@ -247,10 +247,10 @@ test.group('Regenerating recovery codes', (group) => {
       .withSession(recentlyConfirmed())
       .form({ code: totpCode(secret, 1) })
       .withCsrfToken()
-      .withInertia()
+      .accept('json')
 
-    response.assertInertiaComponent('settings/recovery_codes')
-    const newCodes = response.body().props.recoveryCodes as string[]
+    assertNext(response, '/settings/security/recovery-codes')
+    const newCodes = response.body().recoveryCodes as string[]
     assert.lengthOf(newCodes, 8)
 
     await user.refresh()

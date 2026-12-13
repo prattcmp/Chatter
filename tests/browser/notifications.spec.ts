@@ -28,8 +28,20 @@ function pretendToBeTheApp(token: string) {
             method('removeListener', 'callback'),
           ],
         },
+        // The server's cookies live in the Keychain in the bundled app.
+        {
+          name: 'SecureStore',
+          methods: [method('readSession'), method('saveSession'), method('removeSession')],
+        },
+        // Offered like in the app; these tests choose a password instead.
+        { name: 'Passkey', methods: [method('create')] },
       ],
-      async nativePromise(_plugin: string, name: string) {
+      async nativePromise(plugin: string, name: string, options: { jar?: string }) {
+        if (plugin === 'SecureStore') {
+          if (name === 'saveSession') sessionStorage.setItem('fake-session', options.jar ?? '')
+          if (name === 'removeSession') sessionStorage.removeItem('fake-session')
+          return { jar: sessionStorage.getItem('fake-session') }
+        }
         if (name === 'register') setTimeout(() => listeners.registration({ value: token }))
         return { receive: 'granted' }
       },

@@ -1,15 +1,16 @@
 /**
- * The iOS app (mobile/): a native shell that loads this same site.
+ * The iOS app (mobile/): a native shell around a bundled copy of this
+ * frontend (so it opens offline), talking to the server at API_ORIGIN.
  *
  * Every call here is a no-op in a browser. Plugin code is loaded only inside
- * the app, and each plugin is checked before use: the app installed on a
- * phone may be older than the site it loads, so a plugin can be missing.
+ * the app, and each plugin is checked before use.
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { router } from '@inertiajs/vue3'
 import { ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
-import { api } from '~/lib/e2ee/api'
+import { API_ORIGIN, api, apiUrl } from '~/lib/http'
+import { router } from '~/router'
+import { send } from '~/components/navigation'
 import { randomBytes, toB64, utf8 } from '@shared/e2ee/bytes'
 
 export const isNativeApp = () => Capacitor.isNativePlatform()
@@ -42,7 +43,7 @@ export async function signInWithProvider(provider: string) {
   const digest = await crypto.subtle.digest('SHA-256', utf8(verifier))
   const challenge = toB64(new Uint8Array(digest))
 
-  const url = new URL(`/auth/${encodeURIComponent(provider)}/app`, location.origin)
+  const url = new URL(apiUrl(`/auth/${encodeURIComponent(provider)}/app`))
   url.searchParams.set('challenge', challenge)
 
   const result = await WebAuthSession.start({
@@ -56,7 +57,8 @@ export async function signInWithProvider(provider: string) {
   if (result.cancelled || !result.url) return
 
   const token = new URL(result.url).searchParams.get('token')
-  if (token) router.post('/auth/app-handoff', { token, verifier })
+  // Signs in this app's own session (kept in the Keychain jar, lib/http.ts).
+  if (token) await send('POST', '/auth/app-handoff', { token, verifier })
 }
 
 /* ---------------------------------- Theme --------------------------------- */
@@ -177,9 +179,9 @@ function openNotification(data: Record<string, unknown> | undefined) {
   const open = () => {
     if (tap) tappedNotification.value = { ref: messageRef, ring }
   }
-  // Only once on /chats: a visit there would drop the chat's #hash.
-  if (location.pathname === '/chats') open()
-  else router.visit('/chats', { onFinish: open })
+  // Only once on /chats: going there would drop the chat's #hash.
+  if (router.currentRoute.value.path === '/chats') open()
+  else void router.push('/chats').then(open)
 }
 
 /** Signing out: whoever signs in next registers this phone again. */
@@ -220,15 +222,17 @@ async function takeShare() {
     // The extension already made it a JPEG without the photo's metadata.
     image: image ? new File([fromBase64(image)], 'Shared image.jpg', { type: 'image/jpeg' }) : null,
   }
-  if (location.pathname !== '/chats') router.visit('/chats')
+  if (router.currentRoute.value.path !== '/chats') void router.push('/chats')
 }
 
 /* --------------------------------- Startup -------------------------------- */
 
-/** Opens a same-site URL (universal link or notification) inside the app. */
+/** Opens a link to the server's site (a universal link, e.g. a magic link) inside the app. */
 function visit(url: string) {
-  const target = new URL(url, location.origin)
-  if (target.origin === location.origin) router.visit(`${target.pathname}${target.search}`)
+  const target = new URL(url, API_ORIGIN || location.origin)
+  if (target.origin === new URL(API_ORIGIN || location.origin).origin) {
+    void router.push(`${target.pathname}${target.search}${target.hash}`)
+  }
 }
 
 /**
@@ -238,7 +242,7 @@ function visit(url: string) {
 export async function setUpNativeApp() {
   if (!isNativeApp()) return
 
-  // The page's theme (from the app_theme cookie) wins over whatever was saved,
+  // The page's theme (see theme.js) wins over whatever was saved,
   // e.g. after the app was reinstalled.
   const theme = document.documentElement.dataset.theme
   syncNativeTheme(theme === 'light' || theme === 'dark' ? theme : 'system')

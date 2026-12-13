@@ -34,6 +34,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/well_known_controller').default['appleAppSiteAssociation']>>>
     }
   }
+  'app_state.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/app-state'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/app_state_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/app_state_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/app_state_controller').default['show']>>>
+    }
+  }
   'start.create': {
     methods: ["GET","HEAD"]
     pattern: '/start'

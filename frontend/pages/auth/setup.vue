@@ -3,7 +3,7 @@
 // authenticator app or text messages. A password is created when turning
 // on encryption, where it also unlocks the keys.
 import AuthLayout from '~/layouts/auth.vue'
-import { Link } from '@adonisjs/inertia/vue'
+import { Link } from '~/components/navigation'
 
 import { auth, button, link } from '~/styles'
 

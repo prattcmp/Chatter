@@ -75,6 +75,7 @@
 	<true/>
 	<key>WKAppBoundDomains</key>
 	<array>
+		<string>localhost</string>
 		<string>tochatter.app</string>
 	</array>
 </dict>

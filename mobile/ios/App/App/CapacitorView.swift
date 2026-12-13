@@ -1,6 +1,7 @@
 import AuthenticationServices
 import BackgroundTasks
 import Capacitor
+import CryptoKit
 import LinkPresentation
 import Photos
 import SwiftUI
@@ -23,19 +24,13 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
     private let secureStore = SecureStorePlugin()
     private var privacyCover: UIView?
     private var leftAt: ContinuousClock.Instant?
-    private var serverErrors: ServerErrorDelegate?
 
     override func capacitorDidLoad() {
-        // WebKit only holds its delegate weakly, so it's kept here.
-        if let webView, let capacitor = webView.navigationDelegate {
-            serverErrors = ServerErrorDelegate(capacitor: capacitor)
-            webView.navigationDelegate = serverErrors
-        }
-
         bridge?.registerPluginInstance(secureStore)
         bridge?.registerPluginInstance(WebAuthSessionPlugin())
         bridge?.registerPluginInstance(AppearancePlugin())
         bridge?.registerPluginInstance(PhotosPlugin())
+        bridge?.registerPluginInstance(PasskeyPlugin())
         bridge?.registerPluginInstance(ShareInboxPlugin())
         bridge?.registerPluginInstance(LinkPreviewPlugin())
         BackgroundSender.shared.controller = self
@@ -179,34 +174,12 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
     }
 }
 
-/// Shows the offline page (mobile/www) when a page load gets a 5xx, for example
-/// from the proxy while the server restarts. WebKit counts that as a successful
-/// load and would show the proxy's own page, with no way back. Refusing the
-/// response makes the load fail, and Capacitor then opens `server.errorPath`.
-///
-/// Everything else goes to Capacitor's own delegate.
-final class ServerErrorDelegate: NSObject, WKNavigationDelegate {
-    private let capacitor: WKNavigationDelegate
-
-    init(capacitor: WKNavigationDelegate) {
-        self.capacitor = capacitor
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        decidePolicyFor navigationResponse: WKNavigationResponse,
-        decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void
-    ) {
-        let status = (navigationResponse.response as? HTTPURLResponse)?.statusCode ?? 200
-        decisionHandler(navigationResponse.isForMainFrame && status >= 500 ? .cancel : .allow)
-    }
-
-    override func responds(to selector: Selector!) -> Bool {
-        super.responds(to: selector) || capacitor.responds(to: selector)
-    }
-
-    override func forwardingTarget(for selector: Selector!) -> Any? {
-        capacitor
+extension CAPPlugin {
+    /// The Chatter server the bundled page talks to (`plugins.<name>.server`
+    /// in capacitor.config.ts, from CHATTER_CAPACITOR_URL). Sign-in and
+    /// passkeys only ever go to this host.
+    var chatterServer: URL? {
+        getConfig().getString("server").flatMap(URL.init(string:))
     }
 }
 
@@ -272,9 +245,9 @@ final class WebAuthSessionPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticati
             call.reject("Expected an https url and a callbackPath")
             return
         }
-        // Only the site the app is showing may start a sign-in.
-        guard host == bridge?.config.serverURL.host else {
-            call.reject("Sign-in must start on the app's own site")
+        // Only the app's own server may start a sign-in.
+        guard host == chatterServer?.host else {
+            call.reject("Sign-in must start on the app's own server")
             return
         }
 
@@ -342,6 +315,140 @@ final class PhotosPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
         }
+    }
+}
+
+/// Passkeys that unlock encryption keys, through the WebAuthn PRF extension
+/// (see frontend/lib/e2ee/passkey.ts). The bundled page runs on
+/// capacitor://localhost, where WebKit won't use passkeys for the server's
+/// domain, so the page asks this plugin instead. The relying party is the
+/// server's host, which the app's associated domains (webcredentials) allow:
+/// the same passkeys as on the website, with the same PRF output.
+///
+/// Not for signing in: the challenge is random and nothing is sent anywhere.
+@objc(PasskeyPlugin)
+final class PasskeyPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControllerDelegate,
+    ASAuthorizationControllerPresentationContextProviding
+{
+    let identifier = "PasskeyPlugin"
+    let jsName = "Passkey"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "create", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "evaluate", returnType: CAPPluginReturnPromise),
+    ]
+
+    private var pending: CAPPluginCall?
+    private var controller: ASAuthorizationController?
+
+    private var provider: ASAuthorizationPlatformPublicKeyCredentialProvider? {
+        chatterServer?.host.map(ASAuthorizationPlatformPublicKeyCredentialProvider.init(relyingPartyIdentifier:))
+    }
+
+    private static func random(_ count: Int) -> Data {
+        Data((0..<count).map { _ in UInt8.random(in: .min ... .max) })
+    }
+
+    /// Creates a passkey and evaluates PRF with `salt` (base64). Resolves with
+    /// `credentialId`, whether PRF is `supported`, and `output` if it was evaluated.
+    @objc func create(_ call: CAPPluginCall) {
+        guard let provider,
+            let name = call.getString("name"), let displayName = call.getString("displayName"),
+            let userId = call.getString("userId").flatMap({ Data(base64Encoded: $0) }),
+            let salt = call.getString("salt").flatMap({ Data(base64Encoded: $0) })
+        else {
+            call.reject("Expected a name, displayName, userId and salt")
+            return
+        }
+        let request = provider.createCredentialRegistrationRequest(
+            challenge: Self.random(32), name: name, userID: userId)
+        request.displayName = displayName
+        request.userVerificationPreference = .required
+        request.prf = .inputValues(.init(saltInput1: salt))
+        perform(request, for: call)
+    }
+
+    /// Asks for one of `passkeys` ([{ credentialId, salt }], base64) and resolves
+    /// with the one used and its PRF `output`.
+    @objc func evaluate(_ call: CAPPluginCall) {
+        guard let provider, let passkeys = call.getArray("passkeys") as? [[String: String]], !passkeys.isEmpty
+        else {
+            call.reject("Expected passkeys")
+            return
+        }
+        var salts: [Data: ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues] = [:]
+        for passkey in passkeys {
+            guard let id = passkey["credentialId"].flatMap({ Data(base64Encoded: $0) }),
+                let salt = passkey["salt"].flatMap({ Data(base64Encoded: $0) })
+            else {
+                call.reject("Expected a credentialId and salt for each passkey")
+                return
+            }
+            salts[id] = .init(saltInput1: salt)
+        }
+        let request = provider.createCredentialAssertionRequest(challenge: Self.random(32))
+        request.allowedCredentials = salts.keys.map(ASAuthorizationPlatformPublicKeyCredentialDescriptor.init(credentialID:))
+        request.userVerificationPreference = .required
+        request.prf = .perCredentialInputValues(salts)
+        perform(request, for: call)
+    }
+
+    private func perform(_ request: ASAuthorizationRequest, for call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.pending?.reject("Replaced by a newer passkey request")
+            self.pending = call
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = self
+            controller.presentationContextProvider = self
+            self.controller = controller
+            controller.performRequests()
+        }
+    }
+
+    private func finish(_ result: Result<[String: Any], Error>) {
+        guard let call = pending else { return }
+        pending = nil
+        controller = nil
+        switch result {
+        case .success(let value): call.resolve(value)
+        case .failure(let error):
+            if (error as? ASAuthorizationError)?.code == .canceled {
+                call.resolve(["cancelled": true])
+            } else {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    private static func base64(_ key: SymmetricKey?) -> Any {
+        key.map { $0.withUnsafeBytes { Data($0).base64EncodedString() } } ?? NSNull()
+    }
+
+    func authorizationController(
+        controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization
+    ) {
+        switch authorization.credential {
+        case let created as ASAuthorizationPlatformPublicKeyCredentialRegistration:
+            finish(.success([
+                "credentialId": created.credentialID.base64EncodedString(),
+                "supported": created.prf?.isSupported ?? false,
+                "output": Self.base64(created.prf?.first),
+            ]))
+        case let used as ASAuthorizationPlatformPublicKeyCredentialAssertion:
+            finish(.success([
+                "credentialId": used.credentialID.base64EncodedString(),
+                "output": Self.base64(used.prf?.first),
+            ]))
+        default:
+            finish(.failure(ASAuthorizationError(.failed)))
+        }
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        finish(.failure(error))
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        bridge?.webView?.window ?? ASPresentationAnchor()
     }
 }
 
@@ -499,4 +606,3 @@ final class BackgroundSender {
         }
     }
 }
-

@@ -6,14 +6,14 @@
  */
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { LogOut, Settings, SlidersHorizontal } from '@lucide/vue'
-import { usePage } from '@inertiajs/vue3'
-import { Form } from '@adonisjs/inertia/vue'
+import { forgetSavedAppState, useAppState } from '~/lib/app_state'
+import { Form } from '~/components/navigation'
 import NavLink from '~/components/nav_link.vue'
 import { iconButton } from '~/styles'
 import { forgetThisDevice } from '~/composables/use_e2ee'
 import { forgetUnlock } from '~/lib/password'
 
-const page = usePage<{ user?: { id: number; passwordId: string } }>()
+const appState = useAppState()
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -76,7 +76,9 @@ let keysForgotten = false
 function beforeLogout() {
   if (keysForgotten) return true
   forgetUnlock()
-  forgetThisDevice(page.props.user)
+  // The saved account goes too, so the app can't open as them offline.
+  forgetSavedAppState()
+  forgetThisDevice(appState.user ?? undefined)
     .catch(() => undefined)
     .finally(() => {
       keysForgotten = true

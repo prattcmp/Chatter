@@ -19,15 +19,21 @@ server.use([
   () => import('#middleware/container_bindings_middleware'),
   () => import('@adonisjs/static/static_middleware'),
   () => import('@adonisjs/cors/cors_middleware'),
+  // The iOS app's cookies travel in a header (it runs from its own origin).
+  () => import('#middleware/session_header_middleware'),
+  // Development only: serves the frontend's modules and HMR.
   () => import('@adonisjs/vite/vite_middleware'),
   // After static/Vite so asset and HMR requests aren't logged.
   () => import('#middleware/request_logger_middleware'),
-  () => import('#middleware/inertia_middleware'),
+  // A browser opening any app page gets index.html; the app fetches the rest.
+  () => import('#middleware/spa_middleware'),
 ])
 
 router.use([
   () => import('@adonisjs/core/bodyparser_middleware'),
   () => import('@adonisjs/session/session_middleware'),
+  // Redirects and flashed messages as JSON for the app (inside the session).
+  () => import('#middleware/json_navigation_middleware'),
   () => import('@adonisjs/shield/shield_middleware'),
   () => import('@adonisjs/auth/initialize_auth_middleware'),
   () => import('#middleware/silent_auth_middleware'),

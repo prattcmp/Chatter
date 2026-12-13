@@ -53,12 +53,12 @@ test.group('Magic link throttle', (group) => {
     const page = await client
       .get('/auth/check-email')
       .withSession({ 'auth.email': 'ada@example.com' })
-      .withInertia()
+      .accept('json')
     page.assertStatus(200)
-    assert.isAbove(page.inertiaProps.resendIn as number, 0)
+    assert.isAbove(page.body().resendIn as number, 0)
   })
 
-  test('from the app, hitting the limit returns to the page with a message', async ({
+  test('from the app, hitting the limit says how long to wait', async ({
     client,
     assert,
     cleanup,
@@ -67,20 +67,15 @@ test.group('Magic link throttle', (group) => {
     cleanup(links.restore)
 
     const request = () =>
-      client
-        .post('/login')
-        .form({ email: 'ada@example.com' })
-        .header('x-inertia', 'true')
-        .header('referer', '/auth/check-email')
-        .withCsrfToken()
-        .redirects(0)
+      client.post('/login').form({ email: 'ada@example.com' }).accept('json').withCsrfToken()
 
     for (let i = 0; i < 5; i++) await request()
     const blocked = await request()
 
-    assertRedirect(blocked, '/auth/check-email')
+    blocked.assertStatus(429)
+    assert.isAbove(Number(blocked.header('retry-after')), 0)
     assert.match(
-      String(blocked.flashMessages().error),
+      String(blocked.body().flash.error),
       /^Too many attempts\. Try again in \d+ (seconds|minutes?)\.$/
     )
   })

@@ -8,22 +8,16 @@
  */
 import { computed, useAttrs } from 'vue'
 import { urlFor } from '~/client'
-import { usePage } from '@inertiajs/vue3'
-import { Link, type LinkRouteProps } from '@adonisjs/inertia/vue'
+import { useRoute } from 'vue-router'
+import { Link } from '~/components/navigation'
 
 defineOptions({ inheritAttrs: false })
 
-/**
- * The Vue compiler cannot read the Link props type, so only `route` and
- * `exact` are runtime props. The other Link props, such as `params`, arrive
- * as attributes, and type checking still covers them.
- */
-const props = defineProps<
-  { route: Route; exact?: boolean } & /* @vue-ignore */ Omit<LinkRouteProps<Route>, 'route'>
->()
+/** Other Link props, such as `params`, arrive as attributes. */
+const props = defineProps<{ route: Route; exact?: boolean }>()
 
 const attrs = useAttrs()
-const page = usePage()
+const current = useRoute()
 
 /**
  * Inside this generic component TypeScript can't tie `params` to `route`,
@@ -39,7 +33,7 @@ const linkAttrs = computed(() => {
   return rest
 })
 const isActive = computed(() => {
-  const path = page.url.split('?')[0]
+  const path = current.path
   return props.exact
     ? path === href.value
     : path === href.value || path.startsWith(`${href.value}/`)

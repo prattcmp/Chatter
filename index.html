@@ -1,0 +1,30 @@
+<!doctype html>
+<html class="h-full" data-theme="system">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit=cover: the page fills the whole screen (the iOS app draws it
+         edge to edge) and gets env(safe-area-inset-*) for the status bar, home
+         indicator and notch. The layouts pad by those; elsewhere they're 0. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Paints the canvas in the right theme before the stylesheet loads; theme.js
+         narrows it to the picked theme. -->
+    <meta name="color-scheme" content="light dark" />
+    <!-- Favicons: .ico for IE11/legacy Edge/old Safari, SVG for modern browsers, PNG for iOS/Android. -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#3A1A86" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#3A1A86" />
+    <title>Chatter</title>
+    <!-- Blocking on purpose: sets the picked theme before anything paints. -->
+    <script src="/theme.js"></script>
+    <script type="module" src="/frontend/app.ts"></script>
+  </head>
+
+  <body
+    class="h-full bg-paper pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] font-sans text-[15px] leading-[1.55] text-ink antialiased [text-rendering:optimizeLegibility] selection:bg-ink selection:text-paper"
+  >
+    <div id="app" class="h-full"></div>
+  </body>
+</html>

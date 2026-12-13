@@ -4,7 +4,7 @@
  * texted to it. "Also let people message me at this number" (on by default)
  * makes it the number people can start a chat with you at, too.
  */
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'

@@ -4,8 +4,8 @@
 // allowlist, images, how long your messages last) is in the encrypted vault,
 // so the server never learns it and the keys have to be unlocked here.
 import { computed, onMounted, ref, watch } from 'vue'
-import { usePage } from '@inertiajs/vue3'
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { useAppState } from '~/lib/app_state'
+import { Form, Link } from '~/components/navigation'
 import { X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import type { ImageSetting, MessageRequests } from '@shared/chat/client'
@@ -21,16 +21,16 @@ import { button, field, iconButton, link } from '~/styles'
 defineOptions({ layout: [AppLayout, SettingsLayout] })
 const props = defineProps<{ messageRequests: MessageRequests }>()
 
-const page = usePage()
+const appState = useAppState()
 const { client, status, error, open } = useE2ee()
 const { chat, version, failed, start, run } = useChat()
 
-const load = () => open(page.props.user!).catch((e) => console.warn(e))
+const load = () => open(appState.user!).catch((e) => console.warn(e))
 onMounted(load)
 
 function startChats() {
   if (status.value !== 'ready' || !client.value) return
-  start(client.value, page.props.user!.fullName ?? '').catch((e) => console.warn(e))
+  start(client.value, appState.user!.fullName ?? '').catch((e) => console.warn(e))
 }
 watch(status, startChats, { immediate: true })
 

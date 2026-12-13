@@ -8,15 +8,15 @@ import SmsService from '#services/sms_service'
  * turning on encryption.
  */
 export default class AccountSetupController {
-  async create({ inertia, auth, response }: HttpContext) {
+  async create({ auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     // Nothing left to set up.
     if (user.hasTwoFactor) {
       return response.redirect().toRoute('chats')
     }
-    return inertia.render('auth/setup', {
+    return {
       hasTwoFactor: user.hasTwoFactor,
       canText: SmsService.available,
-    })
+    }
   }
 }

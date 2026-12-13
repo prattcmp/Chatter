@@ -3,7 +3,7 @@
 // from the authenticator app, a texted code, or one of the recovery codes.
 // Text-only accounts are texted a code on arrival; others can ask for one.
 import AuthLayout from '~/layouts/auth.vue'
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 
 import { auth, button, field, link } from '~/styles'
 

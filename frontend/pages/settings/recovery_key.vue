@@ -7,22 +7,22 @@
  * working. Messages aren't re-encrypted, and the server never sees the key.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { router, usePage } from '@inertiajs/vue3'
-import { Link } from '@adonisjs/inertia/vue'
+import { useAppState } from '~/lib/app_state'
+import { goTo } from '~/components/navigation'
+import { Link } from '~/components/navigation'
 import { toast } from 'vue-sonner'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'
 import { useE2ee } from '~/composables/use_e2ee'
-import { ApiError } from '~/lib/e2ee/api'
+import { ApiError } from '~/lib/http'
 import type { RecoveryProof } from '~/lib/e2ee/client'
 import { pendingUnlock } from '~/lib/password'
 import { button, field, link } from '~/styles'
 
 defineOptions({ layout: [AppLayout, SettingsLayout] })
 
-type User = { id: number; email: string | null; passwordId: string; fullName: string | null }
-const page = usePage<{ user?: User }>()
+const appState = useAppState()
 const { client, open } = useE2ee()
 
 type Step = 'loading' | 'unavailable' | 'prove' | 'show' | 'done'
@@ -39,7 +39,7 @@ const proofs = computed(
 )
 
 onMounted(async () => {
-  const user = page.props.user
+  const user = appState.user
   if (!user) return
   try {
     const c = await open(user)
@@ -90,7 +90,7 @@ async function save() {
   } catch (error) {
     if (error instanceof ApiError && error.status === 403 && error.body?.confirmUrl) {
       // The confirmation expired while the key was on screen: nothing was saved.
-      router.visit(error.body.confirmUrl)
+      void goTo(error.body.confirmUrl)
       return
     }
     failure.value = (error as Error).message || "Couldn't save the new key. Try again."

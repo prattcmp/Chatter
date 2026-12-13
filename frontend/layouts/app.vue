@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { usePage } from '@inertiajs/vue3'
+import { useAppState } from '~/lib/app_state'
 import Logo from '~/components/logo.vue'
 import FlashToasts from '~/components/flash_toasts.vue'
 import ThemeToggle from '~/components/theme_toggle.vue'
 import AccountMenu from '~/components/account_menu.vue'
 
-const page = usePage()
+const appState = useAppState()
 </script>
 
 <template>
@@ -22,7 +22,7 @@ const page = usePage()
           Settings (account security) and logout only exist with auth enabled;
           otherwise there is just the default user.
         -->
-        <AccountMenu v-if="page.props.authEnabled" />
+        <AccountMenu v-if="appState.authEnabled" />
       </div>
     </div>
   </header>

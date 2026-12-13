@@ -45,7 +45,7 @@ import {
   sameLoginKey,
 } from '@shared/e2ee/password'
 import type { LocalDevice } from '@shared/e2ee/session'
-import { ApiError, api, setDeviceId } from './api'
+import { ApiError, api, setDeviceId } from '~/lib/http'
 import { Keystore, WrongPinError, lastDeviceId } from './keystore'
 import { createPasskey, evaluatePasskeys } from './passkey'
 import { passwordUnlockMethod } from '../password'

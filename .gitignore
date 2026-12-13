@@ -40,8 +40,6 @@ mobile/ios/App/App/capacitor.config.json
 mobile/ios/App/App/config.xml
 xcuserdata/
 
-# Written by mobile/scripts/write_offline_config.mjs
-mobile/www/server.js
 
 # Local Claude Code state
 .claude/settings.local.json
@@ -50,3 +48,8 @@ mobile/www/server.js
 # TypeScript build cache
 *.tsbuildinfo
 /frontend/pages/legal/
+
+# Built by vite.config.ts (the website build writes into public/)
+public/index.html
+public/sw.js
+mobile/www

@@ -116,6 +116,19 @@ export function assertRedirect(response: ApiResponse, path: string) {
 }
 
 /**
+ * Asserts a JSON response from the app sends it on to `path` (the
+ * X-Chatter-Next header that a redirect becomes for the app's fetches).
+ */
+export function assertNext(response: ApiResponse, path: string) {
+  response.assertStatus(200)
+  const next = response.header('x-chatter-next')
+  if (next === undefined)
+    throw new Error(`Expected the app to be sent to ${path}, got no next page`)
+  const pathname = new URL(next, 'http://localhost').pathname
+  if (pathname !== path) throw new Error(`Expected the app to be sent to ${path}, got ${pathname}`)
+}
+
+/**
  * The code an authenticator app would show for `secret`. `stepsAhead`
  * picks a later 30-second window, because a code that was already used
  * (for example to turn 2FA on) is rejected as a replay.

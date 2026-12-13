@@ -13,7 +13,7 @@ import {
   normalizePasswordId,
   signChallenge,
 } from '@shared/e2ee/password'
-import { api } from './e2ee/api'
+import { api } from '~/lib/http'
 import type { UnlockMethod } from './e2ee/client'
 
 export { MIN_PASSWORD_LENGTH }

@@ -4,7 +4,6 @@
 // cookie; Light and Dark are saved in the app_theme cookie for a year. In the
 // iOS app the native window is told too (see syncNativeTheme).
 import { onBeforeUnmount, ref } from 'vue'
-import { usePage } from '@inertiajs/vue3'
 import { Monitor, Moon, Sun } from '@lucide/vue'
 import { iconButton } from '~/styles'
 import { syncNativeTheme } from '~/lib/native'
@@ -18,8 +17,9 @@ const LABEL_MS = 3000
 const ORDER: Theme[] = ['system', 'light', 'dark']
 const LABELS: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' }
 
-const page = usePage()
-const theme = ref<Theme>(page.props.preferences?.theme ?? 'system')
+/** What theme.js applied before the page painted. */
+const applied = document.documentElement.getAttribute('data-theme')
+const theme = ref<Theme>(applied === 'light' || applied === 'dark' ? applied : 'system')
 const next = () => ORDER[(ORDER.indexOf(theme.value) + 1) % ORDER.length]
 
 // The label also shows on hover and keyboard focus (CSS). After a click it
@@ -36,6 +36,16 @@ function cycle() {
     value === 'system'
       ? `${COOKIE}=; path=/; max-age=0; samesite=lax`
       : `${COOKIE}=${value}; path=/; max-age=${ONE_YEAR}; samesite=lax`
+  // The iOS app's origin keeps no cookies: theme.js reads this there.
+  try {
+    if (value === 'system') localStorage.removeItem(COOKIE)
+    else localStorage.setItem(COOKIE, value)
+  } catch {
+    // Storage unavailable: the cookie still works on the website.
+  }
+  document
+    .querySelector('meta[name="color-scheme"]')
+    ?.setAttribute('content', value === 'system' ? 'light dark' : value)
   // In the iOS app, the window around the page follows too.
   syncNativeTheme(value)
 

@@ -1,0 +1,178 @@
+/**
+ * The app's one way to talk to the server. Pages and forms keep their URLs:
+ * asking for JSON gets a page's data or a form's outcome (see
+ * JsonNavigationMiddleware on the server).
+ *
+ * - On the website everything is same-origin: cookies carry the session,
+ *   and Shield's XSRF-TOKEN cookie goes back as a header.
+ * - The iOS app runs its bundled copy of this code (so it opens offline)
+ *   from capacitor://localhost, where the server's cookies can't stick. It
+ *   keeps them as a jar in the Keychain instead and sends it in
+ *   `X-Chatter-Session` (see SessionHeaderMiddleware on the server).
+ *
+ * Anonymous chat traffic (/m/*) doesn't come through here: it must never
+ * carry the session (see lib/anonymous.ts).
+ */
+import { Capacitor } from '@capacitor/core'
+import { loadSessionJar, peekSessionJar, saveSessionJar } from '~/lib/session_jar'
+
+export const UNREACHABLE = "Can't reach Chatter. Check your connection and try again."
+export const SERVER_TROUBLE = 'Chatter is having trouble right now. Try again in a moment.'
+
+const NEXT_HEADER = 'X-Chatter-Next'
+const PAGE_HEADER = 'X-Chatter-Page'
+const SESSION_HEADER = 'X-Chatter-Session'
+
+/** Running as the iOS app's bundled copy (not a browser on the website). */
+export const bundled = Capacitor.isNativePlatform()
+
+/**
+ * Where the server is: this origin on the website; set at build time for
+ * the iOS app (VITE_API_ORIGIN, see vite.config.ts).
+ */
+export const API_ORIGIN = bundled ? (import.meta.env.VITE_API_ORIGIN as string) : ''
+
+/** A full URL for a server path, e.g. for the anonymous gateway or a link. */
+export const apiUrl = (path: string) => `${API_ORIGIN}${path}`
+
+export type Flash = { success?: string; error?: string }
+export type FieldErrors = Record<string, string>
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: any
+  ) {
+    super(
+      body?.flash?.error ??
+        body?.error ??
+        (status >= 500
+          ? SERVER_TROUBLE
+          : (body?.errors?.[0]?.message ?? `Request failed (${status})`))
+    )
+  }
+
+  /** Field errors (422) as one message per field, the way forms show them. */
+  get fields(): FieldErrors {
+    const errors: FieldErrors = {}
+    for (const error of this.body?.errors ?? []) {
+      if (error?.field && !errors[error.field]) errors[error.field] = error.message
+    }
+    return errors
+  }
+}
+
+/** The server couldn't be reached at all (offline, or it's down). */
+export class OfflineError extends Error {
+  constructor() {
+    super(UNREACHABLE)
+  }
+}
+
+let deviceId: string | null = null
+
+/** This browser's encryption device, sent with every request (see e2ee/client.ts). */
+export function setDeviceId(id: string | null) {
+  deviceId = id
+}
+
+function cookie(name: string) {
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))
+  return match ? decodeURIComponent(match[1]) : null
+}
+
+/** Shield's CSRF token, from its cookie (or the iOS app's jar). */
+export async function xsrfToken() {
+  if (!bundled) return cookie('XSRF-TOKEN')
+  const jar = await loadSessionJar()
+  const value = jar['XSRF-TOKEN']
+  return value ? decodeURIComponent(value) : null
+}
+
+/** Headers that identify this client: CSRF token, device and, in the iOS app, the jar. */
+export async function authHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {}
+  const token = await xsrfToken()
+  if (token) headers['X-XSRF-TOKEN'] = token
+  if (deviceId) headers['X-Chatter-Device'] = deviceId
+  if (bundled) headers[SESSION_HEADER] = JSON.stringify(await loadSessionJar())
+  return headers
+}
+
+/**
+ * The same headers without waiting, for callbacks that must set them right
+ * away (the realtime connection). The iOS app's jar is in memory by the
+ * time anything subscribes: the app reads it before it loads a page.
+ */
+export function authHeadersNow(): Record<string, string> {
+  const headers: Record<string, string> = {}
+  const jar = bundled ? (peekSessionJar() ?? {}) : null
+  const token = jar
+    ? jar['XSRF-TOKEN'] && decodeURIComponent(jar['XSRF-TOKEN'])
+    : cookie('XSRF-TOKEN')
+  if (token) headers['X-XSRF-TOKEN'] = token
+  if (deviceId) headers['X-Chatter-Device'] = deviceId
+  if (jar) headers[SESSION_HEADER] = JSON.stringify(jar)
+  return headers
+}
+
+/** Keeps the cookies the server sent back, in the iOS app. */
+export async function keepSession(response: Response) {
+  const jar = response.headers.get(SESSION_HEADER)
+  if (!bundled || jar === null) return
+  try {
+    await saveSessionJar(JSON.parse(jar))
+  } catch {
+    // A garbled header: keep the jar we had.
+  }
+}
+
+export type Reply<T = any> = {
+  status: number
+  /** Where the server sends the app next (a redirect, for a fetch). */
+  next: string | null
+  body: T
+}
+
+/**
+ * Sends a request and returns the server's reply. Throws OfflineError if
+ * the server can't be reached, and ApiError for any 4xx or 5xx.
+ */
+export async function request<T = any>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options: { page?: string } = {}
+): Promise<Reply<T>> {
+  const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // What "back" means to the server: the page the app is on.
+  headers[PAGE_HEADER] = options.page ?? `${location.pathname}${location.search}`
+
+  const response = await fetch(apiUrl(path), {
+    method,
+    headers,
+    // The iOS app's session is in the jar, not in cookies.
+    credentials: bundled ? 'omit' : 'same-origin',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).catch(() => {
+    throw new OfflineError()
+  })
+  await keepSession(response)
+  // A proxy's error page isn't JSON.
+  const text = await response.text()
+  let parsed: any = null
+  try {
+    parsed = text ? JSON.parse(text) : null
+  } catch {
+    parsed = null
+  }
+  if (!response.ok) throw new ApiError(response.status, parsed)
+  return { status: response.status, next: response.headers.get(NEXT_HEADER), body: parsed as T }
+}
+
+/** The JSON body of a request, for endpoints that just return data. */
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const reply = await request<T>(method, path, body)
+  return reply.body
+}

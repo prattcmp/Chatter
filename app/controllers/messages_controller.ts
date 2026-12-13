@@ -7,10 +7,10 @@ import { messageRequestsValidator } from '#validators/user'
  * encrypted vault; only who may send chat requests is kept here.
  */
 export default class MessagesController {
-  async show({ inertia, auth }: HttpContext) {
-    return inertia.render('settings/messages', {
+  async show({ auth }: HttpContext) {
+    return {
       messageRequests: auth.getUserOrFail().messageRequests as MessageRequests,
-    })
+    }
   }
 
   async updateRequests({ request, response, auth, session }: HttpContext) {

@@ -4,23 +4,29 @@
  */
 import { onBeforeUnmount } from 'vue'
 import { Transmit } from '@adonisjs/transmit-client'
-import { xsrfToken } from '~/lib/e2ee/api'
+import { API_ORIGIN, authHeadersNow, bundled } from '~/lib/http'
+import { HeaderEventSource } from '~/lib/header_event_source'
 
 export type ChatEvent = { type: 'invitation' }
 
 let transmit: Transmit | null = null
 
+function withAuth(request: Request) {
+  for (const [name, value] of Object.entries(authHeadersNow())) request.headers.set(name, value)
+}
+
 function connection() {
   transmit ??= new Transmit({
-    baseUrl: window.location.origin,
-    beforeSubscribe: (request: Request) => {
-      const token = xsrfToken()
-      if (token) request.headers.set('X-XSRF-TOKEN', token)
-    },
-    beforeUnsubscribe: (request: Request) => {
-      const token = xsrfToken()
-      if (token) request.headers.set('X-XSRF-TOKEN', token)
-    },
+    baseUrl: API_ORIGIN || window.location.origin,
+    beforeSubscribe: withAuth,
+    beforeUnsubscribe: withAuth,
+    // The iOS app's session is a header, which EventSource can't send.
+    ...(bundled
+      ? {
+          eventSourceFactory: (url: string | URL) =>
+            new HeaderEventSource(url, authHeadersNow) as unknown as EventSource,
+        }
+      : {}),
   })
   return transmit
 }

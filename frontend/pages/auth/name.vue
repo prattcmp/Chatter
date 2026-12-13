@@ -3,7 +3,7 @@
 // default account; with auth enabled it follows the first sign-in (prefilled
 // from a social provider when available).
 import AuthLayout from '~/layouts/auth.vue'
-import { Form } from '@adonisjs/inertia/vue'
+import { Form } from '~/components/navigation'
 
 import { auth, button, field } from '~/styles'
 

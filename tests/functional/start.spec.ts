@@ -26,10 +26,9 @@ test.group('Name step (auth enabled)', (group) => {
   test('accounts without a name see the step', async ({ client }) => {
     const user = await User.create({ email: 'ada@example.com' })
 
-    const response = await client.get('/start').loginAs(user).withInertia()
+    const response = await client.get('/start').loginAs(user).accept('json')
 
-    response.assertInertiaComponent('auth/name')
-    response.assertInertiaPropsContains({ fullName: '' })
+    response.assertBodyContains({ fullName: '' })
   })
 
   test("a social provider's name prefills the field", async ({ client }) => {
@@ -39,9 +38,9 @@ test.group('Name step (auth enabled)', (group) => {
       .get('/start')
       .loginAs(user)
       .withSession({ 'auth.suggested_name': 'Ada Lovelace' })
-      .withInertia()
+      .accept('json')
 
-    response.assertInertiaPropsContains({ fullName: 'Ada Lovelace' })
+    response.assertBodyContains({ fullName: 'Ada Lovelace' })
   })
 
   test('saving the name continues to the optional setup step', async ({ client, assert }) => {

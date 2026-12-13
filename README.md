@@ -167,6 +167,12 @@ once at setup. Locally, keys and messages live in IndexedDB, sealed with a
 non-extractable WebCrypto key, and logging out wipes them. An account can have
 10 browsers; another one retires the least recently used.
 
+### Offline
+
+The app is a single page that routes on its own and fetches each page's data as JSON from the same URL. On the website a service worker keeps a copy of it, and the iOS app carries its own copy, so both open without a connection: your chats show from what's saved on the device, and sending waits for the connection. Settings and sign-in need the server. The iOS app runs from its own origin, so its session travels in a header kept in the Keychain instead of cookies.
+
+After changing the frontend, rebuild the iOS app with `pnpm mobile:sync` (the website picks it up on the next deploy).
+
 ### On the iPhone
 
 Settings → Security offers two options kept in that iPhone's Keychain, which the

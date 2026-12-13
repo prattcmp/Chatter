@@ -1,5 +1,6 @@
 import app from '@adonisjs/core/services/app'
 import { defineConfig } from '@adonisjs/cors'
+import { NATIVE_ORIGIN, NEXT_HEADER, SESSION_HEADER } from '#services/client_request'
 
 /**
  * Configuration options to tweak the CORS policy. The following
@@ -15,10 +16,11 @@ const corsConfig = defineConfig({
 
   /**
    * In development, allow every origin to simplify local front/backend setup.
-   * In production, keep an explicit allowlist (empty by default, so no
-   * cross-origin browser access is allowed until configured).
+   * In production, only the iOS app, which runs its bundled frontend from
+   * its own origin. It sends no cookies (its session travels in a header,
+   * see SessionHeaderMiddleware), so no other site gains anything here.
    */
-  origin: app.inDev ? true : [],
+  origin: app.inDev ? true : [NATIVE_ORIGIN],
 
   /**
    * HTTP methods accepted for cross-origin requests.
@@ -34,7 +36,7 @@ const corsConfig = defineConfig({
   /**
    * Response headers exposed to the browser.
    */
-  exposeHeaders: [],
+  exposeHeaders: [NEXT_HEADER, SESSION_HEADER, 'retry-after'],
 
   /**
    * Allow cookies/authorization headers on cross-origin requests.

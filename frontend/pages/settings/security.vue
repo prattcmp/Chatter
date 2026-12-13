@@ -3,8 +3,8 @@
 // The password never leaves the browser: the current one signs a one-time
 // challenge and the new one is sent only as a public key (with proof).
 import { ref } from 'vue'
-import { usePage } from '@inertiajs/vue3'
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { useAppState } from '~/lib/app_state'
+import { Form, Link } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'
@@ -38,8 +38,7 @@ const props = defineProps<{
   challenges: { change: Challenge | null; set: Challenge }
 }>()
 
-type User = { id: number; email: string | null; passwordId: string; fullName: string | null }
-const page = usePage<{ user?: User }>()
+const appState = useAppState()
 const saved = useSavedPassword(() => props.passwordId)
 const currentPassword = ref('')
 const password = ref('')
@@ -62,8 +61,8 @@ function savePassword() {
         )
         data.currentSignature = current.signature
         // Carry the password-wrapped encryption key over to the new password.
-        const method = page.props.user
-          ? await rewrapForNewPassword(page.props.user.id, current.keys.unlock, derived.keys.unlock)
+        const method = appState.user
+          ? await rewrapForNewPassword(appState.user.id, current.keys.unlock, derived.keys.unlock)
           : null
         if (method) data.unlockMethod = method
       }
@@ -198,8 +197,8 @@ function savePassword() {
   </Section>
 
   <IphoneSecurity
-    v-if="hasSecureStore() && page.props.user"
-    :user="page.props.user"
+    v-if="hasSecureStore() && appState.user"
+    :user="appState.user"
     :has-password="hasPassword"
     :saved="saved"
   />

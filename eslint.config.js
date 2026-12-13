@@ -15,16 +15,14 @@ export default configApp(
   { ignores: ['mobile/ios/**'] },
   ...vue.map(toFrontend),
   {
-    name: 'AdonisJS inertia app overrides (frontend/)',
+    name: 'Frontend overrides (frontend/)',
     files: ['frontend/**/*.{ts,vue}'],
     rules: {
       '@adonisjs/no-backend-import-in-frontend': ['error'],
-      '@adonisjs/prefer-adonisjs-inertia-link': ['error'],
-      '@adonisjs/prefer-adonisjs-inertia-form': ['error'],
     },
   },
   {
-    name: 'inertia-vue ts overrides',
+    name: 'Frontend TypeScript overrides',
     files: ['frontend/**/*.ts'],
     rules: {
       'vue/component-api-style': 'off',

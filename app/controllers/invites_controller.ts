@@ -11,12 +11,12 @@ import InviteMailService from '#services/invite_mail_service'
  * nothing about it, or about whether it has an account.
  */
 export default class InvitesController {
-  async show({ params, inertia, response }: HttpContext) {
+  async show({ params, response }: HttpContext) {
     if (!InviteMailService.isKey(params.key)) return response.notFound()
-    return inertia.render('invites/stop', {
+    return {
       emailKey: params.key,
       stopped: await InviteMailService.isStopped(params.key),
-    })
+    }
   }
 
   async stop({ params, response }: HttpContext) {

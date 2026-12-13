@@ -39,14 +39,13 @@ test.group('Password login', (group) => {
   })
 
   test('shows the email and a fresh one-time challenge', async ({ client, assert }) => {
-    const first = await client.get('/login/password').withSession(fromEntry).withInertia()
-    first.assertInertiaComponent('auth/password')
-    first.assertInertiaPropsContains({ via: 'email', identifier: EMAIL, passwordId: EMAIL })
-    const nonce = first.inertiaProps.challenge.nonce
+    const first = await client.get('/login/password').withSession(fromEntry).accept('json')
+    first.assertBodyContains({ via: 'email', identifier: EMAIL, passwordId: EMAIL })
+    const nonce = first.body().challenge.nonce
     assert.match(nonce, /^[A-Za-z0-9_-]{43}$/)
 
-    const second = await client.get('/login/password').withSession(fromEntry).withInertia()
-    assert.notEqual(second.inertiaProps.challenge.nonce, nonce)
+    const second = await client.get('/login/password').withSession(fromEntry).accept('json')
+    assert.notEqual(second.body().challenge.nonce, nonce)
   })
 
   test('a signature from the right password signs in', async ({ client, assert }) => {

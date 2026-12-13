@@ -88,8 +88,8 @@ test.group('Magic links', (group) => {
 
     // Email scanners open links (GET); that must neither sign in nor use the token.
     for (let i = 0; i < 2; i++) {
-      const opened = await client.get(links.lastPath()).withInertia()
-      opened.assertInertiaComponent('auth/magic')
+      const opened = await client.get(links.lastPath()).accept('json')
+      opened.assertBodyContains({ email: 'ada@example.com' })
       assert.notExists(opened.session('auth_web'))
     }
 

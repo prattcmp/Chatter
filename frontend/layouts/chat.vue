@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /**
  * The chat shell, nested in AppLayout: a collapsible list of chats on the
- * left and the current chat (the page) on the right. Inertia keeps this
+ * left and the current chat (the page) on the right. The app keeps this
  * layout mounted between chats, so it owns the long-lived pieces: the
  * encryption client, the setup/unlock gate and the realtime connection.
  *
  * `defineOptions({ layout: [AppLayout, ChatLayout] })`
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { usePage } from '@inertiajs/vue3'
+import { useAppState } from '~/lib/app_state'
+import { usePageProps } from '~/router'
 import { PanelLeftClose, PanelLeftOpen, SquarePen, Lock, Share, X } from '@lucide/vue'
 import E2eeGate from '~/components/chat/e2ee_gate.vue'
 import { useE2ee } from '~/composables/use_e2ee'
@@ -27,8 +28,9 @@ import {
 } from '~/lib/chat'
 import { button, iconButton, nav } from '~/styles'
 
-const page = usePage<ChatPageProps>()
-const user = computed(() => page.props.user!)
+const appState = useAppState()
+const pageProps = usePageProps<ChatPageProps>()
+const user = computed(() => appState.user!)
 const { client, status, error: keysError, offerPasskey, open } = useE2ee()
 const { chat, list, failed, start, catchUp } = useChat()
 
@@ -131,16 +133,16 @@ function openKeys() {
   open(user.value).catch((e) => console.warn(e))
 }
 onMounted(() => {
-  if (page.props.chatEnabled) openKeys()
+  if (pageProps.value.chatEnabled) openKeys()
 })
 
 const showGate = computed(
-  () => page.props.chatEnabled && (status.value !== 'ready' || offerPasskey.value)
+  () => pageProps.value.chatEnabled && (status.value !== 'ready' || offerPasskey.value)
 )
 
 /** Only "loading" while something is: the keys can wait on the user for good. */
 const emptyList = computed(() => {
-  if (!page.props.chatEnabled) return ''
+  if (!pageProps.value.chatEnabled) return ''
   if (chat.value) {
     return 'No chats yet. Add someone by email or phone number at the top to start one.'
   }
@@ -159,7 +161,7 @@ function load() {
 }
 watch(status, load, { immediate: true })
 
-if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
+if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
 </script>
 
 <template>
@@ -295,7 +297,7 @@ if (page.props.chatEnabled) useChatStream(user.value.id, () => catchUp())
         </button>
       </div>
 
-      <div v-if="!page.props.chatEnabled" class="grid flex-1 place-items-center p-6">
+      <div v-if="!pageProps.chatEnabled" class="grid flex-1 place-items-center p-6">
         <div class="max-w-[420px] text-center text-sm text-pretty text-muted">
           Chat is between people with accounts, so it needs sign-in turned on. Set
           <code class="font-mono text-ink">AUTH_ENABLED=true</code> and restart the app.

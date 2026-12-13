@@ -9,13 +9,13 @@ import { formatPhone, isUnsupportedPhone, normalizePhone } from '#shared/phone'
  * saved only once that code comes back (see PhoneService).
  */
 export default class PhoneController {
-  async show({ inertia, auth, session }: HttpContext) {
+  async show({ auth, session }: HttpContext) {
     const user = auth.getUserOrFail()
     const pending = PhoneService.pending(session)
-    return inertia.render('settings/phone', {
+    return {
       phone: user.phone ? formatPhone(user.phone) : null,
       pendingPhone: pending ? formatPhone(pending) : null,
-    })
+    }
   }
 
   async sendCode(ctx: HttpContext) {

@@ -1,4 +1,5 @@
 import { PassThrough } from 'node:stream'
+import { NATIVE_ORIGIN } from '#services/client_request'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import app from '@adonisjs/core/services/app'
@@ -79,6 +80,18 @@ export default class AnonymousGatewayMiddleware {
     if (!url.startsWith(PREFIX)) return next()
 
     const { request, response } = ctx
+    // The iOS app's bundled frontend calls from its own origin. Nothing
+    // here uses cookies, so it gets no credentials, only permission to read.
+    if (request.header('origin') === NATIVE_ORIGIN) {
+      response.header('Access-Control-Allow-Origin', NATIVE_ORIGIN)
+      response.header('Vary', 'Origin')
+      if (request.method() === 'OPTIONS') {
+        response.header('Access-Control-Allow-Methods', 'POST')
+        response.header('Access-Control-Allow-Headers', 'content-type')
+        response.header('Access-Control-Max-Age', '600')
+        return response.noContent()
+      }
+    }
     response.header('Cache-Control', 'no-store')
     response.header('Referrer-Policy', 'no-referrer')
     response.header('X-Content-Type-Options', 'nosniff')

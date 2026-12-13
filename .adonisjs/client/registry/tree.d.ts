@@ -6,6 +6,9 @@ export interface ApiDefinition {
   wellKnown: {
     aasa: typeof routes['well_known.aasa']
   }
+  appState: {
+    show: typeof routes['app_state.show']
+  }
   start: {
     create: typeof routes['start.create']
     store: typeof routes['start.store']

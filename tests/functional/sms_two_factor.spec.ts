@@ -4,6 +4,7 @@ import User from '#models/user'
 import SmsService from '#services/sms_service'
 import TwoFactorService from '#services/two_factor_service'
 import {
+  assertNext,
   assertRedirect,
   enableTwoFactor,
   overrideConfig,
@@ -62,7 +63,7 @@ async function setUp(
     .withSession({ ...asked.session(), ...recentlyConfirmed() })
     .withCsrfToken()
     .form({ code: codeIn(sent) })
-    .withInertia()
+    .accept('json')
     .redirects(0)
 }
 
@@ -82,9 +83,8 @@ test.group('SMS two-factor / setting up', (group) => {
       phone: '+1 415 555 0123',
       shareForMessaging: 'true',
     })
-    done.assertStatus(200)
-    done.assertInertiaComponent('settings/recovery_codes')
-    assert.lengthOf(done.body().props.recoveryCodes, 8)
+    assertNext(done, '/settings/security/recovery-codes')
+    assert.lengthOf(done.body().recoveryCodes, 8)
 
     await ada.refresh()
     assert.equal(ada.twoFactorPhone, PHONE)
@@ -111,7 +111,7 @@ test.group('SMS two-factor / setting up', (group) => {
     const ada = await person()
     const { recoveryCodes } = await enableTwoFactor(ada)
     const done = await setUp(client, ada, sent, { phone: PHONE })
-    assertRedirect(done, '/settings/security')
+    assertNext(done, '/settings/security')
     await ada.refresh()
     assert.isTrue(await TwoFactorService.verify(ada, recoveryCodes[0]))
   })
@@ -199,18 +199,18 @@ test.group('SMS two-factor / signing in', (group) => {
     const ada = await person()
     await withSms(ada)
 
-    const page = await client.get('/login/verify').withSession(pendingFor(ada)).withInertia()
+    const page = await client.get('/login/verify').withSession(pendingFor(ada)).accept('json')
     page.assertStatus(200)
     assert.lengthOf(sent, 1)
     assert.equal(sent[0].to, PHONE)
-    assert.isTrue(page.body().props.textSent)
-    assert.equal(page.body().props.phoneEnding, '23')
+    assert.isTrue(page.body().textSent)
+    assert.equal(page.body().phoneEnding, '23')
 
     // Reloading doesn't text again.
     await client
       .get('/login/verify')
       .withSession({ ...pendingFor(ada), ...page.session() })
-      .withInertia()
+      .accept('json')
     assert.lengthOf(sent, 1)
 
     const done = await client
@@ -229,7 +229,7 @@ test.group('SMS two-factor / signing in', (group) => {
     await enableTwoFactor(ada)
     await withSms(ada)
 
-    await client.get('/login/verify').withSession(pendingFor(ada)).withInertia()
+    await client.get('/login/verify').withSession(pendingFor(ada)).accept('json')
     assert.lengthOf(sent, 0)
 
     const texted = await client
@@ -280,8 +280,8 @@ test.group('SMS two-factor / signing in', (group) => {
     const ada = await person()
     const recoveryCodes = await withSms(ada)
 
-    const page = await client.get('/login/verify').withSession(pendingFor(ada)).withInertia()
-    assert.isTrue(page.body().props.textFailed)
+    const page = await client.get('/login/verify').withSession(pendingFor(ada)).accept('json')
+    assert.isTrue(page.body().textFailed)
 
     const done = await client
       .post('/login/verify')

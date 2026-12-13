@@ -73,18 +73,18 @@ test.group('SMS disabled', (group) => {
   test('no page offers texting', async ({ client, assert }) => {
     const ada = await person({ phone: PHONE })
 
-    const login = await client.get('/login').withInertia()
-    assert.isFalse(login.body().props.canText)
+    const login = await client.get('/login').accept('json')
+    assert.isFalse(login.body().canText)
 
-    const security = await client.get('/settings/security').loginAs(ada).withInertia()
-    assert.isFalse(security.body().props.canText)
+    const security = await client.get('/settings/security').loginAs(ada).accept('json')
+    assert.isFalse(security.body().canText)
 
-    const setup = await client.get('/account/setup').loginAs(ada).withInertia()
-    assert.isFalse(setup.body().props.canText)
+    const setup = await client.get('/account/setup').loginAs(ada).accept('json')
+    assert.isFalse(setup.body().canText)
 
     const phoneOnly = await User.create({ phone: '+14155550199', fullName: 'Grace' })
-    const confirm = await client.get('/settings/security/confirm').loginAs(phoneOnly).withInertia()
-    assert.isFalse(confirm.body().props.canText)
+    const confirm = await client.get('/settings/security/confirm').loginAs(phoneOnly).accept('json')
+    assert.isFalse(confirm.body().canText)
   })
 
   test('text-only two-factor signs in with a recovery code, and nothing is texted', async ({
@@ -94,9 +94,9 @@ test.group('SMS disabled', (group) => {
     const ada = await person()
     const recoveryCodes = await TwoFactorService.enableSms(ada, PHONE)
 
-    const page = await client.get('/login/verify').withSession(pendingFor(ada)).withInertia()
-    assert.isFalse(page.body().props.canText)
-    assert.isFalse(page.body().props.textFailed)
+    const page = await client.get('/login/verify').withSession(pendingFor(ada)).accept('json')
+    assert.isFalse(page.body().canText)
+    assert.isFalse(page.body().textFailed)
 
     const text = await client
       .post('/login/verify/text')

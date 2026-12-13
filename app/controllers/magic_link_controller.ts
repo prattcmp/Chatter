@@ -30,7 +30,7 @@ export default class MagicLinkController {
     return token && token.email !== DefaultUserService.email() ? token : null
   }
 
-  async show({ params, inertia, session, response }: HttpContext) {
+  async show({ params, session, response }: HttpContext) {
     const token = this.usable(await MagicLinkService.find(String(params.token)))
     if (!token) {
       session.flash('error', EXPIRED_MESSAGE)
@@ -38,7 +38,7 @@ export default class MagicLinkController {
     }
 
     // Shows which account this signs in to, so a planted link is noticeable.
-    return inertia.render('auth/magic', { token: String(params.token), email: token.email })
+    return { token: String(params.token), email: token.email }
   }
 
   async store(ctx: HttpContext) {

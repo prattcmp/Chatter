@@ -5,19 +5,19 @@
  * passed through the `actions` slot. Pass `hide-title` to only set the
  * document title.
  */
-import { Head } from '@inertiajs/vue3'
+import { useTitle } from '~/composables/use_title'
 
-withDefaults(defineProps<{ title: string; hideTitle?: boolean; description?: string }>(), {
-  hideTitle: false,
-  description: undefined,
-})
+const props = withDefaults(
+  defineProps<{ title: string; hideTitle?: boolean; description?: string }>(),
+  { hideTitle: false, description: undefined }
+)
+useTitle(() => props.title)
 </script>
 
 <template>
   <div
     class="mx-auto flex w-full max-w-[1080px] flex-col px-[30px] pt-10 pb-16 max-[720px]:px-4 max-[720px]:pt-7 max-[720px]:pb-12"
   >
-    <Head :title="title" />
     <header
       v-if="!hideTitle || description || $slots.actions"
       class="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4"

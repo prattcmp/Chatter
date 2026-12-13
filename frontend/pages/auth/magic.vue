@@ -6,7 +6,7 @@
 // case the automatic submit doesn't go through.
 import { onMounted, ref } from 'vue'
 import AuthLayout from '~/layouts/auth.vue'
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 
 import { auth, button, link } from '~/styles'
 

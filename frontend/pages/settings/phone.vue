@@ -4,7 +4,7 @@
  * code texted to it. People who start a chat with that number reach you,
  * so it's saved only once the code comes back.
  */
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'

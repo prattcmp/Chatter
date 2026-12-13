@@ -6,7 +6,8 @@
  * message, so typing addresses never contacts anyone.
  */
 import { computed, ref, watch } from 'vue'
-import { Head, usePage } from '@inertiajs/vue3'
+import { useAppState } from '~/lib/app_state'
+import { useTitle } from '~/composables/use_title'
 import { Bell, BellOff, ShieldCheck, Timer, UserPen } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
@@ -23,7 +24,7 @@ import VerifyPanel from '~/components/chat/verify_panel.vue'
 import type { OutgoingImage } from '@shared/chat/client'
 import type { LinkPreview } from '@shared/chat/links'
 import { useChat } from '~/composables/use_chat'
-import { ApiError } from '~/lib/e2ee/api'
+import { ApiError } from '~/lib/http'
 import { prepareImage } from '~/lib/images'
 import {
   type ChatPageProps,
@@ -43,8 +44,8 @@ const props = defineProps<{
   chatId: string | null
   phoneCountry: ChatPageProps['phoneCountry']
 }>()
-const page = usePage()
-const user = computed(() => page.props.user!)
+const appState = useAppState()
+const user = computed(() => appState.user!)
 const accountName = computed(() => user.value.fullName ?? 'Someone')
 const own = computed(() =>
   [user.value.email?.toLowerCase(), user.value.phone].filter((a): a is string => !!a)
@@ -427,10 +428,10 @@ async function sendImage(file: File, caption: string, ttl: Retention) {
 
 const composer = ref<InstanceType<typeof Composer> | null>(null)
 const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat'))
+useTitle(title)
 </script>
 
 <template>
-  <Head :title="title" />
   <div class="relative flex min-h-0 flex-1 flex-col">
     <header
       :class="[

@@ -33,7 +33,7 @@ const MOBILE_UA = /Mobi|Android|iPhone|iPad|iPod/i
  * code, then a 2FA code if the account has it on.
  */
 export default class AuthEntryController {
-  async create({ ally, inertia, request, response, session }: HttpContext) {
+  async create({ ally, request, response, session }: HttpContext) {
     const enabled = config.get<SocialProvider[]>('chatter.auth.providers')
 
     /**
@@ -74,7 +74,7 @@ export default class AuthEntryController {
           ? 'phone'
           : 'email'
 
-    return inertia.render('auth/login', { providers, email: prefill, method, canText })
+    return { providers, email: prefill, method, canText }
   }
 
   async store({ request, response, session }: HttpContext) {
@@ -138,14 +138,14 @@ export default class AuthEntryController {
 
   /** "Enter the code we texted you." */
   async checkPhone(ctx: HttpContext) {
-    const { inertia, session, response } = ctx
+    const { session, response } = ctx
     const phone: string | undefined = session.get(AUTH_PHONE_KEY)
     if (!phone) return response.redirect().toRoute('auth_entry.create')
-    return inertia.render('auth/check_phone', {
+    return {
       phone: formatPhone(phone),
       codePending: PhoneLoginService.pending(session) === phone,
       resendIn: await PhoneLoginService.resendAvailableIn(ctx, phone),
-    })
+    }
   }
 
   async storeCode(ctx: HttpContext) {
@@ -178,16 +178,16 @@ export default class AuthEntryController {
    * "Check your inbox" screen. Without an email in the session there is
    * nothing to show, so start over.
    */
-  async checkEmail({ inertia, session, response }: HttpContext) {
+  async checkEmail({ session, response }: HttpContext) {
     const email: string | undefined = session.get(AUTH_EMAIL_KEY)
     if (!email) {
       return response.redirect().toRoute('auth_entry.create')
     }
 
-    return inertia.render('auth/check_email', {
+    return {
       email,
       resendIn: await MagicLinkService.resendAvailableIn(email),
-    })
+    }
   }
 
   /**
@@ -212,14 +212,14 @@ export default class AuthEntryController {
       ctx.session.put('two_factor.auto_texted', true)
       textFailed = (await TwoFactorService.sendTextedCode(ctx.session, user)) !== 'sent'
     }
-    return ctx.inertia.render('auth/verify', {
+    return {
       hasAuthenticator: user.hasAuthenticator,
       canText,
       // Only the end of the number: whoever is here has the first factor, not the phone.
       phoneEnding: user.twoFactorPhone?.slice(-2) ?? null,
       textSent: TwoFactorService.textedCodePending(ctx.session, user),
       textFailed,
-    })
+    }
   }
 
   /** "Text me a code" on the 2FA step. */

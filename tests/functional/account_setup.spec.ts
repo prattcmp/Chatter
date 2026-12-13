@@ -24,11 +24,10 @@ test.group('Account setup', (group) => {
   test('offers 2FA only', async ({ client, assert }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
-    const response = await client.get('/account/setup').loginAs(user).withInertia()
-    response.assertInertiaComponent('auth/setup')
-    response.assertInertiaPropsContains({ hasTwoFactor: false })
-    assert.notProperty(response.inertiaProps, 'challenge')
-    assert.notProperty(response.inertiaProps, 'hasPassword')
+    const response = await client.get('/account/setup').loginAs(user).accept('json')
+    response.assertBodyContains({ hasTwoFactor: false })
+    assert.notProperty(response.body(), 'challenge')
+    assert.notProperty(response.body(), 'hasPassword')
   })
 
   test('there is no way to set a password here anymore', async ({ client, assert }) => {

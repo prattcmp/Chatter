@@ -1,0 +1,253 @@
+/**
+ * The app's pages, at the same URLs the server knows. Before a page shows,
+ * its data is fetched as JSON from that same URL (the server answers a
+ * fetch with what used to be the page's props). If the server says to go
+ * elsewhere (signed out, a step done), the router goes there instead.
+ *
+ * Each page picks its layout with `defineOptions({ layout })` (App.vue).
+ */
+import { computed, ref, shallowRef } from 'vue'
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouteRecordRaw,
+} from 'vue-router'
+import { ApiError, OfflineError, request } from '~/lib/http'
+import { appState, ensureAppState, forgetAppState, forgetSavedAppState } from '~/lib/app_state'
+import { showFlash } from '~/lib/flash'
+
+const pages = import.meta.glob('./pages/**/*.vue')
+const page = (name: string) => pages[`./pages/${name}.vue`]
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Shown without asking the server (its data, if any, comes from a form's reply). */
+    local?: boolean
+    /** Can open offline with the last data it had (the chats). */
+    offline?: boolean
+  }
+}
+
+/** Pages with data from the server at their own URL. */
+const SERVER_PAGES: [path: string, name: string][] = [
+  ['/start', 'auth/name'],
+  ['/login', 'auth/login'],
+  ['/login/password', 'auth/password'],
+  ['/login/code', 'auth/check_phone'],
+  ['/login/verify', 'auth/verify'],
+  ['/auth/check-email', 'auth/check_email'],
+  ['/auth/magic/:token', 'auth/magic'],
+  ['/invites/stop/:key', 'invites/stop'],
+  ['/account/setup', 'auth/setup'],
+  ['/settings/security', 'settings/security'],
+  ['/settings/messages', 'settings/messages'],
+  ['/settings/phone', 'settings/phone'],
+  ['/settings/security/confirm', 'settings/confirm'],
+  ['/settings/security/confirm/link', 'settings/confirm_link_sent'],
+  ['/settings/security/two-factor', 'settings/two_factor'],
+  ['/settings/security/two-factor/sms', 'settings/two_factor_sms'],
+  ['/settings/security/recovery-key', 'settings/recovery_key'],
+]
+
+const routes: RouteRecordRaw[] = [
+  { path: '/', redirect: '/chats' },
+  // Old bookmarks: the app opens on chat.
+  { path: '/dashboard', redirect: '/chats' },
+  {
+    path: '/chats',
+    component: page('chats/show'),
+    meta: { offline: true },
+    props: propsFor,
+  },
+  ...SERVER_PAGES.map(([path, name]): RouteRecordRaw => ({
+    path,
+    component: page(name),
+    props: propsFor,
+  })),
+  // New recovery codes: only in the reply that made them (see nextPageProps).
+  {
+    path: '/settings/security/recovery-codes',
+    component: page('settings/recovery_codes'),
+    meta: { local: true },
+    props: propsFor,
+    beforeEnter: () => (handedOver ? true : '/settings/security'),
+  },
+  {
+    path: '/:path(.*)*',
+    component: page('errors/not_found'),
+    meta: { local: true },
+  },
+]
+
+type Props = Record<string, unknown>
+
+/**
+ * Each page's data from the server, by its URL (without the #fragment). The
+ * page being left keeps its own until it's gone: data for the next page
+ * arrives first and must never reach the old one.
+ */
+const propsByPath = shallowRef(new Map<string, Props>())
+const keyOf = (route: { fullPath: string }) => route.fullPath.replace(/#.*$/, '')
+function propsFor(route: RouteLocationNormalized) {
+  return propsByPath.value.get(keyOf(route)) ?? {}
+}
+/**
+ * Bumped with every page load (not with a #fragment change), so App.vue
+ * mounts the page afresh, like a page load would: its forms start over.
+ */
+export const pageVersion = ref(0)
+
+let loadedPage = false
+
+function setProps(route: RouteLocationNormalized, props: Props) {
+  // Counted once the page is shown (afterEach): bumping it now would
+  // remount the page being left, with its old data.
+  loadedPage = true
+  const next = new Map(propsByPath.value)
+  next.set(keyOf(route), props)
+  propsByPath.value = next
+}
+
+/** The current page's data, as the router last showed it. */
+const currentProps = computed(() => propsFor(router.currentRoute.value))
+
+/** The current page's data, for its layouts (e.g. whether chat is on). */
+export function usePageProps<T extends object>() {
+  return computed(() => currentProps.value as T)
+}
+
+/** Why the page couldn't be shown, if it couldn't (App.vue shows that instead). */
+export const pageFailure = ref<'offline' | 'not_found' | 'server_error' | null>(null)
+
+/** A request for the next page's data is under way (for a progress bar). */
+export const loading = ref(false)
+
+/**
+ * Data for the next page that came with a form's reply (the recovery codes),
+ * used once instead of fetching. Never kept in history or storage.
+ */
+let handedOver: Record<string, unknown> | null = null
+export function nextPageProps(props: Record<string, unknown>) {
+  handedOver = props
+}
+
+/** Loads the current page again ("Try again" on the offline and error pages). */
+export function retryPage() {
+  void router.replace({ path: router.currentRoute.value.fullPath, force: true })
+}
+
+const OFFLINE_KEY = (path: string) => `chatter.page:${path}`
+
+function remember(path: string, props: Record<string, unknown>) {
+  try {
+    localStorage.setItem(OFFLINE_KEY(path), JSON.stringify(props))
+  } catch {
+    // Not available offline then.
+  }
+}
+
+function remembered(path: string): Record<string, unknown> | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_KEY(path))
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+/** Where to go when the server says we aren't signed in. */
+const signInPage = () => (appState.authEnabled ? '/login' : '/start')
+
+function withoutFlash(body: unknown) {
+  if (!body || typeof body !== 'object') return {}
+  const { flash, ...props } = body as Record<string, unknown>
+  showFlash(flash as never)
+  return props
+}
+
+/** Once a page is shown, only its data needs keeping. */
+function forgetOthers(route: RouteLocationNormalized) {
+  const key = keyOf(route)
+  const kept = propsByPath.value.get(key)
+  propsByPath.value = new Map(kept ? [[key, kept]] : [])
+}
+
+const onlyHashChanged = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
+  from.matched.length > 0 &&
+  to.path === from.path &&
+  JSON.stringify(to.query) === JSON.stringify(from.query) &&
+  to.hash !== from.hash
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+})
+
+router.beforeEach(async () => {
+  // Who is signed in decides where sign-in redirects go. Offline, the saved copy.
+  await ensureAppState().catch(() => undefined)
+})
+
+router.beforeResolve(async (to, from) => {
+  // Switching chats only changes the #fragment, which the server never sees.
+  if (onlyHashChanged(to, from)) return true
+
+  if (to.meta.local) {
+    setProps(to, handedOver ?? {})
+    handedOver = null
+    pageFailure.value = null
+    return true
+  }
+
+  // The server sees the path and query, never the #fragment.
+  const path = to.fullPath.replace(/#.*$/, '')
+  loading.value = true
+  try {
+    const reply = await request('GET', path, undefined, { page: from.fullPath })
+    if (reply.next) {
+      withoutFlash(reply.body)
+      return reply.next
+    }
+    const props = withoutFlash(reply.body)
+    setProps(to, props)
+    if (to.meta.offline) remember(to.path, props)
+    pageFailure.value = null
+    return true
+  } catch (error) {
+    if (error instanceof OfflineError) {
+      const props = to.meta.offline ? remembered(to.path) : null
+      if (props && appState.user) {
+        setProps(to, props)
+        pageFailure.value = null
+      } else {
+        pageFailure.value = 'offline'
+      }
+      return true
+    }
+    if (error instanceof ApiError && error.status === 401) {
+      // The page being left may still show the account: forget it once it's gone.
+      forgetSavedAppState()
+      signOutAfterNavigation = true
+      return to.path === signInPage() ? true : signInPage()
+    }
+    showFlash(error instanceof ApiError ? error.body?.flash : null)
+    pageFailure.value =
+      error instanceof ApiError && error.status === 404 ? 'not_found' : 'server_error'
+    return true
+  } finally {
+    loading.value = false
+  }
+})
+
+let signOutAfterNavigation = false
+
+router.afterEach((to, _from, failure) => {
+  if (loadedPage && !failure) pageVersion.value++
+  loadedPage = false
+  forgetOthers(to)
+  if (signOutAfterNavigation) {
+    signOutAfterNavigation = false
+    forgetAppState()
+  }
+})

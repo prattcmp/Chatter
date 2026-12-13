@@ -125,9 +125,9 @@ test.group('Invite emails / opting out', (group) => {
     const invites = fakeMail(cleanup)
     const key = InviteMailService.emailKey('nobody@example.com')
 
-    const page = await client.get(`/invites/stop/${key}`).withInertia()
+    const page = await client.get(`/invites/stop/${key}`).accept('json')
     page.assertStatus(200)
-    assert.isFalse(page.body().props.stopped)
+    assert.isFalse(page.body().stopped)
     assert.isFalse(await InviteMailService.isStopped(key))
 
     const stop = await client.post(`/invites/stop/${key}`).withCsrfToken().redirects(0)

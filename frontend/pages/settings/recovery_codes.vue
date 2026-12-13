@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Shown once, right after 2FA is turned on. The codes are only stored hashed.
-import { Link } from '@adonisjs/inertia/vue'
+import { Link } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'

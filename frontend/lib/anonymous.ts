@@ -1,11 +1,13 @@
 /**
  * Requests about chats. They must never say who's asking: no cookies, no
- * referrer, and everything in the body (see AnonymousGatewayMiddleware).
+ * session header, no referrer, and everything in the body (see
+ * AnonymousGatewayMiddleware). So these use plain fetch, never lib/http's
+ * request(), which adds the session.
  */
-import { ApiError, UNREACHABLE } from '~/lib/e2ee/api'
+import { ApiError, OfflineError, apiUrl } from '~/lib/http'
 
 function request(operation: string, body: object, signal?: AbortSignal) {
-  return fetch(`/m/${operation}`, {
+  return fetch(apiUrl(`/m/${operation}`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -18,7 +20,7 @@ function request(operation: string, body: object, signal?: AbortSignal) {
 
 export async function anonymous<T>(operation: string, body: object): Promise<T> {
   const response = await request(operation, body).catch(() => {
-    throw new Error(UNREACHABLE)
+    throw new OfflineError()
   })
   const data = await response.json().catch(() => null)
   if (!response.ok) throw new ApiError(response.status, data)

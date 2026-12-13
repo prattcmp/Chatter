@@ -1,3 +1,4 @@
+import { RECOVERY_CODES_PAGE, showPage } from '#services/client_request'
 import type { HttpContext } from '@adonisjs/core/http'
 import KnownPhone from '#services/known_phone'
 import PhoneService from '#services/phone_service'
@@ -22,14 +23,14 @@ type SetupData = { shareForMessaging: boolean }
  * off takes a current code, like the authenticator app.
  */
 export default class TwoFactorSmsController {
-  async show({ inertia, auth, session, response }: HttpContext) {
+  async show({ auth, session, response }: HttpContext) {
     const user = auth.getUserOrFail()
     if (user.hasSmsTwoFactor) return response.redirect().toRoute('security.show')
     const pending = SmsCodeService.pending<SetupData>(session, SETUP_SLOT)
-    return inertia.render('settings/two_factor_sms', {
+    return {
       suggestedPhone: user.phone ? formatPhone(user.phone) : null,
       pendingPhone: pending ? formatPhone(pending.phone) : null,
-    })
+    }
   }
 
   async sendCode(ctx: HttpContext) {
@@ -64,7 +65,7 @@ export default class TwoFactorSmsController {
 
   /** The code came back: text messages are on (and the number shared, if chosen). */
   async verify(ctx: HttpContext) {
-    const { request, response, session, auth, inertia } = ctx
+    const { request, response, session, auth } = ctx
     const user = auth.getUserOrFail()
     const { code } = await request.validateUsing(phoneCodeValidator)
     const result = await SmsCodeService.check<SetupData>(session, SETUP_SLOT, code)
@@ -88,7 +89,7 @@ export default class TwoFactorSmsController {
       KnownPhone.remember(ctx, result.phone)
     }
     await SessionVersionService.bump(ctx, user)
-    if (recoveryCodes) return inertia.render('settings/recovery_codes', { recoveryCodes })
+    if (recoveryCodes) return showPage(response, RECOVERY_CODES_PAGE, { recoveryCodes })
     session.flash('success', 'Text message codes are on.')
     return response.redirect().toRoute('security.show')
   }

@@ -5,7 +5,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { Link } from '@adonisjs/inertia/vue'
+import { Link } from '~/components/navigation'
 import Section from '~/components/section.vue'
 import { useE2ee } from '~/composables/use_e2ee'
 import type { useSavedPassword } from '~/composables/use_saved_password'

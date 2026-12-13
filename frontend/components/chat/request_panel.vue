@@ -6,7 +6,7 @@
  * one that hasn't been read.
  */
 import { MailQuestionMark } from '@lucide/vue'
-import { Link } from '@adonisjs/inertia/vue'
+import { Link } from '~/components/navigation'
 import { button, link } from '~/styles'
 
 defineProps<{ from: string; others: number; busy: boolean }>()

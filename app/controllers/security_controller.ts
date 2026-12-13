@@ -1,3 +1,4 @@
+import { RECOVERY_CODES_PAGE, showPage } from '#services/client_request'
 import TwoFactorService from '#services/two_factor_service'
 import MagicLinkService from '#services/magic_link_service'
 import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
@@ -21,9 +22,9 @@ const PENDING_SECRET_KEY = 'two_factor.pending_secret'
  * Settings → Security: the password and authenticator-app 2FA.
  */
 export default class SecurityController {
-  async show({ inertia, auth, session }: HttpContext) {
+  async show({ auth, session }: HttpContext) {
     const user = auth.getUserOrFail()
-    return inertia.render('settings/security', {
+    return {
       email: user.email,
       passwordId: user.passwordId,
       phone: user.phone ? formatPhone(user.phone) : null,
@@ -37,7 +38,7 @@ export default class SecurityController {
         change: user.hasPassword ? await PasswordAuthService.issue(session, 'change') : null,
         set: await PasswordAuthService.issue(session, 'set'),
       },
-    })
+    }
   }
 
   /**
@@ -45,8 +46,8 @@ export default class SecurityController {
    * (the master key never reaches the server); this only renders the page,
    * behind a recent confirmation like other security changes.
    */
-  async recoveryKey({ inertia }: HttpContext) {
-    return inertia.render('settings/recovery_key', {})
+  async recoveryKey() {
+    return {}
   }
 
   /**
@@ -106,7 +107,7 @@ export default class SecurityController {
    * Starts enrollment: a new secret (kept in the session until confirmed)
    * shown as a QR code and a manual key.
    */
-  async setupTwoFactor({ inertia, auth, session, response }: HttpContext) {
+  async setupTwoFactor({ auth, session, response }: HttpContext) {
     const user = auth.getUserOrFail()
     if (user.hasAuthenticator) {
       return response.redirect().toRoute('security.show')
@@ -115,7 +116,7 @@ export default class SecurityController {
     const secret = TwoFactorService.newSecret()
     session.put(PENDING_SECRET_KEY, secret)
 
-    return inertia.render('settings/two_factor', await TwoFactorService.setupDetails(user, secret))
+    return await TwoFactorService.setupDetails(user, secret)
   }
 
   /**
@@ -123,7 +124,7 @@ export default class SecurityController {
    * codes. They are only ever shown here, once.
    */
   async enableTwoFactor(ctx: HttpContext) {
-    const { request, inertia, auth, session, response } = ctx
+    const { request, auth, session, response } = ctx
     const user = auth.getUserOrFail()
     const secret: string | undefined = session.get(PENDING_SECRET_KEY)
     if (!secret || user.hasAuthenticator) {
@@ -139,7 +140,7 @@ export default class SecurityController {
 
     session.forget(PENDING_SECRET_KEY)
     await SessionVersionService.bump(ctx, user)
-    return inertia.render('settings/recovery_codes', { recoveryCodes })
+    return showPage(response, RECOVERY_CODES_PAGE, { recoveryCodes })
   }
 
   /**
@@ -170,7 +171,7 @@ export default class SecurityController {
    * code, like turning 2FA off.
    */
   async regenerateRecoveryCodes(ctx: HttpContext) {
-    const { request, inertia, auth, session, response } = ctx
+    const { request, auth, session, response } = ctx
     const user = auth.getUserOrFail()
     const { code } = await request.validateUsing(twoFactorCodeValidator)
 
@@ -181,7 +182,7 @@ export default class SecurityController {
 
     const recoveryCodes = await TwoFactorService.regenerateRecoveryCodes(user)
     await SessionVersionService.bump(ctx, user)
-    return inertia.render('settings/recovery_codes', { recoveryCodes })
+    return showPage(response, RECOVERY_CODES_PAGE, { recoveryCodes })
   }
 
   /**
@@ -189,9 +190,9 @@ export default class SecurityController {
    * or confirmation is more than a few minutes old. Offers whatever the
    * account has: its password, an authenticator code, or an emailed link.
    */
-  async confirm({ inertia, auth, session }: HttpContext) {
+  async confirm({ auth, session }: HttpContext) {
     const user = auth.getUserOrFail()
-    return inertia.render('settings/confirm', {
+    return {
       email: user.email,
       passwordId: user.passwordId,
       // No email to send a link to: a code texted to the account's number.
@@ -202,7 +203,7 @@ export default class SecurityController {
       hasPassword: user.hasPassword,
       hasTwoFactor: user.hasAuthenticator,
       challenge: user.hasPassword ? await PasswordAuthService.issue(session, 'confirm') : null,
-    })
+    }
   }
 
   async storeConfirm(ctx: HttpContext) {
@@ -251,13 +252,13 @@ export default class SecurityController {
   }
 
   /** "Check your inbox" for the confirm-by-email flow, while signed in. */
-  async confirmLinkSent({ inertia, auth, response }: HttpContext) {
+  async confirmLinkSent({ auth, response }: HttpContext) {
     const { email } = auth.getUserOrFail()
     if (!email) return response.redirect().toRoute('security.confirm')
-    return inertia.render('settings/confirm_link_sent', {
+    return {
       email,
       resendIn: await MagicLinkService.resendAvailableIn(email),
-    })
+    }
   }
 
   /**

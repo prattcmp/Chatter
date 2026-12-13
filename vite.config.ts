@@ -1,27 +1,193 @@
-import { defineConfig } from 'vite'
+import { readFileSync, rmSync } from 'node:fs'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
-import adonisjs from '@adonisjs/vite/client'
 
-export default defineConfig({
-  plugins: [
-    vue(),
-    tailwindcss(),
-    adonisjs({ entryPoints: ['frontend/app.ts'], reload: ['resources/views/**/*.edge'] }),
-  ],
+const root = import.meta.dirname
 
-  resolve: {
-    alias: {
-      '~/': `${import.meta.dirname}/frontend/`,
-      '@generated': `${import.meta.dirname}/.adonisjs/client/`,
-      // Protocol code shared with the server (shared/e2ee).
-      '@shared': `${import.meta.dirname}/shared`,
+/**
+ * Two builds of the same app (index.html at the repo root):
+ *
+ * - the website (`vite build`, run by `node ace build`): into public/, which
+ *   the server serves, with a service worker so it opens offline;
+ * - the iOS app (`vite build --mode native`, run by `pnpm mobile:sync`): into
+ *   mobile/www, bundled in the app, talking to the server at
+ *   CHATTER_CAPACITOR_URL.
+ *
+ * In development the server runs Vite itself (@adonisjs/vite) and serves
+ * index.html through it (SpaMiddleware).
+ */
+export default defineConfig(({ mode, command }) => {
+  const native = mode === 'native'
+  const env = { ...loadEnv(mode, root, ''), ...process.env }
+  const apiOrigin = native ? serverOrigin(env.CHATTER_CAPACITOR_URL) : ''
+
+  return {
+    plugins: [
+      vue(),
+      tailwindcss(),
+      ...(command === 'build' ? (native ? [nativeApp(apiOrigin)] : [website()]) : []),
+    ],
+
+    define: {
+      'import.meta.env.VITE_API_ORIGIN': JSON.stringify(apiOrigin),
     },
-  },
 
-  server: {
-    watch: {
-      ignored: ['**/storage/**', '**/tmp/**'],
+    // public/ is served by the server as it is; the web build writes into it.
+    publicDir: false,
+
+    build: native
+      ? { outDir: 'mobile/www', emptyOutDir: true }
+      : { outDir: 'public', emptyOutDir: false },
+
+    resolve: {
+      alias: {
+        '~/': `${root}/frontend/`,
+        '@generated': `${root}/.adonisjs/client/`,
+        // Protocol code shared with the server (shared/e2ee).
+        '@shared': `${root}/shared`,
+      },
     },
-  },
+
+    server: {
+      watch: {
+        ignored: ['**/storage/**', '**/tmp/**', '**/public/**', '**/mobile/**'],
+      },
+    },
+  }
 })
+
+/** The server's origin for the iOS app: https, or a local dev server. */
+function serverOrigin(url: string | undefined) {
+  if (!url) throw new Error('Set CHATTER_CAPACITOR_URL to the server for the iOS app build')
+  const { origin, protocol, hostname } = new URL(url)
+  const local = /^(localhost|127\.0\.0\.1|[\w-]+\.local|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/
+  if (protocol !== 'https:' && !local.test(hostname)) {
+    throw new Error(`CHATTER_CAPACITOR_URL must be https: ${url}`)
+  }
+  return origin
+}
+
+/**
+ * The website build: clears the previous one from public/ (it can't empty
+ * the folder, which also holds the icons), then writes a service worker
+ * that keeps every built file, so the app opens offline.
+ */
+function website(): Plugin {
+  return {
+    name: 'chatter:website',
+    apply: 'build',
+    buildStart() {
+      for (const old of ['public/assets', 'public/index.html', 'public/sw.js']) {
+        rmSync(`${root}/${old}`, { recursive: true, force: true })
+      }
+    },
+    generateBundle(_options, bundle) {
+      const files = Object.keys(bundle).filter((name) => name !== 'index.html')
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw.js',
+        source: serviceWorker(hash(files.join('|')), files),
+      })
+    },
+  }
+}
+
+/**
+ * The iOS app build: its own Content Security Policy (Capacitor serves the
+ * files, so no server sets one) and theme.js, which the website gets from
+ * public/.
+ */
+function nativeApp(apiOrigin: string): Plugin {
+  const csp = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${apiOrigin}`,
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join('; ')
+  return {
+    name: 'chatter:native-app',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(
+        '<meta charset="utf-8" />',
+        `<meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`
+      )
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'theme.js',
+        source: readFileSync(`${root}/public/theme.js`, 'utf8'),
+      })
+    },
+  }
+}
+
+function hash(text: string) {
+  let value = 0
+  for (let i = 0; i < text.length; i++) value = (Math.imul(31, value) + text.charCodeAt(i)) | 0
+  return (value >>> 0).toString(36)
+}
+
+/**
+ * Keeps this build's files and the app page. Pages come from the network
+ * when it answers (so a deploy shows at once) and from the copy when it
+ * doesn't; built files never change, so they come from the copy. The
+ * server's data, the event stream and the anonymous gateway are never touched.
+ */
+function serviceWorker(version: string, files: string[]) {
+  const precache = ['/theme.js', ...files.map((file) => `/${file}`)]
+  return `// Generated by vite.config.ts: the website's offline copy of the app.
+const CACHE = 'chatter-${version}'
+const FILES = ${JSON.stringify(precache)}
+const SERVER_PAGES = /^\\/(auth\\/[^/]+\\/(redirect|callback|app)|auth\\/app-callback|terms|privacy|health)$/
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) =>
+      Promise.all([
+        cache.addAll(FILES),
+        // The app page itself, as a browser asks for it.
+        fetch('/chats', { headers: { Accept: 'text/html' } }).then((page) => cache.put('/', page)),
+      ])
+    )
+  )
+  self.skipWaiting()
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  )
+})
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request
+  if (request.method !== 'GET') return
+  const url = new URL(request.url)
+  if (url.origin !== location.origin) return
+
+  if (request.mode === 'navigate') {
+    if (SERVER_PAGES.test(url.pathname)) return
+    event.respondWith(
+      fetch(request).catch(() =>
+        caches.match('/', { cacheName: CACHE }).then((page) => page || Response.error())
+      )
+    )
+    return
+  }
+
+  if (FILES.includes(url.pathname)) {
+    event.respondWith(caches.match(url.pathname, { cacheName: CACHE }).then((hit) => hit || fetch(request)))
+  }
+})
+`
+}

@@ -57,36 +57,39 @@ test.group('Phone sign-in / choosing the form', (group) => {
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('phones get the phone form first, computers the email one', async ({ client, assert }) => {
-    const phone = await client.get('/login').header('user-agent', IPHONE).withInertia()
-    assert.equal(phone.inertiaProps.method, 'phone')
-    assert.isTrue(phone.inertiaProps.canText)
+    const phone = await client.get('/login').header('user-agent', IPHONE).accept('json')
+    assert.equal(phone.body().method, 'phone')
+    assert.isTrue(phone.body().canText)
 
-    const desktop = await client.get('/login').header('user-agent', DESKTOP).withInertia()
-    assert.equal(desktop.inertiaProps.method, 'email')
+    const desktop = await client.get('/login').header('user-agent', DESKTOP).accept('json')
+    assert.equal(desktop.body().method, 'email')
   })
 
   test('an asked-for method or an invite email wins', async ({ client, assert }) => {
-    const asked = await client.get('/login?method=email').header('user-agent', IPHONE).withInertia()
-    assert.equal(asked.inertiaProps.method, 'email')
+    const asked = await client
+      .get('/login?method=email')
+      .header('user-agent', IPHONE)
+      .accept('json')
+    assert.equal(asked.body().method, 'email')
 
     const invite = await client
       .get('/login?email=ada@example.com')
       .header('user-agent', IPHONE)
-      .withInertia()
-    assert.equal(invite.inertiaProps.method, 'email')
+      .accept('json')
+    assert.equal(invite.body().method, 'email')
 
     const phone = await client
       .get('/login?method=phone')
       .header('user-agent', DESKTOP)
-      .withInertia()
-    assert.equal(phone.inertiaProps.method, 'phone')
+      .accept('json')
+    assert.equal(phone.body().method, 'phone')
   })
 
   test('no phone form when texts can never go out', async ({ client, assert, cleanup }) => {
     cleanup(overrideConfig('chatter.sms.driver', 'none'))
-    const page = await client.get('/login?method=phone').header('user-agent', IPHONE).withInertia()
-    assert.equal(page.inertiaProps.method, 'email')
-    assert.isFalse(page.inertiaProps.canText)
+    const page = await client.get('/login?method=phone').header('user-agent', IPHONE).accept('json')
+    assert.equal(page.body().method, 'email')
+    assert.isFalse(page.body().canText)
   })
 })
 
@@ -174,9 +177,9 @@ test.group('Phone sign-in / codes', (group) => {
     assertRedirect(again, '/login/code')
     assert.lengthOf(sent, 1)
 
-    const page = await client.get('/login/code').withSession(again.session()).withInertia()
-    assert.isTrue(page.inertiaProps.codePending)
-    assert.closeTo(page.inertiaProps.resendIn as number, 60, 5)
+    const page = await client.get('/login/code').withSession(again.session()).accept('json')
+    assert.isTrue(page.body().codePending)
+    assert.closeTo(page.body().resendIn as number, 60, 5)
   })
 
   test('out of texts: back to email, the same for known and new numbers', async ({
@@ -239,8 +242,8 @@ test.group('Phone sign-in / phone-only accounts', (group) => {
     const sent = fakeSms(cleanup)
     const user = await User.create({ phone: PHONE, fullName: 'Ada' })
 
-    const page = await client.get('/settings/security/confirm').loginAs(user).withInertia()
-    assert.isTrue(page.inertiaProps.canText)
+    const page = await client.get('/settings/security/confirm').loginAs(user).accept('json')
+    assert.isTrue(page.body().canText)
 
     const texted = await client
       .post('/settings/security/confirm/text')

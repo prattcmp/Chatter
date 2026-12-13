@@ -47,6 +47,10 @@ function fakeIosApp() {
     savePassword: ({ account, password }, k) => void (k[`password/${account}`] = password),
     readPassword: ({ account }, k) => ({ password: k[`password/${account}`] ?? null }),
     removePassword: ({ account }, k) => void delete k[`password/${account}`],
+    // The server's cookies, as the bundled app keeps them (lib/session_jar.ts).
+    readSession: (_o, k) => ({ jar: k.session ?? null }),
+    saveSession: ({ jar }, k) => void (k.session = jar),
+    removeSession: (_o, k) => void delete k.session,
   }
   win.webkit = { messageHandlers: { bridge: { postMessage() {} } } }
   win.Capacitor = {
@@ -55,6 +59,8 @@ function fakeIosApp() {
         name: 'SecureStore',
         methods: Object.keys(methods).map((name) => ({ name, rtype: 'promise' })),
       },
+      // Offered like in the app; these tests choose a password instead.
+      { name: 'Passkey', methods: [{ name: 'create', rtype: 'promise' }] },
       // What the share extension left (ShareInboxPlugin.swift), from 'fake-share'.
       {
         name: 'ShareInbox',
@@ -73,7 +79,8 @@ function fakeIosApp() {
         return method === 'take' && share ? JSON.parse(share) : {}
       }
       const keychain = load()
-      if (keychain.broken) throw new Error('Keychain error')
+      // The PIN and password items fail; the session is a separate item.
+      if (keychain.broken && !method.endsWith('Session')) throw new Error('Keychain error')
       const result = methods[method](options, keychain)
       localStorage.setItem('fake-keychain', JSON.stringify(keychain))
       return result
@@ -264,7 +271,11 @@ test.group('Browser: iOS app lock', (group) => {
     await page.waitForURL('**/login')
 
     assert.lengthOf(await activeDevices(), 0)
-    assert.deepEqual(await keychain(page), { unlocked: false })
+    // Only a signed-out session (the next sign-in's CSRF token) is left.
+    const { session, ...left } = await keychain(page)
+    assert.deepEqual(left, { unlocked: false })
+    const jar = JSON.parse(session ?? '{}')
+    assert.notProperty(jar, 'remember_web')
   }).timeout(90_000)
 
   test('the saved password signs in, and follows a password change', async ({
@@ -284,7 +295,12 @@ test.group('Browser: iOS app lock', (group) => {
     )
 
     // Signed out by the server, not by choice: the saved password stays.
-    await page.context().clearCookies()
+    // (The app's session is the Keychain jar, not cookies.)
+    await page.evaluate(() => {
+      const k = JSON.parse(localStorage.getItem('fake-keychain') ?? '{}')
+      delete k.session
+      localStorage.setItem('fake-keychain', JSON.stringify(k))
+    })
     await toPasswordStep(page)
     await page.getByTestId('use-saved-password').click()
     await page.waitForURL('**/chats')

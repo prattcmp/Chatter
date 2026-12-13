@@ -3,9 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Chatter's iOS shell. The app itself is served by the Adonis server (see capacitor.config.ts).",
+  "description": "Chatter's iOS app: a native shell around the bundled frontend (see capacitor.config.ts). Build it with `pnpm mobile:sync` from the repo root.",
   "scripts": {
-    "sync": "node scripts/write_offline_config.mjs && cap sync ios",
+    "sync": "cap sync ios",
     "open": "cap open ios"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // After "Email me a link" on the confirm page. Using the link signs in again,
 // which counts as confirming, and returns to the page you were on.
-import { Form } from '@adonisjs/inertia/vue'
+import { Form } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { watch } from 'vue'
-import { usePage } from '@inertiajs/vue3'
+import { useRoute } from 'vue-router'
+import { flash } from '~/lib/flash'
 import { toast, Toaster } from 'vue-sonner'
 import { CircleAlert, CircleCheck } from '@lucide/vue'
 
-const page = usePage()
+const route = useRoute()
 
 /** Sonner renders the toasts; these classes style each part. */
 const toastClasses = {
@@ -18,18 +19,27 @@ const toastClasses = {
   error: '[&_[data-icon]]:text-danger',
 }
 
+/**
+ * Old toasts go when the page changes, except one that came with the reply
+ * that led here (it arrives just before the page changes).
+ */
+let fresh = false
 watch(
-  () => page.url,
-  () => toast.dismiss()
+  () => route.path,
+  () => {
+    if (fresh) fresh = false
+    else toast.dismiss()
+  }
 )
 
 watch(
-  () => page.flash,
-  (flash) => {
-    if (flash.error) toast.error(flash.error, { id: 'flash' })
-    if (flash.success) toast.success(flash.success, { id: 'flash' })
+  flash,
+  (message) => {
+    fresh = !!(message.error || message.success)
+    if (message.error) toast.error(message.error, { id: 'flash' })
+    if (message.success) toast.success(message.success, { id: 'flash' })
   },
-  { immediate: true }
+  { immediate: true, flush: 'post' }
 )
 </script>
 

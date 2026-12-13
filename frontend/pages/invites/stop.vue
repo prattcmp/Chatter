@@ -5,7 +5,7 @@
  * prefetch links can't silence anyone. Shows no address: the URL only has
  * an HMAC of it (an email or a phone number).
  */
-import { Form } from '@adonisjs/inertia/vue'
+import { Form } from '~/components/navigation'
 import AuthLayout from '~/layouts/auth.vue'
 import { auth, button } from '~/styles'
 

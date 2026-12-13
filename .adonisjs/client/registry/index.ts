@@ -20,6 +20,12 @@ const routes = {
     tokens: [[0,".well-known"],[0,"apple-app-site-association"]],
     types: placeholder as Registry['well_known.aasa']['types'],
   },
+  'app_state.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/app-state',
+    tokens: [[0,"app-state"]],
+    types: placeholder as Registry['app_state.show']['types'],
+  },
   'start.create': {
     methods: ["GET","HEAD"],
     pattern: '/start',

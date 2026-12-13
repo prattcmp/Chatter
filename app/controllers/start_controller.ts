@@ -20,14 +20,14 @@ export const SUGGESTED_NAME_KEY = 'auth.suggested_name'
  */
 export default class StartController {
   async create(ctx: HttpContext) {
-    const { inertia, auth, session, response } = ctx
+    const { auth, session, response } = ctx
     if (DefaultUserService.isActive()) {
       const user = await DefaultUserService.find()
       if (user) {
         await SessionVersionService.login(ctx, user)
         return response.redirect().toRoute('chats')
       }
-      return inertia.render('auth/name', { fullName: '' })
+      return { fullName: '' }
     }
 
     // Set by the global silent-auth middleware.
@@ -40,7 +40,7 @@ export default class StartController {
       return response.redirect().toRoute('chats')
     }
 
-    return inertia.render('auth/name', { fullName: session.get(SUGGESTED_NAME_KEY) ?? '' })
+    return { fullName: session.get(SUGGESTED_NAME_KEY) ?? '' }
   }
 
   async store(ctx: HttpContext) {

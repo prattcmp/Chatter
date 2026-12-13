@@ -7,13 +7,13 @@ import { defaultPhoneCountry } from '#shared/phone'
  * URL's #fragment, which browsers don't send, so we never learn it.
  */
 export default class ChatsController {
-  async index({ inertia, request }: HttpContext) {
+  async index({ request }: HttpContext) {
     // Chats are between real accounts, so they need auth enabled.
-    return inertia.render('chats/show', {
+    return {
       chatEnabled: !DefaultUserService.isActive(),
       // For phone numbers typed without a country code. The browser completes
       // them, so anonymous requests only ever carry whole numbers.
       phoneCountry: defaultPhoneCountry(request.header('cf-ipcountry')),
-    })
+    }
   }
 }

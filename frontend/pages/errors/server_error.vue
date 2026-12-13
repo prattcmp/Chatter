@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import MarketingLayout from '~/layouts/marketing.vue'
+import { retryPage } from '~/router'
 import { button, prose } from '~/styles'
 
 defineOptions({ layout: MarketingLayout })
-
-const reload = () => window.location.reload()
 </script>
 
 <template>
@@ -18,7 +17,7 @@ const reload = () => window.location.reload()
         <em>The server hit an unexpected error.</em>
       </div>
       <p :class="prose.paragraph">Try again in a moment. Your messages and keys are safe.</p>
-      <button type="button" :class="['mt-5 mb-4', button()]" @click="reload">Try again</button>
+      <button type="button" :class="['mt-5 mb-4', button()]" @click="retryPage">Try again</button>
     </article>
   </div>
 </template>

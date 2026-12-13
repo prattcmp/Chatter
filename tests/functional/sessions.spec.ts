@@ -70,12 +70,12 @@ test.group('Signing out other sessions', (group) => {
       .withSession(recentlyConfirmed())
       .form({ code: totpCode(secret, 1) })
       .withCsrfToken()
-      .withInertia()
+      .accept('json')
     await user.refresh()
     assert.equal(user.sessionVersion, 1)
 
     // The next authenticator code isn't valid yet, so use a new recovery code.
-    const [recoveryCode] = regenerated.body().props.recoveryCodes as string[]
+    const [recoveryCode] = regenerated.body().recoveryCodes as string[]
     await client
       .post('/settings/security/two-factor/disable')
       .loginAs(user)

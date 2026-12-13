@@ -20,12 +20,25 @@ const SecureStore = registerPlugin<{
   savePassword(options: Account & { password: string }): Promise<void>
   readPassword(options: Account): Promise<{ password: string | null }>
   removePassword(options: Account): Promise<void>
+  readSession(): Promise<{ jar: string | null }>
+  saveSession(options: { jar: string }): Promise<void>
+  removeSession(): Promise<void>
 }>('SecureStore')
 
 export const hasSecureStore = () =>
   Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('SecureStore')
 
 export const isPin = (text: string) => /^[0-9]{4,6}$/.test(text)
+
+/**
+ * The app's cookies for the server (see lib/session_jar.ts). No Face ID:
+ * every request needs them.
+ */
+export const sessionStore = {
+  read: () => SecureStore.readSession(),
+  save: (jar: string) => SecureStore.saveSession({ jar }),
+  remove: () => SecureStore.removeSession(),
+}
 
 /** The PIN lock's key for a user's local data (see e2ee/keystore.ts). */
 export const pinLock = (userId: number) => {

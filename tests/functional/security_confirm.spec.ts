@@ -135,9 +135,9 @@ test.group("Confirm it's you", (group) => {
       .get('/settings/security/confirm/link')
       .loginAs(user)
       .withSession(staleSession)
-      .withInertia()
+      .accept('json')
     landing.assertStatus(200)
-    landing.assertInertiaComponent('settings/confirm_link_sent')
+    assert.property(landing.body(), 'resendIn')
 
     // Using the link signs in again, which counts as confirming.
     const redeemed = await redeemMagicLink(client, links.lastPath())

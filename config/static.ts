@@ -29,6 +29,10 @@ const staticServerConfig = defineConfig({
     '/icon-maskable-512.png',
     '/site.webmanifest',
     '/robots.txt',
+    // Applies the picked theme before the app paints (index.html).
+    '/theme.js',
+    // The website's offline copy (built by vite.config.ts).
+    '/sw.js',
   ],
 
   /**

@@ -5,7 +5,7 @@
 // accounts, which have no email).
 // The password never leaves the browser: it signs a one-time challenge.
 import { ref } from 'vue'
-import { Form } from '@adonisjs/inertia/vue'
+import { Form } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'

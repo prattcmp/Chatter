@@ -3,9 +3,10 @@
 // email, or a configured social provider. The server picks which form shows
 // first, so the page doesn't flash the other one.
 import { computed, ref } from 'vue'
-import { usePage } from '@inertiajs/vue3'
+import { useAppState } from '~/lib/app_state'
+import { apiUrl } from '~/lib/http'
 import AuthLayout from '~/layouts/auth.vue'
-import { Form } from '@adonisjs/inertia/vue'
+import { Form } from '~/components/navigation'
 import ProviderLogo from '~/components/provider_logo.vue'
 import { signInWithProvider, usesSignInSheet } from '~/lib/native'
 
@@ -23,7 +24,7 @@ const props = defineProps<{
 const method = ref(props.method)
 
 // The operator's own Terms and Privacy Policy, when they've added them.
-const legal = computed(() => usePage().props.legal)
+const legal = computed(() => useAppState().legal)
 
 function onProviderClick(event: MouseEvent, provider: string) {
   if (!usesSignInSheet()) return
@@ -95,9 +96,9 @@ function onProviderClick(event: MouseEvent, provider: string) {
 
   <p v-if="legal.terms || legal.privacy" :class="auth.footer">
     By continuing you agree to the
-    <a v-if="legal.terms" href="/terms" :class="link">Terms and Conditions</a>
+    <a v-if="legal.terms" :href="apiUrl('/terms')" :class="link">Terms and Conditions</a>
     <template v-if="legal.terms && legal.privacy"> and </template>
-    <a v-if="legal.privacy" href="/privacy" :class="link">Privacy Policy</a>.
+    <a v-if="legal.privacy" :href="apiUrl('/privacy')" :class="link">Privacy Policy</a>.
   </p>
 
   <p v-if="canText" :class="auth.footer">
@@ -122,7 +123,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
       <a
         v-for="provider in providers"
         :key="provider.name"
-        :href="`/auth/${provider.name}/redirect`"
+        :href="apiUrl(`/auth/${provider.name}/redirect`)"
         :class="button({ variant: 'secondary', block: true })"
         @click="onProviderClick($event, provider.name)"
       >

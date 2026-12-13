@@ -8,7 +8,7 @@
 // types the letters back in; leaving removes them again. Layouts are
 // persistent, so the initial collapse runs once per full page load.
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Link } from '@adonisjs/inertia/vue'
+import { Link } from '~/components/navigation'
 
 /** Links to the chats. */
 const props = withDefaults(defineProps<{ height?: number }>(), { height: 26 })

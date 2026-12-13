@@ -37,19 +37,19 @@ function signingInAs(session: HttpContext['session']) {
  * logout.
  */
 export default class SessionController {
-  async create({ inertia, session, response }: HttpContext) {
+  async create({ session, response }: HttpContext) {
     // Reached only through /login, which stores the email or number.
     const account = signingInAs(session)
     if (!account) {
       return response.redirect().toRoute('auth_entry.create')
     }
 
-    return inertia.render('auth/password', {
+    return {
       via: account.via,
       identifier: account.shown,
       passwordId: account.passwordId,
       challenge: await PasswordAuthService.issue(session, 'login'),
-    })
+    }
   }
 
   async store(ctx: HttpContext) {

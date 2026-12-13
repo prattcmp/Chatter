@@ -1,5 +1,6 @@
 /** Small pieces of state and types shared by the chat layout and page. */
 import { ref, shallowRef } from 'vue'
+import { router } from '~/router'
 import type { CountryCode } from 'libphonenumber-js/min'
 import type { ChatClient, Recipient } from '@shared/chat/client'
 import type { Retention } from '@shared/chat/protocol'
@@ -35,20 +36,19 @@ export const shareDraft = shallowRef<IncomingShare | null>(null)
  * Which chat is open, kept after the # in the URL. Browsers never send that
  * part, so the server doesn't learn which chat you're looking at.
  */
-const fromHash = () => {
-  const id = window.location.hash.slice(1)
+const chatIdIn = (hash: string) => {
+  const id = hash.slice(1)
   return /^[A-Za-z0-9_-]{22}$/.test(id) ? id : null
 }
+const fromHash = () => chatIdIn(window.location.hash)
 
 export const openChatId = ref(fromHash())
-window.addEventListener('hashchange', () => (openChatId.value = fromHash()))
-/** The page can also be left and come back to without a hashchange. */
 export const syncOpenChat = () => (openChatId.value = fromHash())
+// Every move (a chat, back and forward, another page and back) goes through the router.
+router.afterEach((to) => (openChatId.value = chatIdIn(to.hash)))
 
 export function showChat(chatId: string | null) {
-  if (chatId) window.location.hash = chatId
-  else window.history.pushState(window.history.state, '', '/chats')
-  syncOpenChat()
+  void router.push({ path: '/chats', hash: chatId ? `#${chatId}` : '' })
 }
 
 /* -------------------------- Disappearing messages ------------------------- */

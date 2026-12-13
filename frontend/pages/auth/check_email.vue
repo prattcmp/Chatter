@@ -3,7 +3,7 @@
 // server sends at most one link per email per minute, and `resendIn` says how
 // long until the next one can go out.
 import AuthLayout from '~/layouts/auth.vue'
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 
 import { auth, button, link } from '~/styles'
 import { useCountdown } from '~/composables/use_countdown'

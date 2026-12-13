@@ -4,7 +4,7 @@
 // The page is the same either way, so it never reveals which. `resendIn` is
 // how long until another code can be sent; it grows with each one.
 import AuthLayout from '~/layouts/auth.vue'
-import { Form, Link } from '@adonisjs/inertia/vue'
+import { Form, Link } from '~/components/navigation'
 
 import { formatWait } from '@shared/wait'
 import { auth, button, field, link } from '~/styles'

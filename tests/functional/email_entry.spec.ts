@@ -26,10 +26,9 @@ test.group('Email entry', (group) => {
   test('lists only configured social providers', async ({ client, assert, cleanup }) => {
     cleanup(overrideConfig('chatter.auth.providers', ['google']))
 
-    const response = await client.get('/login').withInertia()
-    response.assertInertiaComponent('auth/login')
+    const response = await client.get('/login').accept('json')
     // Only the provider ids matter here; labels are display text.
-    const providers = response.body().props.providers as { name: string }[]
+    const providers = response.body().providers as { name: string }[]
     assert.deepEqual(
       providers.map((provider) => provider.name),
       ['google']
@@ -122,9 +121,8 @@ test.group('Email entry', (group) => {
     const withEmail = await client
       .get('/auth/check-email')
       .withSession({ 'auth.email': 'ada@example.com' })
-      .withInertia()
-    withEmail.assertInertiaComponent('auth/check_email')
-    withEmail.assertInertiaPropsContains({ email: 'ada@example.com' })
+      .accept('json')
+    withEmail.assertBodyContains({ email: 'ada@example.com' })
   })
 
   test('signed-in users are sent away from the entry page', async ({ client }) => {

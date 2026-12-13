@@ -15,8 +15,8 @@ test.group('Auth disabled', (group) => {
     const response = await client.get('/chats').redirects(0)
     assertRedirect(response, '/start')
 
-    const page = await client.get('/start').withInertia()
-    page.assertInertiaComponent('auth/name')
+    const page = await client.get('/start').accept('json')
+    page.assertBodyContains({ fullName: '' })
   })
 
   test('submitting a name creates the default user and logs in', async ({ client, assert }) => {
@@ -45,16 +45,16 @@ test.group('Auth disabled', (group) => {
     assertRedirect(entry, '/chats')
 
     // Protected pages log the default user in automatically.
-    const chats = await client.get('/chats').withInertia()
+    const chats = await client.get('/chats').accept('json')
     chats.assertStatus(200)
-    chats.assertInertiaComponent('chats/show')
+    chats.assertBodyContains({ chatEnabled: false })
   })
 
-  test('pages are told auth is off so they can hide auth UI', async ({ client }) => {
+  test('the app is told auth is off so it can hide auth UI', async ({ client }) => {
     await DefaultUserService.create('Ada')
 
-    const response = await client.get('/chats').withInertia()
-    response.assertInertiaPropsContains({ authEnabled: false })
+    const response = await client.get('/app-state').accept('json')
+    response.assertBodyContains({ authEnabled: false })
   })
 
   test('logout responds 404', async ({ client }) => {

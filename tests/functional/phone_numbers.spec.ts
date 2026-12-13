@@ -95,9 +95,9 @@ test.group('Phone numbers / adding one', (group) => {
         .get('/chats')
         .header('cf-ipcountry', header)
         .loginAs(bob)
-        .withInertia()
+        .accept('json')
       page.assertStatus(200)
-      assert.equal((page.inertiaProps as any).phoneCountry, country, header)
+      assert.equal((page.body() as any).phoneCountry, country, header)
     }
   })
 

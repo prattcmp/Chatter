@@ -57,6 +57,12 @@ router
   .as('well_known.aasa')
 
 /**
+ * What every screen of the app needs (who is signed in, how this server is
+ * set up), fetched when it starts. Public: signed out, `user` is null.
+ */
+router.get('app-state', [controllers.AppState, 'show']).as('app_state.show')
+
+/**
  * The name step, asked once per account. No route middleware: the
  * controller handles both modes (see StartController).
  */
