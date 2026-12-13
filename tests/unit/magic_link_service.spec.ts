@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
+import db from '@adonisjs/lucid/services/db'
 import AuthToken from '#models/auth_token'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
@@ -143,11 +144,12 @@ test.group('MagicLinkService', (group) => {
   test('a link can be sent again once the cooldown is over', async ({ assert, cleanup }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
-    cleanup(overrideConfig('chatter.auth.magicLinkCooldown', '1s'))
+    cleanup(overrideConfig('chatter.auth.magicLinkCooldown', '1m'))
 
     assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
     assert.isFalse(await MagicLinkService.send('ada@example.com', 'signup'))
-    await new Promise((resolve) => setTimeout(resolve, 1100))
+    // A minute passes: the limit's row expires.
+    await db.from('rate_limits').decrement('expire', 61_000)
     assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
     assert.lengthOf(links.sent(), 2)
   })

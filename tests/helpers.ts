@@ -154,13 +154,18 @@ export function recentlyConfirmed(extra: Record<string, unknown> = {}) {
 
 export const TEST_PASSWORD = 'secret-password'
 
-// Argon2id at the real parameters takes ~0.4 s, so derive each pair once.
+/**
+ * Argon2id at the real parameters (LOGIN_KDF) takes ~0.4 s. The server only
+ * sees public keys and signatures, so tests derive with tiny parameters;
+ * tests/unit/password_keys.spec.ts checks the real ones.
+ */
+const TEST_KDF = { m: 256, t: 1, p: 1 }
 const derived = new Map<string, Promise<PasswordKeys>>()
 
 /** The keys the browser derives from `password` for a password id (an email, or `tel:+1…`). */
 export function passwordKeys(passwordId: string, password = TEST_PASSWORD) {
   const key = `${passwordId}\u0000${password}`
-  if (!derived.has(key)) derived.set(key, derivePasswordKeys(password, passwordId))
+  if (!derived.has(key)) derived.set(key, derivePasswordKeys(password, passwordId, TEST_KDF))
   return derived.get(key)!
 }
 
