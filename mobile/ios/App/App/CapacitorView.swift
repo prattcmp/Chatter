@@ -33,6 +33,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(PasskeyPlugin())
         bridge?.registerPluginInstance(ShareInboxPlugin())
         bridge?.registerPluginInstance(LinkPreviewPlugin())
+        bridge?.registerPluginInstance(OneTimeCodePlugin())
         BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
@@ -528,6 +529,97 @@ final class LinkPreviewPlugin: CAPPlugin, CAPBridgedPlugin {
             side *= 0.75
         }
         return nil
+    }
+}
+
+/// Typing a texted code, so iOS offers to fill it in from Messages.
+///
+/// The texts end with "@<server host> #123456" (app/services/bird_verify.ts),
+/// which tells iOS to offer the code only on that site or in an app
+/// associated with it. The bundled page runs on capacitor://localhost, and
+/// WebKit holds the code back there even though the app is associated with
+/// the server (webcredentials). A native field gets it, so while the page's
+/// code field is in use, the keyboard really types into an invisible native
+/// field, and each change is handed back to the page (see frontend/lib/native.ts).
+@objc(OneTimeCodePlugin)
+final class OneTimeCodePlugin: CAPPlugin, CAPBridgedPlugin, UITextFieldDelegate {
+    let identifier = "OneTimeCodePlugin"
+    let jsName = "OneTimeCode"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+    ]
+
+    private var field: UITextField?
+    /// The page's number for this takeover, given back when it ends.
+    private var session = 0
+
+    /// Brings up the keyboard for a code, starting from `value`. `numeric`
+    /// for a number pad, otherwise letters too (recovery codes).
+    @objc func start(_ call: CAPPluginCall) {
+        let value = call.getString("value") ?? ""
+        let numeric = call.getBool("numeric") ?? true
+        let session = call.getInt("session") ?? 0
+        DispatchQueue.main.async {
+            self.session = session
+            guard let webView = self.bridge?.webView else {
+                call.reject("No page to type into")
+                return
+            }
+            let field = self.field ?? self.makeField(in: webView)
+            field.keyboardType = numeric ? .asciiCapableNumberPad : .asciiCapable
+            field.text = value
+            if field.isFirstResponder {
+                field.reloadInputViews()
+            } else {
+                field.becomeFirstResponder()
+            }
+            call.resolve()
+        }
+    }
+
+    @objc func stop(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.field?.resignFirstResponder()
+            call.resolve()
+        }
+    }
+
+    /// In the corner and nearly see-through, but in the window: iOS won't
+    /// give the keyboard to a hidden field.
+    private func makeField(in webView: WKWebView) -> UITextField {
+        let field = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        field.textContentType = .oneTimeCode
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.spellCheckingType = .no
+        field.smartInsertDeleteType = .no
+        field.returnKeyType = .go
+        field.alpha = 0.02
+        field.textColor = .clear
+        field.tintColor = .clear
+        field.isAccessibilityElement = false
+        field.delegate = self
+        field.addTarget(self, action: #selector(changed), for: .editingChanged)
+        field.addTarget(self, action: #selector(ended), for: .editingDidEnd)
+        webView.addSubview(field)
+        self.field = field
+        return field
+    }
+
+    /// Typed, deleted, or filled in from Messages.
+    @objc private func changed() {
+        notifyListeners("change", data: ["value": field?.text ?? ""])
+    }
+
+    /// The keyboard went away, or something on the page took it.
+    @objc private func ended() {
+        notifyListeners("end", data: ["session": session])
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        notifyListeners("submit", data: [:])
+        return false
     }
 }
 
