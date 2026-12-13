@@ -23,20 +23,51 @@ const PIN_MARKER = 'pin'
 let dbPromise: Promise<IDBDatabase> | null = null
 
 function openDb() {
-  dbPromise ??= new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1)
     request.onupgradeneeded = () => request.result.createObjectStore(STORE)
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      // Closed under us (iOS can drop it while the app is in the background):
+      // the next call opens a new one.
+      db.onclose = () => {
+        if (dbPromise === opening) dbPromise = null
+      }
+      resolve(db)
+    }
+    request.onerror = () => {
+      if (dbPromise === opening) dbPromise = null
+      reject(request.error)
+    }
   })
-  return dbPromise
+  dbPromise = opening
+  return opening
+}
+
+/**
+ * Drops the connection, so the next call opens a new one. For when it
+ * stopped answering without an error: after the app was suspended, WebKit
+ * can keep a dead connection whose requests never finish.
+ */
+export function reconnectKeystore() {
+  const stale = dbPromise
+  dbPromise = null
+  stale?.then((db) => db.close()).catch(() => undefined)
 }
 
 function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>) {
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(STORE, mode)
+        let tx: IDBTransaction
+        try {
+          tx = db.transaction(STORE, mode)
+        } catch (error) {
+          // The connection is closing or gone: the next call reconnects.
+          reconnectKeystore()
+          throw error
+        }
         const request = work(tx.objectStore(STORE))
         tx.oncomplete = () => resolve(request.result)
         tx.onerror = () => reject(tx.error)

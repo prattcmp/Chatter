@@ -648,6 +648,20 @@ test.group('Browser: chat', (group) => {
     await context.unrouteAll()
     await ada.getByTestId('e2ee-retry').click()
     await ada.locator('[name="message"]').waitFor()
+
+    // Loading that never ends (as after iOS suspends the app): after a while
+    // it says so, and trying again works.
+    await ada.clock.install()
+    await context.route('**/e2ee/identity', () => new Promise(() => undefined))
+    const stalled = ada.waitForRequest('**/e2ee/identity')
+    await ada.reload()
+    await stalled
+    await ada.clock.fastForward(16_000)
+    const stuck = await ada.getByTestId('e2ee-load-error').textContent()
+    assert.include(stuck!, 'taking too long')
+    await context.unrouteAll({ behavior: 'ignoreErrors' })
+    await ada.getByTestId('e2ee-retry').click()
+    await ada.locator('[name="message"]').waitFor()
   })
 
   test('settings show the email and make a new recovery key that replaces the old one', async ({

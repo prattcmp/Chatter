@@ -5,7 +5,29 @@
  */
 import { shallowRef } from 'vue'
 import { E2eeClient, type E2eeStatus } from '~/lib/e2ee/client'
+import { reconnectKeystore } from '~/lib/e2ee/keystore'
 import { hasSecureStore, savedPassword } from '~/lib/secure_store'
+
+/**
+ * Loading the keys never waits on the person, so it takes seconds at most.
+ * Past this it's stuck (a dead storage connection, a request that never
+ * ends): say so, and let "Try again" start over.
+ */
+const OPEN_TIMEOUT_MS = 15_000
+
+class StuckError extends Error {
+  constructor() {
+    super('Your encryption keys are taking too long to load. Try again.')
+  }
+}
+
+function withTimeout<T>(work: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const stuck = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StuckError()), OPEN_TIMEOUT_MS)
+  })
+  return Promise.race([work, stuck]).finally(() => clearTimeout(timer))
+}
 
 type User = { id: number; email: string | null; passwordId: string; fullName: string | null }
 
@@ -25,7 +47,9 @@ async function open(user: User) {
   }
   openedFor = user.id
   error.value = null
-  opening ??= E2eeClient.open(user).then((c) => {
+  // A stuck attempt that finishes after its timeout is ignored: the race
+  // has already rejected, so this `then` never runs for it.
+  opening ??= withTimeout(E2eeClient.open(user)).then((c) => {
     client.value = c
     status.value = c.status
     return c
@@ -34,6 +58,8 @@ async function open(user: User) {
     return await opening
   } catch (e) {
     opening = null
+    // Otherwise "Try again" would wait on the same dead connection.
+    if (e instanceof StuckError) reconnectKeystore()
     error.value = (e as Error).message
     throw e
   }
