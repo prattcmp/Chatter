@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
 import { signChallenge } from '#shared/e2ee/password'
@@ -11,6 +10,7 @@ import {
   overrideConfig,
   passwordKeys,
   recentlyConfirmed,
+  resetDatabase,
 } from '#tests/helpers'
 
 /**
@@ -53,7 +53,7 @@ async function signInWithPhone(
 }
 
 test.group('Phone sign-in / choosing the form', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('phones get the phone form first, computers the email one', async ({ client, assert }) => {
@@ -91,7 +91,7 @@ test.group('Phone sign-in / choosing the form', (group) => {
 })
 
 test.group('Phone sign-in / codes', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('a new number makes a phone-only account and goes on to pick a name', async ({
@@ -207,7 +207,7 @@ test.group('Phone sign-in / codes', (group) => {
 })
 
 test.group('Phone sign-in / phone-only accounts', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('sign in with the number and a password', async ({ client, assert }) => {

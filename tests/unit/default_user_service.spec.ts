@@ -1,11 +1,10 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 test.group('DefaultUserService', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
 
   test('is active only when auth is disabled', ({ assert, cleanup }) => {
     cleanup(overrideConfig('chatter.auth.enabled', false))

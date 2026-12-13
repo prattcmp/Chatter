@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import AppSignIn from '#models/app_sign_in'
 import PushRegistration from '#models/push_registration'
@@ -10,6 +9,7 @@ import {
   givePassword,
   overrideConfig,
   recentlyConfirmed,
+  resetDatabase,
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
 
@@ -32,7 +32,7 @@ async function signInSheet(client: Parameters<typeof completeOAuth>[0], assert: 
 }
 
 test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => overrideConfig('chatter.auth.providers', ['google']))
 
@@ -123,7 +123,7 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
 })
 
 test.group('iOS app: staying signed in', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('a "stay signed in" token restores a lapsed session', async ({ client }) => {
@@ -168,7 +168,7 @@ test.group('iOS app: staying signed in', (group) => {
 })
 
 test.group('iOS app: notifications', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('registers this device, and signing out unregisters it', async ({ client, assert }) => {

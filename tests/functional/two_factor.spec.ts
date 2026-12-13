@@ -1,6 +1,5 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
 import TwoFactorService from '#services/two_factor_service'
@@ -16,6 +15,7 @@ import {
   recentlyConfirmed,
   redeemMagicLink,
   totpCode,
+  resetDatabase,
 } from '#tests/helpers'
 
 // A sign-in waiting for its 2FA code, as SignInService stores it.
@@ -28,7 +28,7 @@ const pendingFor = (user: User, minutes = 10) => ({
 })
 
 test.group('Two-factor sign-in', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('password sign-in stops at the code step without logging in', async ({ client, assert }) => {
@@ -144,7 +144,7 @@ test.group('Two-factor sign-in', (group) => {
 })
 
 test.group('Security settings', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('shows the account status', async ({ client }) => {
@@ -254,7 +254,7 @@ test.group('Security settings', (group) => {
 })
 
 test.group('Two-factor routes with auth disabled', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', false))
 
   test('respond 404', async ({ client }) => {
@@ -268,7 +268,7 @@ test.group('Two-factor routes with auth disabled', (group) => {
 })
 
 test.group('Regenerating recovery codes', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('needs a valid code, and replaces the old codes', async ({ client, assert }) => {

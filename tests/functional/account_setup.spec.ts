@@ -1,14 +1,19 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
-import { assertRedirect, enableTwoFactor, overrideConfig, recentlyConfirmed } from '#tests/helpers'
+import {
+  assertRedirect,
+  enableTwoFactor,
+  overrideConfig,
+  recentlyConfirmed,
+  resetDatabase,
+} from '#tests/helpers'
 
 /**
  * The optional 2FA step after signing up. Passwords are no longer set here:
  * a first password is created when turning on encryption.
  */
 test.group('Account setup', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('requires a signed-in user', async ({ client }) => {

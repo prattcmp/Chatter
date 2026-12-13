@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const PAGES = ['terms', 'privacy'] as const
 const fixture = (page: string) => `tests/fixtures/legal/${page}.html`
@@ -12,7 +11,7 @@ const fixture = (page: string) => `tests/fixtures/legal/${page}.html`
  * git. These tests point the config at placeholder fixtures, or at nothing.
  */
 test.group('Legal pages (files present)', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => overrideConfig('chatter.legal.terms', fixture('terms')))
   group.each.setup(() => overrideConfig('chatter.legal.privacy', fixture('privacy')))
@@ -49,7 +48,7 @@ test.group('Legal pages (files present)', (group) => {
 })
 
 test.group('Legal pages (no files)', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => overrideConfig('chatter.legal.terms', 'tests/fixtures/legal/missing.html'))
   group.each.setup(() =>

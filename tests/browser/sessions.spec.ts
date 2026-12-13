@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
-import { givePassword, overrideConfig } from '#tests/helpers'
+import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
 import { fill, follow, submit, logOut } from './helpers.js'
 
 /**
@@ -9,7 +8,7 @@ import { fill, follow, submit, logOut } from './helpers.js'
  * the session cookie (malware, a shared computer) stops working too.
  */
 test.group('Browser: sessions', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('a copied session cookie stops working after logout', async ({

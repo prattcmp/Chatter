@@ -1,11 +1,10 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import TwoFactorService from '#services/two_factor_service'
-import { enableTwoFactor, totpCode } from '#tests/helpers'
+import { enableTwoFactor, totpCode, resetDatabase } from '#tests/helpers'
 
 test.group('TwoFactorService', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
 
   test('turns on only with a valid code from the app', async ({ assert }) => {
     const user = await User.create({ email: 'ada@example.com' })

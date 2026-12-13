@@ -1,11 +1,11 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
-import testUtils from '@adonisjs/core/services/test_utils'
 import { hashToken, inDays } from '#services/anonymous'
 import MailboxService from '#services/mailbox_service'
+import { resetDatabase } from '#tests/helpers'
 
 test.group('Transactions that overlap', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
 
   test('a one-time key is never handed out twice', async ({ assert }) => {
     const id = 'a'.repeat(22)

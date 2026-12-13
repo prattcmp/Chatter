@@ -1,16 +1,15 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import AuthToken from '#models/auth_token'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
-import { fakeMagicLinks, overrideConfig } from '#tests/helpers'
+import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
 
 // Pulls the raw token out of a link like https://host/auth/magic/<token>.
 const tokenFrom = (url: string) => new URL(url).pathname.split('/').at(-1)!
 
 test.group('MagicLinkService', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
 
   test('emails a link and stores only a hash of the token', async ({ assert, cleanup }) => {
     const links = fakeMagicLinks()

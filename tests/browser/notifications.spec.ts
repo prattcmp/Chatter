@@ -1,12 +1,11 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import type { BrowserContext, Page } from 'playwright'
 import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import User from '#models/user'
 import PushService from '#services/push_service'
 import { settle } from '#tests/e2ee_helpers'
-import { givePassword, overrideConfig } from '#tests/helpers'
+import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
 import { fill, follow, submit } from './helpers.js'
 
 const PHONE = 'ab'.repeat(32)
@@ -84,7 +83,7 @@ test.group('Browser: chat notifications', (group) => {
   group.each.teardown(async () => {
     for (const context of contexts.splice(0)) await context.close()
   })
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('the app asks when a chat starts, and the bell changes it later', async ({

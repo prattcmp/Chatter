@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
-import testUtils from '@adonisjs/core/services/test_utils'
-import { assertRedirect, overrideConfig } from '#tests/helpers'
+import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
 
 /**
  * Routing around OAuth. The account-linking rules are covered by the
@@ -9,7 +8,7 @@ import { assertRedirect, overrideConfig } from '#tests/helpers'
  * credentials.
  */
 test.group('Social login', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('unconfigured or unknown providers respond 404', async ({ client, cleanup }) => {

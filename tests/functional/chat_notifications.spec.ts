@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import PushRegistration from '#models/push_registration'
@@ -9,7 +8,7 @@ import User from '#models/user'
 import PushService, { NEW_MESSAGE } from '#services/push_service'
 import { TestBrowser } from '#tests/chat_helpers'
 import { settle } from '#tests/e2ee_helpers'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const PHONE = 'ab'.repeat(32)
 const to = (address: string) => ({ address, label: address })
@@ -37,7 +36,7 @@ const links = () => db.from('mailbox_notifications')
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100))
 
 test.group('Chat notifications', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => {
     mail.fake()

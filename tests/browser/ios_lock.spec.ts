@@ -1,10 +1,9 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import type { BrowserContext, Page } from 'playwright'
 import env from '#start/env'
 import E2eeDevice from '#models/e2ee_device'
 import User from '#models/user'
-import { givePassword, overrideConfig } from '#tests/helpers'
+import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
 import { fill, follow, logOut, submit } from './helpers.js'
 
 /**
@@ -137,7 +136,7 @@ test.group('Browser: iOS app lock', (group) => {
   group.each.teardown(async () => {
     for (const context of contexts.splice(0)) await context.close()
   })
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('the PIN is asked for on launch, not on a reload, and can be changed and turned off', async ({

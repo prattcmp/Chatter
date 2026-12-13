@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
@@ -9,7 +8,7 @@ import AddressProofService from '#services/address_proof_service'
 import PushService from '#services/push_service'
 import { claimedHashes, makeClaim, proofKeyOf } from '#shared/chat/address_proof'
 import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const person = (name: string, extra: Partial<User> = {}) =>
   User.create({
@@ -36,7 +35,7 @@ async function setRequests(browser: TestBrowser, value: 'open' | 'ask' | 'block'
 }
 
 test.group('Message requests', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => {
     mail.fake()

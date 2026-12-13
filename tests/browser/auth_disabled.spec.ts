@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import DefaultUserService from '#services/default_user_service'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 import { fill, form, submit } from './helpers.js'
 
 /**
@@ -9,7 +8,7 @@ import { fill, form, submit } from './helpers.js'
  * about URLs and data, not UI text, so the pages can change freely.
  */
 test.group('Browser: auth disabled', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', false))
 
   test('first run asks for a name, then opens chat', async ({ visit, assert }) => {

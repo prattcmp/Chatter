@@ -1,10 +1,9 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
-import { assertRedirect, fakeMagicLinks, overrideConfig } from '#tests/helpers'
+import { assertRedirect, fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
 
 test.group('Magic link throttle', (group) => {
   // Truncating also clears the rate_limits table between tests.
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('allows 5 link requests per email, then responds 429', async ({

@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { RSABSSA } from '@cloudflare/blindrsa-ts'
-import testUtils from '@adonisjs/core/services/test_utils'
 import mail from '@adonisjs/mail/services/main'
 import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
@@ -11,7 +10,7 @@ import PassService, { PASSES_PER_DAY, type Pass } from '#services/pass_service'
 import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { verifyBundle } from '#shared/e2ee/keys'
 import { TestDevice, call } from '#tests/e2ee_helpers'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const suite = RSABSSA.SHA384.PSS.Randomized()
 const newId = () => toB64(randomBytes(16))
@@ -86,7 +85,7 @@ async function newMailbox(pass: Pass) {
 const readOf = ({ id, read }: { id: string; read: string }) => ({ id, read })
 
 test.group('Anonymous mailboxes', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('delivers to whoever holds the read token, once', async ({ client, assert }) => {
@@ -214,7 +213,7 @@ test.group('Anonymous mailboxes', (group) => {
 })
 
 test.group('Anonymous passes', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('what the server signs never shows up again when the pass is spent', async ({
@@ -278,7 +277,7 @@ test.group('Anonymous passes', (group) => {
 })
 
 test.group('Boards and vaults', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('members add to a board; outsiders see nothing', async ({ client, assert }) => {
@@ -415,7 +414,7 @@ test.group('Boards and vaults', (group) => {
 })
 
 test.group('Front door', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('looks the same with and without an account', async ({ client, assert, cleanup }) => {

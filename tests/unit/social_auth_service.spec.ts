@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import type { AllyUserContract } from '@adonisjs/ally/types'
 import User from '#models/user'
 import SocialAccount from '#models/social_account'
@@ -7,6 +6,7 @@ import SocialAuthService, {
   SocialEmailUnconfirmed,
   SocialLoginRefused,
 } from '#services/social_auth_service'
+import { resetDatabase } from '#tests/helpers'
 
 /**
  * Builds the user object an Ally driver returns after OAuth.
@@ -26,7 +26,7 @@ function allyUser(overrides: Partial<AllyUserContract<any>> = {}): AllyUserContr
 }
 
 test.group('SocialAuthService.resolveUser', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
 
   test('returns the linked user for a known provider identity', async ({ assert }) => {
     const user = await User.create({ email: 'ada@example.com' })

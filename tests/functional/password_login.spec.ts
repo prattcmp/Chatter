@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import {
   TEST_PASSWORD,
@@ -8,6 +7,7 @@ import {
   givePassword,
   overrideConfig,
   passwordProof,
+  resetDatabase,
 } from '#tests/helpers'
 
 const EMAIL = 'ada@example.com'
@@ -30,7 +30,7 @@ function postLogin(client: any, session: Record<string, unknown>, body: Record<s
 }
 
 test.group('Password login', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('the password step needs an email from the entry step', async ({ client }) => {

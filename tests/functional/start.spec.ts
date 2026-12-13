@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
-import { assertRedirect, overrideConfig } from '#tests/helpers'
+import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
 
 /**
  * /start with auth enabled: shown while the account has no name, so the name
@@ -9,7 +8,7 @@ import { assertRedirect, overrideConfig } from '#tests/helpers'
  * (The auth-disabled /start flow is covered in auth_disabled.spec.ts.)
  */
 test.group('Name step (auth enabled)', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('signed-out visitors are sent to sign in', async ({ client }) => {

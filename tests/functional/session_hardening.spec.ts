@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import AuthToken from '#models/auth_token'
 import MagicLinkService from '#services/magic_link_service'
@@ -8,12 +7,13 @@ import {
   fakeMagicLinks,
   overrideConfig,
   recentlyConfirmed,
+  resetDatabase,
 } from '#tests/helpers'
 
 // The copied-cookie logout check is a browser test (tests/browser/sessions.spec.ts):
 // the API client's session plugin replaces the session cookie on every request.
 test.group('Session hardening', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('a password change cancels sign-in links still in the inbox', async ({

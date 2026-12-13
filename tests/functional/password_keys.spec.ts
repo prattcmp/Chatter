@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import E2eeUnlockMethod from '#models/e2ee_unlock_method'
 import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
@@ -24,6 +23,7 @@ import {
   passwordIs,
   passwordKeys,
   recentlyConfirmed,
+  resetDatabase,
 } from '#tests/helpers'
 
 const OLD = 'old-password'
@@ -84,7 +84,7 @@ function postChange(client: any, user: User, session: object, body: object) {
 }
 
 test.group('Password-wrapped encryption keys', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   // Each new password is an Argon2id derivation at the real parameters.
   group.each.timeout(20_000)
@@ -239,7 +239,7 @@ function putIdentity(client: any, user: User, session: object, body: object) {
  * one password that both signs in and unlocks the keys.
  */
 test.group('Creating the password with encryption', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.timeout(20_000)
 

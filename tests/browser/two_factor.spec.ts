@@ -1,9 +1,14 @@
 import { test } from '@japa/runner'
 import jsQRModule from 'jsqr'
 import { PNG } from 'pngjs'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
-import { givePassword, overrideConfig, recentlyConfirmed, totpCode } from '#tests/helpers'
+import {
+  givePassword,
+  overrideConfig,
+  recentlyConfirmed,
+  totpCode,
+  resetDatabase,
+} from '#tests/helpers'
 import { fill, follow, submit } from './helpers.js'
 
 // jsqr is CommonJS: at runtime the default import is the decode function, but
@@ -20,7 +25,7 @@ const jsQR = jsQRModule as unknown as (
  * secret inside it is used to generate the codes.
  */
 test.group('Browser: two-factor authentication', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('scan the QR code, turn 2FA on, then sign in with a code', async ({

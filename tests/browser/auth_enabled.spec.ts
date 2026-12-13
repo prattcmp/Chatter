@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
 import {
@@ -8,6 +7,7 @@ import {
   givePassword,
   overrideConfig,
   totpCode,
+  resetDatabase,
 } from '#tests/helpers'
 import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
 
@@ -21,7 +21,7 @@ import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
  * turning on encryption.
  */
 test.group('Browser: auth enabled', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('signs up with a magic link, confirms the name, skips setup, logs out', async ({

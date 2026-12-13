@@ -17,6 +17,44 @@ import {
   signChallenge,
 } from '#shared/e2ee/password'
 
+/* ------------------------------ Database reset ----------------------------- */
+
+let tables: string[] | null = null
+
+/**
+ * Empties every table, for `group.each.setup`. The runner migrates once at
+ * startup. Lucid's `testUtils.db().truncate()` would also run two Ace
+ * commands for every test, which made it slower than most tests.
+ *
+ * Unclaimed decoys are kept: each one takes a key generation to make, and
+ * the server refills the pool in the background whenever one is claimed.
+ */
+export async function resetDatabase() {
+  tables ??= (
+    await db
+      .from('sqlite_master')
+      .where('type', 'table')
+      .whereNot('name', 'like', 'sqlite_%')
+      .whereNot('name', 'like', 'adonis_schema%')
+      .select('name')
+  ).map((row: { name: string }) => row.name)
+
+  const [{ foreign_keys: foreignKeys }] = await db.rawQuery('PRAGMA foreign_keys')
+  if (foreignKeys) await db.rawQuery('PRAGMA foreign_keys = OFF')
+  try {
+    await db.transaction(async (trx) => {
+      for (const table of tables!) {
+        const query = trx.from(table)
+        if (table === 'e2ee_decoy_bundles') query.whereNotNull('email')
+        await query.delete()
+      }
+      await trx.rawQuery('DELETE FROM sqlite_sequence')
+    })
+  } finally {
+    if (foreignKeys) await db.rawQuery('PRAGMA foreign_keys = ON')
+  }
+}
+
 /**
  * Temporarily overrides a config value. Returns a function that restores
  * the original, meant for Japa's `cleanup()`.

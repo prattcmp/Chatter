@@ -2,14 +2,13 @@ import { randomFillSync } from 'node:crypto'
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import { randomBytes } from '#shared/e2ee/bytes'
 import type { ChatMessage, OutgoingImage } from '#shared/chat/client'
 import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const person = (name: string) =>
   User.create({
@@ -55,7 +54,7 @@ async function sendPhoto(client: ApiClient, setting?: 'auto' | 'ask' | 'block') 
 }
 
 test.group('Images', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => {
     mail.fake()

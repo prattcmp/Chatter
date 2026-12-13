@@ -1,14 +1,19 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
-import { assertRedirect, fakeMagicLinks, overrideConfig, redeemMagicLink } from '#tests/helpers'
+import {
+  assertRedirect,
+  fakeMagicLinks,
+  overrideConfig,
+  redeemMagicLink,
+  resetDatabase,
+} from '#tests/helpers'
 
 /**
  * Clicking an emailed link: signup confirmation and passwordless login.
  */
 test.group('Magic links', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('a signup link creates a verified account and asks for the name', async ({

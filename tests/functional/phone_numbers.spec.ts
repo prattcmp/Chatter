@@ -1,6 +1,5 @@
 import { test } from '@japa/runner'
 import { Secret } from '@adonisjs/core/helpers'
-import testUtils from '@adonisjs/core/services/test_utils'
 import { DateTime } from 'luxon'
 import { sqlTime } from '#services/database'
 import User from '#models/user'
@@ -8,7 +7,7 @@ import PhoneService from '#services/phone_service'
 import SmsService, { type SmsPurpose } from '#services/sms_service'
 import { defaultPhoneCountry, isUnsupportedPhone, normalizePhone } from '#shared/phone'
 import db from '@adonisjs/lucid/services/db'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 import { TestBrowser } from '#tests/chat_helpers'
 
 /**
@@ -47,7 +46,7 @@ async function requestCode(client: any, user: User, typed: string) {
 }
 
 test.group('Phone numbers / adding one', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('normalizes numbers and needs the country code', ({ assert }) => {
@@ -247,7 +246,7 @@ test.group('Phone numbers / adding one', (group) => {
 })
 
 test.group('Phone numbers / chatting by number', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('a chat started with a verified number reaches its owner', async ({ client, assert }) => {
@@ -295,7 +294,7 @@ test.group('Phone numbers / chatting by number', (group) => {
 const text = (to: string, purpose: SmsPurpose) => SmsService.sendCode(to, '123456', purpose)
 
 test.group('Phone numbers / monthly budget', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
 
   const spend = (units: number, sentAt = DateTime.utc()) =>
     db
@@ -341,7 +340,7 @@ test.group('Phone numbers / monthly budget', (group) => {
 })
 
 test.group('Phone numbers / Bird', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => overrideConfig('chatter.sms.driver', 'bird'))
   group.each.setup(() => overrideConfig('chatter.sms.birdApiKey', new Secret('bk_us1_test')))

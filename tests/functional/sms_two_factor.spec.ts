@@ -1,10 +1,15 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
 import TwoFactorService from '#services/two_factor_service'
-import { assertRedirect, enableTwoFactor, overrideConfig, recentlyConfirmed } from '#tests/helpers'
+import {
+  assertRedirect,
+  enableTwoFactor,
+  overrideConfig,
+  recentlyConfirmed,
+  resetDatabase,
+} from '#tests/helpers'
 
 /**
  * Two-factor authentication by text message: set up from Settings (or
@@ -62,7 +67,7 @@ async function setUp(
 }
 
 test.group('SMS two-factor / setting up', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('turning it on also adds the number for messaging, by default', async ({
@@ -178,7 +183,7 @@ test.group('SMS two-factor / setting up', (group) => {
 })
 
 test.group('SMS two-factor / signing in', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   async function withSms(user: User) {

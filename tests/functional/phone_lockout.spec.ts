@@ -1,11 +1,10 @@
 import { test } from '@japa/runner'
 import { Secret } from '@adonisjs/core/helpers'
-import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
-import { assertRedirect, overrideConfig } from '#tests/helpers'
+import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
 
 /**
  * Anyone can type anyone's number on /login. That must not use up the
@@ -45,7 +44,7 @@ async function pass(seconds: number) {
 const refusal = (response: any) => String(response.flashMessages().inputErrorsBag?.phone)
 
 test.group('Phone lockout', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('on a known device, each code makes the wait for the next one longer', async ({

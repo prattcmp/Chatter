@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
 import {
@@ -11,13 +10,14 @@ import {
   passwordProof,
   recentlyConfirmed,
   totpCode,
+  resetDatabase,
 } from '#tests/helpers'
 
 // The session version a session was created with (see SessionVersionService).
 const atVersion = (version: number) => ({ 'auth.session_version': version })
 
 test.group('Signing out other sessions', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('changing the password signs out other sessions, not this one', async ({
@@ -92,7 +92,7 @@ test.group('Signing out other sessions', (group) => {
 })
 
 test.group('Accounts stay in their own mode', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
 
   test('with auth enabled, the default account is signed out', async ({ client, cleanup }) => {
     cleanup(overrideConfig('chatter.auth.enabled', true))
@@ -120,7 +120,7 @@ test.group('Accounts stay in their own mode', (group) => {
 })
 
 test.group('Password step', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('fails the same way for unknown, passwordless and wrong-password', async ({

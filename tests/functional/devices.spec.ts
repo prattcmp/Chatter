@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import { DateTime } from 'luxon'
 import { sqlTime } from '#services/database'
 import E2eeDevice from '#models/e2ee_device'
@@ -7,10 +6,10 @@ import User from '#models/user'
 import { MAX_DEVICES_PER_USER } from '#services/e2ee_service'
 import { EPOCHS, generateDevice } from '#shared/e2ee/keys'
 import { TestDevice, call } from '#tests/e2ee_helpers'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 test.group('Encryption devices', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('at the limit, the device used least recently makes room', async ({ client, assert }) => {

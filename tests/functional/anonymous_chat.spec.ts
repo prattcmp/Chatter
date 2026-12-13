@@ -1,13 +1,12 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
-import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import { newRef } from '#shared/chat/protocol'
 import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 
 const person = (name: string) =>
   User.create({
@@ -27,7 +26,7 @@ const to = (name: string) => {
 const onlyChat = (browser: TestBrowser) => browser.chat.list()[0].record.chatId
 
 test.group('Anonymous chat', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => {
     mail.fake()

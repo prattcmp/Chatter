@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import SocialAccount from '#models/social_account'
 import MagicLinkService from '#services/magic_link_service'
@@ -9,6 +8,7 @@ import {
   fakeMagicLinks,
   overrideConfig,
   redeemMagicLink,
+  resetDatabase,
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
 
@@ -17,7 +17,7 @@ import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
  * drivers, with the providers' token and profile endpoints mocked.
  */
 test.group('Social sign-in (mocked providers)', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() =>
     overrideConfig('chatter.auth.providers', ['google', 'microsoft', 'facebook'])
@@ -277,7 +277,7 @@ test.group('Social sign-in (mocked providers)', (group) => {
  * forward the query by default (config/app.ts), so make sure none do here.
  */
 test.group('Social sign-in: the provider query string stays behind', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => overrideConfig('chatter.auth.providers', ['google']))
 

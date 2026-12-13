@@ -1,10 +1,9 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import type { BrowserContext, Page } from 'playwright'
 import env from '#start/env'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
-import { fakeMagicLinks, givePassword, overrideConfig } from '#tests/helpers'
+import { fakeMagicLinks, givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
 import { confirmMagicLink, fill, follow, submit } from './helpers.js'
 
 /**
@@ -112,7 +111,7 @@ test.group('Browser: chat', (group) => {
   group.each.teardown(async () => {
     for (const context of contexts.splice(0)) await context.close()
   })
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('two people chat end to end; names appear only after a reply', async ({

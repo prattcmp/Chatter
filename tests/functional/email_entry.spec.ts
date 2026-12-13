@@ -1,14 +1,19 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
-import { assertRedirect, fakeMagicLinks, givePassword, overrideConfig } from '#tests/helpers'
+import {
+  assertRedirect,
+  fakeMagicLinks,
+  givePassword,
+  overrideConfig,
+  resetDatabase,
+} from '#tests/helpers'
 
 /**
  * AUTH_ENABLED=true: the first step asks for an email and decides
  * between a password form, a login link and a signup link.
  */
 test.group('Email entry', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('signed-out visitors are sent to the email page', async ({ client }) => {

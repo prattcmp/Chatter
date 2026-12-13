@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import { DateTime } from 'luxon'
@@ -7,7 +6,7 @@ import { sqlTime } from '#services/database'
 import User from '#models/user'
 import ChatInviteNotification from '#mails/chat_invite_notification'
 import InviteMailService from '#services/invite_mail_service'
-import { overrideConfig } from '#tests/helpers'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
 import { TestBrowser } from '#tests/chat_helpers'
 import { settle } from '#tests/e2ee_helpers'
 
@@ -30,7 +29,7 @@ function fakeMail(cleanup: (fn: () => void) => void) {
 }
 
 test.group('Invite emails / limits', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('at most 1 per hour, 3 per day and 5 per week', async ({ assert, cleanup }) => {
@@ -101,7 +100,7 @@ test.group('Invite emails / limits', (group) => {
 })
 
 test.group('Invite emails / opting out', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('the email links to a page that stops them, without the address in it', async ({

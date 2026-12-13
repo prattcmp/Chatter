@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import testUtils from '@adonisjs/core/services/test_utils'
 import User from '#models/user'
 import {
   assertRedirect,
@@ -13,6 +12,7 @@ import {
   recentlyConfirmed,
   redeemMagicLink,
   totpCode,
+  resetDatabase,
 } from '#tests/helpers'
 
 // A sign-in older than the 10-minute window.
@@ -38,7 +38,7 @@ const adaWithPassword = async () =>
  * borrowed or stolen session alone can't make them.
  */
 test.group("Confirm it's you", (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('a stale session is asked to confirm before a security change', async ({
@@ -181,7 +181,7 @@ test.group("Confirm it's you", (group) => {
 })
 
 test.group('Link request cap per IP', (group) => {
-  group.each.setup(() => testUtils.db().truncate())
+  group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
   test('allows 20 link requests per hour from one IP, across all emails', async ({
