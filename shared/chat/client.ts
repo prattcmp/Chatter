@@ -161,8 +161,10 @@ type LocalChat = {
   syncs: { box: string; body: string }[]
   after: number
   members: Member[]
-  /** Whether this phone is notified about new texts here. Unset: not asked yet. */
+  /** Whether this phone is notified about new texts here. Unset: on (the default). */
   notify?: 'on' | 'off'
+  /** The server may have this mailbox linked to a phone, so turning off must tell it. */
+  pushed?: boolean
 }
 
 /** Sealed once and re-sent as is: sealing again would desync the ratchet. */
@@ -256,6 +258,8 @@ const statusOf = (error: unknown) => (error as { status?: number })?.status
 export class ChatClient {
   readonly vault: Vault
   private readonly chats = new Map<string, LocalChat>()
+  /** The push token each chat was last sent with, since this client opened. */
+  private readonly notified = new Map<string, string>()
   private readonly identities = new Map<string, IdentityKeys>()
   private readonly held = new Map<number, number>()
   private passes: Pass[] = []
@@ -1620,9 +1624,9 @@ export class ChatClient {
   /* ------------------------------ Notifications ----------------------------- */
 
   /** Null while this browser has no mailbox here (nothing to notify about). */
-  async notifications(chatId: string): Promise<'on' | 'off' | 'ask' | null> {
+  async notifications(chatId: string): Promise<'on' | 'off' | null> {
     const local = await this.existing(chatId)
-    return local?.announced ? (local.notify ?? 'ask') : null
+    return local?.announced ? (local.notify ?? 'on') : null
   }
 
   /**
@@ -1632,18 +1636,39 @@ export class ChatClient {
   async setNotifications(chatId: string, token: string | null) {
     const local = await this.existing(chatId)
     if (!local?.announced) throw new Error('This chat is still being set up.')
-    // Declining says nothing to the server.
-    if (token || local.notify === 'on') await this.sendNotifications([chatId], token)
-    await this.saveLocal(chatId, { ...local, notify: token ? 'on' : 'off' })
+    // Off says nothing to a server that was never told.
+    // (Chats turned on before `pushed` existed have only `notify`.)
+    if (token || local.pushed || local.notify === 'on')
+      await this.sendNotifications([chatId], token)
+    await this.saveLocal(chatId, {
+      ...(await this.local(chatId)),
+      notify: token ? 'on' : 'off',
+      pushed: Boolean(token),
+    })
   }
 
-  /** Repeats the choices made here: the phone's token can change. */
-  async refreshNotifications(token: string) {
+  /**
+   * Chats that are on but haven't been sent with `token` since this client
+   * opened: all of them at first (the phone's token can change), then each
+   * new one. Only reads, so it's cheap to ask often.
+   */
+  async unnotified(token: string) {
     const chatIds: string[] = []
     for (const { chatId } of await this.boxes()) {
+      if (this.notified.get(chatId) === token) continue
       if ((await this.notifications(chatId)) === 'on') chatIds.push(chatId)
     }
-    if (chatIds.length) await this.sendNotifications(chatIds, token)
+    return chatIds
+  }
+
+  /** Repeats the choices made here, for the chats `unnotified` lists. */
+  async refreshNotifications(token: string) {
+    const chatIds = await this.unnotified(token)
+    if (!chatIds.length) return
+    await this.sendNotifications(chatIds, token)
+    for (const chatId of chatIds) {
+      await this.saveLocal(chatId, { ...(await this.local(chatId)), pushed: true })
+    }
   }
 
   /**
@@ -1665,6 +1690,10 @@ export class ChatClient {
       boxes.push({ id, read, ringKey: ringKey(fromB64(this.record(chatId).secret), id) })
     }
     await this.options.anonymous('mailbox/notify', { boxes, token })
+    for (const chatId of chatIds) {
+      if (token) this.notified.set(chatId, token)
+      else this.notified.delete(chatId)
+    }
   }
 
   /* ------------------------------- Signing out ------------------------------ */

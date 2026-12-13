@@ -15,8 +15,8 @@ import { isE164 } from '@shared/phone'
 import Composer from '~/components/chat/composer.vue'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
 import MessageList, { type Bubble } from '~/components/chat/message_list.vue'
+import ChatActions, { type ChatAction } from '~/components/chat/chat_actions.vue'
 import NamePanel from '~/components/chat/name_panel.vue'
-import NotifyPrompt from '~/components/chat/notify_prompt.vue'
 import RetentionPanel from '~/components/chat/retention_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
@@ -38,7 +38,7 @@ import {
   titleOf,
 } from '~/lib/chat'
 import { canNotify, enablePushNotifications } from '~/lib/native'
-import { iconButton, link } from '~/styles'
+import { link } from '~/styles'
 
 const props = defineProps<{
   chatId: string | null
@@ -191,9 +191,8 @@ async function deleteMessage({ id, memberId }: Bubble) {
 
 /* ------------------------------ Notifications ----------------------------- */
 
-/** Null outside the iOS app, and until this phone is part of the chat. */
-const notify = ref<'on' | 'off' | 'ask' | null>(null)
-const askAgain = ref(false)
+/** Null outside the iOS app, and until this phone is part of the chat. On unless turned off. */
+const notify = ref<'on' | 'off' | null>(null)
 const savingNotify = ref(false)
 
 watch(
@@ -216,12 +215,55 @@ async function setNotify(on: boolean) {
       return
     }
     await run((client) => client.setNotifications(chatId, token))
-    askAgain.value = false
   } catch {
     toast.error("Couldn't change notifications. Please try again.")
   } finally {
     savingNotify.value = false
   }
+}
+
+/* --------------------------------- Header --------------------------------- */
+
+/** One panel at a time. */
+function toggle(panel: 'name' | 'retention' | 'verify') {
+  const panels = { name: showName, retention: showRetention, verify: showVerify }
+  const wasOpen = panels[panel].value
+  for (const shown of Object.values(panels)) shown.value = false
+  panels[panel].value = !wasOpen
+}
+
+const actions = computed(() => {
+  const list: ChatAction[] = []
+  if (!isRequest.value) {
+    list.push(
+      { key: 'name', label: 'Your name in this chat', icon: UserPen, testId: 'open-name' },
+      {
+        key: 'retention',
+        label: `Disappearing messages: ${retentionLabel(retention.value)}`,
+        icon: Timer,
+        active: Boolean(retention.value),
+        testId: 'open-retention',
+      }
+    )
+  }
+  if (notify.value) {
+    list.push({
+      key: 'notify',
+      label: notify.value === 'on' ? 'Turn off notifications' : 'Turn on notifications',
+      icon: notify.value === 'on' ? Bell : BellOff,
+      disabled: savingNotify.value,
+      testId: 'notify-toggle',
+    })
+  }
+  if (props.chatId) {
+    list.push({ key: 'verify', label: 'Verify encryption', icon: ShieldCheck })
+  }
+  return list
+})
+
+function onAction(key: string) {
+  if (key === 'notify') setNotify(notify.value !== 'on')
+  else toggle(key as 'name' | 'retention' | 'verify')
 }
 
 /* -------------------------------- Messages -------------------------------- */
@@ -446,50 +488,7 @@ useTitle(title)
         :phone-country="phoneCountry"
         @update:model-value="onChips"
       />
-      <button
-        v-if="!isRequest"
-        type="button"
-        :class="iconButton"
-        title="Your name in this chat"
-        aria-label="Your name in this chat"
-        data-testid="open-name"
-        @click="((showName = !showName), (showVerify = showRetention = false))"
-      >
-        <UserPen :size="16" />
-      </button>
-      <button
-        v-if="!isRequest"
-        type="button"
-        :class="[iconButton, retention && 'text-ink!']"
-        :title="`Disappearing messages: ${retentionLabel(retention)}`"
-        :aria-label="`Disappearing messages: ${retentionLabel(retention)}`"
-        data-testid="open-retention"
-        @click="((showRetention = !showRetention), (showName = showVerify = false))"
-      >
-        <Timer :size="16" />
-      </button>
-      <button
-        v-if="notify"
-        type="button"
-        :class="iconButton"
-        :aria-label="notify === 'on' ? 'Turn off notifications' : 'Turn on notifications'"
-        :disabled="savingNotify"
-        data-testid="notify-toggle"
-        @click="notify === 'on' ? setNotify(false) : (askAgain = !askAgain)"
-      >
-        <Bell v-if="notify === 'on'" :size="16" />
-        <BellOff v-else :size="16" />
-      </button>
-      <button
-        v-if="chatId"
-        type="button"
-        :class="iconButton"
-        title="Verify encryption"
-        aria-label="Verify encryption"
-        @click="((showVerify = !showVerify), (showName = showRetention = false))"
-      >
-        <ShieldCheck :size="16" />
-      </button>
+      <ChatActions :actions="actions" @choose="onAction" />
     </header>
 
     <NamePanel
@@ -558,11 +557,6 @@ useTitle(title)
       </div>
     </div>
 
-    <NotifyPrompt
-      v-if="!isRequest && (notify === 'ask' || (notify === 'off' && askAgain))"
-      :busy="savingNotify"
-      @choose="setNotify"
-    />
     <Composer
       v-if="!isRequest"
       ref="composer"

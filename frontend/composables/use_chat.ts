@@ -138,8 +138,29 @@ window.chatterSendPending = () =>
     wait(BACKGROUND_MS).then(async () => (await chat.value?.nextRetry()) ?? null),
   ])
 
-watchRefs([chat, pushToken], ([client, token]) => {
-  if (client && token) quietly(run((c) => c.refreshNotifications(token)))
+/**
+ * Notifications are on unless turned off, so every chat this phone is set up
+ * in gets linked to it: all of them at launch, then each new one. A failure
+ * waits for the next token, so it can't loop on `version`.
+ */
+let notifyFailedFor: string | null = null
+let notifying = false
+watchRefs([chat, pushToken, version], async ([client, token]) => {
+  if (!client || !token || notifying || notifyFailedFor === token) return
+  notifying = true
+  try {
+    // Again until none are left: chats set up meanwhile were skipped above.
+    let waiting = await client.unnotified(token)
+    while (waiting.length) {
+      await run((c) => c.refreshNotifications(token))
+      waiting = await client.unnotified(token)
+    }
+  } catch (error) {
+    notifyFailedFor = token
+    console.warn('Notifications not set up', error)
+  } finally {
+    notifying = false
+  }
 })
 
 // A tapped notification opens its chat, once the keys are unlocked.
