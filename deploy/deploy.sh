@@ -54,7 +54,7 @@ pnpm typecheck
 pnpm lint
 if [ "$skip_tests" = false ]; then
   echo "==> Tests"
-  pnpm test
+  pnpm test:all
 fi
 
 echo "==> Build"
