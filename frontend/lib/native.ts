@@ -226,6 +226,79 @@ async function takeShare() {
   if (router.currentRoute.value.path !== '/chats') void router.push('/chats')
 }
 
+/* ------------------------------- Texted codes ------------------------------ */
+
+type Listening = Promise<{ remove(): Promise<void> }>
+
+/** The app's own plugin (mobile/ios/App/App/CapacitorView.swift). */
+const OneTimeCode = registerPlugin<{
+  start(options: { value: string; numeric: boolean; session: number }): Promise<void>
+  stop(): Promise<void>
+  addListener(event: 'change', listener: (event: { value: string }) => void): Listening
+  addListener(event: 'end', listener: (event: { session: number }) => void): Listening
+  addListener(event: 'submit', listener: () => void): Listening
+}>('OneTimeCode')
+
+/** The page's code field the keyboard is typing into, through the plugin. */
+let codeField: HTMLInputElement | null = null
+/**
+ * Counts takeovers. Tapping the field again ends the last one (the page
+ * takes the keyboard back for a moment) just as the next begins, so an
+ * end only counts if it's for the latest.
+ */
+let codeSession = 0
+
+function releaseCodeField() {
+  codeField?.removeAttribute('data-native-focus')
+  codeField = null
+}
+
+/**
+ * Texts are bound to the server's domain, and WebKit won't offer them on
+ * capacitor://localhost. So the keyboard for any one-time-code field types
+ * into a native field instead, which iOS does fill in from Messages.
+ */
+function takeOverCodeField(event: FocusEvent) {
+  const input = event.target
+  if (!(input instanceof HTMLInputElement) || input.autocomplete !== 'one-time-code') return
+  if (codeField !== input) releaseCodeField()
+  codeField = input
+  // Still looks focused (styles/field.ts), as the page's focus moves away.
+  input.setAttribute('data-native-focus', '')
+  codeSession += 1
+  OneTimeCode.start({
+    value: input.value,
+    numeric: input.inputMode === 'numeric',
+    session: codeSession,
+  }).catch(releaseCodeField)
+}
+
+function typedCode({ value }: { value: string }) {
+  const input = codeField
+  if (!input?.isConnected) return
+  input.value = value
+  // For v-model, and anything else watching the field.
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  // The number pad has no return key: a whole code sends itself.
+  if (input.inputMode === 'numeric' && /^\d{6}$/.test(value)) input.form?.requestSubmit()
+}
+
+async function listenForCodes() {
+  document.addEventListener('focusin', takeOverCodeField)
+  // Tapping anywhere else on the page puts the keyboard away, as it would for a web field.
+  document.addEventListener('pointerdown', (event) => {
+    if (codeField && event.target !== codeField) void OneTimeCode.stop()
+  })
+  router.afterEach(() => {
+    if (codeField) void OneTimeCode.stop()
+  })
+  await OneTimeCode.addListener('change', typedCode)
+  await OneTimeCode.addListener('submit', () => codeField?.form?.requestSubmit())
+  await OneTimeCode.addListener('end', ({ session }) => {
+    if (session === codeSession) releaseCodeField()
+  })
+}
+
 /* --------------------------------- Startup -------------------------------- */
 
 /** Opens a link to the server's site (a universal link, e.g. a magic link) inside the app. */
@@ -259,6 +332,8 @@ export async function setUpNativeApp() {
       openNotification(notification.data)
     )
   }
+
+  if (available('OneTimeCode')) await listenForCodes()
 
   if (available('ShareInbox')) {
     // Shared while the app was in the background, or what launched it.
