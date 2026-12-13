@@ -35,6 +35,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(WebAuthSessionPlugin())
         bridge?.registerPluginInstance(AppearancePlugin())
         bridge?.registerPluginInstance(PhotosPlugin())
+        bridge?.registerPluginInstance(ShareInboxPlugin())
         BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes

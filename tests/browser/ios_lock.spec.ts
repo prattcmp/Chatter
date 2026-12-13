@@ -55,8 +55,23 @@ function fakeIosApp() {
         name: 'SecureStore',
         methods: Object.keys(methods).map((name) => ({ name, rtype: 'promise' })),
       },
+      // What the share extension left (ShareInboxPlugin.swift), from 'fake-share'.
+      {
+        name: 'ShareInbox',
+        methods: [
+          { name: 'take', rtype: 'promise' },
+          { name: 'addListener', rtype: 'callback' },
+          { name: 'removeListener', rtype: 'promise' },
+        ],
+      },
     ],
-    async nativePromise(_plugin: string, method: string, options: unknown) {
+    nativeCallback: () => 'callback',
+    async nativePromise(plugin: string, method: string, options: unknown) {
+      if (plugin === 'ShareInbox') {
+        const share = localStorage.getItem('fake-share')
+        localStorage.removeItem('fake-share')
+        return method === 'take' && share ? JSON.parse(share) : {}
+      }
       const keychain = load()
       if (keychain.broken) throw new Error('Keychain error')
       const result = methods[method](options, keychain)
@@ -284,4 +299,41 @@ test.group('Browser: iOS app lock', (group) => {
     await page.getByRole('alert').waitFor()
     assert.notProperty(await keychain(page), 'password/ada@example.com')
   }).timeout(90_000)
+
+  test('a link and photo shared from another app wait in the chat chosen for them', async ({
+    browser,
+    assert,
+  }) => {
+    const page = await openApp(browser)
+    await setUp(page)
+
+    // Shared from Photos with a caption while the app was elsewhere.
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    await page.goto('/settings/security')
+    await page.evaluate(
+      (image) =>
+        localStorage.setItem('fake-share', JSON.stringify({ text: 'Look at this', image })),
+      png
+    )
+    await page.reload()
+    await page.waitForURL('**/chats')
+    await page.getByTestId('share-banner').filter({ hasText: 'a photo' }).waitFor()
+
+    // Nothing is sent: it waits in the new chat's box.
+    await page.getByRole('button', { name: 'New chat' }).click()
+    await page.getByTestId('composer-image').waitFor()
+    assert.equal(await page.locator('[name="message"]').inputValue(), 'Look at this')
+    assert.equal(await page.getByTestId('share-banner').count(), 0)
+
+    // A share can also be dropped.
+    await page.evaluate(() =>
+      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/a' }))
+    )
+    await page.reload()
+    await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
+    await page.getByRole('button', { name: "Don't send it" }).click()
+    await page.getByTestId('share-banner').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('[name="message"]').inputValue(), '')
+  }).timeout(60_000)
 })

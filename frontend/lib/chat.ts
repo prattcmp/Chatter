@@ -3,6 +3,7 @@ import { ref, shallowRef } from 'vue'
 import type { CountryCode } from 'libphonenumber-js/min'
 import type { ChatClient, Recipient } from '@shared/chat/client'
 import type { Retention } from '@shared/chat/protocol'
+import type { IncomingShare } from '~/lib/native'
 
 export type ChatPageProps = {
   chatEnabled: boolean
@@ -24,6 +25,9 @@ export const sidebarCollapsed = ref(false)
 
 /** Carried from an open chat to a new draft. */
 export const pendingDraft = shallowRef<{ chips: Chip[]; chooseName: boolean } | null>(null)
+
+/** Shared from another app and given a chat: the composer puts it in its box. */
+export const shareDraft = shallowRef<IncomingShare | null>(null)
 
 /* -------------------------------- Open chat ------------------------------- */
 
