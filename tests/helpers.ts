@@ -11,6 +11,8 @@ import { sqlTime } from '#services/database'
 import { randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { sha256Hash } from '#shared/e2ee/primitives'
 import {
+  LOGIN_KDF,
+  type LoginKdf,
   type PasswordKeys,
   type PasswordPurpose,
   derivePasswordKeys,
@@ -159,13 +161,25 @@ export const TEST_PASSWORD = 'secret-password'
  * sees public keys and signatures, so tests derive with tiny parameters;
  * tests/unit/password_keys.spec.ts checks the real ones.
  */
-const TEST_KDF = { m: 256, t: 1, p: 1 }
+const TEST_KDF: LoginKdf = { m: 256, t: 1, p: 1 }
+let kdf = TEST_KDF
 const derived = new Map<string, Promise<PasswordKeys>>()
+
+/**
+ * Browser tests type passwords into the real page, which derives at the
+ * real parameters, so keys made for them must match. Returns the undo.
+ */
+export function deriveLikeTheBrowser() {
+  kdf = LOGIN_KDF
+  return () => {
+    kdf = TEST_KDF
+  }
+}
 
 /** The keys the browser derives from `password` for a password id (an email, or `tel:+1…`). */
 export function passwordKeys(passwordId: string, password = TEST_PASSWORD) {
-  const key = `${passwordId}\u0000${password}`
-  if (!derived.has(key)) derived.set(key, derivePasswordKeys(password, passwordId, TEST_KDF))
+  const key = `${kdf.m}\u0000${passwordId}\u0000${password}`
+  if (!derived.has(key)) derived.set(key, derivePasswordKeys(password, passwordId, kdf))
   return derived.get(key)!
 }
 
