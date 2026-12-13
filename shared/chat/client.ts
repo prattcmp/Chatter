@@ -1620,6 +1620,17 @@ export class ChatClient {
     if (chatIds.length) await this.sendNotifications(chatIds, token)
   }
 
+  /**
+   * The chat a tapped notification was about: the one whose ring key turns
+   * `ref` into `ring`. Null if it isn't one of this browser's chats.
+   */
+  async chatForRing(ref: string, ring: string) {
+    for (const { id, chatId } of await this.boxes()) {
+      if (ringFor(ringKey(fromB64(this.record(chatId).secret), id), ref) === ring) return chatId
+    }
+    return null
+  }
+
   private async sendNotifications(chatIds: string[], token: string | null) {
     const boxes: { id: string; read: string; ringKey: string }[] = []
     for (const chatId of chatIds) {

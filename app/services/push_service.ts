@@ -25,6 +25,16 @@ export const NEW_MESSAGE = {
 }
 
 /**
+ * A new message in a chat the phone asked about. `ref` and `ring` let the app
+ * open that chat when tapped: it finds the chat whose ring key turns `ref`
+ * into `ring`. Both are new with every message, so neither Apple nor anyone
+ * else can tell two notifications came from the same chat.
+ */
+export const mailboxMessage = (ref: string, ring: string) => ({ ...NEW_MESSAGE, ref, ring })
+
+type Payload = typeof NEW_MESSAGE & { ref?: string; ring?: string }
+
+/**
  * Builds an APNs provider token (ES256 JWT). Exported for tests.
  */
 export function apnsJwt(teamId: string, keyId: string, key: KeyObject, issuedAt: number) {
@@ -43,7 +53,9 @@ export function apnsJwt(teamId: string, keyId: string, key: KeyObject, issuedAt:
  * APNs never delays a message.
  */
 export default class PushService {
-  private static client: http2.ClientHttp2Session | null = null
+  private static clients = new Map<string, http2.ClientHttp2Session>()
+  /** The environment APNs accepted after a BadDeviceToken, if it wasn't the configured one. */
+  private static sandbox: boolean | null = null
   private static jwt: { value: string; at: number } | null = null
   private static key: KeyObject | null = null
 
@@ -65,16 +77,19 @@ export default class PushService {
     return this.captured !== null || this.settings() !== null
   }
 
-  private static captured: string[] | null = null
+  private static captured: {
+    notified: string[]
+    sent: { token: string; payload: Payload }[]
+  } | null = null
 
-  /** For tests: collects the APNs tokens that would be notified. */
+  /** For tests: collects the APNs tokens that would be notified, and what they'd be sent. */
   static fake() {
-    const notified: string[] = []
-    this.captured = notified
+    const captured = { notified: [] as string[], sent: [] as { token: string; payload: Payload }[] }
+    this.captured = captured
     const restore = () => {
       this.captured = null
     }
-    return { notified, restore }
+    return { ...captured, restore }
   }
 
   /* ----------------------------- Registrations ----------------------------- */
@@ -121,7 +136,9 @@ export default class PushService {
    */
   static notifyInvitation(userId: number) {
     if (!this.enabled) return
-    this.inBackground(async () => this.sendAll(await PushRegistration.query().where({ userId })))
+    this.inBackground(async () =>
+      this.sendAll(await PushRegistration.query().where({ userId }), NEW_MESSAGE)
+    )
   }
 
   /** Tells the phone that asked about this mailbox, if `ring` is right for message `ref`. */
@@ -130,7 +147,8 @@ export default class PushService {
     this.inBackground(async () => {
       const row = await db.from('mailbox_notifications').where('mailbox_id', mailboxId).first()
       if (!row || ringFor(row.ring_key, ref) !== ring) return
-      await this.sendAll(await PushRegistration.query().where('id', row.registration_id))
+      const registrations = await PushRegistration.query().where('id', row.registration_id)
+      await this.sendAll(registrations, mailboxMessage(ref, ring))
     })
   }
 
@@ -143,23 +161,44 @@ export default class PushService {
     logger.warn({ name: error.name, code: error.code }, 'Push notification not sent')
   }
 
-  private static async sendAll(registrations: PushRegistration[]) {
-    const body = JSON.stringify(NEW_MESSAGE)
-    const results = await Promise.allSettled(registrations.map((r) => this.send(r, body)))
+  private static async sendAll(registrations: PushRegistration[], payload: Payload) {
+    const results = await Promise.allSettled(registrations.map((r) => this.send(r, payload)))
     for (const result of results) if (result.status === 'rejected') this.warn(result.reason)
   }
 
-  private static async send(registration: PushRegistration, body: string) {
+  private static async send(registration: PushRegistration, payload: Payload) {
     if (this.captured) {
-      this.captured.push(registration.apnsToken)
+      this.captured.notified.push(registration.apnsToken)
+      this.captured.sent.push({ token: registration.apnsToken, payload })
       return
     }
+    const body = JSON.stringify(payload)
     const settings = this.settings()!
-    const { status, reason } = await this.post(settings, registration.apnsToken, body)
+    const sandbox = this.sandbox ?? settings.sandbox
+    let { status, reason } = await this.post(settings, sandbox, registration.apnsToken, body)
+
+    // BadDeviceToken also means "wrong environment": TestFlight and App Store
+    // builds get production tokens, Xcode builds get sandbox ones. Try the
+    // other one before calling the token dead, and stick with it if it works.
+    if (reason === 'BadDeviceToken') {
+      const other = await this.post(settings, !sandbox, registration.apnsToken, body)
+      if (other.status === 200) {
+        if (this.sandbox === null) {
+          logger.warn(
+            { configured: settings.sandbox ? 'sandbox' : 'production' },
+            'APNs tokens belong to the other environment; check APNS_SANDBOX'
+          )
+        }
+        this.sandbox = !sandbox
+        return
+      }
+      ;({ status, reason } = other)
+    }
     if (status === 200) return
 
     // The app was deleted or the token is otherwise dead: stop using it.
     if (status === 410 || reason === 'BadDeviceToken' || reason === 'Unregistered') {
+      logger.info({ status, reason }, 'Dropping a dead APNs token')
       await registration.delete()
       return
     }
@@ -169,11 +208,12 @@ export default class PushService {
 
   private static post(
     settings: NonNullable<ReturnType<typeof PushService.settings>>,
+    sandbox: boolean,
     deviceToken: string,
     body: string
   ) {
     return new Promise<{ status: number; reason?: string }>((resolve, reject) => {
-      const request = this.connection(settings.sandbox).request({
+      const request = this.connection(sandbox).request({
         ':method': 'POST',
         ':path': `/3/device/${deviceToken}`,
         'authorization': `bearer ${this.providerToken(settings)}`,
@@ -200,19 +240,19 @@ export default class PushService {
     })
   }
 
-  /** One HTTP/2 connection to APNs, reopened if it drops. */
+  /** One HTTP/2 connection per APNs environment, reopened if it drops. */
   private static connection(sandbox: boolean) {
-    if (!this.client || this.client.closed || this.client.destroyed) {
-      const host = sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com'
-      const client = http2.connect(`https://${host}`)
-      client.on('error', (error) => logger.warn({ err: error }, 'APNs connection error'))
-      client.on('close', () => {
-        if (this.client === client) this.client = null
-      })
-      client.unref()
-      this.client = client
-    }
-    return this.client
+    const host = sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com'
+    const open = this.clients.get(host)
+    if (open && !open.closed && !open.destroyed) return open
+    const client = http2.connect(`https://${host}`)
+    client.on('error', (error) => logger.warn({ err: error }, 'APNs connection error'))
+    client.on('close', () => {
+      if (this.clients.get(host) === client) this.clients.delete(host)
+    })
+    client.unref()
+    this.clients.set(host, client)
+    return client
   }
 
   private static providerToken(settings: NonNullable<ReturnType<typeof PushService.settings>>) {

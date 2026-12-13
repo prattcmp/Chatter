@@ -146,6 +146,23 @@ async function register() {
   }
 }
 
+/**
+ * A tapped notification about a chat, until the chat client (which may wait
+ * for a PIN) works out which one and opens it (see use_chat.ts).
+ */
+export const tappedNotification = ref<{ ref: string; ring: string } | null>(null)
+
+function openNotification(data: Record<string, unknown> | undefined) {
+  const { ref: messageRef, ring } = data ?? {}
+  const tap = typeof messageRef === 'string' && typeof ring === 'string'
+  const open = () => {
+    if (tap) tappedNotification.value = { ref: messageRef, ring }
+  }
+  // Only once on /chats: a visit there would drop the chat's #hash.
+  if (location.pathname === '/chats') open()
+  else router.visit('/chats', { onFinish: open })
+}
+
 /** Signing out: whoever signs in next registers this phone again. */
 export function forgetPushToken() {
   pushToken.value = null
@@ -178,8 +195,8 @@ export async function setUpNativeApp() {
 
   if (available('PushNotifications')) {
     const { PushNotifications } = await import('@capacitor/push-notifications')
-    await PushNotifications.addListener('pushNotificationActionPerformed', () => {
-      visit('/chats')
-    })
+    await PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) =>
+      openNotification(notification.data)
+    )
   }
 }

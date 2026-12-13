@@ -8,7 +8,8 @@ import { onForgetDevice } from '~/composables/use_e2ee'
 import { anonymous, watchMailboxes } from '~/lib/anonymous'
 import { api } from '~/lib/e2ee/api'
 import type { E2eeClient } from '~/lib/e2ee/client'
-import { forgetPushToken, pushToken } from '~/lib/native'
+import { showChat } from '~/lib/chat'
+import { forgetPushToken, pushToken, tappedNotification } from '~/lib/native'
 
 /** For anything the live connection missed, and people who haven't joined. */
 const CATCH_UP_MS = 60_000
@@ -140,6 +141,18 @@ window.chatterSendPending = () =>
 watchRefs([chat, pushToken], ([client, token]) => {
   if (client && token) quietly(run((c) => c.refreshNotifications(token)))
 })
+
+// A tapped notification opens its chat, once the keys are unlocked.
+watchRefs(
+  [chat, tappedNotification],
+  async ([client, tap]) => {
+    if (!client || !tap) return
+    tappedNotification.value = null
+    const chatId = await client.chatForRing(tap.ref, tap.ring)
+    if (chatId) showChat(chatId)
+  },
+  { immediate: true }
+)
 
 /* -------------------------- Disappearing messages ------------------------- */
 

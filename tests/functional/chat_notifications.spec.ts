@@ -6,7 +6,7 @@ import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import PushRegistration from '#models/push_registration'
 import User from '#models/user'
-import PushService from '#services/push_service'
+import PushService, { NEW_MESSAGE } from '#services/push_service'
 import { TestBrowser } from '#tests/chat_helpers'
 import { settle } from '#tests/e2ee_helpers'
 import { overrideConfig } from '#tests/helpers'
@@ -74,6 +74,32 @@ test.group('Chat notifications', (group) => {
     await grace.chat.send(id, 'Quiet')
     await pause()
     assert.lengthOf(push.notified, 1)
+  })
+
+  test('a notification leads to its chat, and only on that phone', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const { phone, laptop, grace, id } = await conversation(client)
+    const push = PushService.fake()
+    cleanup(push.restore)
+
+    await phone.chat.setNotifications(id, PHONE)
+    await grace.chat.send(id, 'Open me')
+    assert.isTrue(await settle(() => push.sent.length === 1))
+
+    const { ref, ring, aps } = push.sent[0].payload
+    assert.deepEqual(aps, NEW_MESSAGE.aps)
+    assert.equal(await phone.chat.chatForRing(ref!, ring!), id)
+    assert.isNull(await laptop.chat.chatForRing(ref!, ring!))
+    assert.isNull(await phone.chat.chatForRing(ref!, 'x'.repeat(43)))
+
+    // A second message gets values that have nothing in common with the first.
+    await grace.chat.send(id, 'Again')
+    assert.isTrue(await settle(() => push.sent.length === 2))
+    assert.notEqual(push.sent[1].payload.ref, ref)
+    assert.notEqual(push.sent[1].payload.ring, ring)
   })
 
   test('declining tells the server nothing', async ({ client, assert }) => {
