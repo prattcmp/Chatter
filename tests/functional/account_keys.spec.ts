@@ -4,6 +4,8 @@ import { DateTime } from 'luxon'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import AddressProofService from '#services/address_proof_service'
+import { type JoinKey, joinEntry, vouchEntry } from '#shared/chat/protocol'
+import { generateIdentity } from '#shared/e2ee/keys'
 import { TestBrowser } from '#tests/chat_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 
@@ -45,7 +47,7 @@ function swapLookups(browser: TestBrowser, victim: string, instead: string) {
   return browser.reload()
 }
 
-test.group('Account keys (M-A)', (group) => {
+test.group('Account keys (M-A, L-J)', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => {
@@ -145,5 +147,34 @@ test.group('Account keys (M-A)', (group) => {
     await grace.chat.catchUp()
     assert.isUndefined(grace.chat.record(fromAda).request)
     assert.isNull(grace.chat.people(fromAda)[0].keyWarning)
+  })
+
+  test("a place the creator's account takes for an invitee is flagged (L-J)", async ({
+    client,
+    assert,
+  }) => {
+    const ada = await browserOf(client, 'Ada')
+    await browserOf(client, 'Grace')
+    const hopper = await browserOf(client, 'Hopper')
+    const id = await ada.chat.start([to('Grace'), to('Hopper')], null, 'Hello both')
+
+    // Ada knows every join key, so she can join as Grace before Grace does.
+    const places = ada.chat['vault'].get<{ memberId: string; joinKey: JoinKey }[]>(`places/${id}`)!
+    const grace = ada.chat.people(id).find((p) => p.invited?.address === 'grace@example.com')!
+    const { joinKey } = places.find((p) => p.memberId === grace.memberId)!
+    const fake = generateIdentity()
+    await ada.chat['postToBoard'](id, joinEntry(id, grace.memberId, fake.public, joinKey))
+    await ada.chat['postToBoard'](
+      id,
+      vouchEntry(id, grace.memberId, fake, ada.device.local.identity)
+    )
+
+    await hopper.chat.catchUp()
+    await hopper.chat.send(id, 'Hi')
+    const seen = hopper.chat.people(id).find((p) => p.memberId === grace.memberId)!
+    assert.isTrue(seen.joined)
+    assert.equal(seen.keyWarning?.kind, 'changed')
+    const creator = hopper.chat.people(id).find((p) => p.memberId !== grace.memberId)!
+    assert.isNull(creator.keyWarning)
   })
 })

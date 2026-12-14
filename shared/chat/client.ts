@@ -911,6 +911,7 @@ export class ChatClient {
    */
   private async checkAccounts(chatId: string, members: Member[]) {
     const record = this.record(chatId)
+    const ours = fingerprint(this.options.account.identity.public)
     const seen = new Map<string, string>()
     for (const m of members) if (m.account) seen.set(m.memberId, fingerprint(m.account))
     const fresh = [...seen].filter(([memberId]) => !record.accounts?.[memberId])
@@ -923,8 +924,15 @@ export class ChatClient {
     for (const [memberId, account] of seen) {
       if (memberId === record.selfId) continue
       const invited = record.invited.find((i) => i.memberId === memberId)
+      // The creator's account came with the invitation: anyone else with it took a place.
+      const shared =
+        memberId !== record.charter.creator.memberId &&
+        [...seen].some(([other, a]) => other !== memberId && a === account)
       if (record.accounts?.[memberId] && record.accounts[memberId] !== account) continue
-      if (invited?.account && invited.account !== account) {
+      if (shared || account === ours) {
+        // Two places held by one account: likely someone took another's place.
+        await this.warn(chatId, memberId, { kind: 'changed', pins: [], account })
+      } else if (invited?.account && invited.account !== account) {
         await this.warn(chatId, memberId, { kind: 'changed', pins: [], account })
       } else if (invited?.account) {
         // They hold the keys we invited: now we know this address or card is theirs.
