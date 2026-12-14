@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import { sqlTime, transact } from '#services/database'
@@ -22,9 +23,13 @@ import {
 
 /** Request header naming the caller's device (browser). */
 export const DEVICE_HEADER = 'x-chatter-device'
+/** The secret a browser got when it registered (see EncryptionController.revokeDevice). */
+export const DEVICE_TOKEN_HEADER = 'x-chatter-device-token'
 
 /** Most devices (browsers) one account can have at once. */
 export const MAX_DEVICES_PER_USER = 10
+/** Passkeys one account can unlock with. */
+export const MAX_PASSKEYS_PER_USER = 20
 /** Decoys kept ready, so assigning one never costs key generation time. */
 const DECOY_POOL_SIZE = 20
 
@@ -175,6 +180,25 @@ export default class E2eeService {
     })
   }
 
+  /**
+   * Adds a passkey to unlock with. Recovery keys and passwords are only set
+   * with the identity or replaced as a whole (they need the confirmation
+   * those routes ask for), so a borrowed session can't add one of its own or
+   * pile up entries. Capped so the list stays usable.
+   */
+  static async addPasskey(user: User, method: UnlockMethodInput) {
+    if (method.kind !== 'passkey') throw new E2eeError('Only passkeys can be added here', 422)
+    if (!(await this.identityOf(user.id))) throw new E2eeError('Set up encryption first', 409)
+    const passkeys = await E2eeUnlockMethod.query()
+      .where('userId', user.id)
+      .where('kind', 'passkey')
+      .count('* as total')
+    if (Number(passkeys[0].$extras.total) >= MAX_PASSKEYS_PER_USER) {
+      throw new E2eeError(`You can have up to ${MAX_PASSKEYS_PER_USER} passkeys. Remove one first.`)
+    }
+    return this.insertUnlockMethod(user, method)
+  }
+
   /** Never removes the last recovery key. */
   static async deleteUnlockMethod(user: User, id: number) {
     const method = await E2eeUnlockMethod.query().where('userId', user.id).where('id', id).first()
@@ -208,7 +232,12 @@ export default class E2eeService {
     return device
   }
 
-  static async registerDevice(user: User, registration: DeviceRegistration, name: string) {
+  static async registerDevice(
+    user: User,
+    registration: DeviceRegistration,
+    name: string,
+    revokeTokenHash: string | null = null
+  ) {
     const identity = await E2eeIdentity.find(user.id)
     if (!identity) throw new E2eeError('Set up encryption first', 409)
 
@@ -254,6 +283,7 @@ export default class E2eeService {
           pqPub: registration.pqLastResort.pub,
           lastSeenAt: DateTime.now(),
           epoch: epochAt(),
+          revokeTokenHash,
         },
         { client: trx }
       )
@@ -317,6 +347,30 @@ export default class E2eeService {
   }
 
   /** Revoking drops its keys and waiting invitations. */
+  /** A new secret for a device to prove itself with, and what to store. */
+  static newRevokeToken() {
+    const token = randomBytes(32).toString('base64url')
+    return { token, hash: createHash('sha256').update(token).digest('hex') }
+  }
+
+  /**
+   * Whether `token` is the secret `publicId` got when it registered, so the
+   * request really comes from that browser. Devices registered before the
+   * secret existed have none and never match.
+   */
+  static async isDeviceToken(user: User, publicId: string, token: string | undefined) {
+    if (!token) return false
+    const device = await E2eeDevice.query()
+      .where('publicId', publicId)
+      .where('userId', user.id)
+      .whereNull('revokedAt')
+      .first()
+    if (!device?.revokeTokenHash) return false
+    const expected = Buffer.from(device.revokeTokenHash, 'hex')
+    const actual = createHash('sha256').update(token).digest()
+    return expected.length === actual.length && timingSafeEqual(expected, actual)
+  }
+
   static async revokeDevice(user: User, publicId: string) {
     const device = await E2eeDevice.query()
       .where('publicId', publicId)

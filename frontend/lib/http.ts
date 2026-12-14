@@ -94,6 +94,16 @@ export function setDeviceId(id: string | null) {
   deviceId = id
 }
 
+let deviceToken: string | null = null
+
+/**
+ * The secret this browser got when it registered its device, sent only while
+ * it revokes itself (see revokeLastDevice in e2ee/client.ts).
+ */
+export function setDeviceToken(token: string | null) {
+  deviceToken = token
+}
+
 function cookie(name: string) {
   const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))
   return match ? decodeURIComponent(match[1]) : null
@@ -113,6 +123,7 @@ export async function authHeaders(): Promise<Record<string, string>> {
   const token = await xsrfToken()
   if (token) headers['X-XSRF-TOKEN'] = token
   if (deviceId) headers['X-Chatter-Device'] = deviceId
+  if (deviceToken) headers['X-Chatter-Device-Token'] = deviceToken
   if (bundled) headers[SESSION_HEADER] = JSON.stringify(await loadSessionJar())
   return headers
 }
