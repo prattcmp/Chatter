@@ -679,12 +679,15 @@ export class ChatClient {
 
   private async postToBoard(chatId: string, entry: BoardEntry) {
     const { boardId, boardToken, boardKey } = this.keys(chatId)
-    await this.options.anonymous('board/post', {
-      id: boardId,
-      token: boardToken,
-      ref: newRef(),
-      body: await sealItem(boardKey, boardId, entry),
-    })
+    const post = { id: boardId, token: boardToken, ref: newRef() }
+    const body = await sealItem(boardKey, boardId, entry)
+    try {
+      await this.options.anonymous('board/post', { ...post, body })
+    } catch (error) {
+      // A busy board: past its free entries, each one costs a pass.
+      if (statusOf(error) !== 402) throw error
+      await this.spend((pass) => this.options.anonymous('board/post', { ...post, body, pass }))
+    }
   }
 
   /** Learns who joined, and which mailboxes they have now. */

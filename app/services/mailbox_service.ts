@@ -19,6 +19,12 @@ const MESSAGE_DAYS = 30
 const IDLE_MONTHS = 6
 export const MAX_WAITING = 1000
 const MAX_BOARD_ENTRIES = 300
+/**
+ * Entries a board takes for free. Past this, each one costs a pass, so
+ * filling a board (anyone with its token can post, a removed member too)
+ * takes passes from an account's daily allowance.
+ */
+export const FREE_BOARD_ENTRIES = 100
 
 /** Below this, its owner is told to add more. */
 const PREKEYS_LOW = 3
@@ -291,19 +297,35 @@ export default class MailboxService {
     return board
   }
 
-  /** Entries can only be added, so nobody can erase another member's. */
-  static async post(input: { id: string; token: string; ref: string; body: string }) {
+  /**
+   * Entries can only be added, so nobody can erase another member's. Past
+   * FREE_BOARD_ENTRIES, a post needs a pass (402 `pass_needed` without one).
+   * Counted and added in one transaction, so posts sent together can't
+   * squeeze past the limits.
+   */
+  static async post(input: { id: string; token: string; ref: string; body: string; pass?: Pass }) {
     await this.board(input.id, input.token)
-    const [{ total }] = await db
-      .from('chat_board_entries')
-      .where('board_id', input.id)
-      .count('* as total')
-    if (Number(total) >= MAX_BOARD_ENTRIES) throw new AnonymousError(409, 'full')
-    await db
-      .table('chat_board_entries')
-      .insert({ board_id: input.id, ref: input.ref, body: input.body })
-      .onConflict(['board_id', 'ref'])
-      .ignore()
+    await transact(async (trx) => {
+      const same = await trx
+        .from('chat_board_entries')
+        .where('board_id', input.id)
+        .where('ref', input.ref)
+        .first()
+      // A retry of one that went in: nothing to do, and nothing to pay.
+      if (same) return
+      const [{ total }] = await trx
+        .from('chat_board_entries')
+        .where('board_id', input.id)
+        .count('* as total')
+      if (Number(total) >= MAX_BOARD_ENTRIES) throw new AnonymousError(409, 'full')
+      if (Number(total) >= FREE_BOARD_ENTRIES) {
+        if (!input.pass) throw new AnonymousError(402, 'pass_needed')
+        await PassService.spend(input.pass, trx)
+      }
+      await trx
+        .table('chat_board_entries')
+        .insert({ board_id: input.id, ref: input.ref, body: input.body })
+    })
   }
 
   static async entries(input: { id: string; token: string; after: number }) {

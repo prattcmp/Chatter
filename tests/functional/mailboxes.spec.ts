@@ -6,7 +6,7 @@ import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import User from '#models/user'
 import { pruneExpired } from '#services/anonymous'
-import MailboxService, { ONE_TIME_PER_HOUR } from '#services/mailbox_service'
+import MailboxService, { FREE_BOARD_ENTRIES, ONE_TIME_PER_HOUR } from '#services/mailbox_service'
 import PassService, { PASSES_PER_DAY, type Pass } from '#services/pass_service'
 import { MAX_VAULT_BYTES } from '#services/vault_service'
 import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
@@ -377,6 +377,51 @@ test.group('Boards and vaults', (group) => {
     )
     const outsider = await anon('board/read', { id: board.id, token: newToken(), after: 0 })
     assert.equal(outsider.status, 404)
+  })
+
+  test('a busy board takes passes, and never more than its limit (L-E)', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 12)
+    const board = { id: newId(), token: newToken() }
+    await anon('board/create', { ...board, pass: passes[0] })
+    const fill = (count: number) =>
+      db
+        .table('chat_board_entries')
+        .multiInsert(
+          Array.from({ length: count }, () => ({ board_id: board.id, ref: newId(), body: 'x' }))
+        )
+    const total = async () => {
+      const [row] = await db
+        .from('chat_board_entries')
+        .where('board_id', board.id)
+        .count('* as total')
+      return Number(row.total)
+    }
+
+    await fill(FREE_BOARD_ENTRIES)
+    const free = await anon('board/post', { ...board, ref: newId(), body: 'b' })
+    assert.deepEqual([free.status, free.body.error], [402, 'pass_needed'])
+    const ref = newId()
+    const paid = await anon('board/post', { ...board, ref, body: 'b', pass: passes[1] })
+    assert.equal(paid.status, 200)
+    // A retry of the same entry costs nothing more.
+    const again = await anon('board/post', { ...board, ref, body: 'b' })
+    assert.equal(again.status, 200)
+    assert.equal(await total(), FREE_BOARD_ENTRIES + 1)
+
+    // Ten posts sent together, one place left: exactly one goes in.
+    await fill(300 - (await total()) - 1)
+    const results = await Promise.all(
+      passes.slice(2).map((pass) => anon('board/post', { ...board, ref: newId(), body: 'b', pass }))
+    )
+    assert.lengthOf(
+      results.filter((r) => r.status === 200),
+      1
+    )
+    assert.equal(await total(), 300)
   })
 
   test('two browsers writing the same vault item get a conflict, not a lost write', async ({
