@@ -1,4 +1,3 @@
-import { randomInt } from 'node:crypto'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import { sqlTime, transact } from '#services/database'
@@ -396,7 +395,7 @@ export default class E2eeService {
       .count('* as devices')
       .groupBy('user_id')
       .orderBy('user_id')
-      .offset(randomInt(Number(total)))
+      .offset(crypto.getRandomValues(new Uint32Array(1))[0] % Number(total))
       .limit(1)
     return Math.min(Math.max(Number(picked?.devices) || 1, 1), MAX_DEVICES_PER_USER)
   }
