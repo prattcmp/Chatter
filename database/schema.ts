@@ -255,17 +255,6 @@ export class MailboxMessageSchema extends BaseModel {
   declare ref: string
 }
 
-export class MailboxNotificationSchema extends BaseModel {
-  static $columns = ['mailboxId', 'registrationId', 'ringKey'] as const
-  $columns = MailboxNotificationSchema.$columns
-  @column({ isPrimary: true })
-  declare mailboxId: string
-  @column()
-  declare registrationId: number
-  @column()
-  declare ringKey: string
-}
-
 export class MailboxPrekeySchema extends BaseModel {
   static $columns = ['batch', 'body', 'id', 'mailboxId'] as const
   $columns = MailboxPrekeySchema.$columns
@@ -277,6 +266,19 @@ export class MailboxPrekeySchema extends BaseModel {
   declare id: number
   @column()
   declare mailboxId: string
+}
+
+export class MailboxPushSchema extends BaseModel {
+  static $columns = ['mailboxId', 'ringKey', 'tokenKey', 'tokenSealed'] as const
+  $columns = MailboxPushSchema.$columns
+  @column({ isPrimary: true })
+  declare mailboxId: string
+  @column()
+  declare ringKey: string
+  @column()
+  declare tokenKey: string
+  @column()
+  declare tokenSealed: string
 }
 
 export class MailboxSchema extends BaseModel {

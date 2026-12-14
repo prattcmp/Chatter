@@ -277,6 +277,8 @@ type Options = {
   anonymous: Anonymous
   /** The clock, for tests. */
   now?: () => number
+  /** The pause between sending each mailbox its copy (ms), for tests. */
+  spread?: () => number
 }
 
 const DEFAULT_RETENTION = 'settings/retention'
@@ -1403,16 +1405,37 @@ export class ChatClient {
   }
 
   /** Sends everything waiting, in order. */
+  /**
+   * Sends each mailbox its copy in a request of its own, in random order
+   * and a moment apart. In one request, the server would see which
+   * mailboxes share a chat (M-B).
+   */
   async flush() {
+    let sent = false
     for (let outbox = await this.outbox(); outbox.length; outbox = await this.outbox()) {
       const [next, ...rest] = outbox
-      const { full } = await this.options.anonymous<{ full: string[] }>('mailbox/send', {
-        messages: next.messages,
-      })
-      // A full mailbox hasn't been read in ages: it will ask for what it missed.
-      if (full.length) console.warn('A mailbox is full')
+      if (next.messages.length) {
+        const index = randomBytes(1)[0] % next.messages.length
+        if (sent) await new Promise((resolve) => setTimeout(resolve, this.spread()))
+        const { full } = await this.options.anonymous<{ full: string[] }>('mailbox/send', {
+          messages: [next.messages[index]],
+        })
+        sent = true
+        // A full mailbox hasn't been read in ages: it will ask for what it missed.
+        if (full.length) console.warn('A mailbox is full')
+        const left = next.messages.filter((_, i) => i !== index)
+        if (left.length) {
+          await this.options.store.put('outbox', [{ ...next, messages: left }, ...rest])
+          continue
+        }
+      }
       await this.options.store.put('outbox', rest)
     }
+  }
+
+  /** How long to wait between two mailboxes' copies (ms). */
+  private spread() {
+    return this.options.spread?.() ?? 50 + (randomBytes(1)[0] / 255) * 250
   }
 
   /* -------------------------- Disappearing messages ------------------------- */

@@ -259,7 +259,7 @@ test.group('Anonymous mailboxes', (group) => {
     assert.equal(await statusOf(anon('constructor', {})), 404)
   })
 
-  test('only invitations, the daily pass count and opt-in notifications are tied to an account', async ({
+  test('only invitations and the daily pass count are tied to an account (M-B)', async ({
     assert,
   }) => {
     const tied: string[] = []
@@ -267,7 +267,7 @@ test.group('Anonymous mailboxes', (group) => {
       'mailboxes',
       'mailbox_messages',
       'mailbox_prekeys',
-      'mailbox_notifications',
+      'mailbox_pushes',
       'chat_boards',
       'chat_board_entries',
       'vaults',
@@ -285,11 +285,7 @@ test.group('Anonymous mailboxes', (group) => {
         if (/user|device_id|registration/.test(column)) tied.push(`${table}.${column}`)
       }
     }
-    assert.deepEqual(tied, [
-      'mailbox_notifications.registration_id',
-      'pass_allowances.user_id',
-      'chat_invitations.recipient_device_id',
-    ])
+    assert.deepEqual(tied, ['pass_allowances.user_id', 'chat_invitations.recipient_device_id'])
   })
 })
 

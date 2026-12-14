@@ -32,7 +32,7 @@ async function conversation(client: ApiClient) {
   return { user, phone, laptop, grace, id }
 }
 
-const links = () => db.from('mailbox_notifications')
+const links = () => db.from('mailbox_pushes')
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100))
 
 test.group('Chat notifications', (group) => {
@@ -134,6 +134,34 @@ test.group('Chat notifications', (group) => {
     assert.equal(new Set(sent.map((m) => m.ring)).size, sent.length)
   })
 
+  test("the database alone can't tell whose phone a chat notifies (M-B)", async ({
+    client,
+    assert,
+  }) => {
+    const { phone, grace, id } = await conversation(client)
+    await phone.chat.setNotifications(id, PHONE)
+    const [row] = await links()
+    assert.deepEqual(Object.keys(row).sort(), [
+      'mailbox_id',
+      'ring_key',
+      'token_key',
+      'token_sealed',
+    ])
+    assert.notInclude(JSON.stringify(row), PHONE)
+    const registrations = await db.from('push_registrations')
+    for (const value of Object.values(row)) {
+      assert.notInclude(JSON.stringify(registrations), String(value))
+    }
+
+    // Each mailbox gets its copy in its own request, so one request doesn't
+    // show which mailboxes share a chat.
+    const before = grace.requests.length
+    await grace.chat.send(id, 'To both of your browsers')
+    const sends = grace.requests.slice(before).filter((r) => r.operation === 'mailbox/send')
+    assert.isAtLeast(sends.length, 2)
+    assert.isTrue(sends.every((r) => r.body.messages.length === 1))
+  })
+
   test("needs the mailbox's read token and a registered phone", async ({ client, assert }) => {
     const { phone, grace, id } = await conversation(client)
     await assert.rejects(() => phone.chat.setNotifications(id, 'cd'.repeat(32)), /unregistered/)
@@ -153,11 +181,18 @@ test.group('Chat notifications', (group) => {
     client,
     assert,
   }) => {
-    const { user, phone, id } = await conversation(client)
+    const { user, phone, grace, id } = await conversation(client)
     await phone.chat.setNotifications(id, PHONE)
     assert.lengthOf(await links(), 1)
+    // Nothing in the database ties the link to the registration (M-B), so
+    // it goes the next time it would have notified.
+    const push = PushService.fake()
     await PushRegistration.query().delete()
+    await grace.chat.send(id, 'Still there?')
+    await pause()
+    assert.lengthOf(push.notified, 0)
     assert.lengthOf(await links(), 0)
+    push.restore()
 
     // Opening the app again registers the phone, and repeats the choice.
     const register = async (as: User) => {

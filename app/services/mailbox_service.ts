@@ -13,6 +13,7 @@ import {
 } from '#services/anonymous'
 import PassService, { type Pass } from '#services/pass_service'
 import PushService from '#services/push_service'
+import { pushTokenKey, sealPushToken } from '#services/push_link'
 
 /** Unread messages are dropped after this; senders re-send when asked. */
 const MESSAGE_DAYS = 30
@@ -248,8 +249,9 @@ export default class MailboxService {
 
   /**
    * Notifies the phone with this APNs token about new texts in these
-   * mailboxes, or (`token` null) stops. The one thing that links a mailbox
-   * to an account, so only ever done when its owner asks.
+   * mailboxes, or (`token` null) stops. Only ever done when the mailbox's
+   * owner asks. Kept by the phone's token, not its account's registration,
+   * and only in a form that needs APP_KEY to match (M-B, see push_link.ts).
    */
   static async setNotifications(boxes: (ReadBox & { ringKey: string })[], token: string | null) {
     const ids = await this.readableIds(boxes)
@@ -257,12 +259,14 @@ export default class MailboxService {
       token && (await db.from('push_registrations').where('apns_token', token).first())
     if (token && !registration) throw new AnonymousError(409, 'unregistered')
     await transact(async (trx) => {
-      await trx.from('mailbox_notifications').whereIn('mailbox_id', ids).delete()
-      if (!registration) return
+      await trx.from('mailbox_pushes').whereIn('mailbox_id', ids).delete()
+      if (!token) return
+      const tokenKey = pushTokenKey(token)
       for (const { id, ringKey } of boxes.filter((box) => ids.includes(box.id))) {
-        await trx.table('mailbox_notifications').insert({
+        await trx.table('mailbox_pushes').insert({
           mailbox_id: id,
-          registration_id: registration.id,
+          token_key: tokenKey,
+          token_sealed: sealPushToken(token),
           ring_key: ringKey,
         })
       }
