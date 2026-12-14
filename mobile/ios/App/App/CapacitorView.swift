@@ -283,7 +283,7 @@ final class WebAuthSessionPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticati
     }
 }
 
-/// Saves an image someone opened in a chat to the photo library.
+/// Saves an image or video someone opened in a chat to the photo library.
 ///
 /// The page decrypts it and hands over the bytes; nothing is written anywhere
 /// else. Asks only for add-only access, so the app can never read the
@@ -293,8 +293,73 @@ final class PhotosPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "PhotosPlugin"
     let jsName = "Photos"
     let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startVideo", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "appendVideo", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finishVideo", returnType: CAPPluginReturnPromise),
     ]
+
+    /// A video arrives in pieces (it's too big for one bridge call), into a
+    /// temporary file that's deleted once it's in the library.
+    private static func videoFile(_ id: String?) -> URL? {
+        guard let id, UUID(uuidString: id) != nil else { return nil }
+        return FileManager.default.temporaryDirectory.appendingPathComponent("save-\(id).mp4")
+    }
+
+    @objc func startVideo(_ call: CAPPluginCall) {
+        let id = UUID().uuidString
+        guard let file = Self.videoFile(id),
+            FileManager.default.createFile(
+                atPath: file.path, contents: nil, attributes: [.protectionKey: FileProtectionType.complete])
+        else {
+            call.reject("Couldn't save the video")
+            return
+        }
+        call.resolve(["id": id])
+    }
+
+    @objc func appendVideo(_ call: CAPPluginCall) {
+        guard let file = Self.videoFile(call.getString("id")),
+            let base64 = call.getString("data"), let data = Data(base64Encoded: base64),
+            let handle = try? FileHandle(forWritingTo: file)
+        else {
+            call.reject("Couldn't save the video")
+            return
+        }
+        defer { try? handle.close() }
+        do {
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+            call.resolve()
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            call.reject("Couldn't save the video")
+        }
+    }
+
+    @objc func finishVideo(_ call: CAPPluginCall) {
+        guard let file = Self.videoFile(call.getString("id")), FileManager.default.fileExists(atPath: file.path) else {
+            call.reject("Couldn't save the video")
+            return
+        }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                try? FileManager.default.removeItem(at: file)
+                call.resolve(["saved": false, "denied": true])
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: file, options: nil)
+            }) { success, error in
+                try? FileManager.default.removeItem(at: file)
+                if success {
+                    call.resolve(["saved": true])
+                } else {
+                    call.reject(error?.localizedDescription ?? "Couldn't save the video")
+                }
+            }
+        }
+    }
 
     @objc func save(_ call: CAPPluginCall) {
         guard let base64 = call.getString("data"), let data = Data(base64Encoded: base64), UIImage(data: data) != nil else {

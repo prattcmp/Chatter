@@ -2,7 +2,7 @@ import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
-/// "Chatter" in the share sheet, for links, text and an image.
+/// "Chatter" in the share sheet, for links, text, an image or a video.
 ///
 /// The extension can't send anything itself: the keys live in the app's
 /// WebView. So it leaves what was shared in the app group's inbox (read by
@@ -38,7 +38,7 @@ final class ShareViewController: UIViewController {
         super.viewDidAppear(animated)
         Task { @MainActor in
             guard let share = await reading?.value, share.hasContent, (try? ShareInbox.save(share)) != nil else {
-                return fail("Chatter couldn't open that. Try sharing a link, some text or a photo.")
+                return fail("Chatter couldn't open that. Try sharing a link, some text, a photo or a video.")
             }
             guard let url = ShareInbox.appURL, openApp(url) else {
                 return fail("Open Chatter to choose who to send it to.")
@@ -65,7 +65,13 @@ final class ShareViewController: UIViewController {
         var link: URL?
 
         for provider in providers {
-            if share.image == nil, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            if share.video == nil, share.image == nil,
+                provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
+            {
+                share.video = await video(from: provider)
+            } else if share.image == nil, share.video == nil,
+                provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+            {
                 share.image = await image(from: provider)
             } else if link == nil, provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
                 let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL,
@@ -86,6 +92,26 @@ final class ShareViewController: UIViewController {
         }
         share.text = text.isEmpty ? nil : text.joined(separator: "\n")
         return share
+    }
+
+    /// A video is copied as it is, file to file: it can be gigabytes, far
+    /// more than an extension may hold in memory. The app re-encodes it.
+    /// The file iOS hands over is deleted once the callback returns, so the
+    /// copy happens inside it.
+    private static func video(from provider: NSItemProvider) async -> URL? {
+        guard let destination = ShareInbox.incomingVideo else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
+                guard let url else { return continuation.resume(returning: nil) }
+                try? FileManager.default.removeItem(at: destination)
+                do {
+                    try FileManager.default.copyItem(at: url, to: destination)
+                    continuation.resume(returning: destination)
+                } catch {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
     }
 
     /// Photos hands over a file, other apps a UIImage or the bytes.

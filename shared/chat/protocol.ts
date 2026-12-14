@@ -221,6 +221,69 @@ export async function openVaultBlob(key: Uint8Array, context: string, sealed: Ui
   return unpadBlock(await aesGcmDecrypt(okm.slice(0, 32), okm.slice(32), sealed.slice(32), ad))
 }
 
+/* --------------------------------- Videos --------------------------------- */
+
+/** A video is sent in parts this big, each its own request. */
+export const VIDEO_CHUNK = 4 * 1024 * 1024
+/**
+ * Most bytes of the MP4 the sender's device makes. The file someone picks
+ * can be any size: it's re-encoded to fit under this first.
+ */
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024
+/** Most bytes of the still shown before a video plays. */
+export const MAX_POSTER_BYTES = 256 * 1024
+/** The poster, then the video itself. */
+export const MAX_VIDEO_PARTS = 1 + Math.ceil(MAX_VIDEO_BYTES / VIDEO_CHUNK)
+/** Longest video, in seconds. */
+export const MAX_VIDEO_SECONDS = 6 * 60 * 60
+
+/** Cuts a video into the parts it's sent in. */
+export function videoChunks(bytes: Uint8Array) {
+  const chunks: Uint8Array[] = []
+  for (let start = 0; start < bytes.length; start += VIDEO_CHUNK) {
+    chunks.push(bytes.subarray(start, start + VIDEO_CHUNK))
+  }
+  return chunks
+}
+
+const u32 = (value: number) => {
+  const out = new Uint8Array(4)
+  new DataView(out.buffer).setUint32(0, value)
+  return out
+}
+
+/**
+ * Each part has its place and the number of parts in its associated data,
+ * so they can't be swapped or the video cut short. The key is used for
+ * one video only, so the part number is a safe IV, and sealing a part
+ * again gives the same bytes: a retried upload is the same upload.
+ */
+function partParams(index: number, total: number) {
+  const iv = new Uint8Array(GCM_IV_LEN)
+  iv.set(u32(index), GCM_IV_LEN - 4)
+  return { iv, ad: lp(label('video'), u32(index), u32(total)) }
+}
+
+export async function sealPart(key: string, index: number, total: number, bytes: Uint8Array) {
+  const { iv, ad } = partParams(index, total)
+  const sealed = await aesGcmEncrypt(fromB64(key), iv, padBlock(bytes, IMAGE_BLOCK), ad)
+  return { hash: toB64(sha256Hash(sealed)), sealed }
+}
+
+export async function openPart(
+  key: string,
+  hash: string,
+  index: number,
+  total: number,
+  sealed: Uint8Array
+) {
+  if (toB64(sha256Hash(sealed)) !== hash) throw new ProtocolError('Video was changed')
+  const { iv, ad } = partParams(index, total)
+  return unpadBlock(await aesGcmDecrypt(fromB64(key), iv, sealed, ad))
+}
+
+export const newVideoKey = () => toB64(randomBytes(32))
+
 /* --------------------------------- Charter -------------------------------- */
 
 /** The private half of an invited member's place in the chat. */
@@ -433,9 +496,9 @@ export type ChatPayload = {
    * 'name' is from older browsers, which announced new names (ignored);
    * 'sync' asks for messages we missed;
    * 'delete' erases the sender's own text or image whose ref is in `body`.
-   * 'image' has its caption in `body`.
+   * 'image' and 'video' have their caption in `body`.
    */
-  type: 'text' | 'image' | 'name' | 'sync' | 'delete'
+  type: 'text' | 'image' | 'video' | 'name' | 'sync' | 'delete'
   chatId: string
   /** Unique per message, and the same however often it's sent. */
   ref: string
@@ -450,8 +513,29 @@ export type ChatPayload = {
   card: string | null
   /** Where to fetch an image, and how to open it. Null once erased. */
   image?: ImageRef | null
+  /** Where to fetch a video, and how to open it. Null once erased. */
+  video?: VideoRef | null
   /** A text's link preview, made by the sender's device. */
   preview?: LinkPreview
+}
+
+/**
+ * A video sealed once for the whole chat, in parts under one key. Part 0
+ * is a JPEG still, so someone can see what it is before downloading it;
+ * `parts` has each part's hash, in order.
+ */
+export type VideoRef = {
+  id: string
+  token: string
+  key: string
+  parts: string[]
+  mime: 'video/mp4'
+  width: number
+  height: number
+  /** Seconds. */
+  duration: number
+  /** Of the video, without the poster. */
+  bytes: number
 }
 
 /**
@@ -490,16 +574,16 @@ const isRef = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{2
 export const expiresAt = ({ sentAt, ttl }: Pick<ChatPayload, 'sentAt' | 'ttl'>) =>
   ttl ? Date.parse(sentAt) + ttl * 1000 : null
 
-/** Texts and images: what people write, as opposed to housekeeping. */
+/** Texts, images and videos: what people write, as opposed to housekeeping. */
 export const isContent = (payload: Pick<ChatPayload, 'type'>) =>
-  payload.type === 'text' || payload.type === 'image'
+  payload.type === 'text' || payload.type === 'image' || payload.type === 'video'
 
 /** Deleted or expired: never shown or sent, even before it's been erased. */
 export function isGone(payload: ChatPayload) {
   if (!isContent(payload)) return false
   const expiry = expiresAt(payload)
   if (expiry !== null && expiry <= Date.now()) return true
-  return !payload.body && !payload.image
+  return !payload.body && !payload.image && !payload.video
 }
 
 const isB64 = (value: unknown, length: number) =>
@@ -525,11 +609,35 @@ function checkImage(value: any): ImageRef | null {
   return { id, token, key, hash, mime, width, height, bytes }
 }
 
+function checkVideo(value: any): VideoRef | null {
+  if (value === null || value === undefined) return null
+  const valid =
+    isB64(value.id, 22) &&
+    isB64(value.token, 43) &&
+    isB64(value.key, 43) &&
+    Array.isArray(value.parts) &&
+    value.parts.every((hash: unknown) => isB64(hash, 43)) &&
+    value.mime === 'video/mp4' &&
+    isSize(value.width) &&
+    value.width <= 8192 &&
+    isSize(value.height) &&
+    value.height <= 8192 &&
+    typeof value.duration === 'number' &&
+    value.duration > 0 &&
+    value.duration <= MAX_VIDEO_SECONDS &&
+    isSize(value.bytes) &&
+    value.bytes <= MAX_VIDEO_BYTES &&
+    value.parts.length === 1 + Math.ceil(value.bytes / VIDEO_CHUNK)
+  if (!valid) throw new ProtocolError('Malformed message')
+  const { id, token, key, mime, width, height, duration, bytes } = value
+  return { id, token, key, parts: [...value.parts], mime, width, height, duration, bytes }
+}
+
 export function checkPayload(value: any, chatId: string): ChatPayload {
   const ttl = isContent(value ?? {}) ? (value.ttl ?? null) : null
   const valid =
     value?.v === 1 &&
-    ['text', 'image', 'name', 'sync', 'delete'].includes(value.type) &&
+    ['text', 'image', 'video', 'name', 'sync', 'delete'].includes(value.type) &&
     value.chatId === chatId &&
     isRef(value.ref) &&
     typeof value.sentAt === 'string' &&
@@ -553,6 +661,7 @@ export function checkPayload(value: any, chatId: string): ChatPayload {
     card,
   }
   if (type === 'image') payload.image = checkImage(value.image)
+  if (type === 'video') payload.video = checkVideo(value.video)
   if (type === 'text') {
     const preview = checkPreview(value.preview, body)
     if (preview) payload.preview = preview

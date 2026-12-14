@@ -128,13 +128,25 @@ async function scheduleRetry() {
 }
 watchRefs([chat, version], () => quietly(scheduleRetry()))
 
+/** Other work that should go on while iOS gives the app time (videos). */
+const backgroundWork = new Set<() => Promise<unknown>>()
+
+/** Keeps the app working in the background until `work` settles (or time's up). */
+export function addBackgroundWork(work: () => Promise<unknown>) {
+  backgroundWork.add(work)
+}
+
 /**
  * For the iOS app, when it's left or woken in the background: sends what it
- * can in the time iOS allows, and says when to wake it next.
+ * can in the time iOS allows, and says when to wake it next. Videos on their
+ * way carry on meanwhile; the app waits for them too, up to the same limit.
  */
 window.chatterSendPending = () =>
   Promise.race([
-    sendPending(),
+    Promise.all([
+      sendPending(),
+      ...[...backgroundWork].map((work) => work().catch(() => undefined)),
+    ]).then(([next]) => next),
     wait(BACKGROUND_MS).then(async () => (await chat.value?.nextRetry()) ?? null),
   ])
 

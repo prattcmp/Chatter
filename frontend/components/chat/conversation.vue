@@ -5,7 +5,7 @@
  * people, or a new draft. Nothing is created or sent until the first
  * message, so typing addresses never contacts anyone.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
 import { useTitle } from '~/composables/use_title'
 import { Bell, BellOff, ShieldCheck, Timer, UserPen } from '@lucide/vue'
@@ -14,6 +14,9 @@ import { type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol
 import { isE164 } from '@shared/phone'
 import Composer from '~/components/chat/composer.vue'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
+import type { BubbleVideo } from '~/components/chat/video_bubble.vue'
+import { type DraftTarget, useVideoJobs } from '~/composables/use_video_jobs'
+import { type VideoFile, canPrepareVideos } from '~/lib/videos'
 import MessageList, { type Bubble } from '~/components/chat/message_list.vue'
 import ChatActions, { type ChatAction } from '~/components/chat/chat_actions.vue'
 import NamePanel from '~/components/chat/name_panel.vue'
@@ -51,6 +54,7 @@ const own = computed(() =>
   [user.value.email?.toLowerCase(), user.value.phone].filter((a): a is string => !!a)
 )
 const { chat, version, unsent, run } = useChat()
+const videoJobs = useVideoJobs()
 
 const record = computed(
   () => (void version.value, props.chatId ? (chat.value?.record(props.chatId) ?? null) : null)
@@ -314,6 +318,23 @@ const bubbles = computed<Bubble[]>(() => {
       out.push({ ...base, label, body: payload.body, status, expiresAt: expiry, image })
       continue
     }
+    if (payload.type === 'video') {
+      const expiry = expiresAt(payload)
+      if (expiry !== null && expiry <= Date.now()) continue
+      const noted = imageState === 'blocked' || imageState === 'declined'
+      if (isGone(payload) && !noted) continue
+      const { width = 16, height = 9, duration = 0, bytes = 0 } = payload.video ?? {}
+      const video: BubbleVideo = {
+        chatId: payload.chatId,
+        state: imageState ?? 'waiting',
+        width,
+        height,
+        duration,
+        bytes,
+      }
+      out.push({ ...base, label, body: payload.body, status, expiresAt: expiry, video })
+      continue
+    }
     if (payload.type !== 'text' || isGone(payload)) continue
     out.push({
       ...base,
@@ -336,6 +357,23 @@ const bubbles = computed<Bubble[]>(() => {
       ...(image && {
         image: { ...image, chatId: props.chatId ?? '', state: 'sending', preview: image.url },
       }),
+    })
+  }
+  // Ours on their way: shown with their progress until the chat has them.
+  for (const job of videoJobs.jobs.values()) {
+    // A draft's own video has no chat yet ('').
+    if (job.kind !== 'send' || job.chatId !== (props.chatId ?? '')) continue
+    if (all.value.some((m) => m.payload.ref === job.ref)) continue
+    const { width, height, duration } = job
+    out.push({
+      id: job.ref,
+      memberId: job.memberId,
+      mine: true,
+      sentAt: job.sentAt,
+      body: job.caption,
+      status: 'sending',
+      expiresAt: expiresAt(job),
+      video: { chatId: job.chatId, state: 'sending', width, height, duration, bytes: 0 },
     })
   }
   return out
@@ -468,6 +506,35 @@ async function sendImage(file: File, caption: string, ttl: Retention) {
   await send(caption, ttl, image)
 }
 
+/**
+ * Re-encodes the video here (which also strips its metadata), then sends
+ * it part by part. Its bubble shows how far along it is; the composer is
+ * free again at once.
+ */
+function sendVideo(file: VideoFile, caption: string, ttl: Retention) {
+  failure.value = null
+  if (!canPrepareVideos()) {
+    failure.value = "This browser can't prepare videos. Try another browser."
+    return
+  }
+  if (props.chatId) return videoJobs.send(props.chatId, file, caption, ttl)
+  // A draft: the chat starts once the video is ready, then opens (if this
+  // draft is still on screen).
+  const target: DraftTarget = {
+    recipients: draftChips.value.map(recipientOf),
+    name: draftName.value,
+    chatRetention: draftRetention.value,
+    onStarted: (chatId) => {
+      if (!onDraft) return
+      pendingDraft.value = null
+      showChat(chatId)
+    },
+  }
+  videoJobs.send(target, file, caption, ttl)
+}
+let onDraft = !props.chatId
+onBeforeUnmount(() => (onDraft = false))
+
 const composer = ref<InstanceType<typeof Composer> | null>(null)
 const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat'))
 useTitle(title)
@@ -567,6 +634,7 @@ useTitle(title)
       :placeholder="chips.length ? 'Write a message' : 'Add someone above to start'"
       @send="(text, ttl, linkPreview) => send(text, ttl, undefined, linkPreview)"
       @send-image="sendImage"
+      @send-video="sendVideo"
     />
   </div>
 </template>

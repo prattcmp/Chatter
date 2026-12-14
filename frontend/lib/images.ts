@@ -4,7 +4,7 @@
  */
 import type { OutgoingImage } from '@shared/chat/client'
 import { MAX_IMAGE_BYTES } from '@shared/chat/protocol'
-import { canSaveToPhotos, saveToPhotoLibrary } from '~/lib/native'
+import { canSaveToPhotos, saveToPhotoLibrary, toBase64 } from '~/lib/native'
 
 /**
  * Longest side, in pixels: full-screen sharp on any phone or laptop, and
@@ -75,32 +75,26 @@ export async function prepareImage(file: Blob): Promise<OutgoingImage> {
   throw new Error('That image is too large to send.')
 }
 
-/** A file name for a saved image, by when it was sent. */
-const fileName = (sentAt: string, mime: string) =>
+/** A file name for a saved image or video, by when it was sent. */
+export const fileName = (sentAt: string, mime: string) =>
   `Chatter ${sentAt.slice(0, 19).replace('T', ' ').replaceAll(':', '-')}.${mime.split('/')[1]}`
 
-function toBase64(bytes: Uint8Array) {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  }
-  return btoa(binary)
-}
+export type Saved = 'photos' | 'shared' | 'downloaded' | 'denied' | 'cancelled'
 
 /**
  * Keeps an image outside the chat: in the iPhone's photo library in the
  * app, through the share sheet ("Save Image") where there is one, or as a
  * download. Returns what happened, for the message to show.
  */
-export async function saveImage(
-  bytes: Uint8Array,
-  mime: string,
-  sentAt: string
-): Promise<'photos' | 'shared' | 'downloaded' | 'denied' | 'cancelled'> {
+export async function saveImage(bytes: Uint8Array, mime: string, sentAt: string): Promise<Saved> {
   if (canSaveToPhotos()) {
     return (await saveToPhotoLibrary(toBase64(bytes))) ? 'photos' : 'denied'
   }
-  const file = new File([bytes as BlobPart], fileName(sentAt, mime), { type: mime })
+  return saveFile(new File([bytes as BlobPart], fileName(sentAt, mime), { type: mime }))
+}
+
+/** Through the share sheet on a phone, or else as a download. */
+export async function saveFile(file: File): Promise<Saved> {
   if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
     try {
       await navigator.share({ files: [file] })

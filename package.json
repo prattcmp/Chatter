@@ -111,6 +111,7 @@
     "edge.js": "^6.5.1",
     "libphonenumber-js": "^1.13.18",
     "luxon": "^3.7.2",
+    "mediabunny": "1.66.5",
     "mysql2": "^3.26.1",
     "otpauth": "^9.6.0",
     "qrcode": "^1.5.4",

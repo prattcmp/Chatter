@@ -10,10 +10,11 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
 import { usePageProps } from '~/router'
-import { PanelLeftClose, PanelLeftOpen, SquarePen, Lock, Share, X } from '@lucide/vue'
+import { Film, PanelLeftClose, PanelLeftOpen, SquarePen, Lock, Share, X } from '@lucide/vue'
 import E2eeGate from '~/components/chat/e2ee_gate.vue'
 import { useE2ee } from '~/composables/use_e2ee'
 import { useChat } from '~/composables/use_chat'
+import { statusOf, useVideoJobs } from '~/composables/use_video_jobs'
 import { useChatStream } from '~/composables/use_chat_stream'
 import { enablePushNotifications, incomingShare } from '~/lib/native'
 import {
@@ -33,6 +34,16 @@ const pageProps = usePageProps<ChatPageProps>()
 const user = computed(() => appState.user!)
 const { client, status, error: keysError, offerPasskey, open } = useE2ee()
 const { chat, list, failed, start, catchUp } = useChat()
+const videoJobs = useVideoJobs()
+
+/** The newest video of ours on its way in this chat, for its row. */
+function sendingVideo(chatId: string) {
+  let latest = null
+  for (const job of videoJobs.jobs.values()) {
+    if (job.kind === 'send' && job.chatId === chatId) latest = job
+  }
+  return latest
+}
 
 /* --------------------------------- Sidebar -------------------------------- */
 
@@ -114,6 +125,7 @@ const sharing = computed(() => {
   const share = incomingShare.value
   if (!share) return ''
   if (share.image) return 'a photo'
+  if (share.video) return 'a video'
   return /^https?:\/\/\S+$/.test(share.text.trim()) ? 'a link' : 'some text'
 })
 
@@ -265,6 +277,17 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
             </span>
             <span class="flex items-center gap-1 text-[12px] font-normal text-subtle">
               <template v-if="item.request">Message request</template>
+              <span
+                v-else-if="sendingVideo(item.id)"
+                :class="[
+                  'flex min-w-0 items-center gap-1 truncate',
+                  sendingVideo(item.id)!.stage === 'failed' && 'text-danger',
+                ]"
+                data-testid="chat-video-status"
+              >
+                <Film :size="10" class="shrink-0" />
+                {{ statusOf(sendingVideo(item.id)!, true) }}
+              </span>
               <template v-else><Lock :size="10" /> End-to-end encrypted</template>
               <span
                 v-if="item.unread"

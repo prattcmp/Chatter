@@ -40,6 +40,7 @@ const handlers: Handlers = {
   'vault/blob/get': (input) => VaultService.getBlob(input),
   'vault/blob/remove': (input) => VaultService.removeBlobs(input),
   'blob/put': (input) => BlobService.put(input),
+  'blob/part': (input) => BlobService.putPart(input),
   'blob/get': (input) => BlobService.get(input),
   'door/lookup': (input) => FrontDoorService.lookup(input),
   'door/invite': (input) => FrontDoorService.invite(input),

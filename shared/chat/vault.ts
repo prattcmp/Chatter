@@ -209,15 +209,18 @@ export class Vault {
    * browser only downloads the ones it shows. Every browser that saves the
    * same image writes the same name, and the first one wins.
    */
-  async putBlob(name: string, bytes: Uint8Array) {
+  async putBlob(name: string, bytes: Uint8Array, { cache = true } = {}) {
     const key = this.key(name)
     const body = toB64(await sealVaultBlob(this.keys.key, key, bytes))
     await this.anonymous('vault/blob/put', { ...this.id, key, body })
-    this.cache(key, bytes)
+    if (cache) this.cache(key, bytes)
   }
 
-  /** Null if it isn't there (never saved, or erased). */
-  async getBlob(name: string) {
+  /**
+   * Null if it isn't there (never saved, or erased). Video parts pass
+   * `cache: false`: forty of them would hold 160 MB in memory.
+   */
+  async getBlob(name: string, { cache = true } = {}) {
     const key = this.key(name)
     const cached = this.blobs.get(key)
     if (cached) return this.cache(key, cached)
@@ -226,7 +229,8 @@ export class Vault {
       key,
     })
     if (!body) return null
-    return this.cache(key, await openVaultBlob(this.keys.key, key, fromB64(body)))
+    const bytes = await openVaultBlob(this.keys.key, key, fromB64(body))
+    return cache ? this.cache(key, bytes) : bytes
   }
 
   private cache(key: string, bytes: Uint8Array) {

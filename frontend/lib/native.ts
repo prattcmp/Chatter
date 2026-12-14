@@ -85,6 +85,10 @@ export function syncNativeTheme(theme: Theme) {
 /** The app's own plugin (mobile/ios/App/App/CapacitorView.swift). */
 const Photos = registerPlugin<{
   save(options: { data: string }): Promise<{ saved: boolean; denied?: boolean }>
+  /** A video comes in pieces: too big to cross to the app in one go. */
+  startVideo(): Promise<{ id: string }>
+  appendVideo(options: { id: string; data: string }): Promise<void>
+  finishVideo(options: { id: string }): Promise<{ saved: boolean; denied?: boolean }>
 }>('Photos')
 
 /** Whether images can go straight into the iPhone's photo library. */
@@ -93,6 +97,28 @@ export const canSaveToPhotos = () => available('Photos')
 /** Adds an image to the photo library (standard base64). False if not allowed. */
 export async function saveToPhotoLibrary(data: string) {
   const { saved } = await Photos.save({ data })
+  return saved
+}
+
+/** Pieces of a video sent to the app at a time. */
+const BRIDGE_CHUNK = 3 * 1024 * 1024
+
+export function toBase64(bytes: Uint8Array) {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
+
+/** Adds an MP4 to the photo library. False if not allowed. */
+export async function saveVideoToPhotoLibrary(video: Blob) {
+  const { id } = await Photos.startVideo()
+  for (let start = 0; start < video.size; start += BRIDGE_CHUNK) {
+    const piece = new Uint8Array(await video.slice(start, start + BRIDGE_CHUNK).arrayBuffer())
+    await Photos.appendVideo({ id, data: toBase64(piece) })
+  }
+  const { saved } = await Photos.finishVideo({ id })
   return saved
 }
 
@@ -194,12 +220,24 @@ export function forgetPushToken() {
 
 /** The app's own plugin (mobile/ios/App/App/ShareInboxPlugin.swift). */
 const ShareInbox = registerPlugin<{
-  take(): Promise<{ text?: string; image?: string }>
+  take(): Promise<{ text?: string; image?: string; video?: { size: number } }>
+  /** Part of the shared video, base64. It stays in the app's storage until the next share. */
+  readVideo(options: { offset: number; length: number }): Promise<{ data: string }>
   addListener(event: 'shared', listener: () => void): Promise<{ remove(): Promise<void> }>
 }>('ShareInbox')
 
-/** A link, text or photo shared to Chatter from another app, until it's given a chat. */
-export type IncomingShare = { text: string; image: File | null }
+/**
+ * A video shared from another app. It can be far too big to bring into the
+ * page, so it's read a piece at a time while it's re-encoded.
+ */
+export type SharedVideo = {
+  name: string
+  size: number
+  read(start: number, end: number): Promise<Uint8Array>
+}
+
+/** A link, text, photo or video shared to Chatter from another app, until it's given a chat. */
+export type IncomingShare = { text: string; image: File | null; video?: SharedVideo | null }
 
 /**
  * What was just shared to Chatter from another app's share sheet, until
@@ -214,14 +252,29 @@ function fromBase64(data: string) {
   return bytes
 }
 
+/** Bytes `start` to `end` of the shared video, in pieces the app hands over. */
+async function readSharedVideo(start: number, end: number) {
+  const out = new Uint8Array(end - start)
+  for (let offset = start; offset < end; offset += BRIDGE_CHUNK) {
+    const length = Math.min(BRIDGE_CHUNK, end - offset)
+    const { data } = await ShareInbox.readVideo({ offset, length })
+    const piece = fromBase64(data)
+    out.set(piece.subarray(0, length), offset - start)
+    if (piece.length < length) return out.subarray(0, offset - start + piece.length)
+  }
+  return out
+}
+
 /** Picks up a share the extension left for the app, and goes to the chats. */
 async function takeShare() {
-  const { text, image } = await ShareInbox.take().catch(() => ({}) as Record<string, never>)
-  if (!text && !image) return
+  const { text, image, video } = await ShareInbox.take().catch(() => ({}) as Record<string, never>)
+  if (!text && !image && !video) return
   incomingShare.value = {
     text: text ?? '',
     // The extension already made it a JPEG without the photo's metadata.
     image: image ? new File([fromBase64(image)], 'Shared image.jpg', { type: 'image/jpeg' }) : null,
+    // Re-encoded here before it's sent, which leaves its metadata behind.
+    video: video && { name: 'Shared video', size: video.size, read: readSharedVideo },
   }
   if (router.currentRoute.value.path !== '/chats') void router.push('/chats')
 }
