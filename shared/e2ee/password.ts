@@ -49,6 +49,76 @@ export const MIN_PASSWORD_LENGTH = 8
 
 const ZERO_SALT = new Uint8Array(32)
 
+/**
+ * Passwords people pick most often, at least 8 characters long. Anyone
+ * holding a copy of the database tries these first, offline.
+ */
+const COMMON_PASSWORDS = new Set([
+  ...'password password1 password12 password123 passw0rd p@ssw0rd p@ssword 12345678 123456789'.split(
+    ' '
+  ),
+  ...'1234567890 0123456789 87654321 11111111 00000000 12341234 12121212 123123123 11223344'.split(
+    ' '
+  ),
+  ...'qwertyui qwertyuiop qwerty12 qwerty123 qwerty1234 asdfghjk asdfghjkl zxcvbnm1 1q2w3e4r'.split(
+    ' '
+  ),
+  ...'1q2w3e4r5t 1qaz2wsx zaq12wsx qazwsxedc 123qweasd qweasdzxc abc12345 abcd1234 aa123456'.split(
+    ' '
+  ),
+  ...'iloveyou iloveyou1 sunshine princess football baseball welcome1 welcome123 letmein1'.split(
+    ' '
+  ),
+  ...'trustno1 superman starwars whatever changeme computer internet jennifer michael1'.split(' '),
+  ...'dragon12 monkey12 master12 shadow12 secret12 admin123 administrator charlie1 freedom1'.split(
+    ' '
+  ),
+  ...'hello123 mustang1 liverpool chelsea1 arsenal1 babygirl lovely12 google123 samsung1'.split(
+    ' '
+  ),
+  ...'chatter1 chatter123 tochatter'.split(' '),
+])
+
+/**
+ * Why a new password is too easy to guess, or null if it's fine. Only the
+ * browser ever sees the password, so this is the only place to check it:
+ * a weak one lets anyone with a copy of the database guess their way into
+ * the account's encrypted history offline (see derivePasswordKeys).
+ */
+export function passwordProblem(password: string, passwordId?: string): string | null {
+  const plain = password.normalize('NFKC')
+  const length = [...plain].length
+  if (length < MIN_PASSWORD_LENGTH) return `Use at least ${MIN_PASSWORD_LENGTH} characters.`
+  const lower = plain.toLowerCase()
+  const core = lower.replace(/[\d!.?]+$/u, '')
+  if (COMMON_PASSWORDS.has(lower) || (core.length >= 6 && COMMON_PASSWORDS.has(core))) {
+    return 'That password is one of the most common. Pick another.'
+  }
+  if (passwordId) {
+    const id = displayPasswordId(normalizePasswordId(passwordId))
+    const email = id.includes('@')
+    // The part before the @, or the last 7 digits of the number.
+    const own = email ? id.split('@')[0] : id.replace(/\D/g, '').slice(-7)
+    const among = email ? lower : lower.replace(/\D/g, '')
+    if (own.length >= 4 && among.includes(own)) {
+      return "Don't use your email address or phone number in your password."
+    }
+  }
+  if (new Set(lower).size < 4) return 'Use more different characters.'
+  const codes = [...lower].map((c) => c.codePointAt(0)!)
+  const steps = new Set(codes.slice(1).map((c, i) => c - codes[i]))
+  if (steps.size === 1 && [...steps].every((step) => Math.abs(step) <= 1)) {
+    return 'Avoid runs like abcdefgh or 12345678.'
+  }
+  const kinds = [/\p{Ll}/u, /\p{Lu}/u, /\p{N}/u, /[^\p{L}\p{N}]/u].filter((kind) =>
+    kind.test(plain)
+  ).length
+  if (length < 12 && kinds < 3) {
+    return 'Use 12 or more characters, or mix letters, numbers and symbols.'
+  }
+  return null
+}
+
 export function normalizeEmail(email: string) {
   return email.trim().toLowerCase()
 }

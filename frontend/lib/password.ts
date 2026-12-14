@@ -11,12 +11,13 @@ import {
   type PasswordPurpose,
   derivePasswordKeys,
   normalizePasswordId,
+  passwordProblem,
   signChallenge,
 } from '@shared/e2ee/password'
 import { api } from '~/lib/http'
 import type { UnlockMethod } from './e2ee/client'
 
-export { MIN_PASSWORD_LENGTH }
+export { MIN_PASSWORD_LENGTH, passwordProblem }
 
 export type Challenge = { nonce: string }
 
