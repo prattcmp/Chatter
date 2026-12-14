@@ -21,7 +21,7 @@ import { ApiError } from '~/lib/http'
 import { PrfUnsupportedError, passkeysAvailable } from '~/lib/e2ee/passkey'
 import { api } from '~/lib/http'
 import { isPin } from '~/lib/secure_store'
-import { MIN_PASSWORD_LENGTH, forgetUnlock, pendingUnlock } from '~/lib/password'
+import { forgetUnlock, passwordProblem, pendingUnlock } from '~/lib/password'
 import { type Bytes, fromB64 } from '@shared/e2ee/bytes'
 import type { HybridSig } from '@shared/e2ee/hybrid_sig'
 import {
@@ -107,8 +107,8 @@ function copyRecovery() {
 }
 
 const newPasswordProblem = computed(() => {
-  if (newPassword.value.length < MIN_PASSWORD_LENGTH)
-    return `Use at least ${MIN_PASSWORD_LENGTH} characters.`
+  const problem = passwordProblem(newPassword.value, passwordId())
+  if (problem) return problem
   if (newPassword.value !== newPasswordAgain.value) return "The passwords don't match."
   return null
 })

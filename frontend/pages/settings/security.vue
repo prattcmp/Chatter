@@ -15,7 +15,7 @@ import { useSavedPassword } from '~/composables/use_saved_password'
 import { hasSecureStore } from '~/lib/secure_store'
 import {
   type Challenge,
-  MIN_PASSWORD_LENGTH,
+  passwordProblem,
   newKeyFor,
   rememberUnlock,
   rewrapForNewPassword,
@@ -73,8 +73,8 @@ function savePassword() {
     },
     {
       check: () => {
-        if (password.value.length < MIN_PASSWORD_LENGTH)
-          return { password: `Use at least ${MIN_PASSWORD_LENGTH} characters.` }
+        const problem = passwordProblem(password.value, props.passwordId)
+        if (problem) return { password: problem }
         if (password.value !== passwordConfirmation.value)
           return { passwordConfirmation: "The passwords don't match." }
         return null

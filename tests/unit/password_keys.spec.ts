@@ -5,6 +5,7 @@ import {
   challengeMessage,
   decodeLoginKey,
   derivePasswordKeys,
+  passwordProblem,
   sameLoginKey,
   signChallenge,
   verifyChallenge,
@@ -87,5 +88,37 @@ test.group('Password-derived keys', () => {
     assert.isNull(decodeLoginKey(null))
     assert.throws(() => challengeMessage('login', EMAIL, new Uint8Array(16)))
     assert.lengthOf(fromB64(toB64(randomBytes(32))), 32)
+  })
+})
+
+test.group('New password strength', () => {
+  test('turns away passwords that are quick to guess offline', ({ assert }) => {
+    const id = 'ada.lovelace@example.com'
+    for (const weak of [
+      'short1!',
+      'password123',
+      'Password1!',
+      'qwertyuiop',
+      'iloveyou99',
+      'ada.lovelace2024!',
+      'aaaaaaaaaaaa',
+      'abcdefghijkl',
+      '98765432',
+      'lowercase',
+    ]) {
+      assert.isString(passwordProblem(weak, id), weak)
+    }
+    assert.isString(passwordProblem('call 555-1234 now!', 'tel:+15555551234'))
+  })
+
+  test('takes long passphrases and mixed shorter ones', ({ assert }) => {
+    for (const fine of [
+      'correct horse battery staple',
+      'Tr0ub4dor&3',
+      'blue-kettle-91',
+      'mY7#q2Lp',
+    ]) {
+      assert.isNull(passwordProblem(fine, 'ada@example.com'), fine)
+    }
   })
 })
