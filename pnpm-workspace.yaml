@@ -6,10 +6,18 @@ packages:
 # must match, so both sides reference these with `catalog:`.
 catalog:
   '@capacitor/core': 9.1.0
-  '@capacitor/cli': 9.1.0
+  # The CLI runs on the build machine only; 9.2.0 moves it to tar 8, which
+  # fixes path-traversal advisories in tar 7.
+  '@capacitor/cli': 9.2.0
   '@capacitor/ios': 9.1.0
   '@capacitor/app': 9.0.2
   '@capacitor/push-notifications': 9.0.2
+
+# Build-time tools pinned past known advisories (cross-spawn ReDoS, minimatch
+# ReDoS); both reach us only through @adonisjs/assembler.
+overrides:
+  'cross-spawn@^7': ^7.1.2
+  'minimatch@^11': ^11.0.13
 
 allowBuilds:
   '@swc/core': true
