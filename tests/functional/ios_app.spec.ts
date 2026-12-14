@@ -12,6 +12,11 @@ import {
   resetDatabase,
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
+import { NATIVE_ORIGIN } from '#services/client_request'
+import type { ApiResponse } from '@japa/api-client'
+
+const jarOf = (response: ApiResponse): Record<string, string> =>
+  JSON.parse(response.header('x-chatter-session') ?? '{}')
 
 const APP_UA = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 ChatterApp/1'
 const VERIFIER = 'a-verifier-that-never-leaves-the-webview-0123456789'
@@ -46,6 +51,41 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
 
     const token = await signInSheet(client, assert)
+    // As the bundled app sends it: from its own origin, cookies in the jar.
+    const first = await client
+      .get('/app-state')
+      .header('origin', NATIVE_ORIGIN)
+      .header('x-chatter-session', '{}')
+      .accept('json')
+    const jar = jarOf(first)
+    const response = await client
+      .post('/auth/app-handoff')
+      .header('user-agent', APP_UA)
+      .header('origin', NATIVE_ORIGIN)
+      .header('x-chatter-session', JSON.stringify(jar))
+      .header('x-xsrf-token', decodeURIComponent(jar['XSRF-TOKEN']))
+      .json({ token, verifier: VERIFIER })
+      .accept('json')
+
+    response.assertStatus(200)
+    assert.equal(response.header('x-chatter-next'), '/start')
+    await User.findByOrFail('email', 'ada@example.com')
+    // The app stays signed in past the 2-hour session.
+    assert.property(jarOf(response), 'remember_web')
+    // Used up.
+    assert.lengthOf(await AppSignIn.all(), 0)
+  })
+
+  test('a browser that only claims to be the app gets no "stay signed in" token (L-C)', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const providers = mockOAuthProviders()
+    cleanup(providers.restore)
+    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
+
+    const token = await signInSheet(client, assert)
     const response = await client
       .post('/auth/app-handoff')
       .header('user-agent', APP_UA)
@@ -57,10 +97,28 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     const user = await User.findByOrFail('email', 'ada@example.com')
     assert.equal(response.session('auth_web'), user.id)
     assert.equal(response.session('auth.suggested_name'), 'Ada')
-    // The app stays signed in past the 2-hour session.
+    assert.notOk(response.cookie('remember_web')?.value)
+  })
+
+  test('older app builds keep "stay signed in" while the legacy setting is on', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    cleanup(overrideConfig('chatter.ios.legacyRememberMe', true))
+    const providers = mockOAuthProviders()
+    cleanup(providers.restore)
+    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
+
+    const token = await signInSheet(client, assert)
+    const response = await client
+      .post('/auth/app-handoff')
+      .header('user-agent', APP_UA)
+      .json({ token, verifier: VERIFIER })
+      .withCsrfToken()
+      .redirects(0)
+    assertRedirect(response, '/start')
     assert.ok(response.cookie('remember_web')?.value)
-    // Used up.
-    assert.lengthOf(await AppSignIn.all(), 0)
   })
 
   test('a wrong verifier fails and uses the token up', async ({ client, assert, cleanup }) => {

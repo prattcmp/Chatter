@@ -137,6 +137,13 @@ const chatterConfig = {
       // Development builds get sandbox tokens; TestFlight and App Store builds production ones.
       sandbox: env.get('APNS_SANDBOX', env.get('NODE_ENV') !== 'production'),
     },
+
+    /**
+     * Also give "stay signed in" tokens to requests that only carry the app's
+     * user agent, as app builds that load the website itself do. Off by
+     * default: any browser can send that user agent (see mayRememberDevice).
+     */
+    legacyRememberMe: env.get('IOS_LEGACY_REMEMBER_ME', false),
   },
 
   /**
