@@ -7,7 +7,7 @@ import PhoneService from '#services/phone_service'
 import SmsService, { type SmsPurpose } from '#services/sms_service'
 import { defaultPhoneCountry, isUnsupportedPhone, normalizePhone } from '#shared/phone'
 import db from '@adonisjs/lucid/services/db'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
 import { TestBrowser } from '#tests/chat_helpers'
 
 /**
@@ -38,6 +38,7 @@ async function requestCode(client: any, user: User, typed: string) {
   const response = await client
     .post('/settings/phone')
     .loginAs(user)
+    .withSession(recentlyConfirmed())
     .withCsrfToken()
     .form({ phone: typed })
     .redirects(0)
@@ -196,6 +197,7 @@ test.group('Phone numbers / adding one', (group) => {
     const response = await client
       .post('/settings/phone')
       .loginAs(bob)
+      .withSession(recentlyConfirmed())
       .withCsrfToken()
       .header('referer', '/settings/phone')
       .form({ phone: '555 0123' })
@@ -237,11 +239,89 @@ test.group('Phone numbers / adding one', (group) => {
     const response = await client
       .post('/settings/phone/remove')
       .loginAs(bob)
+      .withSession(recentlyConfirmed())
       .withCsrfToken()
       .redirects(0)
     response.assertStatus(302)
     await bob.refresh()
     assert.isNull(bob.phone)
+  })
+
+  test("a session that hasn't just confirmed it's you can't change the number", async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    // A number signs in to the account, so a borrowed session mustn't add one.
+    const sent = fakeSms(cleanup)
+    const bob = await person('bob@example.com', 'Bob Babbage', BOB_PHONE)
+
+    const page = await client.get('/settings/phone').loginAs(bob).redirects(0)
+    assert.equal(page.header('location'), '/settings/security/confirm')
+
+    for (const [path, form] of [
+      ['/settings/phone', { phone: '+1 415 555 0199' }],
+      ['/settings/phone/verify', { code: '123456' }],
+      ['/settings/phone/remove', {}],
+    ] as const) {
+      const response = await client
+        .post(path)
+        .loginAs(bob)
+        .withSession({ 'auth.confirmed_at': Date.now() - 11 * 60_000 })
+        .withCsrfToken()
+        .form(form)
+        .redirects(0)
+      assert.equal(response.header('location'), '/settings/security/confirm', path)
+    }
+    assert.lengthOf(sent, 0)
+    await bob.refresh()
+    assert.equal(bob.phone, BOB_PHONE)
+  })
+
+  test('adding or removing a number signs out other sessions', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const sent = fakeSms(cleanup)
+    const bob = await person('bob@example.com', 'Bob Babbage')
+    const before = bob.sessionVersion ?? 0
+
+    const asked = await requestCode(client, bob, BOB_PHONE)
+    const right = await client
+      .post('/settings/phone/verify')
+      .loginAs(bob)
+      .withSession(asked.session())
+      .withCsrfToken()
+      .form({ code: codeIn(sent) })
+      .redirects(0)
+    right.assertStatus(302)
+    await bob.refresh()
+    assert.equal(bob.phone, BOB_PHONE)
+    assert.equal(bob.sessionVersion, before + 1)
+    // This session stays signed in.
+    assert.equal(right.session('auth.session_version'), before + 1)
+
+    // A session from before the change was signed out.
+    const stale = await client
+      .post('/settings/phone/remove')
+      .loginAs(bob)
+      .withSession(recentlyConfirmed({ 'auth.session_version': before }))
+      .withCsrfToken()
+      .redirects(0)
+    assert.equal(stale.header('location'), '/login')
+    await bob.refresh()
+    assert.equal(bob.phone, BOB_PHONE)
+
+    await client
+      .post('/settings/phone/remove')
+      .loginAs(bob)
+      .withSession(recentlyConfirmed({ 'auth.session_version': before + 1 }))
+      .withCsrfToken()
+      .redirects(0)
+    await bob.refresh()
+    assert.isNull(bob.phone)
+    assert.equal(bob.sessionVersion, before + 2)
   })
 })
 

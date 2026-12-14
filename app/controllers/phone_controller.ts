@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import KnownPhone from '#services/known_phone'
 import PhoneService from '#services/phone_service'
+import SessionVersionService from '#services/session_version_service'
 import { phoneCodeValidator, phoneValidator } from '#validators/user'
 import { formatPhone, isUnsupportedPhone, normalizePhone } from '#shared/phone'
 
@@ -62,6 +63,9 @@ export default class PhoneController {
       return response.redirect().toRoute('phone.show')
     }
     KnownPhone.remember(ctx, user.phone)
+    // The number signs in to the account now, so like a password change,
+    // every other session is signed out (and their sign-in links cancelled).
+    await SessionVersionService.bump(ctx, user)
     session.flash('success', 'Phone number added.')
     return response.redirect().toRoute('security.show')
   }
@@ -72,7 +76,8 @@ export default class PhoneController {
     return response.redirect().toRoute('phone.show')
   }
 
-  async destroy({ response, session, auth }: HttpContext) {
+  async destroy(ctx: HttpContext) {
+    const { response, session, auth } = ctx
     const user = auth.getUserOrFail()
     // A phone-only account signs in with its number: removing it would
     // leave no way back in. (Changing it is fine.)
@@ -84,6 +89,7 @@ export default class PhoneController {
       return response.redirect().toRoute('security.show')
     }
     await PhoneService.remove(user)
+    await SessionVersionService.bump(ctx, user)
     session.flash('success', 'Phone number removed.')
     return response.redirect().toRoute('security.show')
   }

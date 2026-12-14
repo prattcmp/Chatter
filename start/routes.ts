@@ -259,26 +259,6 @@ router
           .post('settings/messages/requests', [controllers.Messages, 'updateRequests'])
           .as('messages.update_requests')
 
-        // Settings → Phone number (verified by a texted code).
-        // Removing works even while texting is off; the rest needs a code.
-        router
-          .get('settings/phone', [controllers.Phone, 'show'])
-          .as('phone.show')
-          .use(middleware.smsEnabled())
-        router
-          .post('settings/phone', [controllers.Phone, 'sendCode'])
-          .as('phone.send_code')
-          .use([middleware.smsEnabled(), phoneCodeThrottle])
-        router
-          .post('settings/phone/verify', [controllers.Phone, 'verify'])
-          .as('phone.verify')
-          .use([middleware.smsEnabled(), phoneVerifyThrottle])
-        router
-          .post('settings/phone/cancel', [controllers.Phone, 'cancel'])
-          .as('phone.cancel')
-          .use(middleware.smsEnabled())
-        router.post('settings/phone/remove', [controllers.Phone, 'destroy']).as('phone.destroy')
-
         // "Confirm it's you", required before any security change below.
         router
           .get('settings/security/confirm', [controllers.Security, 'confirm'])
@@ -306,6 +286,29 @@ router
          */
         router
           .group(() => {
+            // Settings → Phone number (verified by a texted code). A number
+            // signs in to the account (PhoneLoginService), so it's a security
+            // change like the password: otherwise a borrowed session could
+            // add its own number and keep getting back in.
+            // Removing works even while texting is off; the rest needs a code.
+            router
+              .get('settings/phone', [controllers.Phone, 'show'])
+              .as('phone.show')
+              .use(middleware.smsEnabled())
+            router
+              .post('settings/phone', [controllers.Phone, 'sendCode'])
+              .as('phone.send_code')
+              .use([middleware.smsEnabled(), phoneCodeThrottle])
+            router
+              .post('settings/phone/verify', [controllers.Phone, 'verify'])
+              .as('phone.verify')
+              .use([middleware.smsEnabled(), phoneVerifyThrottle])
+            router
+              .post('settings/phone/cancel', [controllers.Phone, 'cancel'])
+              .as('phone.cancel')
+              .use(middleware.smsEnabled())
+            router.post('settings/phone/remove', [controllers.Phone, 'destroy']).as('phone.destroy')
+
             router
               .post('settings/security/password', [controllers.Security, 'updatePassword'])
               .as('security.update_password')
