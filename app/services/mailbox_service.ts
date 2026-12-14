@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events'
 import db from '@adonisjs/lucid/services/db'
+import limiter from '@adonisjs/limiter/services/main'
+import { errors as limiterErrors } from '@adonisjs/limiter'
 import { transact } from '#services/database'
 import {
   AnonymousError,
@@ -21,6 +23,13 @@ const MAX_BOARD_ENTRIES = 300
 /** Below this, its owner is told to add more. */
 const PREKEYS_LOW = 3
 const MAX_PREKEYS = 40
+/**
+ * One-time keys a mailbox hands out in an hour, whoever asks. Anyone with
+ * the send token (every member, and a removed one) can ask, so without this
+ * they could take them all and leave new sessions on the signed prekey
+ * alone. Past it, `bundle` gives none, as when they've run out.
+ */
+export const ONE_TIME_PER_HOUR = 10
 
 export type OneTimeKeys = { batch: string; keys: string[] }
 export type ReadBox = { id: string; read: string }
@@ -121,6 +130,7 @@ export default class MailboxService {
   static async bundle(box: SendBox) {
     const found = await this.forSending(box)
     if (!found) throw notFound()
+    if (!(await this.mayTakeKey(found.id))) return { bundle: found.bundle as string, oneTime: null }
     const oneTime = await transact(async (trx) => {
       const row = await trx
         .from('mailbox_prekeys')
@@ -131,6 +141,18 @@ export default class MailboxService {
       return row ? { batch: row.batch as string, key: row.body as string } : null
     })
     return { bundle: found.bundle as string, oneTime }
+  }
+
+  private static async mayTakeKey(id: string) {
+    try {
+      await limiter
+        .use({ requests: ONE_TIME_PER_HOUR, duration: '1 hour' })
+        .consume(`prekeys:${id}`)
+      return true
+    } catch (error) {
+      if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) return false
+      throw error
+    }
   }
 
   /**

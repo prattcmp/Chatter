@@ -6,7 +6,7 @@ import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import User from '#models/user'
 import { pruneExpired } from '#services/anonymous'
-import MailboxService from '#services/mailbox_service'
+import MailboxService, { ONE_TIME_PER_HOUR } from '#services/mailbox_service'
 import PassService, { PASSES_PER_DAY, type Pass } from '#services/pass_service'
 import { MAX_VAULT_BYTES } from '#services/vault_service'
 import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
@@ -140,6 +140,37 @@ test.group('Anonymous mailboxes', (group) => {
     const wrong = await anon('mailbox/bundle', { id: box.id, send: box.read })
     const missing = await anon('mailbox/bundle', { id: newId(), send: box.send })
     assert.deepEqual([wrong.status, wrong.body], [missing.status, missing.body])
+  })
+
+  test('one-time keys are handed out only a few an hour, whoever asks (L-D)', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 1)
+    const box = { id: newId(), read: newToken(), send: newToken() }
+    const keys = Array.from({ length: ONE_TIME_PER_HOUR + 5 }, (_, i) => `k${i}`)
+    const created = await anon('mailbox/create', {
+      ...box,
+      pass: passes[0],
+      bundle: 'keys',
+      oneTime: { batch: 'b', keys },
+    })
+    assert.equal(created.status, 200)
+
+    const given = []
+    for (let i = 0; i < keys.length; i++) {
+      const { body } = await anon('mailbox/bundle', { id: box.id, send: box.send })
+      assert.equal(body.bundle, 'keys')
+      given.push(body.oneTime)
+    }
+    assert.lengthOf(given.filter(Boolean), ONE_TIME_PER_HOUR)
+    // The rest are kept for the next hour, not used up.
+    const [{ total }] = await db
+      .from('mailbox_prekeys')
+      .where('mailbox_id', box.id)
+      .count('* as total')
+    assert.equal(Number(total), 5)
   })
 
   test('a watcher hears about new messages in its own mailboxes only', async ({
