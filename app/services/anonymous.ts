@@ -37,6 +37,7 @@ export const inMonths = (months: number) =>
   DateTime.utc().plus({ months }).endOf('month').toISODate()!
 
 const EXPIRING = [
+  'blob_parts',
   'blobs',
   'mailbox_messages',
   'mailboxes',

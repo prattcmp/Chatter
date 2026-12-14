@@ -7,6 +7,8 @@ import env from '#start/env'
 import User from '#models/user'
 import { pruneExpired } from '#services/anonymous'
 import PassService, { PASSES_PER_DAY, type Pass } from '#services/pass_service'
+import { MAX_VAULT_BYTES } from '#services/vault_service'
+import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
 import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { verifyBundle } from '#shared/e2ee/keys'
 import { TestDevice, call } from '#tests/e2ee_helpers'
@@ -386,9 +388,62 @@ test.group('Boards and vaults', (group) => {
     await db
       .from('vaults')
       .where('id', vault.id)
-      .update({ bytes: 200 * 1024 * 1024 })
+      .update({ bytes: MAX_VAULT_BYTES - 3 })
     const full = await anon('vault/blob/put', { ...vault, key, body: 'more' })
     assert.equal(full.status, 413)
+  })
+
+  test('a video costs one pass for all its parts, and only its token adds them', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 1)
+    const blob = { id: newId(), token: newToken() }
+    const put = await anon('blob/put', {
+      ...blob,
+      pass: passes[0],
+      body: 'cG9zdGVy',
+      days: 30,
+      parts: 3,
+    })
+    assert.equal(put.status, 200)
+
+    // The rest need no pass, only the token.
+    assert.equal(await statusOf(anon('blob/part', { ...blob, idx: 1, body: 'b25l' })), 200)
+    assert.equal(await statusOf(anon('blob/part', { ...blob, idx: 2, body: 'dHdv' })), 200)
+    // Sent again (a retry): the first copy stays.
+    assert.equal(await statusOf(anon('blob/part', { ...blob, idx: 1, body: 'b3RoZXI' })), 200)
+    // Not past the parts it said it has, nor with someone else's token.
+    assert.equal(await statusOf(anon('blob/part', { ...blob, idx: 3, body: 'eA' })), 422)
+    const stranger = { id: blob.id, token: newToken(), idx: 1, body: 'eA' }
+    assert.equal(await statusOf(anon('blob/part', stranger)), 404)
+    assert.equal(await statusOf(anon('blob/part', { ...stranger, id: newId() })), 404)
+    // Too many parts to start with.
+    const tooMany = await anon('blob/put', {
+      id: newId(),
+      token: newToken(),
+      pass: passes[0],
+      body: 'eA',
+      days: 1,
+      parts: MAX_VIDEO_PARTS + 1,
+    })
+    assert.equal(tooMany.status, 422)
+
+    assert.deepEqual(await bodyOf(anon('blob/get', blob)), { body: 'cG9zdGVy' })
+    assert.deepEqual(await bodyOf(anon('blob/get', { ...blob, idx: 0 })), { body: 'cG9zdGVy' })
+    assert.deepEqual(await bodyOf(anon('blob/get', { ...blob, idx: 1 })), { body: 'b25l' })
+    assert.deepEqual(await bodyOf(anon('blob/get', { ...blob, idx: 2 })), { body: 'dHdv' })
+    assert.equal(await statusOf(anon('blob/get', { ...blob, idx: 3 })), 404)
+    const wrongToken = { id: blob.id, token: newToken(), idx: 1 }
+    assert.equal(await statusOf(anon('blob/get', wrongToken)), 404)
+
+    // The parts expire with the video.
+    await db.from('blobs').where('id', blob.id).update({ expires_on: '2020-01-01' })
+    await db.from('blob_parts').where('blob_id', blob.id).update({ expires_on: '2020-01-01' })
+    await pruneExpired()
+    assert.lengthOf(await db.from('blob_parts'), 0)
+    assert.equal(await statusOf(anon('blob/get', { ...blob, idx: 1 })), 404)
   })
 
   test('expired data is deleted', async ({ client, assert }) => {

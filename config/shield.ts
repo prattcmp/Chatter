@@ -34,6 +34,8 @@ const shieldConfig = defineConfig({
       styleSrc: relaxedForVite ? ["'self'", "'unsafe-inline'"] : ["'self'", '@nonce'],
       // blob: shows images decrypted in the page; they never come from elsewhere.
       imgSrc: ["'self'", 'data:', 'blob:'],
+      // Videos too, played from the bytes decrypted in the page.
+      mediaSrc: ["'self'", 'blob:'],
       fontSrc: ["'self'", 'data:'],
       connectSrc: relaxedForVite ? ["'self'", 'ws:', 'wss:'] : ["'self'"],
       objectSrc: ["'none'"],

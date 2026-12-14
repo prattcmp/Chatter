@@ -51,8 +51,12 @@ import {
   type JoinKey,
   type Member,
   type Retention,
+  type VideoRef,
   MAX_IMAGE_BYTES,
   MAX_INVITED,
+  MAX_POSTER_BYTES,
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_SECONDS,
   applyEntry,
   boxEntry,
   chatIdentity,
@@ -68,13 +72,17 @@ import {
   membersOf,
   newChatSecret,
   newRef,
+  newVideoKey,
   openBytes,
   openItem,
+  openPart,
   ringFor,
   ringKey,
   sealBytes,
   sealItem,
+  sealPart,
   vaultKeys,
+  videoChunks,
 } from './protocol.js'
 import { type Anonymous, type LocalStore, Vault } from './vault.js'
 
@@ -133,11 +141,57 @@ export type OutgoingImage = {
   height: number
 }
 
+/** A video to send, already re-encoded (and stripped of its metadata). */
+export type OutgoingVideo = {
+  bytes: Uint8Array
+  /** A JPEG still, shown before it plays. */
+  poster: Uint8Array
+  width: number
+  height: number
+  duration: number
+}
+
+/**
+ * A video on its way out. Its parts go up outside the chat lock, so the
+ * chat keeps working meanwhile; a retry skips what's up already.
+ */
+export type VideoUpload = {
+  chatId: string
+  ref: string
+  caption: string
+  ttl: Retention
+  video: OutgoingVideo
+  id: string
+  token: string
+  key: string
+  /** Each part's hash, filled in as they're sealed. Part 0 is the poster. */
+  hashes: string[]
+  /** Parts up for the chat. */
+  sent: Set<number>
+  /** Parts in our own vault. */
+  kept: Set<number>
+}
+
+/** Progress through a video's parts. */
+export type PartProgress = (done: number, total: number) => void
+
 const messageName = (chatId: string, memberId: string, ref: string) =>
   `message/${chatId}/${memberId}/${ref}`
 /** Where an image is kept in the vault, next to its message. */
 const imageName = (chatId: string, memberId: string, ref: string) =>
   `image/${chatId}/${memberId}/${ref}`
+/** Where part `part` of a video is kept (0 is its poster). */
+const videoName = (chatId: string, memberId: string, ref: string, part: number) =>
+  `video/${chatId}/${memberId}/${ref}/${part}`
+
+/** What a message keeps in the vault apart from itself. */
+function blobNames({ memberId, payload }: ChatMessage) {
+  if (payload.type === 'image') return [imageName(payload.chatId, memberId, payload.ref)]
+  if (payload.type === 'video' && payload.video) {
+    return payload.video.parts.map((_, i) => videoName(payload.chatId, memberId, payload.ref, i))
+  }
+  return []
+}
 
 /**
  * What stays of a deleted or expired message: who wrote and when, under
@@ -146,7 +200,12 @@ const imageName = (chatId: string, memberId: string, ref: string) =>
  */
 const erased = ({ memberId, payload: { preview: _, ...payload } }: ChatMessage): ChatMessage => ({
   memberId,
-  payload: { ...payload, body: '', ...(payload.type === 'image' && { image: null }) },
+  payload: {
+    ...payload,
+    body: '',
+    ...(payload.type === 'image' && { image: null }),
+    ...(payload.type === 'video' && { video: null }),
+  },
 })
 
 /** This browser's part of a chat: its mailbox, sessions and unsaved messages. */
@@ -231,6 +290,26 @@ function checkImage(image: OutgoingImage, caption: string) {
     throw new Error('That image is too large.')
   }
 }
+
+function checkVideo(video: OutgoingVideo, caption: string) {
+  if (caption.length > MAX_MESSAGE_LENGTH) throw new Error('That message is too long.')
+  if (!video.bytes.length || video.bytes.length > MAX_VIDEO_BYTES) {
+    throw new Error('That video is too large.')
+  }
+  if (!(video.duration > 0 && video.duration <= MAX_VIDEO_SECONDS)) {
+    throw new Error('That video is too long.')
+  }
+  if (!video.poster.length || video.poster.length > MAX_POSTER_BYTES) {
+    throw new Error("That video's preview couldn't be made.")
+  }
+}
+
+/** Server errors worth trying a part again for. Others won't change. */
+const retryable = (error: unknown) => {
+  const status = statusOf(error)
+  return status === undefined || status === 429 || status >= 500
+}
+const PART_TRIES = 3
 
 /** As the server stores them: it hands out one of `keys` at a time. */
 function packKeys({ batch, opks, pqOpks }: OneTimeUpload) {
@@ -658,6 +737,11 @@ export class ChatClient {
    * Creates the chat and sends its first message: `text`, or `image` with
    * `text` as its caption. `name` null: account name. `retention` is for
    * that message, `chatRetention` for all of ours here.
+   *
+   * With `video`, nothing is sent yet: the video follows by `reserveVideo`,
+   * `uploadVideo` and `sendVideo` (with `text` as its caption), and sending
+   * it invites everyone, the video inside the invitation. Until then nobody
+   * hears of the chat.
    */
   async start(
     recipients: Recipient[],
@@ -667,11 +751,13 @@ export class ChatClient {
       retention,
       chatRetention,
       image,
+      video,
       preview,
     }: {
       retention?: Retention
       chatRetention?: Retention
       image?: OutgoingImage
+      video?: boolean
       /** For a text: what its first link shows (see `send`). */
       preview?: LinkPreview
     } = {}
@@ -682,7 +768,9 @@ export class ChatClient {
     const chosen = name === null ? null : cleanName(name)
     if (chosen === '') throw new Error('Enter a name.')
     if (image) checkImage(image, text)
-    else checkText(text)
+    else if (video) {
+      if (text.length > MAX_MESSAGE_LENGTH) throw new Error('That message is too long.')
+    } else checkText(text)
     // Uploaded before the chat exists: if this fails, there's no empty chat left behind.
     const ttl =
       retention !== undefined
@@ -719,7 +807,7 @@ export class ChatClient {
     // Needed to invite again later; only our own browsers can read them.
     await this.vault.update(`places/${keys.chatId}`, () => invitees)
     if (uploaded) await this.sendUploaded(keys.chatId, uploaded, text, newRef(), ttl)
-    else await this.send(keys.chatId, text, newRef(), retention, preview)
+    else if (!video) await this.send(keys.chatId, text, newRef(), retention, preview)
     return keys.chatId
   }
 
@@ -794,6 +882,118 @@ export class ChatClient {
     const payload: ChatPayload = {
       ...this.payload(chatId, 'image', caption, ref, ttl),
       image: uploaded.ref,
+    }
+    return this.sendPayload(chatId, payload, 'saved')
+  }
+
+  /* -------------------------------- Videos -------------------------------- */
+
+  /**
+   * Starts sending a video: spends one pass to put up its poster and say
+   * how many parts follow. Run under the chat lock; the parts then go up
+   * with `uploadVideo` outside it, and `sendVideo` tells the chat.
+   */
+  async reserveVideo(
+    chatId: string,
+    video: OutgoingVideo,
+    caption = '',
+    ref = newRef(),
+    retention?: Retention
+  ): Promise<VideoUpload> {
+    checkVideo(video, caption)
+    this.record(chatId) // a chat we're in
+    const ttl = retention === undefined ? this.retention(chatId) : retention
+    const key = newVideoKey()
+    const total = 1 + videoChunks(video.bytes).length
+    const poster = await sealPart(key, 0, total, video.poster)
+    const id = toB64(randomBytes(16))
+    const token = toB64(randomBytes(32))
+    const days = ttl ? Math.min(IMAGE_DAYS, Math.max(1, Math.ceil(ttl / 86_400))) : IMAGE_DAYS
+    await this.spend((pass) =>
+      this.options.anonymous('blob/put', {
+        pass,
+        id,
+        token,
+        body: toB64(poster.sealed),
+        days,
+        parts: total,
+      })
+    )
+    const hashes = [poster.hash]
+    return {
+      ...{ chatId, ref, caption, ttl, video, id, token, key, hashes },
+      sent: new Set([0]),
+      kept: new Set<number>(),
+    }
+  }
+
+  /**
+   * Seals and uploads the rest of a video, part by part, and keeps our own
+   * copy in the vault. It touches no sessions or passes, so it runs outside
+   * the chat lock. Parts already up are skipped; a part that fails is tried
+   * again a couple of times, then the error is thrown for "Tap to retry".
+   */
+  async uploadVideo(upload: VideoUpload, onProgress?: PartProgress, signal?: AbortSignal) {
+    const { chatId, ref, key, video } = upload
+    const { selfId } = this.record(chatId)
+    const chunks = videoChunks(video.bytes)
+    const total = 1 + chunks.length
+    const bytesOf = (part: number) => (part === 0 ? video.poster : chunks[part - 1])
+    const finished = () => [...upload.kept].filter((part) => upload.sent.has(part)).length
+    onProgress?.(finished(), total)
+    for (let part = 0; part < total; part++) {
+      for (let attempt = 1; ; attempt++) {
+        signal?.throwIfAborted()
+        try {
+          if (!upload.sent.has(part)) {
+            const { hash, sealed } = await sealPart(key, part, total, bytesOf(part))
+            upload.hashes[part] = hash
+            await this.options.anonymous('blob/part', {
+              id: upload.id,
+              token: upload.token,
+              idx: part,
+              body: toB64(sealed),
+            })
+            upload.sent.add(part)
+          }
+          if (!upload.kept.has(part)) {
+            const name = videoName(chatId, selfId, ref, part)
+            await this.vault.putBlob(name, bytesOf(part), { cache: part === 0 })
+            upload.kept.add(part)
+          }
+          break
+        } catch (error) {
+          if (attempt >= PART_TRIES || !retryable(error) || signal?.aborted) throw error
+          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
+        }
+      }
+      onProgress?.(finished(), total)
+    }
+  }
+
+  /** Tells the chat about an uploaded video. Run under the chat lock. */
+  async sendVideo(upload: VideoUpload) {
+    const { chatId, ref, caption, ttl, video, id, token, key, hashes } = upload
+    const { selfId } = this.record(chatId)
+    const existing = this.vault.get<ChatMessage>(messageName(chatId, selfId, ref))
+    if (existing) return this.sendPayload(chatId, existing.payload)
+    const total = 1 + videoChunks(video.bytes).length
+    if (hashes.filter(Boolean).length !== total) throw new Error("The video isn't uploaded yet.")
+    const { width, height, duration } = video
+    const videoRef: VideoRef = {
+      id,
+      token,
+      key,
+      parts: hashes,
+      mime: 'video/mp4',
+      width,
+      height,
+      duration,
+      bytes: video.bytes.length,
+    }
+    const payload: ChatPayload = {
+      ...this.payload(chatId, 'video', caption, ref, ttl),
+      video: videoRef,
     }
     return this.sendPayload(chatId, payload, 'saved')
   }
@@ -983,11 +1183,7 @@ export class ChatClient {
         value: { ...erased(m), ...(imageState && { imageState }) },
       }))
     )
-    await this.vault.removeBlobs(
-      messages
-        .filter((m) => m.payload.type === 'image')
-        .map((m) => imageName(m.payload.chatId, m.memberId, m.payload.ref))
-    )
+    await this.vault.removeBlobs(messages.flatMap(blobNames))
   }
 
   /**
@@ -1003,17 +1199,15 @@ export class ChatClient {
         current ?? { memberId, payload: { ...payload, type: 'text', ref: payload.body } }
       )
     })
-    if (before?.payload.type === 'image') {
-      await this.vault.removeBlobs([imageName(chatId, memberId, payload.body)])
-    }
+    if (before) await this.vault.removeBlobs(blobNames(before))
   }
 
-  /** Texts and images that haven't been erased yet. */
+  /** Texts, images and videos that haven't been erased yet. */
   private contents() {
     return this.vault
       .list<ChatRecord>('chat/')
       .flatMap(({ chatId }) => this.vault.list<ChatMessage>(`message/${chatId}/`))
-      .filter((m) => isContent(m.payload) && (m.payload.body || m.payload.image))
+      .filter((m) => isContent(m.payload) && (m.payload.body || m.payload.image || m.payload.video))
   }
 
   /** Erases what has expired, also offline. */
@@ -1149,7 +1343,9 @@ export class ChatClient {
     if (!this.vault.get(`places/${chatId}`)) return null // someone else's chat
     if (!record.invited.some((i) => !record.pins[i.memberId])) return null
     const ours = this.messages(chatId).findLast((m) => m.memberId === record.selfId)
-    const wrote = Date.parse(ours?.payload.sentAt ?? record.createdAt)
+    // Started for a video still on its way: nothing to invite anyone to yet.
+    if (!ours) return null
+    const wrote = Date.parse(ours.payload.sentAt)
     const every = RECHECKS.find(([age]) => this.now() - wrote < age)?.[1]
     if (every === undefined) return null
     const rechecks = await this.rechecks()
@@ -1519,11 +1715,13 @@ export class ChatClient {
       if (record.request) continue
       for (const message of this.messages(record.chatId)) {
         const { memberId, payload, imageState } = message
-        if (payload.type !== 'image' || !payload.image || imageState) continue
+        const media = payload.type === 'image' ? payload.image : payload.video
+        if (!media || imageState) continue
         if (memberId === record.selfId || isGone(payload)) continue
         if (setting === 'block') await this.erase([message], 'blocked')
         else if (setting === 'ask') await this.setImageState(message, 'ask')
-        else {
+        // Videos are too big to fetch under the lock: see `videosToFetch`.
+        else if (payload.type === 'image') {
           try {
             await this.fetchImage(record.chatId, memberId, payload.ref)
           } catch (error) {
@@ -1583,6 +1781,123 @@ export class ChatClient {
   async declineImage(chatId: string, memberId: string, ref: string) {
     const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
     if (message?.payload.type === 'image') await this.erase([message], 'declined')
+  }
+
+  /**
+   * Videos from others our setting says to fetch by themselves, and that
+   * nobody has fetched or declined yet. Not from chats we haven't accepted.
+   */
+  videosToFetch() {
+    if (this.images() !== 'auto') return []
+    return this.vault
+      .list<ChatRecord>('chat/')
+      .filter((record) => !record.request)
+      .flatMap((record) =>
+        this.messages(record.chatId).filter(
+          ({ memberId, payload, imageState }) =>
+            payload.type === 'video' &&
+            payload.video &&
+            !imageState &&
+            memberId !== record.selfId &&
+            !isGone(payload)
+        )
+      )
+  }
+
+  /**
+   * Downloads someone's video part by part, checks each is what they sent,
+   * and keeps it in our vault. It touches no sessions or passes, so it runs
+   * outside the chat lock; `finishVideo` (under the lock) then records it.
+   * 'lost' if it's expired or was tampered with.
+   */
+  async downloadVideo(
+    chatId: string,
+    memberId: string,
+    ref: string,
+    onProgress?: PartProgress,
+    signal?: AbortSignal
+  ): Promise<'saved' | 'lost'> {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    if (!message || message.payload.type !== 'video') throw new Error('Unknown video')
+    if (message.imageState === 'saved') return 'saved'
+    const { video } = message.payload
+    if (!video || isGone(message.payload)) throw new Error('This video is no longer available.')
+    const total = video.parts.length
+    onProgress?.(0, total)
+    for (let part = 0; part < total; part++) {
+      let bytes: Uint8Array
+      for (let attempt = 1; ; attempt++) {
+        signal?.throwIfAborted()
+        try {
+          const { body } = await this.options.anonymous<{ body: string }>('blob/get', {
+            id: video.id,
+            token: video.token,
+            idx: part,
+          })
+          bytes = await openPart(video.key, video.parts[part], part, total, fromB64(body))
+          break
+        } catch (error) {
+          const broken = error instanceof ProtocolError || error instanceof DecryptError
+          if (statusOf(error) === 404 || broken) return 'lost'
+          if (attempt >= PART_TRIES || !retryable(error) || signal?.aborted) throw error
+          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
+        }
+      }
+      const name = videoName(chatId, memberId, ref, part)
+      await this.vault.putBlob(name, bytes, { cache: part === 0 })
+      onProgress?.(part + 1, total)
+    }
+    return 'saved'
+  }
+
+  /** Records a download's outcome, unless another browser decided first. */
+  async finishVideo(chatId: string, memberId: string, ref: string, outcome: 'saved' | 'lost') {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    if (!message || message.payload.type !== 'video') return
+    if ((await this.setImageState(message, outcome)) !== 'saved') {
+      await this.vault.removeBlobs(blobNames(message))
+    }
+  }
+
+  /** Erases the video here without fetching it. The sender isn't told. */
+  async declineVideo(chatId: string, memberId: string, ref: string) {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    if (message?.payload.type === 'video') await this.erase([message], 'declined')
+  }
+
+  /** A video's still, from our vault, or null if we don't have it. */
+  async loadPoster(chatId: string, memberId: string, ref: string) {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    if (!message?.payload.video || message.imageState !== 'saved') return null
+    return this.vault.getBlob(videoName(chatId, memberId, ref, 0))
+  }
+
+  /**
+   * A video's bytes from our vault, as its parts in order, or null if we
+   * don't have it (or a part is missing). Outside the lock.
+   */
+  async loadVideo(
+    chatId: string,
+    memberId: string,
+    ref: string,
+    onProgress?: PartProgress,
+    signal?: AbortSignal
+  ) {
+    const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
+    const video = message?.payload.video
+    if (!video || message.imageState !== 'saved') return null
+    const total = video.parts.length
+    const chunks: Uint8Array[] = []
+    onProgress?.(1, total)
+    for (let part = 1; part < total; part++) {
+      signal?.throwIfAborted()
+      const name = videoName(chatId, memberId, ref, part)
+      const bytes = await this.vault.getBlob(name, { cache: false })
+      if (!bytes) return null
+      chunks.push(bytes)
+      onProgress?.(part + 1, total)
+    }
+    return { chunks, mime: video.mime }
   }
 
   /** The image's bytes from our vault, or null if we don't have it. */

@@ -4,7 +4,8 @@ import { AnonymousError, hashToken, inMonths, notFound, tokenMatches } from '#se
 import PassService, { type Pass } from '#services/pass_service'
 
 const IDLE_MONTHS = 24
-export const MAX_VAULT_BYTES = 200 * 1024 * 1024
+/** About 2 GB, counted in base64 characters; just under what `vaults.bytes` (int) holds. */
+export const MAX_VAULT_BYTES = 2_000_000_000
 /** Most a single sync response carries (the client asks again for more). */
 const PAGE_ITEMS = 200
 

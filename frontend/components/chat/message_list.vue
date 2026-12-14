@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { LinkPreview } from '@shared/chat/links'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
+import type { BubbleVideo } from '~/components/chat/video_bubble.vue'
 
 /** One message in the chat. */
 export type Bubble = {
@@ -16,6 +17,8 @@ export type Bubble = {
   expiresAt?: number | null
   /** An image, with `body` as its caption. */
   image?: BubbleImage
+  /** A video, with `body` as its caption. */
+  video?: BubbleVideo
   /** A text's link preview, from its sender. */
   preview?: LinkPreview
 }
@@ -27,6 +30,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Ellipsis, Lock, Timer } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import ImageBubble from '~/components/chat/image_bubble.vue'
+import VideoBubble from '~/components/chat/video_bubble.vue'
 import LinkCard from '~/components/chat/link_card.vue'
 import MessageText from '~/components/chat/message_text.vue'
 import { button } from '~/styles'
@@ -191,7 +195,7 @@ function onScroll() {
             @keydown.esc="acting = null"
           >
             <div
-              v-if="message.image"
+              v-if="message.image || message.video"
               :class="[
                 'flex max-w-[78%] flex-col gap-0.5',
                 message.mine ? 'items-end' : 'items-start',
@@ -200,7 +204,16 @@ function onScroll() {
               :aria-busy="message.status === 'sending' || undefined"
             >
               <ImageBubble
+                v-if="message.image"
                 :image="message.image"
+                :member-id="message.memberId"
+                :message-ref="message.id"
+                :sent-at="message.sentAt"
+                :mine="message.mine"
+              />
+              <VideoBubble
+                v-else-if="message.video"
+                :video="message.video"
                 :member-id="message.memberId"
                 :message-ref="message.id"
                 :sent-at="message.sentAt"

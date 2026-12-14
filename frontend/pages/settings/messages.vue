@@ -94,18 +94,18 @@ async function addEntry() {
 const IMAGE_OPTIONS: { value: ImageSetting; label: string; hint: string }[] = [
   {
     value: 'auto',
-    label: 'Show images automatically',
-    hint: 'Images are downloaded and kept in your encrypted vault as they arrive.',
+    label: 'Show images and videos automatically',
+    hint: 'They are downloaded and kept in your encrypted vault as they arrive.',
   },
   {
     value: 'ask',
-    label: 'Ask me for each image',
-    hint: 'Nothing is downloaded until you tap "Show image". Declining deletes it, and the sender isn\'t told.',
+    label: 'Ask me for each one',
+    hint: 'Nothing is downloaded until you tap "Show image" or "Download video". Declining deletes it, and the sender isn\'t told.',
   },
   {
     value: 'block',
-    label: 'Block all images',
-    hint: "Images are deleted without being downloaded, and the sender isn't told. Texts still arrive.",
+    label: 'Block all images and videos',
+    hint: "They are deleted without being downloaded, and the sender isn't told. Texts still arrive.",
   },
 ]
 const savingImages = ref(false)
@@ -258,8 +258,8 @@ async function save(value: Retention = null) {
   </Section>
 
   <Section
-    title="Images"
-    description="Images people send you. It applies to images you haven't seen yet, too. Your choice is encrypted: we never see it."
+    title="Images and videos"
+    description="Images and videos people send you. It applies to ones you haven't seen yet, too. Your choice is encrypted: we never see it."
   >
     <p v-if="needsUnlock" class="text-sm text-muted">
       This setting is encrypted.
@@ -273,7 +273,7 @@ async function save(value: Retention = null) {
     </div>
     <p v-else-if="!chat" class="text-sm text-muted">Loading…</p>
     <fieldset v-else class="flex max-w-lg flex-col gap-3" :disabled="savingImages">
-      <legend class="sr-only">Images</legend>
+      <legend class="sr-only">Images and videos</legend>
       <label v-for="option in IMAGE_OPTIONS" :key="option.value" class="flex cursor-pointer gap-3">
         <input
           type="radio"

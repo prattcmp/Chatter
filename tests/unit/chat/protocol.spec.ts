@@ -27,7 +27,14 @@ import {
   RETENTION_SECONDS,
   checkPayload,
   isGone,
+  MAX_VIDEO_BYTES,
+  VIDEO_CHUNK,
+  newVideoKey,
+  openPart,
+  sealPart,
+  videoChunks,
 } from '#shared/chat/protocol'
+import { AUDIO_BITS, planVideo } from '#shared/chat/video_plan'
 
 const newBox = () => ({ id: newRef(), send: newRef() })
 
@@ -229,6 +236,101 @@ test.group('Chat protocol', () => {
     const kept = await sealVaultBlob(vaultKey, 'a', photo)
     assert.deepEqual(await openVaultBlob(vaultKey, 'a', kept), photo)
     await assert.rejects(() => openVaultBlob(vaultKey, 'b', kept))
+  })
+
+  test('video messages carry a hash for each part, as many as their size needs', ({ assert }) => {
+    const chatId = newRef()
+    const hash = () => toB64(newChatSecret())
+    const video = {
+      id: newRef(),
+      token: toB64(newChatSecret()),
+      key: toB64(newChatSecret()),
+      // The poster, then 9 MB in three parts.
+      parts: [hash(), hash(), hash(), hash()],
+      mime: 'video/mp4',
+      width: 1920,
+      height: 1080,
+      duration: 61.5,
+      bytes: 9 * 1024 * 1024,
+    }
+    const base = { v: 1, type: 'video', chatId, ref: newRef(), body: '', name: 'Ace', card: null }
+    const check = (patch: object) =>
+      checkPayload({ ...base, sentAt: new Date().toISOString(), video, ...patch }, chatId)
+
+    assert.deepEqual(check({}).video, video)
+    assert.isFalse(isGone(check({})))
+    assert.isTrue(isGone(check({ video: null })))
+    assert.isFalse(isGone(check({ video: null, body: 'caption' })))
+    assert.notProperty(check({ video: { ...video, url: 'https://evil.example' } }).video, 'url')
+    for (const patch of [
+      { mime: 'video/quicktime' },
+      { parts: video.parts.slice(1) }, // one part short of its size
+      { parts: [...video.parts, hash()] },
+      { parts: ['short', ...video.parts.slice(1)] },
+      { duration: 0 },
+      { duration: 7 * 60 * 60 },
+      { bytes: MAX_VIDEO_BYTES + 1 },
+      { width: 0 },
+    ]) {
+      assert.throws(() => check({ video: { ...video, ...patch } }))
+    }
+    assert.notProperty(check({ type: 'text', body: 'hi' }), 'video')
+  })
+
+  test('video parts open only in their place, with their key and hash', async ({ assert }) => {
+    const key = newVideoKey()
+    const clip = new Uint8Array(VIDEO_CHUNK + 1000).map((_, i) => i % 251)
+    const chunks = videoChunks(clip)
+    assert.lengthOf(chunks, 2)
+    const total = 1 + chunks.length
+    const sealed = await Promise.all(chunks.map((c, i) => sealPart(key, i + 1, total, c)))
+    for (const [i, { hash, sealed: bytes }] of sealed.entries()) {
+      assert.deepEqual(await openPart(key, hash, i + 1, total, bytes), chunks[i])
+    }
+    // Sealing again gives the same bytes, so a retried upload is the same upload.
+    const again = await sealPart(key, 1, total, chunks[0])
+    assert.equal(again.hash, sealed[0].hash)
+
+    const [first, second] = sealed
+    // Swapped, or the video cut short (fewer parts), or another key: refused.
+    await assert.rejects(() => openPart(key, first.hash, 2, total, first.sealed))
+    await assert.rejects(() => openPart(key, first.hash, 1, total - 1, first.sealed))
+    await assert.rejects(() => openPart(newVideoKey(), first.hash, 1, total, first.sealed))
+    await assert.rejects(
+      () => openPart(key, first.hash, 1, total, second.sealed),
+      'Video was changed'
+    )
+    // The last part's exact size is hidden.
+    const shorter = await sealPart(key, 2, total, chunks[1].slice(0, 10))
+    assert.equal(shorter.sealed.length, second.sealed.length)
+  })
+
+  test('a video is planned to fit, however big the picked file was', ({ assert }) => {
+    const size = (plan: NonNullable<ReturnType<typeof planVideo>>, seconds: number) =>
+      ((plan.bitrate + AUDIO_BITS) * seconds) / 8
+    // Ten minutes of 4K: smaller, and under the limit with room to spare.
+    const tenMinutes = planVideo(600, 3840, 2160, true)!
+    assert.isAtMost(Math.max(tenMinutes.width, tenMinutes.height), 1920)
+    assert.isBelow(size(tenMinutes, 600), MAX_VIDEO_BYTES)
+    // A short clip gets the best bitrate at 1080p.
+    assert.deepEqual(planVideo(30, 3840, 2160, true), {
+      width: 1920,
+      height: 1080,
+      bitrate: 4_000_000,
+    })
+    // Portrait stays portrait, with even sides.
+    const portrait = planVideo(30, 1080, 1920, true)!
+    assert.deepEqual([portrait.width, portrait.height], [1080, 1920])
+    // A small clip isn't made bigger, or given a 1080p bitrate.
+    const small = planVideo(30, 640, 360, false)!
+    assert.deepEqual([small.width, small.height], [640, 360])
+    assert.isAtMost(small.bitrate, 1_200_000)
+    // Long ones step down in size before they're refused.
+    const fortyMinutes = planVideo(40 * 60, 1920, 1080, true)!
+    assert.isBelow(fortyMinutes.width, 1920)
+    assert.isBelow(size(fortyMinutes, 40 * 60), MAX_VIDEO_BYTES)
+    assert.isNull(planVideo(3 * 60 * 60, 1920, 1080, true))
+    assert.isNull(planVideo(0, 1920, 1080, true))
   })
 
   test('names are one visible line of at most 50 characters', ({ assert }) => {

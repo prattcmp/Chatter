@@ -29,6 +29,7 @@ const CSP = [
   "script-src 'self'",
   dev ? "style-src 'self' 'unsafe-inline'" : "style-src 'self'",
   "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
   "font-src 'self' data:",
   dev ? "connect-src 'self' ws: wss:" : "connect-src 'self'",
   "worker-src 'self'",

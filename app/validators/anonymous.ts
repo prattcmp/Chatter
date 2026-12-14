@@ -1,6 +1,7 @@
 import vine from '@vinejs/vine'
 import { b64 } from '#validators/e2ee'
 import { apnsToken } from '#validators/push'
+import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
 
 /** 16 random bytes. */
 const id = () => b64(22).minLength(22)
@@ -96,8 +97,29 @@ export const anonymousValidators = {
     token: token(),
     body: blobBody(),
     days: vine.number().withoutDecimals().min(1).max(30),
+    /** A video's parts, counting this first one. */
+    parts: vine.number().withoutDecimals().min(1).max(MAX_VIDEO_PARTS).optional(),
   }),
-  'blob/get': vine.create({ id: id(), token: token() }),
+  'blob/part': vine.create({
+    id: id(),
+    token: token(),
+    idx: vine
+      .number()
+      .withoutDecimals()
+      .min(1)
+      .max(MAX_VIDEO_PARTS - 1),
+    body: blobBody(),
+  }),
+  'blob/get': vine.create({
+    id: id(),
+    token: token(),
+    idx: vine
+      .number()
+      .withoutDecimals()
+      .min(0)
+      .max(MAX_VIDEO_PARTS - 1)
+      .optional(),
+  }),
   'door/lookup': vine.create({ pass: pass(), ...target }),
   'door/invite': vine.create({
     pass: pass(),

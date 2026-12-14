@@ -1,13 +1,17 @@
 <script setup lang="ts">
-/** Message box: Enter sends, Shift+Enter adds a line. With an image, the text is its caption. */
+/**
+ * Message box: Enter sends, Shift+Enter adds a line. With an image or a
+ * video, the text is its caption.
+ */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ImagePlus, LoaderCircle, SendHorizontal, Timer, X } from '@lucide/vue'
+import { Film, ImagePlus, LoaderCircle, SendHorizontal, Timer, X } from '@lucide/vue'
 import { type LinkPreview, firstLink, linkHref } from '@shared/chat/links'
 import type { Retention } from '@shared/chat/protocol'
 import LinkCard from '~/components/chat/link_card.vue'
 import RetentionSelect from '~/components/chat/retention_select.vue'
 import { retentionLabel, shareDraft, shortRetention } from '~/lib/chat'
 import { canPreviewLinks, fetchLinkPreview } from '~/lib/native'
+import { type VideoFile, formatBytes, formatDuration } from '~/lib/videos'
 import { iconButton } from '~/styles'
 
 const props = defineProps<{
@@ -22,10 +26,17 @@ const props = defineProps<{
 const emit = defineEmits<{
   send: [text: string, retention: Retention, preview?: LinkPreview]
   sendImage: [file: File, caption: string, retention: Retention]
+  sendVideo: [file: VideoFile, caption: string, retention: Retention]
 }>()
 
 /** The image picked for the next message, and a preview of it. */
 const image = ref<{ file: File; url: string } | null>(null)
+/**
+ * The video picked for the next message. A shared one has no preview:
+ * it's only read while it's re-encoded.
+ */
+const video = ref<{ file: VideoFile; url: string | null; duration: number | null } | null>(null)
+const attached = computed(() => Boolean(image.value || video.value))
 const picker = ref<HTMLInputElement | null>(null)
 
 function pick(event: Event) {
@@ -33,16 +44,36 @@ function pick(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  clearImage()
-  image.value = { file, url: URL.createObjectURL(file) }
+  attach(file)
   textarea.value?.focus()
+}
+
+function attach(file: File | VideoFile) {
+  clearImage()
+  const isVideo = !(file instanceof File) || file.type.startsWith('video/')
+  if (!isVideo) {
+    image.value = { file: file as File, url: URL.createObjectURL(file as File) }
+    return
+  }
+  video.value = {
+    file,
+    url: file instanceof Blob ? URL.createObjectURL(file) : null,
+    duration: null,
+  }
 }
 
 function clearImage() {
   if (image.value) URL.revokeObjectURL(image.value.url)
+  if (video.value?.url) URL.revokeObjectURL(video.value.url)
   image.value = null
+  video.value = null
 }
 onBeforeUnmount(clearImage)
+
+function onVideoMetadata(event: Event) {
+  const { duration } = event.target as HTMLVideoElement
+  if (video.value && Number.isFinite(duration)) video.value.duration = duration
+}
 
 const text = ref('')
 /** For the next message only. Undefined follows the chat. */
@@ -62,7 +93,7 @@ const previewing = ref<string | null>(null)
 const dismissed = new Set<string>()
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 
-watch([text, image], ([value, picked]) => {
+watch([text, attached], ([value, picked]) => {
   clearTimeout(previewTimer)
   const link = picked || !canPreviewLinks() ? null : firstLink(value)
   if (preview.value && preview.value.url !== link) preview.value = null
@@ -107,9 +138,12 @@ function resize() {
 
 async function send() {
   const value = text.value.trim()
-  if ((!value && !image.value) || props.disabled || props.sending) return
+  if ((!value && !attached.value) || props.disabled || props.sending) return
   if (image.value) {
     emit('sendImage', image.value.file, value, lasts.value)
+    clearImage()
+  } else if (video.value) {
+    emit('sendVideo', video.value.file, value, lasts.value)
     clearImage()
   } else emit('send', value, lasts.value, preview.value ?? undefined)
   text.value = ''
@@ -143,10 +177,8 @@ watch(
   async (share) => {
     if (!share) return
     shareDraft.value = null
-    if (share.image) {
-      clearImage()
-      image.value = { file: share.image, url: URL.createObjectURL(share.image) }
-    }
+    if (share.image) attach(share.image)
+    else if (share.video) attach(share.video)
     // Added to whatever was already typed, rather than replacing it.
     if (share.text)
       text.value = text.value.trim() ? `${text.value.trim()}\n${share.text}` : share.text
@@ -172,6 +204,43 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
           type="button"
           :class="[iconButton, 'absolute -top-2 -right-2 size-6 bg-card']"
           aria-label="Remove image"
+          @click="clearImage"
+        >
+          <X :size="13" />
+        </button>
+      </div>
+    </div>
+    <div v-else-if="video" class="mx-auto mb-2 flex max-w-[760px]" data-testid="composer-video">
+      <div class="relative">
+        <video
+          v-if="video.url"
+          :src="video.url"
+          preload="metadata"
+          muted
+          playsinline
+          class="max-h-28 rounded-ui border border-line bg-black"
+          aria-label="Video to send"
+          @loadedmetadata="onVideoMetadata"
+        />
+        <p
+          v-else
+          class="flex h-16 items-center gap-2 rounded-ui border border-line px-3 text-[12.5px] text-muted"
+        >
+          <Film :size="15" /> Video
+        </p>
+        <span
+          class="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/65 px-1.5 py-0.5 text-[11px] font-medium text-white"
+          data-testid="composer-video-info"
+        >
+          <Film :size="11" aria-hidden="true" />
+          {{
+            video.duration !== null ? formatDuration(video.duration) : formatBytes(video.file.size)
+          }}
+        </span>
+        <button
+          type="button"
+          :class="[iconButton, 'absolute -top-2 -right-2 size-6 bg-card']"
+          aria-label="Remove video"
           @click="clearImage"
         >
           <X :size="13" />
@@ -236,8 +305,8 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
         type="button"
         :class="[iconButton, 'size-10 shrink-0']"
         :disabled="disabled"
-        aria-label="Add an image"
-        title="Add an image"
+        aria-label="Add an image or video"
+        title="Add an image or video"
         data-testid="add-image"
         @click="picker?.click()"
       >
@@ -246,7 +315,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
       <input
         ref="picker"
         type="file"
-        accept="image/*"
+        accept="image/*,video/*"
         class="hidden"
         data-testid="image-input"
         @change="pick"
@@ -258,7 +327,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
         rows="1"
         maxlength="10000"
         :disabled="disabled"
-        :placeholder="image ? 'Add a caption' : (placeholder ?? 'Write a message')"
+        :placeholder="attached ? 'Add a caption' : (placeholder ?? 'Write a message')"
         aria-label="Message"
         class="max-h-[200px] min-h-10 flex-1 resize-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-ui border border-line-2 bg-field px-3 py-2 text-[14.5px] pointer-coarse:text-base text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-subtle focus:border-brand focus:shadow-[0_0_0_3px_var(--ring)] focus:outline-none disabled:opacity-60"
         @input="resize"
@@ -271,7 +340,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
           // White in both themes; `!` beats iconButton's own muted/ink colors.
           'size-10 border-transparent bg-btn text-white! hover:bg-btn hover:text-white! disabled:opacity-70',
         ]"
-        :disabled="disabled || sending || (!text.trim() && !image)"
+        :disabled="disabled || sending || (!text.trim() && !attached)"
         aria-label="Send"
       >
         <SendHorizontal :size="17" />

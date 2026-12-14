@@ -6,8 +6,14 @@
  */
 import { ApiError, OfflineError, REQUEST_TIMEOUT_MS, apiUrl, deadline } from '~/lib/http'
 
-/** Images (up to 6 MB, more as base64) can take a while on a slow connection. */
-const SLOW_OPERATIONS = new Set(['blob/put', 'blob/get'])
+/** Images and video parts (up to 6 MB, more as base64) take a while on a slow connection. */
+const SLOW_OPERATIONS = new Set([
+  'blob/put',
+  'blob/part',
+  'blob/get',
+  'vault/blob/put',
+  'vault/blob/get',
+])
 const SLOW_TIMEOUT_MS = 120_000
 /** The server pings a watch every 25s: this long without a word, it's gone. */
 const WATCH_IDLE_MS = 60_000

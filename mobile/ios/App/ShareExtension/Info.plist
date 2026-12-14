@@ -27,9 +27,11 @@
 	<dict>
 		<key>NSExtensionAttributes</key>
 		<dict>
-			<!-- The composer takes one image (with a caption), or text. -->
+			<!-- The composer takes one image or video (with a caption), or text. -->
 			<key>NSExtensionActivationRule</key>
 			<dict>
+				<key>NSExtensionActivationSupportsMovieWithMaxCount</key>
+				<integer>1</integer>
 				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
 				<integer>1</integer>
 				<key>NSExtensionActivationSupportsText</key>
