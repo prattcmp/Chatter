@@ -6,6 +6,7 @@ import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import User from '#models/user'
 import { pruneExpired } from '#services/anonymous'
+import MailboxService from '#services/mailbox_service'
 import PassService, { PASSES_PER_DAY, type Pass } from '#services/pass_service'
 import { MAX_VAULT_BYTES } from '#services/vault_service'
 import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
@@ -167,6 +168,50 @@ test.group('Anonymous mailboxes', (group) => {
     const { value } = await reader.read()
     assert.equal(new TextDecoder().decode(value), `${mine.id}\n`)
     abort.abort()
+  })
+
+  test('watch streams opened all at once still stop at the per-IP cap (L-F)', async ({
+    assert,
+    cleanup,
+  }) => {
+    // A slow lookup leaves room for the others to arrive meanwhile.
+    const readable = MailboxService.readable
+    MailboxService.readable = async (boxes) => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return readable.call(MailboxService, boxes)
+    }
+    cleanup(() => {
+      MailboxService.readable = readable
+    })
+    const url = `http://${env.get('HOST')}:${env.get('PORT')}/m/mailbox/watch`
+    const abort = new AbortController()
+    const boxes = [{ id: newId(), read: newToken() }]
+    const responses = await Promise.all(
+      Array.from({ length: 60 }, () =>
+        fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ boxes }),
+          signal: abort.signal,
+        })
+      )
+    )
+    const open = responses.filter((r) => r.status === 200).length
+    abort.abort()
+    assert.isAtMost(open, 30)
+    assert.equal(responses.filter((r) => r.status === 429).length, 60 - open)
+
+    // Every slot comes back once the streams close.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const again = new AbortController()
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ boxes }),
+      signal: again.signal,
+    })
+    assert.equal(response.status, 200)
+    again.abort()
   })
 
   test('requests with a cookie are refused, and none get a session', async ({ assert }) => {
