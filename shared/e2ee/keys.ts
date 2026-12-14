@@ -82,12 +82,26 @@ export type IdentityKeys = { public: PublicIdentity; secrets: IdentitySecrets }
 export type OneTimeKind = 'opk' | 'pq-opk'
 
 /** Private halves of a device's prekeys, kept only in the browser. */
+type PrekeySecret = { id: number; secret: Bytes; pub: Bytes }
+
 export type DeviceSecrets = {
-  spk: { id: number; secret: Bytes; pub: Bytes }
-  pqLastResort: { id: number; secret: Bytes; pub: Bytes }
+  spk: PrekeySecret
+  pqLastResort: PrekeySecret
   opks: Record<number, Bytes>
   pqOpks: Record<number, Bytes>
+  /** When `spk` and `pqLastResort` were made. Missing on older devices. */
+  madeAt?: number
+  /**
+   * Signed prekeys replaced by a rotation, kept a while so first messages
+   * already on their way still open. Missing on older devices.
+   */
+  previous?: { spk: PrekeySecret; pqLastResort: PrekeySecret; retiredAt: number }[]
 }
+
+/** How often a device's signed prekeys are replaced. */
+export const PREKEY_ROTATION_MS = 30 * 24 * 60 * 60_000
+/** How long replaced prekeys still open first messages sent before the change. */
+export const PREKEY_GRACE_MS = 60 * 24 * 60 * 60_000
 
 export type OneTimeUpload = { batch: PrekeyBatch; opks: OneTimePrekey[]; pqOpks: OneTimePrekey[] }
 
@@ -412,8 +426,53 @@ export function generateDevice(identity: IdentityKeys, oneTimeCount: number) {
     pqLastResort: { id: pqPrekey.id, secret: pqLastResort.secretKey, pub: pqLastResort.publicKey },
     opks: oneTime?.secrets.opks ?? {},
     pqOpks: oneTime?.secrets.pqOpks ?? {},
+    madeAt: Date.now(),
   }
   return { registration, secrets }
+}
+
+/**
+ * New signed prekeys for an existing device, certified by its identity.
+ * Without this a device's signed prekey lasts forever, so a device taken
+ * later could open every first message sent to it without a one-time key.
+ * The old keys move to `previous` and are wiped once their grace is over.
+ */
+export function rotatePrekeys(
+  identity: IdentityKeys,
+  deviceId: string,
+  secrets: DeviceSecrets,
+  now = Date.now()
+) {
+  const spk = X25519.generate()
+  const pq = MLKEM1024.generate()
+  const spkPrekey: Prekey = { id: newPrekeyId(), pub: toB64(spk.publicKey) }
+  const pqPrekey: Prekey = { id: newPrekeyId(), pub: toB64(pq.publicKey) }
+  const previous = [
+    { spk: secrets.spk, pqLastResort: secrets.pqLastResort, retiredAt: now },
+    ...(secrets.previous ?? []),
+  ]
+  for (const old of previous.filter((p) => now - p.retiredAt > PREKEY_GRACE_MS)) {
+    old.spk.secret.fill(0)
+    old.pqLastResort.secret.fill(0)
+  }
+  const rotated: DeviceSecrets = {
+    ...secrets,
+    spk: { id: spkPrekey.id, secret: spk.secretKey, pub: spk.publicKey },
+    pqLastResort: { id: pqPrekey.id, secret: pq.secretKey, pub: pq.publicKey },
+    madeAt: now,
+    previous: previous.filter((p) => now - p.retiredAt <= PREKEY_GRACE_MS),
+  }
+  return {
+    secrets: rotated,
+    cert: signDeviceCert(identity.secrets, deviceId, spkPrekey, pqPrekey),
+    spk: spkPrekey,
+    pqLastResort: pqPrekey,
+  }
+}
+
+/** Whether a device's signed prekeys are due for `rotatePrekeys`. */
+export function prekeysDue(secrets: DeviceSecrets, now = Date.now()) {
+  return !secrets.madeAt || now - secrets.madeAt >= PREKEY_ROTATION_MS
 }
 
 /* ----------------------------- Invitation keys ---------------------------- */

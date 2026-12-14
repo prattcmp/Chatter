@@ -12,6 +12,10 @@ import {
   verifyEpochUpload,
   generateDevice,
   generateIdentity,
+  PREKEY_GRACE_MS,
+  PREKEY_ROTATION_MS,
+  prekeysDue,
+  rotatePrekeys,
   verifyBundle,
 } from '#shared/e2ee/keys'
 import { initiate, respond } from '#shared/e2ee/pqxdh'
@@ -392,6 +396,53 @@ test.group('E2EE / sessions', () => {
     // Once Bob answered, Alice stops attaching the PQXDH init.
     const s3 = await sealFor(alice, r2.record, null, text('great'))
     assert.notExists(s3.envelope.init)
+  })
+
+  test("an old first message sent again can't start its session again", async ({ assert }) => {
+    const alice = device()
+    const bob = device()
+    const first = await sealFor(alice, null, bob.bundle, text('hello'))
+    const opened = await openFrom(bob, null, first.envelope)
+    // Even once the session itself is gone from the record (only a few are kept).
+    const forgotten = { ...opened.record, sessions: [] }
+    await assert.rejects(() => openFrom(bob, forgotten, first.envelope), /already opened/)
+  })
+
+  test('signed prekeys are replaced, and old ones open late first messages for a while', async ({
+    assert,
+  }) => {
+    const bob = device()
+    const now = Date.now()
+    // No one-time keys: these sessions rest on the signed prekeys alone.
+    const oldBundle = { ...bob.bundle, opk: undefined, pqOpk: undefined, batches: undefined }
+    assert.isFalse(prekeysDue(bob.secrets, now))
+    assert.isTrue(prekeysDue(bob.secrets, now + PREKEY_ROTATION_MS))
+
+    const early = await sealFor(device(), null, oldBundle, text('sent before'))
+    const later = await sealFor(device(), null, oldBundle, text('sent long before'))
+    const rotated = rotatePrekeys(bob.identity, bob.deviceId, bob.secrets, now)
+    const newBundle = { ...oldBundle, cert: rotated.cert, spk: rotated.spk }
+    newBundle.pqLastResort = rotated.pqLastResort
+    verifyBundle(newBundle, bob.identity.public)
+    assert.notEqual(rotated.spk.id, bob.bundle.spk.id)
+    const bobNow = { ...bob, secrets: rotated.secrets }
+
+    assert.equal(await readText(openFrom(bobNow, null, early.envelope)), 'sent before')
+    const fresh = await sealFor(device(), null, newBundle, text('after'))
+    assert.equal(await readText(openFrom(bobNow, null, fresh.envelope)), 'after')
+
+    // Past the grace period the old private keys are gone.
+    const again = rotatePrekeys(
+      bob.identity,
+      bob.deviceId,
+      rotated.secrets,
+      now + PREKEY_GRACE_MS + 1
+    )
+    assert.lengthOf(again.secrets.previous!, 1)
+    await assert.rejects(
+      () => openFrom({ ...bob, secrets: again.secrets }, null, later.envelope),
+      /signed prekey/
+    )
   })
 
   test('rejects a sender whose identity differs from the expected one', async ({ assert }) => {
