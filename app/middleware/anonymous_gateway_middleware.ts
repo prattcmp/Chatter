@@ -13,6 +13,7 @@ import BlobService from '#services/blob_service'
 import DefaultUserService from '#services/default_user_service'
 import FrontDoorService from '#services/front_door_service'
 import MailboxService, { type ReadBox } from '#services/mailbox_service'
+import PassService from '#services/pass_service'
 import VaultService from '#services/vault_service'
 import { anonymousValidators } from '#validators/anonymous'
 
@@ -56,6 +57,7 @@ const handlers: Handlers = {
   'blob/put': (input) => BlobService.put(input),
   'blob/part': (input) => BlobService.putPart(input),
   'blob/get': (input) => BlobService.get(input),
+  'door/pass-key': () => PassService.publicKey(),
   'door/lookup': (input) => FrontDoorService.lookup(input),
   'door/invite': (input, ip) => FrontDoorService.invite(input, { network: networkOf(ip) }),
 }
@@ -200,25 +202,49 @@ export default class AnonymousGatewayMiddleware {
     const { streams } = AnonymousGatewayMiddleware
     const ip = ctx.request.ip()
     if ((streams.get(ip) ?? 0) >= STREAMS_PER_IP) throw new AnonymousError(429, 'slow_down')
+    /**
+     * Counted before the first await: requests that arrive together would
+     * otherwise all pass the check above before any of them is counted.
+     * Every way out below gives the slot back exactly once.
+     */
+    streams.set(ip, (streams.get(ip) ?? 0) + 1)
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      const left = (streams.get(ip) ?? 1) - 1
+      if (left > 0) streams.set(ip, left)
+      else streams.delete(ip)
+    }
 
-    const open = await MailboxService.readable(boxes)
+    let open: Awaited<ReturnType<typeof MailboxService.readable>>
+    try {
+      open = await MailboxService.readable(boxes)
+    } catch (error) {
+      release()
+      throw error
+    }
     const stream = new PassThrough()
     const listeners = open.map(({ id }) => ({ id, notify: () => stream.write(`${id}\n`) }))
     for (const { id, notify } of listeners) MailboxService.arrivals.on(id, notify)
     live.add(stream)
     const ping = setInterval(() => stream.write('\n'), PING_MS)
     ping.unref()
-    streams.set(ip, (streams.get(ip) ?? 0) + 1)
 
-    ctx.response.response.once('close', () => {
+    const close = () => {
       clearInterval(ping)
       live.delete(stream)
       for (const { id, notify } of listeners) MailboxService.arrivals.off(id, notify)
-      const left = (streams.get(ip) ?? 1) - 1
-      if (left > 0) streams.set(ip, left)
-      else streams.delete(ip)
+      release()
       stream.destroy()
-    })
+    }
+    // The client may already be gone while the lookup above ran.
+    const res = ctx.response.response
+    if (res.destroyed || res.writableEnded || res.socket?.destroyed) {
+      close()
+      return
+    }
+    ctx.response.response.once('close', close)
     ctx.response.header('Content-Type', 'text/plain; charset=utf-8')
     // Stops nginx from holding lines back.
     ctx.response.header('X-Accel-Buffering', 'no')

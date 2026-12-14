@@ -3,10 +3,13 @@ import http2 from 'node:http2'
 import config from '@adonisjs/core/services/config'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
+import { DateTime } from 'luxon'
+import { sqlTime } from '#services/database'
 import type { HttpContext } from '@adonisjs/core/http'
 import type User from '#models/user'
 import PushRegistration from '#models/push_registration'
 import { ringFor } from '#shared/chat/protocol'
+import { openPushToken, pushTokenKey } from '#services/push_link'
 
 /** Encrypted cookie naming this device's registration, so logout can drop it. */
 const CURRENT_COOKIE = 'push_registration'
@@ -98,9 +101,22 @@ export default class PushService {
    * Records this device's APNs token for `user`. A token belongs to one
    * device, so if another account registered it before (someone else signed
    * in on this phone earlier), it moves to `user`, without their chats.
+   * That account is told at its next sign-in (`pushTakenAt`).
    */
   static async register(ctx: HttpContext, user: User, apnsToken: string) {
-    await PushRegistration.query().where({ apnsToken }).whereNot('userId', user.id).delete()
+    const taken = await PushRegistration.query().where({ apnsToken }).whereNot('userId', user.id)
+    if (taken.length) {
+      await db
+        .from('users')
+        .whereIn(
+          'id',
+          taken.map((row) => row.userId)
+        )
+        .update({ push_taken_at: sqlTime(DateTime.utc()) })
+      await PushRegistration.query().where({ apnsToken }).whereNot('userId', user.id).delete()
+      // Their chats stop notifying this phone too.
+      await this.forgetMailboxes([apnsToken])
+    }
     const registration = await PushRegistration.updateOrCreate(
       { apnsToken },
       { apnsToken, userId: user.id }
@@ -115,7 +131,7 @@ export default class PushService {
   /** Stops notifications to this device (signing out, or turned off in the app). */
   static async unregisterCurrent(ctx: HttpContext) {
     const id = Number(ctx.request.encryptedCookie(CURRENT_COOKIE)) || null
-    if (id) await PushRegistration.query().where('id', id).delete()
+    if (id) await this.drop(PushRegistration.query().where('id', id))
     ctx.response.clearCookie(CURRENT_COOKIE)
   }
 
@@ -125,7 +141,20 @@ export default class PushService {
    */
   static async revokeOthers(ctx: HttpContext, user: User) {
     const current = Number(ctx.request.encryptedCookie(CURRENT_COOKIE)) || 0
-    await PushRegistration.query().where('userId', user.id).whereNot('id', current).delete()
+    await this.drop(PushRegistration.query().where('userId', user.id).whereNot('id', current))
+  }
+
+  /** Deletes registrations, and the chats that notify their phones. */
+  private static async drop(query: ReturnType<typeof PushRegistration.query>) {
+    const rows: PushRegistration[] = await query.clone()
+    await query.delete()
+    await this.forgetMailboxes(rows.map((r) => r.apnsToken))
+  }
+
+  /** Chats stop notifying these phones (see app/services/push_link.ts). */
+  static async forgetMailboxes(tokens: string[]) {
+    if (!tokens.length) return
+    await db.from('mailbox_pushes').whereIn('token_key', tokens.map(pushTokenKey)).delete()
   }
 
   /* -------------------------------- Sending -------------------------------- */
@@ -145,9 +174,17 @@ export default class PushService {
   static notifyMailbox(mailboxId: string, ref: string, ring: string) {
     if (!this.enabled) return
     this.inBackground(async () => {
-      const row = await db.from('mailbox_notifications').where('mailbox_id', mailboxId).first()
+      const row = await db.from('mailbox_pushes').where('mailbox_id', mailboxId).first()
       if (!row || ringFor(row.ring_key, ref) !== ring) return
-      const registrations = await PushRegistration.query().where('id', row.registration_id)
+      const registrations = await PushRegistration.query().where(
+        'apnsToken',
+        openPushToken(row.token_sealed) ?? ''
+      )
+      // The phone isn't registered anymore (signed out, or its app deleted).
+      if (!registrations.length) {
+        await db.from('mailbox_pushes').where('token_key', row.token_key).delete()
+        return
+      }
       await this.sendAll(registrations, mailboxMessage(ref, ring))
     })
   }
@@ -200,6 +237,7 @@ export default class PushService {
     if (status === 410 || reason === 'BadDeviceToken' || reason === 'Unregistered') {
       logger.info({ status, reason }, 'Dropping a dead APNs token')
       await registration.delete()
+      await this.forgetMailboxes([registration.apnsToken])
       return
     }
     if (reason === 'ExpiredProviderToken') this.jwt = null

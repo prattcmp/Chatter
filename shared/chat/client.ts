@@ -86,6 +86,7 @@ import {
   sealPart,
   vaultKeys,
   videoChunks,
+  vouchEntry,
 } from './protocol.js'
 import { type Anonymous, type LocalStore, Vault } from './vault.js'
 
@@ -105,6 +106,15 @@ function nameKey(name: string) {
   return plainName(name).normalize('NFKC').toLocaleLowerCase()
 }
 
+/**
+ * Keys that don't match what we know about someone (M-A). `changed`: their
+ * account isn't the one we saw before for this address or card, or isn't
+ * the one we invited. `unconfirmed`: someone we know by these addresses
+ * wrote without their account vouching for them. `pins` are the contact
+ * pins it's about, and `account` the account seen now.
+ */
+export type KeyWarning = { kind: 'changed' | 'unconfirmed'; pins: string[]; account: string | null }
+
 /** A chat, as all of this person's browsers know it. */
 export type ChatRecord = {
   chatId: string
@@ -123,10 +133,18 @@ export type ChatRecord = {
   /** Our card for this chat's members. */
   card: string | null
   readAt: string
-  /** Whom we invited, and which of their browsers have the invitation. */
-  invited: (Recipient & { memberId: string; devices: string[] })[]
+  /**
+   * Whom we invited, and which of their browsers have the invitation.
+   * `account`: the account whose keys we sealed it to. `held`: new keys for
+   * them that we didn't send to, because they aren't the ones we know.
+   */
+  invited: (Recipient & { memberId: string; devices: string[]; account?: string; held?: string })[]
   /** Identities as first seen (memberId to fingerprint). */
   pins: Record<string, string>
+  /** Accounts that vouched for members, as first seen (memberId to fingerprint). */
+  accounts?: Record<string, string>
+  /** Members whose keys don't match what we know (memberId to warning). */
+  warnings?: Record<string, KeyWarning>
   /**
    * A chat someone started with us that we haven't accepted yet: only who
    * it's from is shown. Declined ones are kept (emptied) so the same chat
@@ -236,6 +254,8 @@ type LocalChat = {
   syncs: { box: string; body: string }[]
   after: number
   members: Member[]
+  /** Our vouch is on the board (or we've posted it). */
+  vouched?: boolean
   /** Whether this phone is notified about new texts here. Unset: on (the default). */
   notify?: 'on' | 'off'
   /** The server may have this mailbox linked to a phone, so turning off must tell it. */
@@ -257,6 +277,8 @@ type Options = {
   anonymous: Anonymous
   /** The clock, for tests. */
   now?: () => number
+  /** The pause between sending each mailbox its copy (ms), for tests. */
+  spread?: () => number
 }
 
 const DEFAULT_RETENTION = 'settings/retention'
@@ -268,6 +290,13 @@ const MAX_SEEN_INVITATIONS = 1000
 /** How long the server keeps an image for people to fetch (days). */
 const IMAGE_DAYS = 30
 const PROOF = 'address-proof'
+/**
+ * Which account each address or card led to, and which accounts we've
+ * verified, the same in all our browsers (M-A). Keys: `a:` and an address
+ * hash, or `c:` and a card's hash.
+ */
+const CONTACTS = 'settings/contacts'
+type Contacts = { pins: Record<string, string>; verified: string[] }
 const PASSES_KEPT = 20
 const CARDS_KEPT = 5
 /** One-time keys per upload. Each starts one session with one other browser. */
@@ -342,6 +371,18 @@ function packKeys({ batch, opks, pqOpks }: OneTimeUpload) {
 
 const fingerprint = (identity: PublicIdentity) =>
   toB64(sha256Hash(utf8(`${identity.sig}.${identity.dh}.${identity.pq}`)))
+
+/** Where we keep which account an address or a card led to. */
+const pinKeyOf = ({ address, card }: { address?: string; card?: string }) =>
+  card
+    ? `c:${toB64(sha256Hash(utf8(card)))}`
+    : `a:${addressHash(normalizeAddress(address ?? '') ?? address ?? '')}`
+
+/** The account behind a lookup's keys, or 'mixed' if they disagree. */
+const accountOfBundles = (bundles: DeviceBundle[]) => {
+  const [first] = bundles.map((b) => fingerprint(b.identity))
+  return bundles.every((b) => fingerprint(b.identity) === first) ? first : 'mixed'
+}
 
 const byTime = (a: ChatMessage, b: ChatMessage) =>
   Date.parse(a.payload.sentAt) - Date.parse(b.payload.sentAt) ||
@@ -427,9 +468,37 @@ export class ChatClient {
   }
 
   private async getPasses() {
-    const fresh = await fetchPasses(this.options.signedIn, PASSES_KEPT - this.passes.length)
+    const fresh = await fetchPasses(
+      this.options.signedIn,
+      PASSES_KEPT - this.passes.length,
+      this.options.anonymous
+    )
     this.passes.push(...fresh)
     await this.options.store.put('passes', this.passes)
+  }
+
+  /**
+   * Drops the cards kept for handing out if they're from before the account
+   * turned cards off (in this browser or another), since they'd reach nobody.
+   */
+  private async keepCardsFrom(version: number) {
+    const kept = (await this.options.store.get<number>('cardVersion')) ?? 0
+    if (kept === version) return
+    this.cards = []
+    await this.options.store.put('cards', this.cards)
+    await this.options.store.put('cardVersion', version)
+  }
+
+  /**
+   * Turns off every contact card handed out so far: people who have one can
+   * no longer start a new chat with it. Chats already going are unchanged.
+   */
+  async turnOffCards() {
+    const { cardVersion } = await this.options.signedIn<{ cardVersion: number }>(
+      'POST',
+      '/door/cards/off'
+    )
+    await this.keepCardsFrom(cardVersion)
   }
 
   private async takeCard() {
@@ -543,6 +612,9 @@ export class ChatClient {
         memberId,
         wrote: Boolean(latest),
         joined: Boolean(record.pins[memberId]),
+        /** Their account vouched for them here (they write under its name). */
+        vouched: Boolean(record.accounts?.[memberId]),
+        keyWarning: record.warnings?.[memberId] ?? null,
         name,
         card: latest?.card ?? null,
         invited: invited
@@ -593,12 +665,111 @@ export class ChatClient {
     return null
   }
 
+  /**
+   * One per member who joined. When both of us wrote under our account
+   * names, the number is over our accounts (`scope: 'account'`): the same in
+   * every chat between us, so comparing once covers them all, and marking
+   * it verified carries over. Otherwise it's only for this chat.
+   */
   async safetyNumbers(chatId: string) {
-    const self = this.identity(chatId).public
+    const record = this.record(chatId)
     const { members } = await this.local(chatId)
+    const self = members.find((m) => m.memberId === record.selfId)
+    const verified = new Set(this.contactsKept().verified)
     return members
-      .filter((m) => m.identity && m.memberId !== this.record(chatId).selfId)
-      .map((m) => ({ memberId: m.memberId, number: safetyNumber(self, m.identity!) }))
+      .filter((m) => m.identity && m.memberId !== record.selfId)
+      .map((m) => {
+        const both = self?.account && m.account ? [self.account, m.account] : null
+        return {
+          memberId: m.memberId,
+          number: both
+            ? safetyNumber(both[0], both[1])
+            : safetyNumber(this.identity(chatId).public, m.identity!),
+          scope: both ? ('account' as const) : ('chat' as const),
+          verified: Boolean(both && verified.has(fingerprint(both[1]))),
+          warning: record.warnings?.[m.memberId] ?? null,
+        }
+      })
+  }
+
+  /** After comparing an account-wide safety number: remembered for every chat with them. */
+  async markVerified(chatId: string, memberId: string, verified = true) {
+    const { members } = await this.local(chatId)
+    const self = members.find((m) => m.memberId === this.record(chatId).selfId)
+    const account = members.find((m) => m.memberId === memberId)?.account
+    if (!account || !self?.account) throw new Error('This number is only for this chat.')
+    const id = fingerprint(account)
+    await this.vault.update<Contacts>(CONTACTS, (current) => {
+      const kept = current ?? { pins: {}, verified: [] }
+      const rest = kept.verified.filter((v) => v !== id)
+      return { ...kept, verified: verified ? [...rest, id] : rest }
+    })
+  }
+
+  /**
+   * Goes ahead with someone's new keys after a warning: they're who we know
+   * now, and a held invitation goes out.
+   */
+  async acceptKeyChange(chatId: string, memberId: string) {
+    const warning = this.record(chatId).warnings?.[memberId]
+    if (!warning) return
+    if (warning.account === 'mixed') throw new Error("These keys can't be used.")
+    const { account } = warning
+    if (account) {
+      await this.vault.update<Contacts>(CONTACTS, (current) => {
+        const kept = current ?? { pins: {}, verified: [] }
+        const pins = { ...kept.pins }
+        for (const key of warning.pins) pins[key] = account
+        return { ...kept, pins }
+      })
+    }
+    await this.updateRecord(chatId, (record) => {
+      const { [memberId]: accepted, ...warnings } = record.warnings ?? {}
+      return {
+        ...record,
+        warnings,
+        invited: record.invited.map((i) =>
+          i.memberId === memberId ? { ...i, held: undefined } : i
+        ),
+      }
+    })
+    if (this.record(chatId).invited.some((i) => i.memberId === memberId)) {
+      await this.invite(chatId, true)
+    }
+  }
+
+  private contactsKept(): Contacts {
+    return this.vault.get<Contacts>(CONTACTS) ?? { pins: {}, verified: [] }
+  }
+
+  /** Remembers which account these addresses or cards led to, where we didn't know yet. */
+  private async pinContacts(keys: string[], account: string) {
+    if (keys.every((key) => this.contactsKept().pins[key])) return
+    await this.vault.update<Contacts>(CONTACTS, (current) => {
+      const kept = current ?? { pins: {}, verified: [] }
+      const pins = { ...kept.pins }
+      for (const key of keys) pins[key] ??= account
+      return { ...kept, pins }
+    })
+  }
+
+  private async warn(chatId: string, memberId: string, warning: KeyWarning) {
+    await this.updateRecord(chatId, (record) =>
+      record.warnings?.[memberId]
+        ? record
+        : { ...record, warnings: { ...record.warnings, [memberId]: warning } }
+    )
+  }
+
+  /** We write under our account's name here, so it vouches for us (see VouchEntry). */
+  private vouches(chatId: string) {
+    const { name, separate } = this.record(chatId)
+    return name === null && !separate
+  }
+
+  private ourVouch(chatId: string) {
+    const { selfId } = this.record(chatId)
+    return vouchEntry(chatId, selfId, this.identity(chatId), this.options.account.identity)
   }
 
   /* ---------------------------------- Local --------------------------------- */
@@ -679,12 +850,15 @@ export class ChatClient {
 
   private async postToBoard(chatId: string, entry: BoardEntry) {
     const { boardId, boardToken, boardKey } = this.keys(chatId)
-    await this.options.anonymous('board/post', {
-      id: boardId,
-      token: boardToken,
-      ref: newRef(),
-      body: await sealItem(boardKey, boardId, entry),
-    })
+    const post = { id: boardId, token: boardToken, ref: newRef() }
+    const body = await sealItem(boardKey, boardId, entry)
+    try {
+      await this.options.anonymous('board/post', { ...post, body })
+    } catch (error) {
+      // A busy board: past its free entries, each one costs a pass.
+      if (statusOf(error) !== 402) throw error
+      await this.spend((pass) => this.options.anonymous('board/post', { ...post, body, pass }))
+    }
   }
 
   /** Learns who joined, and which mailboxes they have now. */
@@ -721,7 +895,52 @@ export class ChatClient {
         return { ...record, pins }
       })
     }
+    await this.checkAccounts(chatId, local.members)
+    // Chats joined before vouches existed: ours goes up once.
+    if (local.announced && !local.vouched && this.vouches(chatId)) {
+      const self = local.members.find((m) => m.memberId === this.record(chatId).selfId)
+      if (self?.identity && !self.account) await this.postToBoard(chatId, this.ourVouch(chatId))
+      local.vouched = true
+      await this.saveLocal(chatId, local)
+    }
     return local
+  }
+
+  /**
+   * Checks the accounts that vouched for members against what we know (M-A,
+   * L-J): the account we invited, accounts already in the chat, and the
+   * account each address or card led to before.
+   */
+  private async checkAccounts(chatId: string, members: Member[]) {
+    const record = this.record(chatId)
+    const ours = fingerprint(this.options.account.identity.public)
+    const seen = new Map<string, string>()
+    for (const m of members) if (m.account) seen.set(m.memberId, fingerprint(m.account))
+    const fresh = [...seen].filter(([memberId]) => !record.accounts?.[memberId])
+    if (fresh.length) {
+      await this.updateRecord(chatId, (current) => ({
+        ...current,
+        accounts: { ...Object.fromEntries(fresh), ...current.accounts },
+      }))
+    }
+    for (const [memberId, account] of seen) {
+      if (memberId === record.selfId) continue
+      const invited = record.invited.find((i) => i.memberId === memberId)
+      // The creator's account came with the invitation: anyone else with it took a place.
+      const shared =
+        memberId !== record.charter.creator.memberId &&
+        [...seen].some(([other, a]) => other !== memberId && a === account)
+      if (record.accounts?.[memberId] && record.accounts[memberId] !== account) continue
+      if (shared || account === ours) {
+        // Two places held by one account: likely someone took another's place.
+        await this.warn(chatId, memberId, { kind: 'changed', pins: [], account })
+      } else if (invited?.account && invited.account !== account) {
+        await this.warn(chatId, memberId, { kind: 'changed', pins: [], account })
+      } else if (invited?.account) {
+        // They hold the keys we invited: now we know this address or card is theirs.
+        await this.pinContacts([pinKeyOf(invited)], account)
+      }
+    }
   }
 
   /**
@@ -751,6 +970,10 @@ export class ChatClient {
         chatId,
         joinEntry(chatId, record.selfId, identity.public, record.joinKey)
       )
+    }
+    if (this.vouches(chatId) && !local.vouched) {
+      await this.postToBoard(chatId, this.ourVouch(chatId))
+      await this.saveLocal(chatId, { ...(await this.local(chatId)), vouched: true })
     }
     const { id, send } = local.box
     await this.postToBoard(chatId, boxEntry(chatId, record.selfId, identity.secrets, { id, send }))
@@ -1182,16 +1405,37 @@ export class ChatClient {
   }
 
   /** Sends everything waiting, in order. */
+  /**
+   * Sends each mailbox its copy in a request of its own, in random order
+   * and a moment apart. In one request, the server would see which
+   * mailboxes share a chat (M-B).
+   */
   async flush() {
+    let sent = false
     for (let outbox = await this.outbox(); outbox.length; outbox = await this.outbox()) {
       const [next, ...rest] = outbox
-      const { full } = await this.options.anonymous<{ full: string[] }>('mailbox/send', {
-        messages: next.messages,
-      })
-      // A full mailbox hasn't been read in ages: it will ask for what it missed.
-      if (full.length) console.warn('A mailbox is full')
+      if (next.messages.length) {
+        const index = randomBytes(1)[0] % next.messages.length
+        if (sent) await new Promise((resolve) => setTimeout(resolve, this.spread()))
+        const { full } = await this.options.anonymous<{ full: string[] }>('mailbox/send', {
+          messages: [next.messages[index]],
+        })
+        sent = true
+        // A full mailbox hasn't been read in ages: it will ask for what it missed.
+        if (full.length) console.warn('A mailbox is full')
+        const left = next.messages.filter((_, i) => i !== index)
+        if (left.length) {
+          await this.options.store.put('outbox', [{ ...next, messages: left }, ...rest])
+          continue
+        }
+      }
       await this.options.store.put('outbox', rest)
     }
+  }
+
+  /** How long to wait between two mailboxes' copies (ms). */
+  private spread() {
+    return this.options.spread?.() ?? 50 + (randomBytes(1)[0] / 255) * 250
   }
 
   /* -------------------------- Disappearing messages ------------------------- */
@@ -1324,6 +1568,21 @@ export class ChatClient {
         bundles = found.bundles
         this.doors.set(memberId, bundles)
       }
+      // Not the account this address or card led to before: hold it until
+      // they say these keys are fine (M-A).
+      const account = accountOfBundles(bundles)
+      const key = pinKeyOf(target)
+      const pinned = this.contactsKept().pins[key]
+      if ((pinned && pinned !== account) || account === 'mixed') {
+        await this.warn(chatId, memberId, { kind: 'changed', pins: [key], account })
+        await this.updateRecord(chatId, (current) => ({
+          ...current,
+          invited: current.invited.map((i) =>
+            i.memberId === memberId ? { ...i, held: account } : i
+          ),
+        }))
+        continue
+      }
       const fresh = message ? bundles : bundles.filter((b) => !devices.includes(b.deviceId))
       if (!fresh.length) continue
       const { joinKey } = places.find((p) => p.memberId === memberId)!
@@ -1345,6 +1604,7 @@ export class ChatClient {
             this.identity(chatId).public
           ),
         }),
+        ...(this.vouches(chatId) && { vouch: this.ourVouch(chatId) }),
       }
       const envelopes: { deviceId: string; body: string }[] = []
       for (const bundle of fresh) {
@@ -1364,7 +1624,11 @@ export class ChatClient {
         ...current,
         invited: current.invited.map((i) =>
           i.memberId === memberId
-            ? { ...i, devices: [...new Set([...i.devices, ...fresh.map((b) => b.deviceId)])] }
+            ? {
+                ...i,
+                account,
+                devices: [...new Set([...i.devices, ...fresh.map((b) => b.deviceId)])],
+              }
             : i
         ),
       }))
@@ -1411,11 +1675,13 @@ export class ChatClient {
    * the sender can't tell it from not having been read yet.
    */
   async receiveInvitations() {
-    const { invitations, requests, proofKey } = await this.options.signedIn<{
+    const { invitations, requests, proofKey, cardVersion } = await this.options.signedIn<{
       invitations: { id: number; body: string }[]
       requests: MessageRequests
       proofKey: PublicKeyB64
+      cardVersion?: number
     }>('GET', '/door/invitations')
+    if (cardVersion !== undefined) await this.keepCardsFrom(cardVersion)
     const allowed = new Set(this.allowlist().map(addressHash))
     const chatIds: string[] = []
     const seen = new Set(this.vault.get<{ ids: string[] }>(SEEN_INVITATIONS)?.ids ?? [])
@@ -1437,24 +1703,38 @@ export class ChatClient {
         console.warn('Ignoring a bad invitation', (error as Error).message)
         continue
       }
-      const { invitation, keys, messages } = opened
+      const { invitation, keys, messages, members } = opened
       const { charter, memberId, joinKey, secret } = invitation
       const existing = this.vault.get<ChatRecord>(`chat/${keys.chatId}`)
       if (existing?.request === 'declined') continue
+      const hashes = claimedHashes(
+        proofKey,
+        invitation.sender,
+        keys.chatId,
+        memberId,
+        charter.creator.identity
+      )
+      // Who these addresses belonged to before (M-A).
+      const vouched = members[0].account ? fingerprint(members[0].account) : null
+      const pinKeys = hashes.map((h) => `a:${h}`)
+      const pinned = this.contactsKept().pins
+      const warning: KeyWarning | null = !pinKeys.some((k) => pinned[k])
+        ? null
+        : !vouched
+          ? { kind: 'unconfirmed', pins: pinKeys, account: null }
+          : pinKeys.some((k) => pinned[k] && pinned[k] !== vouched)
+            ? { kind: 'changed', pins: pinKeys, account: vouched }
+            : null
+      if (!existing && vouched && !warning) await this.pinContacts(pinKeys, vouched)
       let request: ChatRecord['request']
       if (!existing && requests !== 'open') {
-        const hashes = claimedHashes(
-          proofKey,
-          invitation.sender,
-          keys.chatId,
-          memberId,
-          charter.creator.identity
-        )
         if (!hashes.some((h) => allowed.has(h))) {
           if (requests === 'block') continue
           request = 'pending'
         }
       }
+      // Not who these addresses were before: only shown as a request.
+      if (!existing && warning) request = 'pending'
       const createdAt = new Date().toISOString()
       const card = existing ? null : await this.takeCard()
       await this.vault.update<ChatRecord>(
@@ -1473,6 +1753,8 @@ export class ChatClient {
             readAt: '',
             invited: [],
             pins: { [charter.creator.memberId]: fingerprint(charter.creator.identity) },
+            ...(vouched && { accounts: { [charter.creator.memberId]: vouched } }),
+            ...(warning && { warnings: { [charter.creator.memberId]: warning } }),
             ...(request && { request }),
           }
       )

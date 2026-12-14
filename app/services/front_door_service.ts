@@ -38,10 +38,16 @@ const inviteEmails = new DailyBudget(() =>
 export default class FrontDoorService {
   private static async resolve(target: DoorTarget) {
     if (target.card) {
-      const card = encryption.decrypt<string>(target.card, CARD_PURPOSE)
+      const card = this.readCard(target.card)
       if (!card) throw new AnonymousError(422, 'invalid')
-      const user = await User.find(Number(card))
-      return { key: `card:${Number(card)}`, address: null, user }
+      const user = await User.find(card.userId)
+      // A card that was turned off reaches nobody, like one for a deleted account.
+      const current = user && user.cardVersion === card.version
+      return {
+        key: `card:${card.userId}:${card.version}`,
+        address: null,
+        user: current ? user : null,
+      }
     }
     const typed = (target.address ?? '').trim().toLowerCase()
     const address = typed.includes('@')
@@ -128,10 +134,35 @@ export default class FrontDoorService {
   /**
    * Lets people you write to under your account name invite you again
    * without knowing your address. Different every time, so two cards can't
-   * be recognized as the same person's.
+   * be recognized as the same person's, and all the same length. Each
+   * carries the account's card version (see `turnOffCards`) and the day it
+   * was made.
    */
   static card(user: User) {
-    return encryption.encrypt(String(user.id).padStart(12, '0'), { purpose: CARD_PURPOSE })
+    const id = String(user.id).padStart(12, '0')
+    const version = String(user.cardVersion).padStart(6, '0')
+    const day = new Date().toISOString().slice(0, 10)
+    return encryption.encrypt(`c2:${id}:${version}:${day}`, { purpose: CARD_PURPOSE })
+  }
+
+  /**
+   * Who a card is for. Cards from before versions (just the padded id) count
+   * as version 0, so they too stop working once the owner turns cards off.
+   */
+  private static readCard(card: string) {
+    const plain = encryption.decrypt<string>(card, CARD_PURPOSE)
+    if (typeof plain !== 'string') return null
+    const current = /^c2:(\d{12}):(\d{6}):\d{4}-\d{2}-\d{2}$/.exec(plain)
+    if (current) return { userId: Number(current[1]), version: Number(current[2]) }
+    if (/^\d{12}$/.test(plain)) return { userId: Number(plain), version: 0 }
+    return null
+  }
+
+  /** Turns off every card handed out so far. New ones work as before. */
+  static async turnOffCards(user: User) {
+    user.cardVersion = (user.cardVersion ?? 0) + 1
+    await user.save()
+    return user.cardVersion
   }
 
   /* ------------------------------ For accounts ----------------------------- */

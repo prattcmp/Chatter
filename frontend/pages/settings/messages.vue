@@ -89,6 +89,22 @@ async function addEntry() {
   if (await saveList([...allowlist.value, entry])) newEntry.value = ''
 }
 
+/* ------------------------------ Contact cards ----------------------------- */
+
+const turningOffCards = ref(false)
+
+async function turnOffCards() {
+  turningOffCards.value = true
+  try {
+    await run((c) => c.turnOffCards())
+    toast.success('Old contact cards are off.')
+  } catch {
+    toast.error("Couldn't turn them off. Please try again.")
+  } finally {
+    turningOffCards.value = false
+  }
+}
+
 /* --------------------------------- Images --------------------------------- */
 
 const IMAGE_OPTIONS: { value: ImageSetting; label: string; hint: string }[] = [
@@ -254,6 +270,39 @@ async function save(value: Retention = null) {
           email or phone number against their allowlist the same way.
         </span>
       </form>
+    </div>
+  </Section>
+
+  <Section
+    title="Contact cards"
+    description="When you write under your account name, the people in that chat get a card that lets them start a new chat with you later, without knowing your email or number. If one went further than you meant, you can turn off every card handed out so far."
+  >
+    <p v-if="needsUnlock" class="text-sm text-muted">
+      <Link route="chats" :class="link">Unlock your chats</Link> to turn off old cards.
+    </p>
+    <div v-else-if="!chat && (error || failed)" class="text-sm text-muted">
+      Couldn't load your chats.
+      <button type="button" :class="['mt-3 block', button({ size: 'sm' })]" @click="retry">
+        Try again
+      </button>
+    </div>
+    <p v-else-if="!chat" class="text-sm text-muted">Loading…</p>
+    <div v-else class="flex max-w-lg flex-col gap-1.5">
+      <div>
+        <button
+          type="button"
+          :class="button({ size: 'sm' })"
+          :disabled="turningOffCards"
+          data-testid="cards-off"
+          @click="turnOffCards"
+        >
+          Turn off old cards
+        </button>
+      </div>
+      <span :class="field.hint">
+        Chats you're already in carry on. People with an old card can still reach you at your email
+        or number if they know it.
+      </span>
     </div>
   </Section>
 

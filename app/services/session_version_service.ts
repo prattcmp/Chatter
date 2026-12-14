@@ -3,7 +3,7 @@ import AuthToken from '#models/auth_token'
 import User from '#models/user'
 import KnownPhone from '#services/known_phone'
 import PushService from '#services/push_service'
-import { isNativeApp } from '#services/native_app'
+import { mayRememberDevice } from '#services/native_app'
 import { CHALLENGE_KEYS } from '#services/password_auth_service'
 
 /** Session key holding the user's session version at login. */
@@ -41,14 +41,24 @@ export default class SessionVersionService {
   /**
    * Logs `user` in and records the session version. Use for every login.
    * The iOS app also gets a "stay signed in" token, so a phone isn't signed
-   * out whenever the 2-hour session lapses; browsers never do.
+   * out whenever the 2-hour session lapses; browsers never do, even ones
+   * that claim to be the app (see mayRememberDevice).
    */
   static async login(ctx: HttpContext, user: User) {
-    await ctx.auth.use('web').login(user, isNativeApp(ctx.request))
+    await ctx.auth.use('web').login(user, mayRememberDevice(ctx.request))
     ctx.session.put(VERSION_KEY, user.sessionVersion ?? 0)
     // Signing in counts as proving it's you, so security changes right after are allowed.
     this.markConfirmed(ctx)
     KnownPhone.remember(ctx, user.phone)
+    if (user.pushTakenAt) {
+      // Another account signed in on one of their phones, which took its notifications.
+      ctx.session.flash(
+        'success',
+        'Notifications stopped on a phone where another account signed in. Sign in there again to turn them back on.'
+      )
+      user.pushTakenAt = null
+      await user.save()
+    }
   }
 
   /** Records that the user just proved it's them (password, code or email link). */
@@ -84,7 +94,7 @@ export default class SessionVersionService {
     await PushService.revokeOthers(ctx, user)
     ctx.session.put(VERSION_KEY, user.sessionVersion)
     // This device keeps its own: the app gets a fresh token.
-    if (isNativeApp(ctx.request)) await ctx.auth.use('web').login(user, true)
+    if (mayRememberDevice(ctx.request)) await ctx.auth.use('web').login(user, true)
   }
 
   /**

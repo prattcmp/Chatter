@@ -4,8 +4,10 @@ import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
-import { newRef } from '#shared/chat/protocol'
+import { chatKeys, newRef } from '#shared/chat/protocol'
+import { fromB64 } from '#shared/e2ee/bytes'
 import { PREKEY_ROTATION_MS } from '#shared/e2ee/keys'
+import { FREE_BOARD_ENTRIES } from '#services/mailbox_service'
 import { TestBrowser } from '#tests/chat_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 
@@ -364,6 +366,44 @@ test.group('Anonymous chat', (group) => {
     assert.include(grace.transcript(id), 'Linus Full: Linus here')
     const known = [...linus.store.data.values()].join('')
     assert.notInclude(known, 'grace@example.com')
+  }).timeout(60_000)
+
+  test('a busy board asks for a pass, and the client pays it (L-E)', async ({ client, assert }) => {
+    const ada = await browserOf(client, 'Ada')
+    const grace = await browserOf(client, 'Grace')
+    const id = await ada.chat.start([to('Grace')], null, 'Hello')
+    const { boardId } = chatKeys(fromB64(ada.chat.record(id).secret))
+    await db.table('chat_board_entries').multiInsert(
+      Array.from({ length: FREE_BOARD_ENTRIES }, () => ({
+        board_id: boardId,
+        ref: newRef(),
+        body: 'x',
+      }))
+    )
+
+    // Grace joins by replying, past the free entries.
+    await grace.chat.catchUp()
+    await grace.chat.send(id, 'Hi')
+    const posts = grace.requests.filter((r) => r.operation === 'board/post')
+    assert.isTrue(posts.some((r) => r.body.pass))
+    await ada.chat.catchUp()
+    assert.isTrue(ada.chat.people(id)[0].joined)
+  }).timeout(60_000)
+
+  test('turning cards off drops the ones every browser kept (L-G)', async ({ client, assert }) => {
+    const ada = await browserOf(client, 'Ada')
+    const phone = await TestBrowser.open(client, ada.device.user, ada)
+    await ada.chat.catchUp()
+    await phone.chat.catchUp()
+    const kept = await phone.store.get<string[]>('cards')
+    assert.isNotEmpty(kept)
+
+    await ada.chat.turnOffCards()
+    await phone.chat.catchUp()
+    assert.equal(await phone.store.get<number>('cardVersion'), 1)
+    const fresh = (await phone.store.get<string[]>('cards'))!
+    assert.isNotEmpty(fresh)
+    assert.notIncludeMembers(fresh, kept!)
   }).timeout(60_000)
 
   test('a second browser gets the chats, and both keep up', async ({ client, assert }) => {

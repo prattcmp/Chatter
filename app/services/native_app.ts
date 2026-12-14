@@ -1,4 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import config from '@adonisjs/core/services/config'
+import { NATIVE_ORIGIN, SESSION_HEADER } from '#services/client_request'
 
 /**
  * The iOS app's WebView appends this to its user agent (mobile/capacitor.config.ts).
@@ -7,9 +9,32 @@ const APP_USER_AGENT = /\bChatterApp\/\d+\b/
 
 /**
  * Whether the request comes from the iOS app rather than a browser. Only
- * used for convenience (longer sign-ins, app-only UI), never as a security
- * check: anyone can send any user agent.
+ * used for convenience (app-only UI), never as a security check: anyone can
+ * send any user agent.
  */
 export function isNativeApp(request: HttpContext['request'] | undefined) {
   return APP_USER_AGENT.test(request?.header('user-agent') ?? '')
+}
+
+/**
+ * Whether a request may be given a long-lived "stay signed in" token: only
+ * the iOS app's bundled frontend, which calls from its own origin and keeps
+ * its cookies in the Keychain, sending them in `X-Chatter-Session`.
+ *
+ * A web page can't send that origin, and can't add the header to a request
+ * here without CORS letting it (config/cors.ts allows only the app's origin),
+ * so a browser that only claims the app's user agent gets an ordinary
+ * 2-hour session.
+ *
+ * Older app builds load the website itself instead and only have the user
+ * agent to show. `chatter.ios.legacyRememberMe` (IOS_LEGACY_REMEMBER_ME)
+ * lets those stay signed in too, for as long as they're still in use, at the
+ * cost of the user-agent check being enough again.
+ */
+export function mayRememberDevice(request: HttpContext['request'] | undefined) {
+  if (!request) return false
+  if (request.header('origin') === NATIVE_ORIGIN && request.header(SESSION_HEADER) !== undefined) {
+    return true
+  }
+  return config.get<boolean>('chatter.ios.legacyRememberMe', false) && isNativeApp(request)
 }

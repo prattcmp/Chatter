@@ -269,8 +269,14 @@ test.group('Phone lockout', (group) => {
     assert.deepEqual(held.flashMessages().inputErrorsBag, guessed.flashMessages().inputErrorsBag)
 
     assertRedirect(await enter(owner.session(), '333333'), '/start')
-    // The owner is in, so others' codes are checked again.
+    // The owner is in. The stranger's old request was never theirs to finish
+    // (L-B), but a new one is checked again.
     await enter(held.session(), '444444')
-    assert.deepEqual(checked, ['111111', '333333', '444444'])
+    assert.deepEqual(checked, ['111111', '333333'])
+    await pass(24 * 60 * MINUTE)
+    const again = await ask(client, { ip: '203.0.113.2' })
+    assertRedirect(again, '/login/code')
+    await enter(again.session(), '555555')
+    assert.deepEqual(checked, ['111111', '333333', '555555'])
   })
 })

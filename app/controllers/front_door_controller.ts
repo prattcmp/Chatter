@@ -43,6 +43,12 @@ export default class FrontDoorController {
     return { card: FrontDoorService.card(ctx.auth.getUserOrFail()) }
   }
 
+  /** Settings → Messages: stops every contact card handed out so far. */
+  async turnOffCards(ctx: HttpContext) {
+    if (this.refuse(ctx)) return
+    return { cardVersion: await FrontDoorService.turnOffCards(ctx.auth.getUserOrFail()) }
+  }
+
   private async device(ctx: HttpContext) {
     const device = await E2eeService.currentDevice(
       ctx.auth.getUserOrFail(),
@@ -60,6 +66,8 @@ export default class FrontDoorController {
     return {
       invitations: await FrontDoorService.waiting(device),
       requests: ctx.auth.getUserOrFail().messageRequests,
+      // Cards kept from an earlier version no longer work: the browser drops them.
+      cardVersion: ctx.auth.getUserOrFail().cardVersion,
       proofKey: AddressProofService.publicKey(),
     }
   }

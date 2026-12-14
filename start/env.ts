@@ -99,4 +99,5 @@ export default await Env.create(new URL('../', import.meta.url), {
   APNS_KEY_ID: Env.schema.string.optional(),
   APNS_PRIVATE_KEY: Env.schema.secret.optional(),
   APNS_SANDBOX: Env.schema.boolean.optional(),
+  IOS_LEGACY_REMEMBER_ME: Env.schema.boolean.optional(),
 })

@@ -8,11 +8,11 @@ const id = () => b64(22).minLength(22)
 /** 32 random bytes. */
 const token = () => b64(43).minLength(43)
 /** One encrypted message or entry. */
-const body = () =>
+const body = (kib = 96) =>
   vine
     .string()
     .minLength(1)
-    .maxLength(96 * 1024)
+    .maxLength(kib * 1024)
 
 /** One sealed image, base64url: just under 8 MiB of characters. */
 const blobBody = () =>
@@ -78,7 +78,13 @@ export const anonymousValidators = {
   }),
   'mailbox/watch': vine.create({ boxes: readBoxes() }),
   'board/create': vine.create({ pass: pass(), id: id(), token: token() }),
-  'board/post': vine.create({ id: id(), token: token(), ref: id(), body: body() }),
+  'board/post': vine.create({
+    id: id(),
+    token: token(),
+    ref: id(),
+    body: body(),
+    pass: pass().optional(),
+  }),
   'board/read': vine.create({ id: id(), token: token(), after: counter() }),
   'vault/create': vine.create({ pass: pass(), id: id(), token: token() }),
   'vault/read': vine.create({ id: id(), token: token(), after: counter() }),
@@ -126,13 +132,17 @@ export const anonymousValidators = {
       .max(MAX_VIDEO_PARTS - 1)
       .optional(),
   }),
+  /** The key passes are signed with: the same for everyone, so a browser checks it here. */
+  'door/pass-key': vine.create({}),
   'door/lookup': vine.create({ pass: pass(), ...target }),
   'door/invite': vine.create({
     pass: pass(),
     ...target,
     ref: id(),
     envelopes: vine
-      .array(vine.object({ deviceId: b64(32), body: body() }))
+      // An invitation carries the sender's address claim and account vouch:
+      // each holds post-quantum keys and signatures.
+      .array(vine.object({ deviceId: b64(32), body: body(160) }))
       .minLength(1)
       .maxLength(10),
   }),

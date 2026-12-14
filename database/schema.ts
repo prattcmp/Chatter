@@ -61,8 +61,21 @@ export class AuthTokenSchema extends BaseModel {
   declare userId: number | null
 }
 
+export class BlobPartSchema extends BaseModel {
+  static $columns = ['blobId', 'body', 'expiresOn', 'idx'] as const
+  $columns = BlobPartSchema.$columns
+  @column({ isPrimary: true })
+  declare blobId: string
+  @column()
+  declare body: string
+  @column()
+  declare expiresOn: string
+  @column()
+  declare idx: number
+}
+
 export class BlobSchema extends BaseModel {
-  static $columns = ['body', 'expiresOn', 'id', 'tokenHash'] as const
+  static $columns = ['body', 'expiresOn', 'id', 'parts', 'tokenHash'] as const
   $columns = BlobSchema.$columns
   @column()
   declare body: string
@@ -70,6 +83,8 @@ export class BlobSchema extends BaseModel {
   declare expiresOn: string
   @column({ isPrimary: true })
   declare id: string
+  @column()
+  declare parts: number
   @column()
   declare tokenHash: string
 }
@@ -255,17 +270,6 @@ export class MailboxMessageSchema extends BaseModel {
   declare ref: string
 }
 
-export class MailboxNotificationSchema extends BaseModel {
-  static $columns = ['mailboxId', 'registrationId', 'ringKey'] as const
-  $columns = MailboxNotificationSchema.$columns
-  @column({ isPrimary: true })
-  declare mailboxId: string
-  @column()
-  declare registrationId: number
-  @column()
-  declare ringKey: string
-}
-
 export class MailboxPrekeySchema extends BaseModel {
   static $columns = ['batch', 'body', 'id', 'mailboxId'] as const
   $columns = MailboxPrekeySchema.$columns
@@ -277,6 +281,19 @@ export class MailboxPrekeySchema extends BaseModel {
   declare id: number
   @column()
   declare mailboxId: string
+}
+
+export class MailboxPushSchema extends BaseModel {
+  static $columns = ['mailboxId', 'ringKey', 'tokenKey', 'tokenSealed'] as const
+  $columns = MailboxPushSchema.$columns
+  @column({ isPrimary: true })
+  declare mailboxId: string
+  @column()
+  declare ringKey: string
+  @column()
+  declare tokenKey: string
+  @column()
+  declare tokenSealed: string
 }
 
 export class MailboxSchema extends BaseModel {
@@ -389,6 +406,17 @@ export class SessionSchema extends BaseModel {
   declare userId: string | null
 }
 
+export class SmsCodeOwnerSchema extends BaseModel {
+  static $columns = ['expiresAt', 'owner', 'phoneKey'] as const
+  $columns = SmsCodeOwnerSchema.$columns
+  @column.dateTime()
+  declare expiresAt: DateTime
+  @column()
+  declare owner: string
+  @column({ isPrimary: true })
+  declare phoneKey: string
+}
+
 export class SmsUsageSchema extends BaseModel {
   static $columns = ['country', 'id', 'purpose', 'sentAt', 'units'] as const
   $columns = SmsUsageSchema.$columns
@@ -431,8 +459,10 @@ export class SpentPassSchema extends BaseModel {
 }
 
 export class UserSchema extends BaseModel {
-  static $columns = ['createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt'] as const
+  static $columns = ['cardVersion', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt'] as const
   $columns = UserSchema.$columns
+  @column()
+  declare cardVersion: number
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
@@ -453,6 +483,8 @@ export class UserSchema extends BaseModel {
   declare passwordId: string
   @column()
   declare phone: string | null
+  @column.dateTime()
+  declare pushTakenAt: DateTime | null
   @column()
   declare sessionVersion: number
   @column.dateTime()

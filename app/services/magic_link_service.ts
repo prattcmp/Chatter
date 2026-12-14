@@ -203,7 +203,16 @@ export default class MagicLinkService {
     const record = await this.find(token)
     if (!record) return null
 
-    await record.delete()
+    /**
+     * Two requests with the same link can both get past `find` before either
+     * deletes it. Only the one whose delete removes the row goes on, so a link
+     * starts one session at most (as PasswordAuthService.take does).
+     */
+    const deleted = await AuthToken.query()
+      .where('id', record.id)
+      .where('token_hash', record.tokenHash)
+      .delete()
+    if ((Number(Array.isArray(deleted) ? deleted[0] : deleted) || 0) !== 1) return null
     // With the link used there is no live one left, so allow a new one right
     // away. Only the inbox owner can get here, so this doesn't help spammers.
     await this.clearCooldown(record.email)

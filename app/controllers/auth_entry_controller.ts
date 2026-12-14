@@ -155,6 +155,8 @@ export default class AuthEntryController {
     if (!phone) return response.redirect().toRoute('auth_entry.create')
 
     const { code } = await request.validateUsing(phoneCodeValidator)
+    // Read before the code is used: a right code makes this device known.
+    const known = KnownPhone.isKnown(ctx, phone)
     const result = await PhoneLoginService.verify(session, code)
     if (!result.ok) {
       session.flashInputErrors({
@@ -168,11 +170,33 @@ export default class AuthEntryController {
       return response.redirect().back()
     }
 
+    /**
+     * Numbers change hands, so on a device that hasn't signed in with this
+     * number before, a texted code alone doesn't open an account that has
+     * another way in: its password, or a link to its email (not shown here,
+     * since whoever has the number now may not be its owner).
+     */
+    const { user } = result
+    if (!known && user.hasPassword) {
+      return response.redirect().toPath('/login/password')
+    }
+    if (!known && user.email && user.emailVerifiedAt) {
+      session.forget(AUTH_PHONE_KEY)
+      await MagicLinkService.send(user.email, 'login', user, {
+        redirectTo: session.get(INTENDED_KEY),
+      })
+      session.flash(
+        'success',
+        "This number's account has an email too, so we sent a sign-in link there. Open it to finish signing in."
+      )
+      return response.redirect().toRoute('auth_entry.create')
+    }
+
     session.forget(AUTH_PHONE_KEY)
     KnownPhone.remember(ctx, phone)
     // Logs in, or holds the sign-in for the 2FA code step. New accounts
     // go on to /start to pick a name.
-    return SignInService.signIn(ctx, result.user)
+    return SignInService.signIn(ctx, user)
   }
 
   /**

@@ -88,7 +88,7 @@ async function person(browser: any, email: string, fullName: string, app = false
 /** Waits until this phone is (or isn't) linked to a mailbox. */
 async function linked(expected: boolean) {
   for (let i = 0; i < 200; i++) {
-    const rows = await db.from('mailbox_notifications')
+    const rows = await db.from('mailbox_pushes')
     if (rows.length > 0 === expected) return true
     await new Promise((resolve) => setTimeout(resolve, 25))
   }

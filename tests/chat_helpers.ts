@@ -107,6 +107,7 @@ export class TestBrowser {
       store: this.store,
       anonymous: this.anonymous,
       now: () => Date.now() + this.offset,
+      spread: () => 0,
       signedIn: async (method, path, body) => {
         if (this.offline) throw new TypeError('offline')
         const verb = method === 'GET' ? 'get' : 'post'

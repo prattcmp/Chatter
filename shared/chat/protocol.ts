@@ -13,6 +13,11 @@
  *   board entries "join" ties a member to their chat identity, signed with
  *                 their join key. "box" adds or removes one of their
  *                 browsers' mailboxes, signed with their chat identity.
+ *                 "vouch" ties a member's chat identity to their account
+ *                 identity, signed by both (only under an account name: a
+ *                 chat name stays unlinkable). It lets one safety number
+ *                 cover every chat with that account, and lets browsers
+ *                 notice when a new chat's keys belong to someone else.
  */
 import {
   type Bytes,
@@ -367,7 +372,16 @@ export type BoxEntry = {
   sig: HybridSig
 }
 
-export type BoardEntry = JoinEntry | BoxEntry
+/** A member's account identity, signed by it and by their chat identity. */
+export type VouchEntry = {
+  type: 'vouch'
+  memberId: string
+  account: PublicIdentity
+  accountSig: HybridSig
+  sig: HybridSig
+}
+
+export type BoardEntry = JoinEntry | BoxEntry | VouchEntry
 
 const joinMessage = (chatId: string, memberId: string, identity: PublicIdentity) =>
   lp(label('join'), utf8(chatId), utf8(memberId), identityBytes(identity))
@@ -398,6 +412,31 @@ export function joinEntry(
   }
 }
 
+const vouchMessage = (
+  chatId: string,
+  memberId: string,
+  identity: PublicIdentity,
+  account: PublicIdentity
+) =>
+  lp(label('vouch'), utf8(chatId), utf8(memberId), identityBytes(identity), identityBytes(account))
+
+/** Says that the account behind `account` is the one in place `memberId`. */
+export function vouchEntry(
+  chatId: string,
+  memberId: string,
+  self: IdentityKeys,
+  account: IdentityKeys
+): VouchEntry {
+  const message = vouchMessage(chatId, memberId, self.public, account.public)
+  return {
+    type: 'vouch',
+    memberId,
+    account: account.public,
+    accountSig: signWithIdentity(account.secrets, message),
+    sig: signWithIdentity(self.secrets, message),
+  }
+}
+
 export function boxEntry(
   chatId: string,
   memberId: string,
@@ -414,6 +453,8 @@ export type Member = {
   memberId: string
   /** Null until they join. Never changes after that. */
   identity: PublicIdentity | null
+  /** The account that vouched for them, if they write under its name. Never changes. */
+  account?: PublicIdentity
   boxes: Box[]
   /** Removed for good: a replayed "add" can't bring one back. */
   removed: string[]
@@ -453,6 +494,15 @@ export function applyEntry(
       const message = joinMessage(chatId, member.memberId, entry.identity)
       if (!verifyHybrid(pub, message, entry.sig)) return false
       member.identity = entry.identity
+      return true
+    }
+    if (entry.type === 'vouch') {
+      if (!member.identity || member.account) return false
+      const account = verifyIdentity(entry.account)
+      const message = vouchMessage(chatId, member.memberId, member.identity, entry.account)
+      if (!verifyWithIdentity(account, message, entry.accountSig)) return false
+      if (!verifyWithIdentity(decodeIdentity(member.identity), message, entry.sig)) return false
+      member.account = entry.account
       return true
     }
     if (entry.type !== 'box' || !member.identity) return false
@@ -566,6 +616,8 @@ export type Invitation = {
   messages: ChatPayload[]
   /** The sender's verified addresses, for the reader's allowlist. Optional. */
   sender?: AddressClaim
+  /** The sender's account, under its name (see VouchEntry). Optional. */
+  vouch?: VouchEntry
 }
 
 const isRef = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{22}$/.test(value)
@@ -687,6 +739,13 @@ export function checkInvitation(value: any, sender: PublicIdentity) {
     !applyEntry(keys.chatId, invitation.charter, members, invitation.box)
   ) {
     throw new ProtocolError('Invalid sender mailbox')
+  }
+  if (
+    invitation.vouch !== undefined &&
+    (invitation.vouch?.memberId !== invitation.charter.creator.memberId ||
+      !applyEntry(keys.chatId, invitation.charter, members, invitation.vouch))
+  ) {
+    throw new ProtocolError('Invalid sender account')
   }
   const messages = invitation.messages.map((m) => checkPayload(m, keys.chatId))
   return { invitation, keys, members, messages }

@@ -2,10 +2,13 @@ import { test } from '@japa/runner'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
 import { signChallenge } from '#shared/e2ee/password'
+import { DateTime } from 'luxon'
 import {
   assertRedirect,
   challenge,
   enableTwoFactor,
+  fakeMagicLinks,
+  redeemMagicLink,
   givePassword,
   overrideConfig,
   passwordKeys,
@@ -125,6 +128,78 @@ test.group('Phone sign-in / codes', (group) => {
     assertRedirect(done, '/chats')
     assert.equal(done.session('auth_web'), ada.id)
     assert.lengthOf(await User.all(), 1)
+  })
+
+  test('on a new device, an account with a password asks for it too (M-C)', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const sent = fakeSms(cleanup)
+    await givePassword(await User.create({ phone: PHONE, fullName: 'Ada' }))
+
+    const done = await signInWithPhone(client, sent, PHONE)
+
+    assertRedirect(done, '/login/password')
+    assert.notExists(done.session('auth_web'))
+    assert.equal(done.session('auth.phone'), PHONE)
+  })
+
+  test('on a new device, an account with an email gets a link there (M-C)', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const sent = fakeSms(cleanup)
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+    const ada = await User.create({
+      email: 'ada@example.com',
+      fullName: 'Ada',
+      phone: PHONE,
+      emailVerifiedAt: DateTime.now(),
+    })
+
+    const done = await signInWithPhone(client, sent, PHONE)
+
+    assertRedirect(done, '/login')
+    assert.notExists(done.session('auth_web'))
+    done.assertFlashMessage('success')
+    assert.notInclude(JSON.stringify(done.session()), 'ada@example.com')
+    const redeemed = await redeemMagicLink(client, links.lastPath())
+    assert.equal(redeemed.session('auth_web'), ada.id)
+  })
+
+  test('a device that signed in with the number before needs only the code', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const sent = fakeSms(cleanup)
+    const ada = await User.create({
+      email: 'ada@example.com',
+      fullName: 'Ada',
+      phone: PHONE,
+      emailVerifiedAt: DateTime.now(),
+    })
+    await givePassword(ada)
+
+    const asked = await client
+      .post('/login/phone')
+      .withEncryptedCookie('known_phone', PHONE)
+      .form({ phone: PHONE })
+      .withCsrfToken()
+      .redirects(0)
+    const done = await client
+      .post('/login/code')
+      .withEncryptedCookie('known_phone', PHONE)
+      .withSession(asked.session())
+      .form({ code: codeIn(sent) })
+      .withCsrfToken()
+      .redirects(0)
+
+    assertRedirect(done, '/chats')
+    assert.equal(done.session('auth_web'), ada.id)
   })
 
   test('two-factor still applies', async ({ client, assert, cleanup }) => {

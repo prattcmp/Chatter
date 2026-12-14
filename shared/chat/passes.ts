@@ -5,11 +5,43 @@ import { fromB64, randomBytes, toB64 } from '../e2ee/bytes.js'
 export type Pass = { keyId: string; message: string; signature: string }
 
 export type SignedIn = <T>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<T>
+type Anonymous = <T>(operation: string, body: object) => Promise<T>
+type PassKey = { keyId: string; spki: string }
 
-/** Has `count` new passes signed without showing them to the server. */
-export async function fetchPasses(signedIn: SignedIn, count: number): Promise<Pass[]> {
+/**
+ * Passes are anonymous only if everyone is given the same key: a key made
+ * for one account would mark every pass it signs as theirs. So the key we're
+ * given signed in must match the one the server gives anyone, without an
+ * account. Two in a row may differ when the key changes; three can't.
+ */
+export class PassKeyMismatch extends Error {
+  name = 'PassKeyMismatch'
+  constructor() {
+    super("The server gave this account a different pass key than everyone else's.")
+  }
+}
+
+async function checkedKey(signedIn: SignedIn, anonymous?: Anonymous): Promise<PassKey> {
+  for (let attempt = 0; ; attempt++) {
+    const mine = await signedIn<PassKey>('GET', '/door/pass-key')
+    if (!anonymous) return mine
+    const everyones = await anonymous<PassKey>('door/pass-key', {})
+    if (mine.keyId === everyones.keyId && mine.spki === everyones.spki) return mine
+    if (attempt === 1) throw new PassKeyMismatch()
+  }
+}
+
+/**
+ * Has `count` new passes signed without showing them to the server. With
+ * `anonymous`, first checks that the key is the one everyone gets.
+ */
+export async function fetchPasses(
+  signedIn: SignedIn,
+  count: number,
+  anonymous?: Anonymous
+): Promise<Pass[]> {
   const suite = RSABSSA.SHA384.PSS.Randomized()
-  const { keyId, spki } = await signedIn<{ keyId: string; spki: string }>('GET', '/door/pass-key')
+  const { keyId, spki } = await checkedKey(signedIn, anonymous)
   const key = await globalThis.crypto.subtle.importKey(
     'spki',
     fromB64(spki),

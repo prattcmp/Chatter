@@ -84,8 +84,8 @@ export default class TwoFactorSmsController {
     }
 
     const recoveryCodes = await TwoFactorService.enableSms(user, result.phone)
-    if (result.data.shareForMessaging) {
-      await PhoneService.assign(user, result.phone)
+    // Not shared when it's another account's only way in (see PhoneService.assign).
+    if (result.data.shareForMessaging && (await PhoneService.assign(user, result.phone))) {
       KnownPhone.remember(ctx, result.phone)
     }
     await SessionVersionService.bump(ctx, user)

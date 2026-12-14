@@ -1,5 +1,7 @@
 import { EventEmitter } from 'node:events'
 import db from '@adonisjs/lucid/services/db'
+import limiter from '@adonisjs/limiter/services/main'
+import { errors as limiterErrors } from '@adonisjs/limiter'
 import { transact } from '#services/database'
 import {
   AnonymousError,
@@ -11,16 +13,30 @@ import {
 } from '#services/anonymous'
 import PassService, { type Pass } from '#services/pass_service'
 import PushService from '#services/push_service'
+import { pushTokenKey, sealPushToken } from '#services/push_link'
 
 /** Unread messages are dropped after this; senders re-send when asked. */
 const MESSAGE_DAYS = 30
 const IDLE_MONTHS = 6
 export const MAX_WAITING = 1000
 const MAX_BOARD_ENTRIES = 300
+/**
+ * Entries a board takes for free. Past this, each one costs a pass, so
+ * filling a board (anyone with its token can post, a removed member too)
+ * takes passes from an account's daily allowance.
+ */
+export const FREE_BOARD_ENTRIES = 100
 
 /** Below this, its owner is told to add more. */
 const PREKEYS_LOW = 3
 const MAX_PREKEYS = 40
+/**
+ * One-time keys a mailbox hands out in an hour, whoever asks. Anyone with
+ * the send token (every member, and a removed one) can ask, so without this
+ * they could take them all and leave new sessions on the signed prekey
+ * alone. Past it, `bundle` gives none, as when they've run out.
+ */
+export const ONE_TIME_PER_HOUR = 10
 
 export type OneTimeKeys = { batch: string; keys: string[] }
 export type ReadBox = { id: string; read: string }
@@ -121,6 +137,7 @@ export default class MailboxService {
   static async bundle(box: SendBox) {
     const found = await this.forSending(box)
     if (!found) throw notFound()
+    if (!(await this.mayTakeKey(found.id))) return { bundle: found.bundle as string, oneTime: null }
     const oneTime = await transact(async (trx) => {
       const row = await trx
         .from('mailbox_prekeys')
@@ -131,6 +148,18 @@ export default class MailboxService {
       return row ? { batch: row.batch as string, key: row.body as string } : null
     })
     return { bundle: found.bundle as string, oneTime }
+  }
+
+  private static async mayTakeKey(id: string) {
+    try {
+      await limiter
+        .use({ requests: ONE_TIME_PER_HOUR, duration: '1 hour' })
+        .consume(`prekeys:${id}`)
+      return true
+    } catch (error) {
+      if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) return false
+      throw error
+    }
   }
 
   /**
@@ -220,8 +249,9 @@ export default class MailboxService {
 
   /**
    * Notifies the phone with this APNs token about new texts in these
-   * mailboxes, or (`token` null) stops. The one thing that links a mailbox
-   * to an account, so only ever done when its owner asks.
+   * mailboxes, or (`token` null) stops. Only ever done when the mailbox's
+   * owner asks. Kept by the phone's token, not its account's registration,
+   * and only in a form that needs APP_KEY to match (M-B, see push_link.ts).
    */
   static async setNotifications(boxes: (ReadBox & { ringKey: string })[], token: string | null) {
     const ids = await this.readableIds(boxes)
@@ -229,12 +259,14 @@ export default class MailboxService {
       token && (await db.from('push_registrations').where('apns_token', token).first())
     if (token && !registration) throw new AnonymousError(409, 'unregistered')
     await transact(async (trx) => {
-      await trx.from('mailbox_notifications').whereIn('mailbox_id', ids).delete()
-      if (!registration) return
+      await trx.from('mailbox_pushes').whereIn('mailbox_id', ids).delete()
+      if (!token) return
+      const tokenKey = pushTokenKey(token)
       for (const { id, ringKey } of boxes.filter((box) => ids.includes(box.id))) {
-        await trx.table('mailbox_notifications').insert({
+        await trx.table('mailbox_pushes').insert({
           mailbox_id: id,
-          registration_id: registration.id,
+          token_key: tokenKey,
+          token_sealed: sealPushToken(token),
           ring_key: ringKey,
         })
       }
@@ -269,19 +301,35 @@ export default class MailboxService {
     return board
   }
 
-  /** Entries can only be added, so nobody can erase another member's. */
-  static async post(input: { id: string; token: string; ref: string; body: string }) {
+  /**
+   * Entries can only be added, so nobody can erase another member's. Past
+   * FREE_BOARD_ENTRIES, a post needs a pass (402 `pass_needed` without one).
+   * Counted and added in one transaction, so posts sent together can't
+   * squeeze past the limits.
+   */
+  static async post(input: { id: string; token: string; ref: string; body: string; pass?: Pass }) {
     await this.board(input.id, input.token)
-    const [{ total }] = await db
-      .from('chat_board_entries')
-      .where('board_id', input.id)
-      .count('* as total')
-    if (Number(total) >= MAX_BOARD_ENTRIES) throw new AnonymousError(409, 'full')
-    await db
-      .table('chat_board_entries')
-      .insert({ board_id: input.id, ref: input.ref, body: input.body })
-      .onConflict(['board_id', 'ref'])
-      .ignore()
+    await transact(async (trx) => {
+      const same = await trx
+        .from('chat_board_entries')
+        .where('board_id', input.id)
+        .where('ref', input.ref)
+        .first()
+      // A retry of one that went in: nothing to do, and nothing to pay.
+      if (same) return
+      const [{ total }] = await trx
+        .from('chat_board_entries')
+        .where('board_id', input.id)
+        .count('* as total')
+      if (Number(total) >= MAX_BOARD_ENTRIES) throw new AnonymousError(409, 'full')
+      if (Number(total) >= FREE_BOARD_ENTRIES) {
+        if (!input.pass) throw new AnonymousError(402, 'pass_needed')
+        await PassService.spend(input.pass, trx)
+      }
+      await trx
+        .table('chat_board_entries')
+        .insert({ board_id: input.id, ref: input.ref, body: input.body })
+    })
   }
 
   static async entries(input: { id: string; token: string; after: number }) {

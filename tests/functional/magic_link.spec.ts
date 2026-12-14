@@ -48,6 +48,38 @@ test.group('Magic links', (group) => {
     assert.isNotNull(user.emailVerifiedAt)
   })
 
+  test("signing in says when another account took this one's phone notifications (L-H)", async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const other = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
+    const register = async (as: User) => {
+      const response = await client
+        .post('/push/registration')
+        .loginAs(as)
+        .json({ token: 'a'.repeat(64) })
+        .withCsrfToken()
+      response.assertStatus(204)
+    }
+    await register(user)
+    await register(other)
+    await user.refresh()
+    await other.refresh()
+    assert.isNotNull(user.pushTakenAt)
+    assert.isNull(other.pushTakenAt)
+
+    await MagicLinkService.send(user.email!, 'login', user)
+    const response = await redeemMagicLink(client, links.lastPath())
+    assertRedirect(response, '/chats')
+    response.assertFlashMessage('success')
+    await user.refresh()
+    assert.isNull(user.pushTakenAt)
+  })
+
   test('an account that never confirmed its name is asked again', async ({ client, cleanup }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
