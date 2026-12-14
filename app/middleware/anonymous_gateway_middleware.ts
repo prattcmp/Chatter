@@ -137,11 +137,20 @@ export default class AnonymousGatewayMiddleware {
       if (operation === 'mailbox/watch') {
         return await this.watch(ctx, (input as { boxes: ReadBox[] }).boxes)
       }
-      if (STORING.has(operation)) {
+      const storing = STORING.has(operation)
+      if (storing) {
         await StorageGuard.ensureRoom()
         StorageGuard.charge(request.ip(), size)
       }
-      const result = await handlers[operation](input as never, request.ip())
+      let result: unknown
+      try {
+        result = await handlers[operation](input as never, request.ip())
+      } catch (error) {
+        // Refused (a spent pass, a full mailbox) or failed: nothing was
+        // stored, so it doesn't count against the day's allowance.
+        if (storing) StorageGuard.refund(request.ip(), size)
+        throw error
+      }
       response.json(result ?? {})
     } catch (error) {
       if (error instanceof AnonymousError) {

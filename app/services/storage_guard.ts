@@ -45,6 +45,11 @@ export default class StorageGuard {
     }
   }
 
+  /** Gives back what `charge` took for an upload that wasn't stored after all. */
+  static refund(ip: string, bytes: number) {
+    this.perNetwork.giveBack(networkOf(ip), bytes)
+  }
+
   /** Free bytes where the database lives (unknown counts as plenty). */
   private static async freeBytes() {
     try {
