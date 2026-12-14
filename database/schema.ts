@@ -442,8 +442,10 @@ export class SpentPassSchema extends BaseModel {
 }
 
 export class UserSchema extends BaseModel {
-  static $columns = ['createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt'] as const
+  static $columns = ['cardVersion', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt'] as const
   $columns = UserSchema.$columns
+  @column()
+  declare cardVersion: number
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()

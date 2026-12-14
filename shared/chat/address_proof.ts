@@ -32,9 +32,13 @@ import { normalizePhone } from '../phone.js'
 
 const label = (purpose: string) => utf8(`Chatter-address-v1/${purpose}`)
 
-/** How long a proof lasts. A changed address stops being vouched for by then. */
-export const PROOF_DAYS = 7
-/** Fetch a new one when less than this is left. */
+/**
+ * How long a proof lasts. A changed address stops being vouched for by then:
+ * a proof can't be taken back, so this is how long one outlives an address
+ * the account removed or lost. Browsers renew theirs daily, so it's short.
+ */
+export const PROOF_DAYS = 3
+/** Fetch a new one when less than this is left (one is used while more than half of it is). */
 export const PROOF_RENEW_MS = 2 * 86_400_000
 
 export type PublicKeyB64 = { ed: string; pq: string }

@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { RSABSSA } from '@cloudflare/blindrsa-ts'
 import mail from '@adonisjs/mail/services/main'
+import encryption from '@adonisjs/core/services/encryption'
 import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import User from '#models/user'
@@ -713,6 +714,33 @@ test.group('Front door', (group) => {
     })
     const waiting = await bodyOf(other.call(client, 'get', '/door/invitations'))
     assert.lengthOf(waiting.invitations, 0)
+  })
+
+  test('turning cards off stops every card handed out before (L-G)', async ({ client, assert }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
+    const device = await TestDevice.create(client, grace)
+    const { card: old } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
+    // One from before cards had versions: just the padded id.
+    const legacy = encryption.encrypt(String(grace.id).padStart(12, '0'), {
+      purpose: 'contact-card',
+    })
+    const { passes } = await getPasses(client, ada, 4)
+    const reaches = async (card: string, pass: Pass) => {
+      const found = await anon('door/lookup', { pass, card })
+      assert.equal(found.status, 200)
+      return found.body.bundles[0].deviceId === device.deviceId
+    }
+    assert.isTrue(await reaches(legacy, passes[0]))
+
+    const off = await call(client, grace, null, 'post', '/door/cards/off')
+    assert.deepEqual(off.body(), { cardVersion: 1 })
+    const { card: fresh } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
+    assert.isFalse(await reaches(old, passes[1]))
+    assert.isFalse(await reaches(legacy, passes[2]))
+    assert.isTrue(await reaches(fresh, passes[3]))
+    const waiting = await bodyOf(device.call(client, 'get', '/door/invitations'))
+    assert.equal(waiting.cardVersion, 1)
   })
 
   test('contact cards reach their owner and never look alike', async ({ client, assert }) => {

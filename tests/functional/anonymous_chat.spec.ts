@@ -390,6 +390,22 @@ test.group('Anonymous chat', (group) => {
     assert.isTrue(ada.chat.people(id)[0].joined)
   }).timeout(60_000)
 
+  test('turning cards off drops the ones every browser kept (L-G)', async ({ client, assert }) => {
+    const ada = await browserOf(client, 'Ada')
+    const phone = await TestBrowser.open(client, ada.device.user, ada)
+    await ada.chat.catchUp()
+    await phone.chat.catchUp()
+    const kept = await phone.store.get<string[]>('cards')
+    assert.isNotEmpty(kept)
+
+    await ada.chat.turnOffCards()
+    await phone.chat.catchUp()
+    assert.equal(await phone.store.get<number>('cardVersion'), 1)
+    const fresh = (await phone.store.get<string[]>('cards'))!
+    assert.isNotEmpty(fresh)
+    assert.notIncludeMembers(fresh, kept!)
+  }).timeout(60_000)
+
   test('a second browser gets the chats, and both keep up', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')

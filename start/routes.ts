@@ -227,6 +227,7 @@ router
         router.get('pass-key', [controllers.FrontDoor, 'passKey']).as('door.pass_key')
         router.post('passes', [controllers.FrontDoor, 'passes']).as('door.passes').use(passThrottle)
         router.get('card', [controllers.FrontDoor, 'card']).as('door.card')
+        router.post('cards/off', [controllers.FrontDoor, 'turnOffCards']).as('door.cards_off')
         router.post('proof', [controllers.FrontDoor, 'proof']).as('door.proof')
         router.get('invitations', [controllers.FrontDoor, 'invitations']).as('door.invitations')
         router.post('invitations/ack', [controllers.FrontDoor, 'ack']).as('door.ack')

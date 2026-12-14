@@ -436,6 +436,30 @@ export class ChatClient {
     await this.options.store.put('passes', this.passes)
   }
 
+  /**
+   * Drops the cards kept for handing out if they're from before the account
+   * turned cards off (in this browser or another), since they'd reach nobody.
+   */
+  private async keepCardsFrom(version: number) {
+    const kept = (await this.options.store.get<number>('cardVersion')) ?? 0
+    if (kept === version) return
+    this.cards = []
+    await this.options.store.put('cards', this.cards)
+    await this.options.store.put('cardVersion', version)
+  }
+
+  /**
+   * Turns off every contact card handed out so far: people who have one can
+   * no longer start a new chat with it. Chats already going are unchanged.
+   */
+  async turnOffCards() {
+    const { cardVersion } = await this.options.signedIn<{ cardVersion: number }>(
+      'POST',
+      '/door/cards/off'
+    )
+    await this.keepCardsFrom(cardVersion)
+  }
+
   private async takeCard() {
     if (!this.cards.length) await this.stockUp()
     const card = this.cards.shift()!
@@ -1418,11 +1442,13 @@ export class ChatClient {
    * the sender can't tell it from not having been read yet.
    */
   async receiveInvitations() {
-    const { invitations, requests, proofKey } = await this.options.signedIn<{
+    const { invitations, requests, proofKey, cardVersion } = await this.options.signedIn<{
       invitations: { id: number; body: string }[]
       requests: MessageRequests
       proofKey: PublicKeyB64
+      cardVersion?: number
     }>('GET', '/door/invitations')
+    if (cardVersion !== undefined) await this.keepCardsFrom(cardVersion)
     const allowed = new Set(this.allowlist().map(addressHash))
     const chatIds: string[] = []
     const seen = new Set(this.vault.get<{ ids: string[] }>(SEEN_INVITATIONS)?.ids ?? [])
