@@ -50,6 +50,15 @@ export default class SessionVersionService {
     // Signing in counts as proving it's you, so security changes right after are allowed.
     this.markConfirmed(ctx)
     KnownPhone.remember(ctx, user.phone)
+    if (user.pushTakenAt) {
+      // Another account signed in on one of their phones, which took its notifications.
+      ctx.session.flash(
+        'success',
+        'Notifications stopped on a phone where another account signed in. Sign in there again to turn them back on.'
+      )
+      user.pushTakenAt = null
+      await user.save()
+    }
   }
 
   /** Records that the user just proved it's them (password, code or email link). */

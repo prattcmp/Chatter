@@ -3,6 +3,8 @@ import http2 from 'node:http2'
 import config from '@adonisjs/core/services/config'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
+import { DateTime } from 'luxon'
+import { sqlTime } from '#services/database'
 import type { HttpContext } from '@adonisjs/core/http'
 import type User from '#models/user'
 import PushRegistration from '#models/push_registration'
@@ -98,9 +100,20 @@ export default class PushService {
    * Records this device's APNs token for `user`. A token belongs to one
    * device, so if another account registered it before (someone else signed
    * in on this phone earlier), it moves to `user`, without their chats.
+   * That account is told at its next sign-in (`pushTakenAt`).
    */
   static async register(ctx: HttpContext, user: User, apnsToken: string) {
-    await PushRegistration.query().where({ apnsToken }).whereNot('userId', user.id).delete()
+    const taken = await PushRegistration.query().where({ apnsToken }).whereNot('userId', user.id)
+    if (taken.length) {
+      await db
+        .from('users')
+        .whereIn(
+          'id',
+          taken.map((row) => row.userId)
+        )
+        .update({ push_taken_at: sqlTime(DateTime.utc()) })
+      await PushRegistration.query().where({ apnsToken }).whereNot('userId', user.id).delete()
+    }
     const registration = await PushRegistration.updateOrCreate(
       { apnsToken },
       { apnsToken, userId: user.id }
