@@ -74,12 +74,27 @@ export default class MailboxService {
     return Number(total)
   }
 
-  static async addKeys(input: ReadBox & { oneTime: OneTimeKeys }) {
+  /**
+   * More one-time keys, and/or a new bundle: browsers replace their signed
+   * prekeys every month. Only the owner (read token) can do either. The
+   * bundle is checked by senders against the identity they pinned, so a
+   * wrong one only stops new sessions to this mailbox.
+   */
+  static async addKeys(input: ReadBox & { oneTime?: OneTimeKeys; bundle?: string }) {
     const [box] = await this.readable([input])
     if (!box) throw notFound()
-    const count = await this.keyCount(box.id)
-    if (count + input.oneTime.keys.length > MAX_PREKEYS) throw new AnonymousError(409, 'full')
-    await transact((trx) => this.insertKeys(trx, box.id, input.oneTime))
+    if (!input.oneTime && !input.bundle) throw new AnonymousError(422, 'invalid')
+    const oneTime = input.oneTime
+    if (oneTime) {
+      const count = await this.keyCount(box.id)
+      if (count + oneTime.keys.length > MAX_PREKEYS) throw new AnonymousError(409, 'full')
+    }
+    await transact(async (trx) => {
+      if (input.bundle) {
+        await trx.from('mailboxes').where('id', box.id).update({ bundle: input.bundle })
+      }
+      if (oneTime) await this.insertKeys(trx, box.id, oneTime)
+    })
   }
 
   private static async forSending({ id, send }: SendBox) {

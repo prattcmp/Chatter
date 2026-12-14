@@ -15,6 +15,8 @@ import {
   type PublicIdentity,
   generateDevice,
   generateOneTimePrekeys,
+  prekeysDue,
+  rotatePrekeys,
   sameIdentity,
   verifyBundle,
 } from '../e2ee/keys.js'
@@ -26,6 +28,7 @@ import {
   type LocalDevice,
   type PeerRecord,
   openFrom,
+  sessionIdOf,
   sealFor,
 } from '../e2ee/session.js'
 import {
@@ -237,6 +240,8 @@ type LocalChat = {
   notify?: 'on' | 'off'
   /** The server may have this mailbox linked to a phone, so turning off must tell it. */
   pushed?: boolean
+  /** A bundle with new signed prekeys, kept until the server has it. */
+  unsentBundle?: string
 }
 
 /** Sealed once and re-sent as is: sealing again would desync the ratchet. */
@@ -257,6 +262,9 @@ type Options = {
 const DEFAULT_RETENTION = 'settings/retention'
 const ALLOWLIST = 'settings/allowlist'
 const IMAGES = 'settings/images'
+/** Invitations already opened, by session id, so one sent again is ignored. */
+const SEEN_INVITATIONS = 'invitations/seen'
+const MAX_SEEN_INVITATIONS = 1000
 /** How long the server keeps an image for people to fetch (days). */
 const IMAGE_DAYS = 30
 const PROOF = 'address-proof'
@@ -1410,10 +1418,18 @@ export class ChatClient {
     }>('GET', '/door/invitations')
     const allowed = new Set(this.allowlist().map(addressHash))
     const chatIds: string[] = []
+    const seen = new Set(this.vault.get<{ ids: string[] }>(SEEN_INVITATIONS)?.ids ?? [])
+    const opening: string[] = []
     for (const { body } of invitations) {
       let opened: ReturnType<typeof checkInvitation>
       try {
         const envelope = JSON.parse(body) as Envelope
+        // The server could hand back an old invitation (to a chat since
+        // deleted, say): each one is opened once.
+        const sid = sessionIdOf(envelope)
+        if (seen.has(sid)) continue
+        seen.add(sid)
+        opening.push(sid)
         const { record, plaintext } = await openFrom(this.options.account, null, envelope)
         opened = checkInvitation(JSON.parse(fromUtf8(plaintext)), record.identity)
         if (opened.invitation.box.box.id !== record.deviceId) throw new Error('Wrong mailbox')
@@ -1469,6 +1485,11 @@ export class ChatClient {
         })
       }
       chatIds.push(keys.chatId)
+    }
+    if (opening.length) {
+      await this.vault.update<{ ids: string[] }>(SEEN_INVITATIONS, (current) => ({
+        ids: [...opening.reverse(), ...(current?.ids ?? [])].slice(0, MAX_SEEN_INVITATIONS),
+      }))
     }
     if (invitations.length) {
       await this.options.signedIn('POST', '/door/invitations/ack', {
@@ -1584,6 +1605,7 @@ export class ChatClient {
       }>('mailbox/read', { boxes: request })
       if (round === 0) {
         for (const box of boxes) if (low.includes(box.id)) await this.addKeys(box.chatId)
+        for (const box of boxes) await this.rotateKeys(box.chatId)
       }
       const done: number[] = []
       for (const waiting of messages) {
@@ -1613,6 +1635,41 @@ export class ChatClient {
     await this.saveLocal(chatId, local)
     const { id, read } = local.box
     await this.options.anonymous('mailbox/keys', { id, read, oneTime: packKeys(upload) })
+  }
+
+  /**
+   * Replaces this mailbox's signed prekeys once a month (see rotatePrekeys).
+   * The new private halves are saved before the server hears of them, and
+   * the bundle is sent again until it gets there.
+   */
+  private async rotateKeys(chatId: string) {
+    const local = await this.local(chatId)
+    if (!local.unsentBundle) {
+      if (!prekeysDue(local.secrets, this.now())) return
+      const identity = this.identity(chatId)
+      const rotated = rotatePrekeys(identity, local.box.id, local.secrets, this.now())
+      const bundle: DeviceBundle = {
+        deviceId: local.box.id,
+        identity: identity.public,
+        cert: rotated.cert,
+        spk: rotated.spk,
+        pqLastResort: rotated.pqLastResort,
+      }
+      local.secrets = rotated.secrets
+      local.unsentBundle = JSON.stringify(bundle)
+      await this.saveLocal(chatId, local)
+    }
+    const { id, read } = local.box
+    try {
+      await this.options.anonymous('mailbox/keys', { id, read, bundle: local.unsentBundle })
+    } catch (error) {
+      // Offline or busy: the old keys still work for a while. Next time.
+      console.warn('New keys not sent yet', (error as Error).message)
+      return
+    }
+    const saved = await this.local(chatId)
+    delete saved.unsentBundle
+    await this.saveLocal(chatId, saved)
   }
 
   private async saveReceived(chatId: string) {

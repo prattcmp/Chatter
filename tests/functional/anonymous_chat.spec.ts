@@ -5,6 +5,7 @@ import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import { newRef } from '#shared/chat/protocol'
+import { PREKEY_ROTATION_MS } from '#shared/e2ee/keys'
 import { TestBrowser } from '#tests/chat_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 
@@ -286,6 +287,59 @@ test.group('Anonymous chat', (group) => {
     const next = await ada.chat.nextRetry()
     assert.isAbove(next!, Date.now() + 31_000)
   })
+
+  test("an invitation the server hands back again isn't opened twice", async ({
+    client,
+    assert,
+  }) => {
+    const ada = await browserOf(client, 'Ada')
+    const grace = await browserOf(client, 'Grace')
+    const id = await ada.chat.start([to('Grace')], null, 'Hello')
+    const [sent] = await db.from('chat_invitations').whereNot('body', '')
+    assert.deepEqual(await grace.chat.receiveInvitations(), [id])
+
+    await db
+      .from('chat_invitations')
+      .where('id', sent.id)
+      .update({ recipient_device_id: sent.recipient_device_id, body: sent.body })
+    assert.deepEqual(await grace.chat.receiveInvitations(), [])
+  })
+
+  test('mailboxes get new signed prekeys every month', async ({ client, assert }) => {
+    const ada = await browserOf(client, 'Ada')
+    const grace = await browserOf(client, 'Grace')
+    const id = await ada.chat.start([to('Grace')], null, 'Hello')
+    await grace.chat.catchUp()
+    await grace.chat.send(id, 'Hi')
+    const local = async () => (await grace.store.get<any>(`local/${id}`))!
+    const { box: mine } = await local()
+    const box = mine.id
+    const bundleNow = async () => {
+      const row = await db.from('mailboxes').where('id', box).first()
+      return JSON.parse(row.bundle)
+    }
+    const before = await bundleNow()
+
+    await grace.chat.catchUp()
+    assert.deepEqual(await bundleNow(), before)
+
+    grace.offset = PREKEY_ROTATION_MS
+    await grace.chat.catchUp()
+    const after = await bundleNow()
+    assert.notEqual(after.spk.id, before.spk.id)
+    assert.notEqual(after.pqLastResort.id, before.pqLastResort.id)
+    const rotated = await local()
+    assert.isUndefined(rotated.unsentBundle)
+    assert.lengthOf(rotated.secrets.previous, 1)
+
+    // A browser that starts a session now uses the new keys, and Grace opens it.
+    await db.from('mailbox_prekeys').where('mailbox_id', box).delete()
+    const phone = await TestBrowser.open(client, ada.device.user, ada)
+    await phone.chat.catchUp()
+    await phone.chat.send(id, 'From my phone')
+    await grace.chat.catchUp()
+    assert.include(grace.transcript(id), 'Ada Full: From my phone')
+  }).timeout(60_000)
 
   test('group members reach each other without sharing addresses', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')

@@ -28,6 +28,8 @@ import {
 } from './ratchet.js'
 
 export const MAX_SESSIONS_PER_DEVICE = 4
+/** Session ids of first messages already opened, kept per peer device. */
+export const MAX_SEEN_SESSIONS = 256
 
 export type Envelope = { v: 1; init?: InitMessage; header: string; body: string }
 
@@ -42,6 +44,12 @@ export type PeerRecord = {
   deviceId: string
   identity: PublicIdentity
   sessions: SessionEntry[]
+  /**
+   * Ids of sessions this peer started that we've opened, newest first, so
+   * an old first message sent again can't start its session a second time.
+   * Missing on records saved before it existed.
+   */
+  seen?: string[]
 }
 
 export type LocalDevice = {
@@ -138,6 +146,11 @@ export async function sealFor(
   }
 }
 
+/** The session an envelope belongs to, as base64 (for replay checks). */
+export function sessionIdOf(envelope: Envelope) {
+  return toB64(decodeHeader(fromB64(envelope.header)).sid)
+}
+
 /**
  * Decrypts one envelope from a peer device. `expectedIdentity` is who the
  * server says the sender is (or our pinned copy); a mismatch is rejected
@@ -174,6 +187,7 @@ export async function openFrom(
   }
 
   if (!envelope.init) throw new ProtocolError('No session for this message')
+  if (record?.seen?.includes(sid)) throw new ProtocolError('This message was already opened')
   const init = envelope.init
   if (options.expectedIdentity && !sameIdentity(options.expectedIdentity, init.identity)) {
     throw new ProtocolError('Sender identity does not match')
@@ -181,8 +195,7 @@ export async function openFrom(
   if (record && record.deviceId !== init.deviceId) throw new ProtocolError('Device mismatch')
 
   const secret = respond(self, init)
-  const spk = { publicKey: self.secrets.spk.pub, secretKey: self.secrets.spk.secret }
-  const fresh = initResponder(secret.sk, secret.sid, secret.ad, spk)
+  const fresh = initResponder(secret.sk, secret.sid, secret.ad, secret.spk)
   if (toB64(fresh.sid) !== sid) throw new ProtocolError('Session id mismatch')
 
   const { state, plaintext } = await ratchetDecrypt(fresh, envelope)
@@ -191,9 +204,10 @@ export async function openFrom(
   const base: PeerRecord = same
     ? record
     : { deviceId: init.deviceId, identity: init.identity, sessions: [] }
+  const seen = [sid, ...(record?.seen ?? [])].slice(0, MAX_SEEN_SESSIONS)
   return {
     record: upsert(
-      { ...base, identity: init.identity },
+      { ...base, identity: init.identity, seen },
       { state, init: null, confirmed: true, lastUsed: now }
     ),
     plaintext,

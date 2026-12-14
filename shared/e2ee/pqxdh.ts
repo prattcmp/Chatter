@@ -29,7 +29,15 @@ import {
   verifyIdentity,
   verifyWithIdentity,
 } from './keys.js'
-import { MLKEM1024, MLKEM_CT_LEN, ProtocolError, X25519, X25519_LEN, hkdf } from './primitives.js'
+import {
+  type KeyPair,
+  MLKEM1024,
+  MLKEM_CT_LEN,
+  ProtocolError,
+  X25519,
+  X25519_LEN,
+  hkdf,
+} from './primitives.js'
 
 const INFO = 'Chatter_PQXDH_v2_X25519_SHA-256_ML-KEM-1024'
 const F = new Uint8Array(32).fill(0xff)
@@ -157,6 +165,7 @@ export function respond(
   init: InitMessage
 ): SessionSecret & {
   peerIdentity: DecodedIdentity
+  spk: KeyPair
   consumed: { opkId?: number; pqOpkId?: number }
 } {
   const peer = verifyIdentity(init.identity)
@@ -171,7 +180,10 @@ export function respond(
   }
 
   const secrets = self.secrets
-  if (init.spkId !== secrets.spk.id) throw new ProtocolError('Unknown signed prekey')
+  // The current signed prekeys, or ones a rotation replaced not long ago.
+  const generations = [secrets, ...(secrets.previous ?? [])]
+  const spkKey = generations.map((g) => g.spk).find((k) => k.id === init.spkId)
+  if (!spkKey) throw new ProtocolError('Unknown signed prekey')
 
   let opkSecret: Bytes | undefined
   if (init.opkId !== undefined) {
@@ -180,15 +192,13 @@ export function respond(
   }
   const pqSecret = init.pqOneTime
     ? secrets.pqOpks[init.pqId]
-    : init.pqId === secrets.pqLastResort.id
-      ? secrets.pqLastResort.secret
-      : undefined
+    : generations.map((g) => g.pqLastResort).find((k) => k.id === init.pqId)?.secret
   if (!pqSecret) throw new ProtocolError('Unknown or used PQ prekey')
 
   const ek = fromB64Len(init.ek, X25519_LEN, 'ephemeral key')
-  const dh1 = X25519.dh(secrets.spk.secret, peer.dh)
+  const dh1 = X25519.dh(spkKey.secret, peer.dh)
   const dh2 = X25519.dh(self.identity.secrets.dhSecret, ek)
-  const dh3 = X25519.dh(secrets.spk.secret, ek)
+  const dh3 = X25519.dh(spkKey.secret, ek)
   const dh4 = opkSecret ? X25519.dh(opkSecret, ek) : null
   const ss = MLKEM1024.decapsulate(fromB64Len(init.pqCt, MLKEM_CT_LEN, 'PQ ciphertext'), pqSecret)
 
@@ -201,6 +211,8 @@ export function respond(
     sid,
     ad: associatedData(peer, init.deviceId, own, self.deviceId),
     peerIdentity: peer,
+    /** The signed prekey this message used: the ratchet starts from it. */
+    spk: { publicKey: spkKey.pub, secretKey: spkKey.secret },
     consumed: { opkId: init.opkId, pqOpkId: init.pqOneTime ? init.pqId : undefined },
   }
 }

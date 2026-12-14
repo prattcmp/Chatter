@@ -47,7 +47,13 @@ export const anonymousValidators = {
     bundle: body(),
     oneTime: oneTime(),
   }),
-  'mailbox/keys': vine.create({ id: id(), read: token(), oneTime: oneTime() }),
+  // More one-time keys, a re-signed bundle (new signed prekeys), or both.
+  'mailbox/keys': vine.create({
+    id: id(),
+    read: token(),
+    oneTime: oneTime().optional(),
+    bundle: body().optional(),
+  }),
   'mailbox/bundle': vine.create({ id: id(), send: token() }),
   'mailbox/send': vine.create({
     messages: vine
