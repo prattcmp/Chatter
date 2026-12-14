@@ -133,7 +133,7 @@ export class E2EeDecoyBundleSchema extends BaseModel {
 }
 
 export class E2EeDeviceSchema extends BaseModel {
-  static $columns = ['cert', 'createdAt', 'epoch', 'id', 'lastSeenAt', 'name', 'pqId', 'pqPub', 'publicId', 'revokedAt', 'spkId', 'spkPub', 'userId'] as const
+  static $columns = ['cert', 'createdAt', 'epoch', 'id', 'lastSeenAt', 'name', 'pqId', 'pqPub', 'publicId', 'revokeTokenHash', 'revokedAt', 'spkId', 'spkPub', 'userId'] as const
   $columns = E2EeDeviceSchema.$columns
   @column()
   declare cert: string
@@ -153,6 +153,8 @@ export class E2EeDeviceSchema extends BaseModel {
   declare pqPub: string
   @column()
   declare publicId: string
+  @column()
+  declare revokeTokenHash: string | null
   @column.dateTime()
   declare revokedAt: DateTime | null
   @column()

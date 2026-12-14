@@ -342,3 +342,15 @@ export const lastDeviceId = {
   set: (userId: number, id: string) => rawPut(`device/u${userId}`, id),
   forget: (userId: number) => run('readwrite', (s) => s.delete(`device/u${userId}`)),
 }
+
+/**
+ * The secret the server gave this browser's device when it registered. It
+ * lets the browser revoke its own device (on sign-out) without a "confirm
+ * it's you", which revoking any other device needs. Kept beside the device
+ * id for the same reason.
+ */
+export const lastDeviceToken = {
+  get: (userId: number) => rawGet<string>(`device-token/u${userId}`),
+  set: (userId: number, token: string) => rawPut(`device-token/u${userId}`, token),
+  forget: (userId: number) => run('readwrite', (s) => s.delete(`device-token/u${userId}`)),
+}

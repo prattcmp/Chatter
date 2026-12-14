@@ -75,6 +75,11 @@ test.group('E2EE / backup', () => {
       () => unlockMaterial('passphrase', 'x', salt, { iterations: 1000 }),
       /too low/
     )
+    // Nor make the browser hang on an absurd one.
+    await assert.rejects(
+      () => unlockMaterial('passphrase', 'x', salt, { iterations: 1_000_000_000 }),
+      /too high/
+    )
   }).timeout(10_000)
 
   test('recovery keys survive formatting and common typos', ({ assert }) => {

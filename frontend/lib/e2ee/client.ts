@@ -45,8 +45,8 @@ import {
   sameLoginKey,
 } from '@shared/e2ee/password'
 import type { LocalDevice } from '@shared/e2ee/session'
-import { ApiError, api, setDeviceId } from '~/lib/http'
-import { Keystore, WrongPinError, lastDeviceId } from './keystore'
+import { ApiError, api, setDeviceId, setDeviceToken } from '~/lib/http'
+import { Keystore, WrongPinError, lastDeviceId, lastDeviceToken } from './keystore'
 import { createPasskey, evaluatePasskeys } from './passkey'
 import { passwordUnlockMethod } from '../password'
 
@@ -497,10 +497,11 @@ export class E2eeClient {
     const keys = identityFromSecrets(identitySecrets)
     const { registration, secrets } = generateDevice(keys, EPOCHS)
     await revokeLastDevice(this.user.id)
-    const { epoch } = await api<{ epoch: number }>('POST', '/e2ee/devices', {
-      name: deviceName(),
-      registration,
-    })
+    const { epoch, revokeToken } = await api<{ epoch: number; revokeToken?: string }>(
+      'POST',
+      '/e2ee/devices',
+      { name: deviceName(), registration }
+    )
     const account: LocalAccount = {
       userId: this.user.id,
       deviceId: registration.deviceId,
@@ -511,6 +512,7 @@ export class E2eeClient {
       epochs: epochSchedule(registration.oneTime!, epoch),
     }
     await lastDeviceId.set(this.user.id, account.deviceId)
+    if (revokeToken) await lastDeviceToken.set(this.user.id, revokeToken)
     await this.store.put('account', account)
     setDeviceId(account.deviceId)
     this.account = account
@@ -581,14 +583,18 @@ async function revokeLastDevice(userId: number) {
   try {
     const id = await lastDeviceId.get(userId)
     if (!id) return
-    // A browser may always revoke itself, which the header says it is.
+    // A browser may always revoke itself, which the secret it got when it
+    // registered proves (the id alone doesn't: any session can list the ids).
     setDeviceId(id)
+    setDeviceToken((await lastDeviceToken.get(userId)) ?? null)
     await api('DELETE', `/e2ee/devices/${encodeURIComponent(id)}`)
     await lastDeviceId.forget(userId)
+    await lastDeviceToken.forget(userId)
   } catch {
     // Already revoked, or offline: the server retires old devices by itself.
   } finally {
     setDeviceId(null)
+    setDeviceToken(null)
   }
 }
 

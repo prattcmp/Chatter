@@ -80,6 +80,9 @@ function kek(material: Uint8Array, salt: Uint8Array, kind: UnlockKind) {
   return hkdf(material, salt, `Chatter-v1/kek/${kind}`, 32)
 }
 
+/** The most iterations a browser will run (the server accepts no more either). */
+export const PBKDF2_MAX_ITERATIONS = 10_000_000
+
 /**
  * Derives the KEK input for a method. Passkeys and recovery keys are
  * already high-entropy; passphrases are stretched with PBKDF2 first.
@@ -93,8 +96,10 @@ export async function unlockMaterial(
   if (kind === 'passphrase') {
     if (typeof secret !== 'string') throw new Error('Passphrase must be a string')
     const iterations = params.iterations ?? PBKDF2_ITERATIONS
-    // Refuse weak parameters the server might try to slip in.
+    // Refuse weak parameters the server might try to slip in, and ones so
+    // high they would hang the browser.
     if (iterations < PBKDF2_ITERATIONS) throw new Error('PBKDF2 iteration count too low')
+    if (iterations > PBKDF2_MAX_ITERATIONS) throw new Error('PBKDF2 iteration count too high')
     return pbkdf2(secret, salt, iterations)
   }
   if (typeof secret === 'string' || secret.length < 32) throw new Error('Key material too short')

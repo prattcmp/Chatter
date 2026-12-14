@@ -1,6 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import DefaultUserService from '#services/default_user_service'
-import E2eeService, { DEVICE_HEADER, E2eeError } from '#services/e2ee_service'
+import E2eeService, { DEVICE_HEADER, DEVICE_TOKEN_HEADER, E2eeError } from '#services/e2ee_service'
 import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
 import PasswordAuthService from '#services/password_auth_service'
 import {
@@ -92,15 +92,17 @@ export default class EncryptionController {
     })
   }
 
-  /** Adding a method is harmless without the master key, so no confirmation. */
+  /**
+   * Adds a passkey. Harmless without the master key, so no confirmation;
+   * recovery keys and passwords can't be added here (see E2eeService.addPasskey).
+   */
   async addUnlockMethod(ctx: HttpContext) {
     const user = ctx.auth.getUserOrFail()
     const { method } = await ctx.request.validateUsing(unlockMethodValidator)
-    if (!(await E2eeService.identityOf(user.id))) {
-      return ctx.response.conflict({ error: 'Set up encryption first' })
-    }
-    const created = await E2eeService.insertUnlockMethod(user, method)
-    return ctx.response.created(E2eeService.serializeUnlockMethod(created))
+    return this.handle(ctx, async () => {
+      const created = await E2eeService.addPasskey(user, method)
+      return ctx.response.created(E2eeService.serializeUnlockMethod(created))
+    })
   }
 
   /**
@@ -144,8 +146,14 @@ export default class EncryptionController {
     const user = ctx.auth.getUserOrFail()
     const { name, registration } = await ctx.request.validateUsing(deviceValidator)
     return this.handle(ctx, async () => {
-      const device = await E2eeService.registerDevice(user, registration, name)
-      return ctx.response.created({ deviceId: device.publicId, epoch: device.epoch })
+      // Only this browser learns the token; it proves it's this device later.
+      const { token, hash } = E2eeService.newRevokeToken()
+      const device = await E2eeService.registerDevice(user, registration, name, hash)
+      return ctx.response.created({
+        deviceId: device.publicId,
+        epoch: device.epoch,
+        revokeToken: token,
+      })
     })
   }
 
@@ -176,11 +184,19 @@ export default class EncryptionController {
     })
   }
 
-  /** Revoking this browser (on sign-out) is always allowed; others need confirmation. */
+  /**
+   * Revoking this browser (on sign-out) is always allowed; others need
+   * confirmation. "This browser" means it sent the secret it got when it
+   * registered: the device id alone is listed for any session to see.
+   */
   async revokeDevice(ctx: HttpContext) {
-    const isCurrent = ctx.params.deviceId === ctx.request.header(DEVICE_HEADER)
+    const user = ctx.auth.getUserOrFail()
+    const deviceId = String(ctx.params.deviceId)
+    const isCurrent =
+      deviceId === ctx.request.header(DEVICE_HEADER) &&
+      (await E2eeService.isDeviceToken(user, deviceId, ctx.request.header(DEVICE_TOKEN_HEADER)))
     if (!isCurrent && this.needsConfirmation(ctx)) return
-    const revoked = await E2eeService.revokeDevice(ctx.auth.getUserOrFail(), ctx.params.deviceId)
+    const revoked = await E2eeService.revokeDevice(user, deviceId)
     return revoked ? { ok: true } : ctx.response.notFound({ error: 'Not found' })
   }
 }
