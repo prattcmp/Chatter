@@ -55,6 +55,22 @@ test.group('MagicLinkService', (group) => {
     assert.isNull(await MagicLinkService.consume(token))
   })
 
+  test('a token used twice at the same moment signs in once (L-A)', async ({ assert, cleanup }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+
+    await MagicLinkService.send('ada@example.com', 'signup')
+    const token = tokenFrom(links.lastUrl())
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => MagicLinkService.consume(token))
+    )
+    assert.lengthOf(
+      results.filter((r) => r !== null),
+      1
+    )
+  })
+
   test('an expired token is rejected', async ({ assert, cleanup }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
