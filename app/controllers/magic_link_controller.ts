@@ -30,15 +30,26 @@ export default class MagicLinkController {
     return token && token.email !== DefaultUserService.email() ? token : null
   }
 
-  async show({ params, session, response }: HttpContext) {
+  async show({ params, session, response, auth }: HttpContext) {
     const token = this.usable(await MagicLinkService.find(String(params.token)))
     if (!token) {
       session.flash('error', EXPIRED_MESSAGE)
       return response.redirect().toRoute('auth_entry.create')
     }
 
+    /**
+     * The page signs in by itself only when this browser asked for the link
+     * and isn't signed in to another account. Otherwise it asks first, so a
+     * link that someone requested for their own email and sent to the user
+     * can't sign them in to that account without them noticing.
+     */
+    const signedInAs = auth.user?.email ?? null
+    const autoSubmit =
+      MagicLinkService.requestedHere(session, token.email) &&
+      (signedInAs === null || signedInAs === token.email)
+
     // Shows which account this signs in to, so a planted link is noticeable.
-    return { token: String(params.token), email: token.email }
+    return { token: String(params.token), email: token.email, autoSubmit, signedInAs }
   }
 
   async store(ctx: HttpContext) {

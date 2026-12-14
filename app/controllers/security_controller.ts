@@ -247,6 +247,7 @@ export default class SecurityController {
     await MagicLinkService.send(user.email, 'login', user, {
       redirectTo: session.get(INTENDED_KEY),
     })
+    MagicLinkService.rememberRequest(session, user.email)
     // Not the signed-out "check your inbox" page: that one is guest-only.
     return response.redirect().toRoute('security.confirm_link_sent')
   }

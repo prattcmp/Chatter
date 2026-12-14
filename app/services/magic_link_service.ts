@@ -14,6 +14,12 @@ import MagicLinkNotification from '#mails/magic_link_notification'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
 import type { SocialProvider } from '#config/chatter'
+import type { HttpContext } from '@adonisjs/core/http'
+
+/** Session key for the emails this browser asked for a link for. */
+const REQUESTED_KEY = 'magic_link.requested'
+/** How many requested emails one session remembers. */
+const REQUESTED_LIMIT = 5
 
 /**
  * A social identity to link once the email owner clicks the link. Used for
@@ -136,6 +142,31 @@ export default class MagicLinkService {
     // The URL carries a sign-in token, so it is never logged once emailed.
     logger.info({ email, purpose }, 'Magic link emailed')
     return true
+  }
+
+  /**
+   * Notes that this browser asked for a link for `email`, so the link's page
+   * can sign in straight away when it opens here (see `requestedHere`).
+   * Stored in the server-side session, so another site can't set it.
+   */
+  static rememberRequest(session: HttpContext['session'], email: string) {
+    const normalized = email.trim().toLowerCase()
+    const earlier: unknown = session.get(REQUESTED_KEY)
+    const list = (Array.isArray(earlier) ? earlier : []).filter(
+      (entry): entry is string => typeof entry === 'string' && entry !== normalized
+    )
+    session.put(REQUESTED_KEY, [...list, normalized].slice(-REQUESTED_LIMIT))
+  }
+
+  /**
+   * Whether this browser asked for a link for `email`. A link opened anywhere
+   * else (for example, one that someone else asked for with their own email
+   * and sent on) needs a click before it signs in, so it can't silently swap
+   * the account this browser is signed in to.
+   */
+  static requestedHere(session: HttpContext['session'], email: string) {
+    const list: unknown = session.get(REQUESTED_KEY)
+    return Array.isArray(list) && list.includes(email.trim().toLowerCase())
   }
 
   /**

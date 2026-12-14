@@ -90,6 +90,7 @@ export default class AuthEntryController {
      * POST /login is rate-limited (magicLinkThrottle).
      */
     await MagicLinkService.sendFor(email, { redirectTo: session.get(INTENDED_KEY) })
+    MagicLinkService.rememberRequest(session, email)
     return response.redirect().toRoute('auth_entry.check_email')
   }
 

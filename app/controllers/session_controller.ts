@@ -94,6 +94,7 @@ export default class SessionController {
     }
 
     await MagicLinkService.sendFor(email, { redirectTo: session.get(INTENDED_KEY) })
+    MagicLinkService.rememberRequest(session, email)
     return response.redirect().toRoute('auth_entry.check_email')
   }
 
