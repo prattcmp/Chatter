@@ -4,7 +4,7 @@ import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
-import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
+import { assertRedirect, overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
 
 /**
  * Anyone can type anyone's number on /login. That must not use up the
@@ -103,6 +103,7 @@ test.group('Phone lockout', (group) => {
     await client
       .post('/settings/phone')
       .loginAs(mallory)
+      .withSession(recentlyConfirmed())
       .form({ phone: PHONE })
       .withCsrfToken()
       .redirects(0)
@@ -154,6 +155,7 @@ test.group('Phone lockout', (group) => {
           .post('/settings/phone')
           .header('x-forwarded-for', ip)
           .loginAs(mallory)
+          .withSession(recentlyConfirmed())
           .form({ phone: PHONE })
           .withCsrfToken()
           .redirects(0)
