@@ -62,6 +62,13 @@ export default class PhoneController {
       session.flashInputErrors({ phone: 'That code expired. Send a new one.' })
       return response.redirect().toRoute('phone.show')
     }
+    if (outcome === 'only_way_in') {
+      session.flashInputErrors({
+        phone:
+          "This number is the only way into another account, so it can't be moved. If that account is yours, sign in to it with the number and add an email first.",
+      })
+      return response.redirect().toRoute('phone.show')
+    }
     KnownPhone.remember(ctx, user.phone)
     // The number signs in to the account now, so like a password change,
     // every other session is signed out (and their sign-in links cancelled).

@@ -7,7 +7,9 @@ import PhoneService from '#services/phone_service'
 import SmsService, { type SmsPurpose } from '#services/sms_service'
 import { defaultPhoneCountry, isUnsupportedPhone, normalizePhone } from '#shared/phone'
 import db from '@adonisjs/lucid/services/db'
-import { overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
+import { assertRedirect, overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
+import mail from '@adonisjs/mail/services/main'
+import PhoneMovedNotification from '#mails/phone_moved_notification'
 import { TestBrowser } from '#tests/chat_helpers'
 
 /**
@@ -224,14 +226,50 @@ test.group('Phone numbers / adding one', (group) => {
     assert.lengthOf(sent, 3)
   })
 
-  test('verifying a number on another account moves it there', async ({ assert }) => {
+  test('verifying a number on another account moves it there, and tells them (M-C)', async ({
+    assert,
+  }) => {
+    const { mails } = mail.fake()
     const old = await person('old@example.com', 'Previous Owner', BOB_PHONE)
     const bob = await person('bob@example.com', 'Bob Babbage')
-    await PhoneService.assign(bob, BOB_PHONE)
+    assert.isTrue(await PhoneService.assign(bob, BOB_PHONE))
     await old.refresh()
     await bob.refresh()
     assert.isNull(old.phone)
     assert.equal(bob.phone, BOB_PHONE)
+    mails.assertQueued(PhoneMovedNotification, (notice) => notice.email === 'old@example.com')
+    mail.restore()
+  })
+
+  test("a number that's another account's only way in stays there (M-C)", async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const sent = fakeSms(cleanup)
+    const old = await User.create({ phone: BOB_PHONE, fullName: 'Phone Only' })
+    const bob = await person('bob@example.com', 'Bob Babbage')
+    assert.isFalse(await PhoneService.assign(bob, BOB_PHONE))
+
+    const asked = await client
+      .post('/settings/phone')
+      .loginAs(bob)
+      .withSession(recentlyConfirmed())
+      .form({ phone: BOB_PHONE })
+      .withCsrfToken()
+      .redirects(0)
+    const verified = await client
+      .post('/settings/phone/verify')
+      .loginAs(bob)
+      .withSession(asked.session())
+      .form({ code: /\b(\d{6})\b/.exec(sent.at(-1)!.body)![1] })
+      .withCsrfToken()
+      .redirects(0)
+    assertRedirect(verified, '/settings/phone')
+    await old.refresh()
+    await bob.refresh()
+    assert.equal(old.phone, BOB_PHONE)
+    assert.isNull(bob.phone)
   })
 
   test('the number can be removed', async ({ client, assert }) => {

@@ -8,8 +8,10 @@ const COOKIE = 'known_phone'
  * can use up the texts strangers may send to a number; known devices have
  * their own, so its owner isn't locked out. Nothing is kept on the server.
  *
- * It stays after signing out, which is when it's needed. It only affects
- * limits and never signs anyone in.
+ * It stays after signing out, which is when it's needed. It never signs
+ * anyone in. Besides limits, it lets a texted code alone sign in to an
+ * account that also has a password or email (see AuthEntryController
+ * .storeCode): this device has signed in with the number before.
  */
 export default class KnownPhone {
   /** Only once the person has proven `phone`, or signed in to its account. */
