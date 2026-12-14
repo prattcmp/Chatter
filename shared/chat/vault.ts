@@ -15,7 +15,20 @@ export type LocalStore = {
   delete(key: string): Promise<unknown>
 }
 
-type Item = { seq: number; name: string; value: unknown }
+/**
+ * `v` counts the item's versions, inside the sealed part: the server can't
+ * change it, so it can't pass an old version off as new (see `accept`).
+ * Unset on items saved before versions existed.
+ */
+type Item = { seq: number; name: string; value: unknown; v?: number }
+type Sealed = { name: string; value: unknown; v?: number }
+
+/**
+ * Whether an item without a version may replace one that has one. True
+ * while app versions that don't write `v` may still be in use (the iOS app
+ * included); once they're gone, false closes rollbacks to those as well.
+ */
+export const ACCEPT_UNVERSIONED = true
 /** 'message/<chat>/' for messages, or the first part of any other name. */
 const groupOf = (name: string) =>
   `${name.split('/', name.startsWith('message/') ? 2 : 1).join('/')}/`
@@ -108,17 +121,35 @@ export class Vault {
     return changed
   }
 
-  /** Never goes back to an older version, whatever the server sends. */
+  /**
+   * Never goes back to an older version, whatever the server sends: not to
+   * an older `seq`, and not to an old sealed copy sent again under a new
+   * `seq` (which could bring back a deleted chat or undo a block).
+   */
   private async accept(change: Change) {
-    if ((this.items.get(change.key)?.seq ?? 0) >= change.seq) return false
-    let opened: { name: string; value: unknown }
+    const current = this.items.get(change.key)
+    if ((current?.seq ?? 0) >= change.seq) return false
+    let opened: Sealed
     try {
-      opened = await openItem(this.keys.key, change.key, change.body)
+      opened = await openItem<Sealed>(this.keys.key, change.key, change.body)
     } catch {
       return false // not something we wrote
     }
+    if (current?.v !== undefined) {
+      if (opened.v === undefined ? !ACCEPT_UNVERSIONED : opened.v <= current.v) {
+        console.warn('Ignoring an older copy of a saved item')
+        // Keep ours, but write over theirs next time: build on their `seq`.
+        await this.save(change.key, { ...current, seq: change.seq })
+        return false
+      }
+    }
     await this.save(change.key, { seq: change.seq, ...opened })
     return true
+  }
+
+  /** The version a write of this item gets: one past the last one saved. */
+  private nextVersion(key: string) {
+    return (this.items.get(key)?.v ?? 0) + 1
   }
 
   private async save(key: string, item: Item) {
@@ -141,7 +172,9 @@ export class Vault {
     await this.saveUnwritten()
     for (const { name, value } of changes) {
       const key = this.key(name)
-      await this.save(key, { seq: this.items.get(key)!.seq, name, value })
+      const { seq, v } = this.items.get(key)!
+      // `v` stays the last saved one until the server takes this write.
+      await this.save(key, { seq, name, value, ...(v !== undefined && { v }) })
     }
     try {
       await this.writeReplaced()
@@ -158,15 +191,20 @@ export class Vault {
     while (this.unwritten.size) {
       const keys = [...this.unwritten].slice(0, WRITE_ITEMS)
       const items: { key: string; base: number; body: string }[] = []
+      const versions = new Map<string, number>()
       for (const key of keys) {
         const { seq, name, value } = this.items.get(key)!
-        items.push({ key, base: seq, body: await sealItem(this.keys.key, key, { name, value }) })
+        const v = this.nextVersion(key)
+        versions.set(key, v)
+        items.push({ key, base: seq, body: await sealItem(this.keys.key, key, { name, value, v }) })
       }
       const { saved, conflicts } = await this.anonymous<Written>('vault/write', {
         ...this.id,
         items,
       })
-      for (const { key, seq } of saved) await this.save(key, { ...this.items.get(key)!, seq })
+      for (const { key, seq } of saved) {
+        await this.save(key, { ...this.items.get(key)!, seq, v: versions.get(key) })
+      }
       for (const { key, seq, body } of conflicts) if (body) await this.accept({ key, seq, body })
       for (const key of keys) this.unwritten.delete(key)
       await this.saveUnwritten()
@@ -184,18 +222,21 @@ export class Vault {
       const current = this.items.get(key)
       const value = change((current?.value as T | undefined) ?? null)
       if (current && value === current.value) return value
-      const body = await sealItem(this.keys.key, key, { name, value })
+      const v = this.nextVersion(key)
+      const body = await sealItem(this.keys.key, key, { name, value, v })
       const { saved, conflicts } = await this.anonymous<Written>('vault/write', {
         ...this.id,
         items: [{ key, base: current?.seq ?? 0, body }],
       })
       if (saved.length) {
-        await this.save(key, { seq: saved[0].seq, name, value })
+        await this.save(key, { seq: saved[0].seq, name, value, v })
         if (!current) await this.saveIndex()
         return value
       }
       const [theirs] = conflicts
-      if (!theirs.body || !(await this.accept({ ...theirs, body: theirs.body }))) {
+      const accepted = theirs.body && (await this.accept({ ...theirs, body: theirs.body }))
+      // Refused as an older copy: ours stands, on top of their `seq`. Try again.
+      if (!accepted && this.items.get(key)?.seq !== theirs.seq) {
         throw new Error("Your chats couldn't be saved")
       }
     }
