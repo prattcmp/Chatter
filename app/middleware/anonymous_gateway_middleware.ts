@@ -13,6 +13,7 @@ import BlobService from '#services/blob_service'
 import DefaultUserService from '#services/default_user_service'
 import FrontDoorService from '#services/front_door_service'
 import MailboxService, { type ReadBox } from '#services/mailbox_service'
+import PassService from '#services/pass_service'
 import VaultService from '#services/vault_service'
 import { anonymousValidators } from '#validators/anonymous'
 
@@ -56,6 +57,7 @@ const handlers: Handlers = {
   'blob/put': (input) => BlobService.put(input),
   'blob/part': (input) => BlobService.putPart(input),
   'blob/get': (input) => BlobService.get(input),
+  'door/pass-key': () => PassService.publicKey(),
   'door/lookup': (input) => FrontDoorService.lookup(input),
   'door/invite': (input, ip) => FrontDoorService.invite(input, { network: networkOf(ip) }),
 }

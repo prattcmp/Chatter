@@ -427,7 +427,11 @@ export class ChatClient {
   }
 
   private async getPasses() {
-    const fresh = await fetchPasses(this.options.signedIn, PASSES_KEPT - this.passes.length)
+    const fresh = await fetchPasses(
+      this.options.signedIn,
+      PASSES_KEPT - this.passes.length,
+      this.options.anonymous
+    )
     this.passes.push(...fresh)
     await this.options.store.put('passes', this.passes)
   }

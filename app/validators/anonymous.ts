@@ -132,6 +132,8 @@ export const anonymousValidators = {
       .max(MAX_VIDEO_PARTS - 1)
       .optional(),
   }),
+  /** The key passes are signed with: the same for everyone, so a browser checks it here. */
+  'door/pass-key': vine.create({}),
   'door/lookup': vine.create({ pass: pass(), ...target }),
   'door/invite': vine.create({
     pass: pass(),

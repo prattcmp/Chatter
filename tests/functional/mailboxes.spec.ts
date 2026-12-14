@@ -340,6 +340,14 @@ test.group('Anonymous passes', (group) => {
     assert.equal(await statusOf(newMailbox(passes[1])), 200)
   })
 
+  test('the pass key can be checked without an account (L-I)', async ({ client, assert }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const mine = await bodyOf(call(client, ada, null, 'get', '/door/pass-key'))
+    const everyones = await anon('door/pass-key', {})
+    assert.equal(everyones.status, 200)
+    assert.deepEqual(everyones.body, mine)
+  })
+
   test('accounts get a daily allowance', async ({ client, assert }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     await getPasses(client, ada, 1)
