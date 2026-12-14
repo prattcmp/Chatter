@@ -140,6 +140,44 @@ test.group('Magic links', (group) => {
     assert.equal(response.header('location'), '/settings/security?tab=2fa')
   })
 
+  test('a link signs in by itself only in the browser that asked for it', async ({
+    client,
+    cleanup,
+  }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+
+    const asked = await client
+      .post('/login')
+      .form({ email: 'ada@example.com' })
+      .withCsrfToken()
+      .redirects(0)
+
+    // The browser that asked goes straight in.
+    const here = await client.get(links.lastPath()).withSession(asked.session()).accept('json')
+    here.assertBodyContains({ email: 'ada@example.com', autoSubmit: true })
+
+    // Anywhere else (for example, a link someone asked for and sent on) asks first.
+    const elsewhere = await client.get(links.lastPath()).accept('json')
+    elsewhere.assertBodyContains({ email: 'ada@example.com', autoSubmit: false })
+  })
+
+  test('a link for another account asks before switching accounts', async ({ client, cleanup }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+    const victim = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const attacker = await User.create({ email: 'eve@example.com', fullName: 'Eve' })
+    await MagicLinkService.send(attacker.email!, 'login', attacker)
+
+    const opened = await client.get(links.lastPath()).loginAs(victim).accept('json')
+    opened.assertBodyContains({
+      email: 'eve@example.com',
+      autoSubmit: false,
+      signedInAs: 'ada@example.com',
+    })
+  })
+
   test('a stored destination must be a same-site path', async ({ client, cleanup }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)

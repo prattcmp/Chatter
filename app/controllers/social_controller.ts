@@ -105,6 +105,7 @@ export default class SocialController {
           socialLink: error.link,
           redirectTo: session.get(INTENDED_KEY),
         })
+        MagicLinkService.rememberRequest(session, error.email)
         // Inside the cooldown the earlier link (without this identity) is the
         // only one, so say so rather than pretend this sign-in was linked.
         if (!sent) {
