@@ -15,7 +15,8 @@ import {
   type PublicIdentity,
   epochAt,
   epochKeys,
-  generateDecoy,
+  generateDecoys,
+  type DecoyDevice,
   verifyDeviceCert,
   verifyEpochUpload,
   verifyIdentity,
@@ -392,9 +393,9 @@ export default class E2eeService {
 
   /**
    * The decoy for `key` (an address): taken from the ready pool on first use
-   * and the same from then on, like a real browser would be.
+   * and the same from then on, like a real account's browsers would be.
    */
-  static async decoyFor(key: string): Promise<DeviceBundle> {
+  static async decoyFor(key: string): Promise<DeviceBundle[]> {
     const existing = await E2eeDecoyBundle.findBy('email', key)
     const current = existing && this.openDecoy(existing)
     if (current) return current
@@ -410,10 +411,10 @@ export default class E2eeService {
           .where('id', free.id)
           .whereNull('email')
           .update({ email: key })
-        const bundle = Number(claimed) === 1 && this.openDecoy(free)
-        if (bundle) {
+        const bundles = Number(claimed) === 1 && this.openDecoy(free)
+        if (bundles) {
           this.refillDecoyPoolSoon()
-          return bundle
+          return bundles
         }
       } catch {
         // Another request gave this address a decoy first: use that one.
@@ -423,18 +424,42 @@ export default class E2eeService {
     throw new Error('Could not assign a decoy')
   }
 
-  private static openDecoy(row: E2eeDecoyBundle): DeviceBundle | null {
-    const { bundle, upload } = JSON.parse(row.bundle) as ReturnType<typeof generateDecoy>
-    const keys = epochKeys(upload, row.epoch)
-    return keys && { ...bundle, ...keys }
+  /** Its browsers' bundles, or null once its keys have run out. */
+  private static openDecoy(row: E2eeDecoyBundle): DeviceBundle[] | null {
+    const stored = JSON.parse(row.bundle) as DecoyDevice | { devices: DecoyDevice[] }
+    // Decoys made before multi-browser decoys hold one browser, unwrapped.
+    const devices = 'devices' in stored ? stored.devices : [stored]
+    const bundles = devices.map(({ bundle, upload }) => {
+      const keys = epochKeys(upload, row.epoch)
+      return keys && { ...bundle, ...keys }
+    })
+    return bundles.every(Boolean) ? (bundles as DeviceBundle[]) : null
   }
 
-  private static newDecoy() {
-    const decoy = generateDecoy()
+  /**
+   * How many browsers a new decoy has: as many as a randomly picked real
+   * account uses now, so the count alone doesn't tell decoys apart.
+   */
+  static async decoyDeviceCount() {
+    const active = () => db.from('e2ee_devices').whereNull('revoked_at')
+    const [{ total }] = await active().countDistinct('user_id as total')
+    if (!Number(total)) return 1
+    const [picked] = await active()
+      .select('user_id')
+      .count('* as devices')
+      .groupBy('user_id')
+      .orderBy('user_id')
+      .offset(crypto.getRandomValues(new Uint32Array(1))[0] % Number(total))
+      .limit(1)
+    return Math.min(Math.max(Number(picked?.devices) || 1, 1), MAX_DEVICES_PER_USER)
+  }
+
+  private static async newDecoy() {
+    const devices = generateDecoys(await this.decoyDeviceCount())
     return E2eeDecoyBundle.create({
       email: null,
-      deviceId: decoy.bundle.deviceId,
-      bundle: JSON.stringify(decoy),
+      deviceId: devices[0].bundle.deviceId,
+      bundle: JSON.stringify({ devices }),
       epoch: epochAt(),
     })
   }
