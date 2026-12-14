@@ -130,7 +130,7 @@ test.group('Browser: chat', (group) => {
     const graceContext = await newBrowser(browser)
     const grace = await graceContext.newPage()
     await signInWithLink(grace, 'grace@example.com', links)
-    await setUpWithNewPassword(grace, 'grace-password')
+    await setUpWithNewPassword(grace, 'tidal-kettle-orbit')
 
     // Ada signs in, lands on an empty chat, and sets up with a passkey.
     const adaContext = await newBrowser(browser)
@@ -722,7 +722,7 @@ test.group('Browser: chat', (group) => {
     const graceContext = await newBrowser(browser)
     const grace = await graceContext.newPage()
     await signInWithLink(grace, 'grace@example.com', links)
-    await setUpWithNewPassword(grace, 'grace-password')
+    await setUpWithNewPassword(grace, 'tidal-kettle-orbit')
     await grace.goto('/settings/security')
     await grace.getByTestId('edit-phone').click()
     await fill(grace, 'phone', '555 0123')
