@@ -14,7 +14,9 @@ import server from '@adonisjs/core/services/server'
 server.errorHandler(() => import('#exceptions/handler'))
 
 server.use([
-  // First: it answers /m/* itself, so nothing below ever sees those requests.
+  // Referrer, permissions and HSTS headers for every response, /m/* included.
+  () => import('#middleware/security_headers_middleware'),
+  // Then: it answers /m/* itself, so nothing below ever sees those requests.
   () => import('#middleware/anonymous_gateway_middleware'),
   () => import('#middleware/container_bindings_middleware'),
   () => import('@adonisjs/static/static_middleware'),

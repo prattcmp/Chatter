@@ -106,7 +106,12 @@ const shieldConfig = defineConfig({
     /**
      * HSTS policy duration remembered by browsers.
      */
-    maxAge: '180 days',
+    maxAge: '1 year',
+
+    /**
+     * Every subdomain must serve HTTPS (see security_headers_middleware.ts).
+     */
+    includeSubDomains: true,
   },
 
   /**

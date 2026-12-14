@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { PERMISSIONS_POLICY } from '#middleware/security_headers_middleware'
 import User from '#models/user'
 import AuthToken from '#models/auth_token'
 import MagicLinkService from '#services/magic_link_service'
@@ -51,5 +52,20 @@ test.group('Session hardening', (group) => {
     assert.include(csp, "frame-ancestors 'none'")
     // Scripts only from this origin or with this response's nonce.
     assert.match(csp, /script-src 'self' 'nonce-[^']+'/)
+  })
+
+  test('every response turns off unused browser features and keeps its referrer', async ({
+    client,
+    assert,
+  }) => {
+    for (const response of [
+      await client.get('/login'),
+      await client.get('/login').header('accept', 'application/json'),
+      await client.post('/m/nothing-here').json({}),
+    ]) {
+      assert.equal(response.header('permissions-policy'), PERMISSIONS_POLICY)
+      assert.equal(response.header('x-content-type-options'), 'nosniff')
+      assert.oneOf(response.header('referrer-policy'), ['same-origin', 'no-referrer'])
+    }
   })
 })

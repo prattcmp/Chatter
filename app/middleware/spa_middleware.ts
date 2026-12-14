@@ -60,9 +60,6 @@ export default class SpaMiddleware {
     response.header('X-Frame-Options', 'DENY')
     response.header('X-Content-Type-Options', 'nosniff')
     response.header('Referrer-Policy', 'same-origin')
-    if (app.inProduction) {
-      response.header('Strict-Transport-Security', 'max-age=15552000')
-    }
     // Always ask: a new deploy changes the asset names inside.
     response.header('Cache-Control', 'no-cache')
     response.header('Content-Type', 'text/html; charset=utf-8')
