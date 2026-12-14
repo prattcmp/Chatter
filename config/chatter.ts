@@ -97,6 +97,29 @@ const chatterConfig = {
   },
 
   /**
+   * Limits on what anonymous uploads (vaults, images, videos) may store.
+   * See StorageGuard.
+   */
+  storage: {
+    /**
+     * What one network may add in a day, in bytes as uploaded (base64).
+     * Far above what one household or office sends in pictures and videos.
+     */
+    dailyBytesPerNetwork: env.get('STORAGE_DAILY_BYTES_PER_NETWORK', 2_000_000_000),
+
+    /** New uploads are refused while the database's disk has less free than this. */
+    minFreeBytes: env.get('STORAGE_MIN_FREE_BYTES', 5_000_000_000),
+  },
+
+  /**
+   * Invite emails to addresses without an account (InviteMailService). On
+   * top of each address's own limits: how many one network may trigger a day.
+   */
+  invites: {
+    emailsPerNetworkPerDay: 20,
+  },
+
+  /**
    * The iOS app (mobile/), a native shell around this site.
    */
   ios: {

@@ -9,8 +9,37 @@
 */
 
 import limiter from '@adonisjs/limiter/services/main'
+import type { HttpContext } from '@adonisjs/core/http'
+import type { NextFn } from '@adonisjs/core/types/http'
 import { networkOf } from '#services/network'
 import SignInService from '#services/sign_in_service'
+
+type Throttle = (ctx: HttpContext, next: NextFn) => unknown
+
+/** Runs two throttles one after the other; a request has to pass both. */
+function both(first: Throttle, second: Throttle): Throttle {
+  return (ctx, next) => first(ctx, () => second(ctx, next))
+}
+
+/**
+ * Guessing limits keyed on "IP + account" stop one client, but guesses
+ * spread over many IPs would each get their own allowance. These cap every
+ * guess at one account, whatever the IP, on top of the per-IP limits. They're
+ * generous so the real owner is rarely held up, and a held-up owner can
+ * still sign in with an emailed link.
+ */
+const ACCOUNT_GUESSES_PER_HOUR = 30
+
+function perAccount(name: string, keyOf: (ctx: HttpContext) => unknown) {
+  return limiter.define(name, (ctx) => {
+    const key = keyOf(ctx)
+    if (key === undefined || key === null || key === '') return limiter.noLimit()
+    return limiter
+      .allowRequests(ACCOUNT_GUESSES_PER_HOUR)
+      .every('1 hour')
+      .usingKey(`account:${String(key)}`)
+  })
+}
 
 /**
  * Limits how often magic links can be requested, per IP and email, so the
@@ -36,30 +65,43 @@ export const magicLinkThrottle = limiter.define('magic_link', (ctx) => {
  * At sign-in the account is the one waiting for its code; on the Security
  * page it's the signed-in user.
  */
-export const twoFactorThrottle = limiter.define('two_factor', (ctx) => {
-  const userId = ctx.auth?.user?.id ?? SignInService.pendingUserId(ctx)
-  return limiter.allowRequests(5).every('10 minutes').usingKey(`${ctx.request.ip()}:${userId}`)
-})
+export const twoFactorThrottle = both(
+  limiter.define('two_factor', (ctx) => {
+    const userId = ctx.auth?.user?.id ?? SignInService.pendingUserId(ctx)
+    return limiter.allowRequests(5).every('10 minutes').usingKey(`${ctx.request.ip()}:${userId}`)
+  }),
+  perAccount('two_factor_account', (ctx) => ctx.auth?.user?.id ?? SignInService.pendingUserId(ctx))
+)
 
 /**
  * Limits password attempts, per IP and account, so passwords can't be guessed.
  * The account is the email the sign-in step stored in the session.
  */
-export const passwordThrottle = limiter.define('password', (ctx) => {
-  const account = String(ctx.session?.get('auth.email') ?? ctx.session?.get('auth.phone') ?? '')
-  return limiter.allowRequests(5).every('10 minutes').usingKey(`${ctx.request.ip()}:${account}`)
-})
+export const passwordThrottle = both(
+  limiter.define('password', (ctx) => {
+    const account = String(ctx.session?.get('auth.email') ?? ctx.session?.get('auth.phone') ?? '')
+    return limiter.allowRequests(5).every('10 minutes').usingKey(`${ctx.request.ip()}:${account}`)
+  }),
+  perAccount('password_account', (ctx) =>
+    String(ctx.session?.get('auth.email') ?? ctx.session?.get('auth.phone') ?? '')
+      .trim()
+      .toLowerCase()
+  )
+)
 
 /**
  * Signing in with a phone number: code attempts per IP and number, on top of
  * five tries per code. (Texts are limited in PhoneLoginService.)
  */
-export const phoneLoginCodeThrottle = limiter.define('phone_login_code', (ctx) => {
-  return limiter
-    .allowRequests(10)
-    .every('10 minutes')
-    .usingKey(`${networkOf(ctx.request.ip())}:${ctx.session?.get('auth.phone') ?? ''}`)
-})
+export const phoneLoginCodeThrottle = both(
+  limiter.define('phone_login_code', (ctx) => {
+    return limiter
+      .allowRequests(10)
+      .every('10 minutes')
+      .usingKey(`${networkOf(ctx.request.ip())}:${ctx.session?.get('auth.phone') ?? ''}`)
+  }),
+  perAccount('phone_login_code_account', (ctx) => ctx.session?.get('auth.phone'))
+)
 
 /**
  * Caps link requests per IP across all emails, so one client can't send
@@ -75,12 +117,15 @@ export const magicLinkIpThrottle = limiter.define('magic_link_ip', (ctx) => {
 /**
  * Limits "confirm it's you" attempts (password or code) per IP and account.
  */
-export const confirmThrottle = limiter.define('confirm', (ctx) => {
-  return limiter
-    .allowRequests(5)
-    .every('10 minutes')
-    .usingKey(`${ctx.request.ip()}:${ctx.auth?.user?.id ?? ''}`)
-})
+export const confirmThrottle = both(
+  limiter.define('confirm', (ctx) => {
+    return limiter
+      .allowRequests(5)
+      .every('10 minutes')
+      .usingKey(`${ctx.request.ip()}:${ctx.auth?.user?.id ?? ''}`)
+  }),
+  perAccount('confirm_account', (ctx) => ctx.auth?.user?.id)
+)
 
 /**
  * Asking for anonymous passes, per user (on top of the daily allowance in
@@ -115,9 +160,12 @@ export const phoneCodeThrottle = limiter.define('phone_code', (ctx) => {
 /**
  * Phone code attempts, per account and IP (on top of five tries per code).
  */
-export const phoneVerifyThrottle = limiter.define('phone_verify', (ctx) => {
-  return limiter
-    .allowRequests(10)
-    .every('10 minutes')
-    .usingKey(`${ctx.request.ip()}:${ctx.auth?.user?.id ?? ''}`)
-})
+export const phoneVerifyThrottle = both(
+  limiter.define('phone_verify', (ctx) => {
+    return limiter
+      .allowRequests(10)
+      .every('10 minutes')
+      .usingKey(`${ctx.request.ip()}:${ctx.auth?.user?.id ?? ''}`)
+  }),
+  perAccount('phone_verify_account', (ctx) => ctx.auth?.user?.id)
+)

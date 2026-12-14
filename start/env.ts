@@ -68,6 +68,10 @@ export default await Env.create(new URL('../', import.meta.url), {
   |----------------------------------------------------------
   */
   LIMITER_STORE: Env.schema.enum.optional(['database', 'memory'] as const),
+  /** Anonymous uploads: bytes one network may add a day (default 2 GB). */
+  STORAGE_DAILY_BYTES_PER_NETWORK: Env.schema.number.optional(),
+  /** Anonymous uploads stop while the database's disk has less free (default 5 GB). */
+  STORAGE_MIN_FREE_BYTES: Env.schema.number.optional(),
 
   /*
   |----------------------------------------------------------

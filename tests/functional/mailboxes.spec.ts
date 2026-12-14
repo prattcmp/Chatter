@@ -13,6 +13,7 @@ import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { verifyBundle } from '#shared/e2ee/keys'
 import { TestDevice, call } from '#tests/e2ee_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
+import StorageGuard from '#services/storage_guard'
 
 const suite = RSABSSA.SHA384.PSS.Randomized()
 const newId = () => toB64(randomBytes(16))
@@ -354,6 +355,41 @@ test.group('Boards and vaults', (group) => {
       days: 1,
     })
     assert.oneOf(tooBig.status, [413, 422])
+  })
+
+  test('each network may store only so much a day', async ({ client, assert, cleanup }) => {
+    cleanup(overrideConfig('chatter.storage.dailyBytesPerNetwork', 3000))
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 2)
+    const put = (pass: Pass) =>
+      anon('blob/put', { id: newId(), token: newToken(), pass, body: 'a'.repeat(1500), days: 1 })
+
+    assert.equal(await statusOf(put(passes[0])), 200)
+    const over = await put(passes[1])
+    assert.equal(over.status, 429)
+    assert.deepEqual(over.body, { error: 'storage_quota' })
+  })
+
+  test('nothing new is stored while the disk is nearly full', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    cleanup(overrideConfig('chatter.storage.minFreeBytes', Number.MAX_SAFE_INTEGER))
+    StorageGuard.recheck()
+    cleanup(() => StorageGuard.recheck())
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 1)
+
+    const refused = await anon('blob/put', {
+      id: newId(),
+      token: newToken(),
+      pass: passes[0],
+      body: 'c2VhbGVk',
+      days: 1,
+    })
+    assert.equal(refused.status, 507)
+    assert.deepEqual(refused.body, { error: 'storage_full' })
   })
 
   test('a vault keeps each image once and counts it towards its size', async ({

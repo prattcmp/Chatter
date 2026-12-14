@@ -71,6 +71,23 @@ test.group('Invite emails / limits', (group) => {
     assert.equal(invites()[0].senderName, 'Someone')
   })
 
+  test('one network can only make us email so many new addresses a day', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    cleanup(overrideConfig('chatter.invites.emailsPerNetworkPerDay', 2))
+    const invites = fakeMail(cleanup)
+    const ada = await TestBrowser.open(client, await person('ada@example.com', 'Ada Lovelace'))
+    for (const address of ['one@example.com', 'two@example.com', 'three@example.com']) {
+      await ada.chat.start([{ address, label: address }], null, 'hi')
+    }
+
+    assert.isTrue(await settle(() => invites().length >= 2))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.lengthOf(invites(), 2)
+  })
+
   test('later messages can email again once the limits allow', async ({
     client,
     assert,
