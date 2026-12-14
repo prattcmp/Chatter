@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import { hashToken, inDays } from '#services/anonymous'
-import MailboxService from '#services/mailbox_service'
+import MailboxService, { ONE_TIME_PER_HOUR } from '#services/mailbox_service'
 import { resetDatabase } from '#tests/helpers'
 
 test.group('Transactions that overlap', (group) => {
@@ -20,10 +20,11 @@ test.group('Transactions that overlap', (group) => {
       await db.table('mailbox_prekeys').insert({ mailbox_id: id, batch: '{}', body: `key ${i}` })
     }
 
+    // As many as one sender may take in an hour (L-D).
     const taken = await Promise.all(
-      Array.from({ length: 12 }, () => MailboxService.bundle({ id, send: 'send' }))
+      Array.from({ length: ONE_TIME_PER_HOUR }, () => MailboxService.bundle({ id, send: 'send' }))
     )
-    assert.lengthOf(new Set(taken.map(({ oneTime }) => oneTime?.key)), 12)
+    assert.lengthOf(new Set(taken.map(({ oneTime }) => oneTime?.key)), ONE_TIME_PER_HOUR)
     assert.isTrue(taken.every(({ oneTime }) => oneTime))
   })
 })
