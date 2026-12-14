@@ -9,7 +9,7 @@ import { MailQuestionMark } from '@lucide/vue'
 import { Link } from '~/components/navigation'
 import { button, link } from '~/styles'
 
-defineProps<{ from: string; others: number; busy: boolean }>()
+defineProps<{ from: string; others: number; busy: boolean; keysChanged?: boolean }>()
 const emit = defineEmits<{ accept: []; decline: [] }>()
 </script>
 
@@ -25,6 +25,10 @@ const emit = defineEmits<{ accept: []; decline: [] }>()
       <p class="text-sm text-pretty text-muted">
         You'll see their messages if you accept. If you decline, the chat is deleted and they aren't
         told. The name is the one they chose, so it may not be who they say.
+      </p>
+      <p v-if="keysChanged" class="text-sm text-pretty text-danger" role="alert">
+        Its address belonged to a different account in your other chats. It may not be who you
+        think.
       </p>
       <div class="mt-1 flex gap-2">
         <button

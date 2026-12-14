@@ -22,6 +22,7 @@ import ChatActions, { type ChatAction } from '~/components/chat/chat_actions.vue
 import NamePanel from '~/components/chat/name_panel.vue'
 import RetentionPanel from '~/components/chat/retention_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
+import KeyWarningBar from '~/components/chat/key_warning_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
 import type { OutgoingImage } from '@shared/chat/client'
@@ -82,6 +83,23 @@ async function answerRequest(accept: boolean) {
     toast.error("Couldn't save that. Please try again.")
   } finally {
     answering.value = false
+  }
+}
+
+/* ------------------------------- Key warnings ------------------------------ */
+
+const warned = computed(() => people.value.filter((p) => p.keyWarning))
+const trusting = ref(false)
+
+async function trustKeys(memberId: string) {
+  const chatId = props.chatId!
+  trusting.value = true
+  try {
+    await run((client) => client.acceptKeyChange(chatId, memberId))
+  } catch {
+    toast.error("Couldn't save that. Please try again.")
+  } finally {
+    trusting.value = false
   }
 }
 
@@ -584,11 +602,20 @@ useTitle(title)
       @close="showVerify = false"
     />
 
+    <KeyWarningBar
+      v-if="chatId && warned.length && !isRequest"
+      :people="warned"
+      :busy="trusting"
+      @verify="((showVerify = true), (showName = false), (showRetention = false))"
+      @accept="trustKeys"
+    />
+
     <RequestPanel
       v-if="isRequest"
       :from="people[0]?.name ?? 'Someone'"
       :others="Math.max(people.length - 1, 0)"
       :busy="answering"
+      :keys-changed="Boolean(people[0]?.keyWarning)"
       @accept="answerRequest(true)"
       @decline="answerRequest(false)"
     />
