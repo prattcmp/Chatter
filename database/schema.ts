@@ -389,6 +389,17 @@ export class SessionSchema extends BaseModel {
   declare userId: string | null
 }
 
+export class SmsCodeOwnerSchema extends BaseModel {
+  static $columns = ['expiresAt', 'owner', 'phoneKey'] as const
+  $columns = SmsCodeOwnerSchema.$columns
+  @column.dateTime()
+  declare expiresAt: DateTime
+  @column()
+  declare owner: string
+  @column({ isPrimary: true })
+  declare phoneKey: string
+}
+
 export class SmsUsageSchema extends BaseModel {
   static $columns = ['country', 'id', 'purpose', 'sentAt', 'units'] as const
   $columns = SmsUsageSchema.$columns

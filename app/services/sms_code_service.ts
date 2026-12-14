@@ -1,10 +1,12 @@
-import { createHmac, randomInt, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { DateTime } from 'luxon'
 import limiter from '@adonisjs/limiter/services/main'
 import { errors as limiterErrors, type Limiter } from '@adonisjs/limiter'
 import type { Session } from '@adonisjs/session'
 import env from '#start/env'
 import logger from '@adonisjs/core/services/logger'
+import db from '@adonisjs/lucid/services/db'
+import { sqlTime } from '#services/database'
 import { birdVerify } from '#services/bird_verify'
 import SmsService, { type SmsPurpose } from '#services/sms_service'
 
@@ -31,11 +33,15 @@ async function allowed(limit: Limiter, key: string) {
   }
 }
 
-/** A code texted to `phone`, waiting in the session (only its hash, or null if Bird has it). */
+/**
+ * A code texted to `phone`, waiting in the session (only its hash, or null if
+ * Bird has it). With Bird, `owner` names this request in `sms_code_owners`.
+ */
 type Slot<Data> = {
   phone: string
   trusted: boolean
   codeHash: string | null
+  owner?: string
   expiresAt: string
   attempts: number
   data: Data
@@ -53,7 +59,9 @@ export type CheckOutcome<Data> =
  * use a code. A code lasts 10 minutes or 5 wrong tries.
  *
  * With Bird, there's one code per number at a time, and its tries are
- * counted there too, across sessions.
+ * counted there too, across sessions. The code works only for the request
+ * it was last sent for (`sms_code_owners`), so a code texted for one session
+ * or purpose can't be used in another that has the same number pending.
  */
 export default class SmsCodeService {
   private static hash(code: string) {
@@ -91,17 +99,72 @@ export default class SmsCodeService {
     }
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+    // Checked before the hold is set below: a stranger's request doesn't take
+    // the code from the owner's own, so the owner's text never signs them in.
+    const owner = SmsService.usesBird ? await this.claim(phone, trusted) : undefined
     if (!(await SmsService.sendCode(phone, code, options.purpose))) return 'unavailable'
     if (trusted) await this.hold().set(this.holdKey(phone), 1)
     session.put(options.slot, {
       phone,
       trusted,
       codeHash: SmsService.usesBird ? null : this.hash(code),
+      owner,
       expiresAt: DateTime.now().plus({ minutes: CODE_MINUTES }).toISO()!,
       attempts: 0,
       data: options.data,
     } satisfies Slot<Data>)
     return 'sent'
+  }
+
+  /* --------------------------------- Owner --------------------------------- */
+
+  private static phoneKey(phone: string) {
+    return createHmac('sha256', env.get('APP_KEY').release())
+      .update(`chatter/sms-owner\n${phone}`)
+      .digest('hex')
+  }
+
+  /**
+   * Makes this request the one Bird's code for `phone` is for, and returns
+   * its id. A stranger's request leaves a trusted one's in place (and gets an
+   * id that matches nothing).
+   */
+  private static async claim(phone: string, trusted: boolean) {
+    const owner = randomBytes(32).toString('base64url')
+    if (!trusted && (await this.hold().isBlocked(this.holdKey(phone)))) return owner
+    const now = DateTime.utc()
+    // Nothing kept longer than a code lasts.
+    await db.from('sms_code_owners').where('expires_at', '<', sqlTime(now)).delete()
+    const expiresAt = sqlTime(now.plus({ minutes: CODE_MINUTES }))
+    await db
+      .table('sms_code_owners')
+      .insert({ phone_key: this.phoneKey(phone), owner, expires_at: expiresAt })
+      .onConflict('phone_key')
+      .merge(['owner', 'expires_at'])
+    return owner
+  }
+
+  /** Whether Bird's current code for `pending.phone` was sent for this request. */
+  private static async owns(pending: Slot<unknown>) {
+    if (!pending.owner) return false
+    const row = await db
+      .from('sms_code_owners')
+      .where('phone_key', this.phoneKey(pending.phone))
+      .where('expires_at', '>', sqlTime(DateTime.utc()))
+      .first()
+    if (!row) return false
+    const given = Buffer.from(pending.owner)
+    const kept = Buffer.from(String(row.owner))
+    return given.length === kept.length && timingSafeEqual(given, kept)
+  }
+
+  /** Bird's code is used up: nobody else can claim a right answer to it. */
+  private static async release(pending: Slot<unknown>) {
+    await db
+      .from('sms_code_owners')
+      .where('phone_key', this.phoneKey(pending.phone))
+      .where('owner', pending.owner ?? '')
+      .delete()
   }
 
   /* ------------------------------- Strangers ------------------------------- */
@@ -174,7 +237,12 @@ export default class SmsCodeService {
     if (!pending.trusted && (await this.hold().isBlocked(this.holdKey(pending.phone)))) {
       return 'wrong'
     }
-    if (pending.codeHash === null) return birdVerify.check(pending.phone, code)
+    if (pending.codeHash === null) {
+      // A newer code went out for another request; Bird's is that one's now.
+      // Not checked with Bird, so it isn't one of that code's tries either.
+      if (!(await this.owns(pending))) return 'expired'
+      return birdVerify.check(pending.phone, code)
+    }
     const given = Buffer.from(this.hash(code))
     return timingSafeEqual(given, Buffer.from(pending.codeHash)) ? 'right' : 'wrong'
   }
@@ -209,6 +277,7 @@ export default class SmsCodeService {
     }
 
     session.forget(slot)
+    if (pending.codeHash === null) await this.release(pending)
     if (pending.trusted) await this.hold().delete(this.holdKey(pending.phone))
     return { ok: true, phone: pending.phone, data: pending.data }
   }
