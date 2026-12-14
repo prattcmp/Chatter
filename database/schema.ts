@@ -61,8 +61,21 @@ export class AuthTokenSchema extends BaseModel {
   declare userId: number | null
 }
 
+export class BlobPartSchema extends BaseModel {
+  static $columns = ['blobId', 'body', 'expiresOn', 'idx'] as const
+  $columns = BlobPartSchema.$columns
+  @column({ isPrimary: true })
+  declare blobId: string
+  @column()
+  declare body: string
+  @column()
+  declare expiresOn: string
+  @column()
+  declare idx: number
+}
+
 export class BlobSchema extends BaseModel {
-  static $columns = ['body', 'expiresOn', 'id', 'tokenHash'] as const
+  static $columns = ['body', 'expiresOn', 'id', 'parts', 'tokenHash'] as const
   $columns = BlobSchema.$columns
   @column()
   declare body: string
@@ -70,6 +83,8 @@ export class BlobSchema extends BaseModel {
   declare expiresOn: string
   @column({ isPrimary: true })
   declare id: string
+  @column()
+  declare parts: number
   @column()
   declare tokenHash: string
 }
