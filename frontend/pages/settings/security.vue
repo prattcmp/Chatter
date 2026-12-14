@@ -35,7 +35,8 @@ const props = defineProps<{
   /** Whether this server texts codes at all (SMS_ENABLED). */
   canText: boolean
   textSent: boolean
-  challenges: { change: Challenge | null; set: Challenge }
+  /** Missing on the copy shown offline (see remember in router.ts). */
+  challenges?: { change: Challenge | null; set: Challenge }
 }>()
 
 const appState = useAppState()
@@ -50,13 +51,15 @@ function savePassword() {
   submit(
     urlFor('security.update_password'),
     async () => {
-      derived = await newKeyFor(password.value, props.passwordId, props.challenges.set)
+      const challenges = props.challenges
+      if (!challenges) throw new Error('Connect to the internet to change your password.')
+      derived = await newKeyFor(password.value, props.passwordId, challenges.set)
       const data: Record<string, unknown> = { newKey: derived.newKey, proof: derived.proof }
-      if (props.hasPassword && props.challenges.change) {
+      if (props.hasPassword && challenges.change) {
         const current = await signFor(
           currentPassword.value,
           props.passwordId,
-          props.challenges.change,
+          challenges.change,
           'change'
         )
         data.currentSignature = current.signature

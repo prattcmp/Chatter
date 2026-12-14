@@ -17,9 +17,14 @@ export type TextPart = { text: string } | { text: string; href: string }
 const BARE_TLDS =
   'com|org|net|io|dev|app|co|ai|gov|edu|me|info|biz|tv|xyz|us|uk|ca|au|de|fr|nl|eu|es|it|ch|se|no|jp|in|be|at|nz|ie'
 
-/** Not after a letter, "@", "." or "/", so e-mail addresses and paths stay text. */
+/**
+ * Not after a letter, "@", "." or "/", so e-mail addresses and paths stay text.
+ * Links end at spaces, quotes, angle brackets and invisible formatting
+ * characters (\p{Cf}, such as right-to-left overrides): those could make a
+ * link look like it goes somewhere it doesn't.
+ */
 const LINK = new RegExp(
-  String.raw`(?<![\p{L}\p{N}@./_-])(?:https?:\/\/[^\s<>"]+|www\.[^\s<>"]+|(?:[a-z0-9-]+\.)+(?:${BARE_TLDS})(?![\p{L}\p{N}_-])(?:[/?#][^\s<>"]*)?)`,
+  String.raw`(?<![\p{L}\p{N}@./_-])(?:https?:\/\/[^\s<>"\p{Cf}]+|www\.[^\s<>"\p{Cf}]+|(?:[a-z0-9-]+\.)+(?:${BARE_TLDS})(?![\p{L}\p{N}_-])(?:[/?#][^\s<>"\p{Cf}]*)?)`,
   'giu'
 )
 
@@ -63,7 +68,9 @@ export function linkify(body: string): TextPart[] {
     const href = text && linkHref(text)
     if (!href) continue
     if (match.index > last) parts.push({ text: body.slice(last, match.index) })
-    parts.push({ text, href })
+    // A host in another script (or with look-alike letters) is shown the way
+    // the browser will open it, xn--..., so it can't pass for another site.
+    parts.push({ text: new URL(href).hostname.includes('xn--') ? href : text, href })
     last = match.index + text.length
   }
   if (last < body.length) parts.push({ text: body.slice(last) })

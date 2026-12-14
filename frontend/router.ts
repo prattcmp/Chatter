@@ -181,9 +181,18 @@ window.addEventListener('online', () => {
   if (pageFromCache.value) retryPage()
 })
 
+/**
+ * Single-use password challenges stay out of the stored copy: they're only
+ * good online, and localStorage is readable by anything running on the page.
+ */
+const NOT_KEPT_OFFLINE = ['challenge', 'challenges']
+
 function remember(path: string, props: Record<string, unknown>) {
   try {
-    localStorage.setItem(OFFLINE_KEY(path), JSON.stringify(props))
+    const kept = Object.fromEntries(
+      Object.entries(props).filter(([key]) => !NOT_KEPT_OFFLINE.includes(key))
+    )
+    localStorage.setItem(OFFLINE_KEY(path), JSON.stringify(kept))
   } catch {
     // Not available offline then.
   }
