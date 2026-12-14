@@ -1,12 +1,14 @@
 import db from '@adonisjs/lucid/services/db'
 import { transact } from '#services/database'
 import encryption from '@adonisjs/core/services/encryption'
+import config from '@adonisjs/core/services/config'
 import logger from '@adonisjs/core/services/logger'
 import transmit from '@adonisjs/transmit/services/main'
 import vine from '@vinejs/vine'
 import E2eeDevice from '#models/e2ee_device'
 import User from '#models/user'
 import { AnonymousError, inDays } from '#services/anonymous'
+import DailyBudget from '#services/daily_budget'
 import DefaultUserService from '#services/default_user_service'
 import E2eeService from '#services/e2ee_service'
 import InviteMailService from '#services/invite_mail_service'
@@ -20,6 +22,11 @@ const CARD_PURPOSE = 'contact-card'
 
 /** Who an invitation is for: an email or phone number, or a contact card. */
 export type DoorTarget = { address?: string; card?: string }
+
+/** Invite emails each network may trigger a day (see `chatter.invites`). */
+const inviteEmails = new DailyBudget(() =>
+  config.get<number>('chatter.invites.emailsPerNetworkPerDay')
+)
 
 /**
  * Where accounts can be found by people who know their address. The only
@@ -66,7 +73,8 @@ export default class FrontDoorService {
       pass: Pass
       ref: string
       envelopes: { deviceId: string; body: string }[]
-    }
+    },
+    from: { network?: string } = {}
   ) {
     const target = await this.resolve(input)
     const devices = await E2eeDevice.query()
@@ -98,9 +106,22 @@ export default class FrontDoorService {
       transmit.broadcast(`users/${target.user.id}`, { type: 'invitation' })
       PushService.notifyInvitation(target.user.id)
     } else if (target.address?.includes('@')) {
-      InviteMailService.send(target.address, 'Someone').catch((error) => {
-        logger.warn({ err: error }, 'Chat invite not sent')
-      })
+      // Each address has its own limits; this caps how many new addresses
+      // one network can make us email in a day. The invitation still waits.
+      // Only emails that actually go out count.
+      const network = from.network ?? ''
+      if (!inviteEmails.take(network, 1)) {
+        logger.info('Chat invite email skipped: network reached its daily limit')
+        return
+      }
+      InviteMailService.send(target.address, 'Someone')
+        .then((outcome) => {
+          if (outcome !== 'sent') inviteEmails.giveBack(network, 1)
+        })
+        .catch((error) => {
+          inviteEmails.giveBack(network, 1)
+          logger.warn({ err: error }, 'Chat invite not sent')
+        })
     }
   }
 

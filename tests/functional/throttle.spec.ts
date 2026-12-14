@@ -79,4 +79,33 @@ test.group('Magic link throttle', (group) => {
       /^Too many attempts\. Try again in \d+ (seconds|minutes?)\.$/
     )
   })
+
+  test('password guesses at one account are capped across all IPs', async ({ client }) => {
+    // Each guess comes from a different address, so the per-IP limit never kicks in.
+    const guess = (i: number) =>
+      client
+        .post('/login/password')
+        .header('x-forwarded-for', `203.0.113.${i}`)
+        .withSession({ 'auth.email': 'ada@example.com' })
+        .json({})
+        .accept('json')
+        .withCsrfToken()
+
+    for (let i = 1; i <= 30; i++) {
+      const allowed = await guess(i)
+      if (allowed.status() === 429) throw new Error(`Guess ${i} was blocked too early`)
+    }
+    const blocked = await guess(31)
+    blocked.assertStatus(429)
+
+    // Another account isn't held up.
+    const other = await client
+      .post('/login/password')
+      .header('x-forwarded-for', '203.0.113.99')
+      .withSession({ 'auth.email': 'grace@example.com' })
+      .json({})
+      .accept('json')
+      .withCsrfToken()
+    if (other.status() === 429) throw new Error('Another account was blocked')
+  })
 })

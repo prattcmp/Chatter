@@ -7,6 +7,8 @@ import logger from '@adonisjs/core/services/logger'
 import { errors } from '@vinejs/vine'
 import type { Infer } from '@vinejs/vine/types'
 import { AnonymousError } from '#services/anonymous'
+import StorageGuard from '#services/storage_guard'
+import { networkOf } from '#services/network'
 import BlobService from '#services/blob_service'
 import DefaultUserService from '#services/default_user_service'
 import FrontDoorService from '#services/front_door_service'
@@ -17,9 +19,21 @@ import { anonymousValidators } from '#validators/anonymous'
 type Operation = keyof typeof anonymousValidators
 type Handlers = {
   [O in Exclude<Operation, 'mailbox/watch'>]: (
-    input: Infer<(typeof anonymousValidators)[O]>
+    input: Infer<(typeof anonymousValidators)[O]>,
+    ip: string
   ) => Promise<unknown>
 }
+
+/** Operations that store new data, counted against StorageGuard's limits. */
+const STORING = new Set<Operation>([
+  'vault/write',
+  'vault/blob/put',
+  'blob/put',
+  'blob/part',
+  'mailbox/send',
+  'board/post',
+  'door/invite',
+])
 
 const handlers: Handlers = {
   'mailbox/create': (input) => MailboxService.create(input),
@@ -43,7 +57,7 @@ const handlers: Handlers = {
   'blob/part': (input) => BlobService.putPart(input),
   'blob/get': (input) => BlobService.get(input),
   'door/lookup': (input) => FrontDoorService.lookup(input),
-  'door/invite': (input) => FrontDoorService.invite(input),
+  'door/invite': (input, ip) => FrontDoorService.invite(input, { network: networkOf(ip) }),
 }
 
 const PREFIX = '/m/'
@@ -52,6 +66,12 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024
 /** Generous: a whole office can share one address. */
 const REQUESTS_PER_MINUTE = 3000
 const STREAMS_PER_IP = 30
+/**
+ * Request bodies held in memory at once, across everyone. Past this, new
+ * requests are turned away (503) until some finish, so many large uploads
+ * at once can't run the server out of memory.
+ */
+const MAX_BUFFERED_BYTES = 256 * 1024 * 1024
 const PING_MS = 25_000
 
 /** Live connections, ended on shutdown: they'd keep the server from stopping. */
@@ -110,11 +130,16 @@ export default class AnonymousGatewayMiddleware {
       if (DefaultUserService.isActive()) throw new AnonymousError(403, 'disabled')
       this.limit(request.ip())
 
-      const input = await anonymousValidators[operation].validate(await this.body(ctx))
+      const { value, size } = await this.body(ctx)
+      const input = await anonymousValidators[operation].validate(value)
       if (operation === 'mailbox/watch') {
         return await this.watch(ctx, (input as { boxes: ReadBox[] }).boxes)
       }
-      const result = await handlers[operation](input as never)
+      if (STORING.has(operation)) {
+        await StorageGuard.ensureRoom()
+        StorageGuard.charge(request.ip(), size)
+      }
+      const result = await handlers[operation](input as never, request.ip())
       response.json(result ?? {})
     } catch (error) {
       if (error instanceof AnonymousError) {
@@ -141,18 +166,29 @@ export default class AnonymousGatewayMiddleware {
     if (count > REQUESTS_PER_MINUTE) throw new AnonymousError(429, 'slow_down')
   }
 
-  private async body(ctx: HttpContext): Promise<unknown> {
+  /** Bytes of request bodies being read right now (see MAX_BUFFERED_BYTES). */
+  private static buffered = 0
+
+  private async body(ctx: HttpContext): Promise<{ value: unknown; size: number }> {
     const chunks: Buffer[] = []
     let size = 0
-    for await (const chunk of ctx.request.request) {
-      size += chunk.length
-      if (size > MAX_BODY_BYTES) throw new AnonymousError(413, 'too_large')
-      chunks.push(chunk)
-    }
     try {
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    } catch {
-      throw new AnonymousError(422, 'invalid')
+      for await (const chunk of ctx.request.request) {
+        size += chunk.length
+        AnonymousGatewayMiddleware.buffered += chunk.length
+        if (size > MAX_BODY_BYTES) throw new AnonymousError(413, 'too_large')
+        if (AnonymousGatewayMiddleware.buffered > MAX_BUFFERED_BYTES) {
+          throw new AnonymousError(503, 'busy')
+        }
+        chunks.push(chunk)
+      }
+      try {
+        return { value: JSON.parse(Buffer.concat(chunks).toString('utf8')), size }
+      } catch {
+        throw new AnonymousError(422, 'invalid')
+      }
+    } finally {
+      AnonymousGatewayMiddleware.buffered -= size
     }
   }
 
