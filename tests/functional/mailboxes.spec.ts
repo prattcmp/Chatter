@@ -497,6 +497,31 @@ test.group('Boards and vaults', (group) => {
     assert.deepEqual(over.body, { error: 'storage_quota' })
   })
 
+  test("a refused upload doesn't count against the day's storage", async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 2)
+    const upload = (pass: Pass) => ({
+      id: newId(),
+      token: newToken(),
+      pass,
+      body: 'a'.repeat(1500),
+      days: 1,
+    })
+    const put = (pass: Pass) => anon('blob/put', upload(pass))
+    // Room for two of these uploads, not three.
+    const size = Buffer.byteLength(JSON.stringify(upload(passes[0])))
+    cleanup(overrideConfig('chatter.storage.dailyBytesPerNetwork', Math.floor(size * 2.5)))
+
+    assert.equal(await statusOf(put(passes[0])), 200)
+    // The same pass again is refused, and stores nothing.
+    assert.notInclude([200, 429], await statusOf(put(passes[0])))
+    assert.equal(await statusOf(put(passes[1])), 200)
+  })
+
   test('nothing new is stored while the disk is nearly full', async ({
     client,
     assert,

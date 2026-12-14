@@ -347,7 +347,6 @@ export default class E2eeService {
     return E2eeDevice.query().where('userId', user.id).whereNull('revokedAt').orderBy('createdAt')
   }
 
-  /** Revoking drops its keys and waiting invitations. */
   /** A new secret for a device to prove itself with, and what to store. */
   static newRevokeToken() {
     const token = randomBytes(32).toString('base64url')
@@ -372,6 +371,7 @@ export default class E2eeService {
     return expected.length === actual.length && timingSafeEqual(expected, actual)
   }
 
+  /** Revoking drops its keys and waiting invitations. */
   static async revokeDevice(user: User, publicId: string) {
     const device = await E2eeDevice.query()
       .where('publicId', publicId)
