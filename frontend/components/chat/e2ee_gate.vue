@@ -14,6 +14,7 @@ import { computed, ref, watch } from 'vue'
 import { KeyRound, LockKeyhole, ShieldCheck, Fingerprint } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import SavePassword from '~/components/save_password.vue'
+import { safeNext } from '~/components/navigation'
 import { useE2ee } from '~/composables/use_e2ee'
 import { useSavedPassword } from '~/composables/use_saved_password'
 import { ApiError } from '~/lib/http'
@@ -48,7 +49,7 @@ async function attempt(work: () => Promise<unknown>) {
   } catch (error) {
     if (error instanceof ApiError && error.body?.error === 'confirm') {
       // Resetting keys is a security change: confirm it's you first.
-      window.location.href = error.body.confirmUrl
+      window.location.href = safeNext(String(error.body.confirmUrl))
       return
     }
     failure.value =

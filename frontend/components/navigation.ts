@@ -12,7 +12,14 @@ import { RouterLink } from 'vue-router'
 import { client, urlFor } from '~/client'
 import { appState, refreshAppState } from '~/lib/app_state'
 import { showFlash } from '~/lib/flash'
-import { ApiError, OfflineError, request, UNREACHABLE, type FieldErrors } from '~/lib/http'
+import {
+  API_ORIGIN,
+  ApiError,
+  OfflineError,
+  request,
+  UNREACHABLE,
+  type FieldErrors,
+} from '~/lib/http'
 import { nextPageProps, router } from '~/router'
 
 export type RouteName = Parameters<typeof urlFor>[0]
@@ -31,11 +38,41 @@ export function routeUrl(route: RouteName, params?: Params, qs?: Query) {
 }
 
 /**
- * Goes where the server said: another page in the app, the same page again
- * (to show its fresh data), or another site.
+ * The only other sites the server sends anyone to: the social sign-in
+ * providers' authorization pages (see config/ally.ts).
  */
-export async function goTo(next: string) {
-  if (!next.startsWith('/') || next.startsWith('//')) {
+const SIGN_IN_ORIGINS = [
+  'https://accounts.google.com',
+  'https://login.microsoftonline.com',
+  'https://www.facebook.com',
+]
+
+/**
+ * Where it's safe to go: a path in the app, a sign-in provider, or this
+ * server. Anything else (which the server never sends today) goes to the
+ * chats rather than to another site.
+ */
+export function safeNext(next: string) {
+  if (next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')) return next
+  try {
+    const url = new URL(next)
+    const allowed = [...SIGN_IN_ORIGINS, window.location.origin]
+    if (API_ORIGIN) allowed.push(new URL(API_ORIGIN).origin)
+    if (url.protocol === 'https:' && allowed.includes(url.origin)) return url.href
+    if (url.origin === window.location.origin) return url.href
+  } catch {
+    // Not a URL at all.
+  }
+  return '/chats'
+}
+
+/**
+ * Goes where the server said: another page in the app, the same page again
+ * (to show its fresh data), or a sign-in provider's page.
+ */
+export async function goTo(target: string) {
+  const next = safeNext(target)
+  if (!next.startsWith('/')) {
     window.location.href = next
     return
   }

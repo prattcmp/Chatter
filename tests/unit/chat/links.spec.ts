@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import { checkPreview, firstLink, linkify, MAX_PREVIEW_THUMB } from '#shared/chat/links'
+import { plainName } from '#shared/chat/client'
 
 const links = (body: string) =>
   linkify(body).flatMap((part) => ('href' in part ? [[part.text, part.href]] : []))
@@ -34,6 +35,21 @@ test.group('Links in messages', () => {
     ])
     assert.deepEqual(links('https://en.wikipedia.org/wiki/Foo_(bar)'), [
       ['https://en.wikipedia.org/wiki/Foo_(bar)', 'https://en.wikipedia.org/wiki/Foo_(bar)'],
+    ])
+  })
+
+  test('ends a link at invisible formatting characters', ({ assert }) => {
+    // A right-to-left override would make "gpj.exe" read as "exe.jpg".
+    assert.deepEqual(links('https://evil.example/\u202Egpj.exe'), [
+      ['https://evil.example/', 'https://evil.example/'],
+    ])
+    // Only what is plainly shown is linked.
+    assert.deepEqual(links('https://exa\u200Bmple.com'), [['mple.com', 'https://mple.com/']])
+  })
+
+  test('shows a host in another script the way the browser opens it', ({ assert }) => {
+    assert.deepEqual(links('https://аpple.com/login'), [
+      ['https://xn--pple-43d.com/login', 'https://xn--pple-43d.com/login'],
     ])
   })
 
@@ -74,5 +90,11 @@ test.group('Link previews', () => {
     assert.equal(checkPreview({ url: body, title: 'T', thumb: jpeg(100) }, body)?.thumb, jpeg(100))
     const big = checkPreview({ url: body, title: 'T', thumb: jpeg(MAX_PREVIEW_THUMB + 4) }, body)
     assert.notProperty(big, 'thumb')
+  })
+})
+
+test.group('Names shown in a chat', () => {
+  test('drop invisible formatting characters and extra spaces', ({ assert }) => {
+    assert.equal(plainName('  Ada‮   Love​lace '), 'Ada Lovelace')
   })
 })

@@ -89,6 +89,19 @@ import { type Anonymous, type LocalStore, Vault } from './vault.js'
 /** Who to invite: an address you typed, or someone's contact card. */
 export type Recipient = { address?: string; card?: string; label: string }
 
+/** A chosen name as shown: without invisible formatting characters (\p{Cf}). */
+export function plainName(name: string) {
+  return name
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** What two names have to share to look the same on screen. */
+function nameKey(name: string) {
+  return plainName(name).normalize('NFKC').toLocaleLowerCase()
+}
+
 /** A chat, as all of this person's browsers know it. */
 export type ChatRecord = {
   chatId: string
@@ -477,27 +490,58 @@ export class ChatClient {
     )
   }
 
-  /** Everyone else, under the name they use here now. */
+  /**
+   * Everyone else, under the name they use here now.
+   *
+   * Anyone can pick any name, so a name that matches another member's (or
+   * what you call another member) gets what you call them, or a short tag
+   * from their id, added: one person can't pass for another in a group.
+   */
   people(chatId: string) {
     const record = this.record(chatId)
     const messages = this.messages(chatId)
     const ids = [record.charter.creator, ...record.charter.invited].map((m) => m.memberId)
-    return ids
+    const others = ids
       .filter((id) => id !== record.selfId)
       .map((memberId) => {
         const latest = messages.findLast((m) => m.memberId === memberId)?.payload
         const invited = record.invited.find((i) => i.memberId === memberId)
-        return {
-          memberId,
-          wrote: Boolean(latest),
-          joined: Boolean(record.pins[memberId]),
-          name: latest?.name || invited?.label || (latest ? 'Someone' : 'Invited participant'),
-          card: latest?.card ?? null,
-          invited: invited
-            ? { address: invited.address, card: invited.card, label: invited.label }
-            : null,
-        }
+        const chosen = latest?.name ? plainName(latest.name) : ''
+        return { memberId, latest, invited, chosen }
       })
+    const claims = new Map<string, Set<string>>()
+    const claim = (name: string | undefined, memberId: string) => {
+      const key = name ? nameKey(name) : ''
+      if (!key) return
+      claims.set(key, (claims.get(key) ?? new Set()).add(memberId))
+    }
+    for (const { memberId, invited, chosen } of others) {
+      claim(chosen, memberId)
+      claim(invited?.label, memberId)
+    }
+    if (record.name) claim(record.name, record.selfId)
+    const shared = (name: string) => (claims.get(nameKey(name))?.size ?? 0) > 1
+
+    return others.map(({ memberId, latest, invited, chosen }) => {
+      let name = chosen || invited?.label || (latest ? 'Someone' : 'Invited participant')
+      if (chosen && shared(chosen)) {
+        const label = invited?.label
+        name =
+          label && nameKey(label) !== nameKey(chosen)
+            ? `${chosen} (${label})`
+            : `${chosen} (#${memberId.slice(0, 4)})`
+      }
+      return {
+        memberId,
+        wrote: Boolean(latest),
+        joined: Boolean(record.pins[memberId]),
+        name,
+        card: latest?.card ?? null,
+        invited: invited
+          ? { address: invited.address, card: invited.card, label: invited.label }
+          : null,
+      }
+    })
   }
 
   /** People currently using their account name with us, for suggestions. */
