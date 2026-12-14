@@ -485,32 +485,44 @@ export function verifyEpochUpload(
   verifyOneTimeUpload(identity, deviceId, upload)
 }
 
+/** One browser of a decoy: what the server stores and hands out for it. */
+export type DecoyDevice = { bundle: DeviceBundle; upload: OneTimeUpload }
+
 /**
- * A decoy: the public half of a one-browser account, whose private keys are
- * dropped as soon as this returns. The server hands it out for addresses
- * without an account, so asking for keys never reveals which have one.
+ * A decoy: the public half of an account with `devices` browsers, whose
+ * private keys are dropped as soon as this returns. The server hands it out
+ * for addresses without an account, so asking for keys never reveals which
+ * have one, nor (with a realistic count) how many browsers they use.
  */
-export function generateDecoy(): { bundle: DeviceBundle; upload: OneTimeUpload } {
+export function generateDecoys(devices = 1): DecoyDevice[] {
   const identity = generateIdentity()
-  const { registration, secrets } = generateDevice(identity, EPOCHS)
+  const made = Array.from({ length: Math.max(1, devices) }, () => {
+    const { registration, secrets } = generateDevice(identity, EPOCHS)
+    secrets.spk.secret.fill(0)
+    secrets.pqLastResort.secret.fill(0)
+    for (const secret of [...Object.values(secrets.opks), ...Object.values(secrets.pqOpks)]) {
+      secret.fill(0)
+    }
+    return {
+      bundle: {
+        deviceId: registration.deviceId,
+        identity: identity.public,
+        cert: registration.cert,
+        spk: registration.spk,
+        pqLastResort: registration.pqLastResort,
+      },
+      upload: registration.oneTime!,
+    }
+  })
   identity.secrets.sigSecret.fill(0)
   identity.secrets.dhSecret.fill(0)
   identity.secrets.pqSeed.fill(0)
-  secrets.spk.secret.fill(0)
-  secrets.pqLastResort.secret.fill(0)
-  for (const secret of [...Object.values(secrets.opks), ...Object.values(secrets.pqOpks)]) {
-    secret.fill(0)
-  }
-  return {
-    bundle: {
-      deviceId: registration.deviceId,
-      identity: identity.public,
-      cert: registration.cert,
-      spk: registration.spk,
-      pqLastResort: registration.pqLastResort,
-    },
-    upload: registration.oneTime!,
-  }
+  return made
+}
+
+/** A one-browser decoy (see generateDecoys). */
+export function generateDecoy(): DecoyDevice {
+  return generateDecoys(1)[0]
 }
 
 /** Fingerprint bytes of an identity (safety numbers): all three public keys. */

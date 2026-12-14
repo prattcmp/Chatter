@@ -9,6 +9,7 @@ import {
   epochKeys,
   epochSchedule,
   generateDecoy,
+  generateDecoys,
   verifyEpochUpload,
   generateDevice,
   generateIdentity,
@@ -141,6 +142,18 @@ test.group('E2EE / keys', () => {
     }
     assert.isNull(epochKeys(oneTime!, first, first + EPOCHS))
   }).timeout(10_000)
+
+  test('a decoy can have several browsers under one identity', ({ assert }) => {
+    const decoys = generateDecoys(3)
+    assert.lengthOf(decoys, 3)
+    assert.lengthOf(new Set(decoys.map((d) => d.bundle.deviceId)), 3)
+    assert.lengthOf(new Set(decoys.map((d) => JSON.stringify(d.bundle.identity))), 1)
+    const epoch = epochAt()
+    for (const { bundle, upload } of decoys) {
+      verifyEpochUpload(verifyIdentity(bundle.identity), bundle.deviceId, upload)
+      verifyBundle({ ...bundle, ...epochKeys(upload, epoch)! })
+    }
+  }).timeout(20_000)
 
   test("an invitation can't be opened once its keys are dropped", async ({ assert }) => {
     const identity = generateIdentity()

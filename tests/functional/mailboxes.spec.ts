@@ -11,6 +11,7 @@ import { MAX_VAULT_BYTES } from '#services/vault_service'
 import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
 import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { verifyBundle } from '#shared/e2ee/keys'
+import E2eeService from '#services/e2ee_service'
 import { TestDevice, call } from '#tests/e2ee_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 
@@ -472,6 +473,19 @@ test.group('Front door', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
+  test('decoys use as many browsers as a real account does', async ({ client, assert }) => {
+    assert.equal(await E2eeService.decoyDeviceCount(), 1)
+    const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
+    const device = await TestDevice.create(client, grace)
+    const row = await db.from('e2ee_devices').where('public_id', device.deviceId).first()
+    for (const n of [2, 3]) {
+      await db
+        .table('e2ee_devices')
+        .insert({ ...row, id: undefined, public_id: `${row.public_id}${n}` })
+    }
+    assert.equal(await E2eeService.decoyDeviceCount(), 3)
+  })
+
   test('looks the same with and without an account', async ({ client, assert, cleanup }) => {
     const { mails } = mail.fake()
     cleanup(() => mail.restore())
@@ -487,7 +501,8 @@ test.group('Front door', (group) => {
       )
     const real = await anon('door/lookup', { pass: passes[0], address: 'grace@example.com' })
     const decoy = await anon('door/lookup', { pass: passes[1], address: 'nobody@example.com' })
-    assert.equal(shape(real.body), shape(decoy.body))
+    // A decoy has as many browsers as some real account; compare one of each.
+    assert.equal(shape(real.body.bundles[0]), shape(decoy.body.bundles[0]))
     verifyBundle(real.body.bundles[0])
     verifyBundle(decoy.body.bundles[0])
     const again = await anon('door/lookup', { pass: passes[2], address: 'Nobody@Example.com' })

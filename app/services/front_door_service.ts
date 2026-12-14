@@ -57,7 +57,7 @@ export default class FrontDoorService {
     await transact((trx) => PassService.spend(input.pass, trx))
     const decoy = await E2eeService.decoyFor(target.key)
     const bundles = await E2eeService.bundlesOf(target.user?.id ?? 0)
-    return { bundles: bundles.length ? bundles : [decoy] }
+    return { bundles: bundles.length ? bundles : decoy }
   }
 
   /** Safe to retry with the same `ref`. */
