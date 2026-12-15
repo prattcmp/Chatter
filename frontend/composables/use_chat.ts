@@ -9,7 +9,14 @@ import { anonymous, watchMailboxes } from '~/lib/anonymous'
 import { api } from '~/lib/http'
 import type { E2eeClient } from '~/lib/e2ee/client'
 import { showChat } from '~/lib/chat'
-import { forgetPushToken, pushToken, tappedNotification } from '~/lib/native'
+import {
+  canNotify,
+  clearNotifications,
+  forgetPushToken,
+  pushToken,
+  tappedNotification,
+} from '~/lib/native'
+import { hasSecureStore, previewStore } from '~/lib/secure_store'
 
 /** For anything the live connection missed, and people who haven't joined. */
 const CATCH_UP_MS = 60_000
@@ -175,6 +182,41 @@ watchRefs([chat, pushToken, version], async ([client, token]) => {
   }
 })
 
+/**
+ * What the notification extension needs to show who wrote and what, kept
+ * up to date in the Keychain, and notifications about messages that have
+ * been read, deleted or have expired taken out of Notification Center.
+ * Doesn't wait for the push token: the keys don't depend on it, and a
+ * change made right after launch should apply to the next notification.
+ */
+let savedPreviews: string | null = null
+let syncingPreviews = false
+let previewsAgain = false
+watchRefs([chat, version], async ([client]) => {
+  if (!client || !canNotify() || !hasSecureStore()) return
+  if (syncingPreviews) {
+    previewsAgain = true
+    return
+  }
+  syncingPreviews = true
+  try {
+    do {
+      previewsAgain = false
+      const chats = await client.previewKeys()
+      const json = JSON.stringify(chats)
+      if (json !== savedPreviews) {
+        await previewStore.save(chats)
+        savedPreviews = json
+      }
+      await clearNotifications((shown) => client.staleNotifications(shown))
+    } while (previewsAgain && chat.value === client)
+  } catch (error) {
+    console.warn('Notification previews not updated', error)
+  } finally {
+    syncingPreviews = false
+  }
+})
+
 // A tapped notification opens its chat, once the keys are unlocked.
 watchRefs(
   [chat, tappedNotification],
@@ -278,6 +320,12 @@ function stop() {
 /** Signing out: take this browser's mailboxes away, but don't keep anyone waiting. */
 onForgetDevice(async () => {
   forgetPushToken()
+  // Whoever signs in next sees none of this account's previews.
+  savedPreviews = null
+  if (hasSecureStore()) {
+    quietly(previewStore.remove())
+    quietly(clearNotifications(() => 'all'))
+  }
   if (!chat.value) return
   const leaving = quietly(run((client) => client.leaveBrowser()))
   await Promise.race([leaving, wait(LEAVE_TIMEOUT_MS)])

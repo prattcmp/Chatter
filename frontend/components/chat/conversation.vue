@@ -8,7 +8,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
 import { useTitle } from '~/composables/use_title'
-import { Bell, BellOff, ShieldCheck, Timer, UserPen } from '@lucide/vue'
+import { Bell, BellOff, Eye, EyeOff, ShieldCheck, Timer, UserPen } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
 import { isE164 } from '@shared/phone'
@@ -21,11 +21,12 @@ import MessageList, { type Bubble } from '~/components/chat/message_list.vue'
 import ChatActions, { type ChatAction } from '~/components/chat/chat_actions.vue'
 import NamePanel from '~/components/chat/name_panel.vue'
 import RetentionPanel from '~/components/chat/retention_panel.vue'
+import PreviewPanel from '~/components/chat/preview_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import KeyWarningBar from '~/components/chat/key_warning_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
-import type { OutgoingImage } from '@shared/chat/client'
+import type { OutgoingImage, Preview, PreviewChoice } from '@shared/chat/client'
 import type { LinkPreview } from '@shared/chat/links'
 import { useChat } from '~/composables/use_chat'
 import { ApiError } from '~/lib/http'
@@ -244,11 +245,50 @@ async function setNotify(on: boolean) {
   }
 }
 
+/** What this chat's notifications show here, and the phone's setting it falls back on. */
+const previewChoice = ref<{ choice: PreviewChoice; defaults: Preview } | null>(null)
+const showPreview = ref(false)
+const savingPreview = ref(false)
+
+watch(
+  [version, chat, notify],
+  async () => {
+    const client = chat.value
+    if (!props.chatId || !client || notify.value !== 'on') {
+      previewChoice.value = null
+      return
+    }
+    const [choice, defaults] = await Promise.all([
+      client.chatPreview(props.chatId),
+      client.previewSettings(),
+    ])
+    previewChoice.value = { choice, defaults }
+  },
+  { immediate: true }
+)
+
+async function savePreview(choice: PreviewChoice) {
+  const chatId = props.chatId!
+  savingPreview.value = true
+  try {
+    await run((client) => client.setChatPreview(chatId, choice))
+  } catch {
+    toast.error("Couldn't save that. Please try again.")
+  } finally {
+    savingPreview.value = false
+  }
+}
+
 /* --------------------------------- Header --------------------------------- */
 
 /** One panel at a time. */
-function toggle(panel: 'name' | 'retention' | 'verify') {
-  const panels = { name: showName, retention: showRetention, verify: showVerify }
+function toggle(panel: 'name' | 'retention' | 'verify' | 'preview') {
+  const panels = {
+    name: showName,
+    retention: showRetention,
+    verify: showVerify,
+    preview: showPreview,
+  }
   const wasOpen = panels[panel].value
   for (const shown of Object.values(panels)) shown.value = false
   panels[panel].value = !wasOpen
@@ -277,6 +317,16 @@ const actions = computed(() => {
       testId: 'notify-toggle',
     })
   }
+  if (previewChoice.value) {
+    const { choice, defaults } = previewChoice.value
+    const shows = (choice.name ?? defaults.name) || (choice.text ?? defaults.text)
+    list.push({
+      key: 'preview',
+      label: 'Notification previews',
+      icon: shows ? Eye : EyeOff,
+      testId: 'open-preview',
+    })
+  }
   if (props.chatId) {
     list.push({ key: 'verify', label: 'Verify encryption', icon: ShieldCheck })
   }
@@ -285,7 +335,7 @@ const actions = computed(() => {
 
 function onAction(key: string) {
   if (key === 'notify') setNotify(notify.value !== 'on')
-  else toggle(key as 'name' | 'retention' | 'verify')
+  else toggle(key as 'name' | 'retention' | 'verify' | 'preview')
 }
 
 /* -------------------------------- Messages -------------------------------- */
@@ -595,6 +645,14 @@ useTitle(title)
       @save="saveRetention"
       @close="showRetention = false"
     />
+    <PreviewPanel
+      v-if="showPreview && previewChoice"
+      :choice="previewChoice.choice"
+      :defaults="previewChoice.defaults"
+      :busy="savingPreview"
+      @save="savePreview"
+      @close="showPreview = false"
+    />
     <VerifyPanel
       v-if="showVerify && chatId"
       :chat-id="chatId"
@@ -606,7 +664,9 @@ useTitle(title)
       v-if="chatId && warned.length && !isRequest"
       :people="warned"
       :busy="trusting"
-      @verify="((showVerify = true), (showName = false), (showRetention = false))"
+      @verify="
+        ((showVerify = true), (showName = false), (showRetention = false), (showPreview = false))
+      "
       @accept="trustKeys"
     />
 

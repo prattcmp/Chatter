@@ -74,16 +74,22 @@ import {
   joinEntry,
   membersOf,
   newChatSecret,
+  newPeekKeys,
   newRef,
   newVideoKey,
   openBytes,
   openItem,
   openPart,
+  peekEntry,
+  peekOf,
+  randomPeek,
   ringFor,
   ringKey,
   sealBytes,
   sealItem,
   sealPart,
+  sealPeek,
+  type PeekKeys,
   vaultKeys,
   videoChunks,
   vouchEntry,
@@ -262,10 +268,47 @@ type LocalChat = {
   pushed?: boolean
   /** A bundle with new signed prekeys, kept until the server has it. */
   unsentBundle?: string
+  /** What notification previews to this mailbox are sealed to, and whether it's on the board. */
+  peek?: PeekKeys & { posted?: boolean }
+  /** What this phone's notifications show for this chat. Unset: as in Settings. */
+  preview?: PreviewChoice
 }
 
+/** What a notification shows: the sender's name, the message, both or neither. */
+export type Preview = { name: boolean; text: boolean }
+/** One chat's choice. A missing part follows the phone's setting. */
+export type PreviewChoice = { name?: boolean; text?: boolean }
+
+/**
+ * One chat as the notification extension sees it (NotificationService.swift):
+ * this mailbox's peek secret, what to show, and the members whose signed
+ * previews it accepts, under the names the app shows them by.
+ */
+export type PreviewKeys = {
+  thread: string
+  box: string
+  secret: string
+  name: boolean
+  text: boolean
+  members: { id: string; key: string; name?: string }[]
+}
+
+/**
+ * Groups a chat's notifications on this phone. Only ever on the phone (the
+ * notification extension sets it), and not the chat id itself.
+ */
+export const threadOf = (chatId: string) =>
+  toB64(sha256Hash(utf8(`Chatter/notification-thread/${chatId}`))).slice(0, 22)
+
+/** What this phone's notifications show (kept on this phone only). */
+const PREVIEW = 'preview'
+const DEFAULT_PREVIEW: Preview = { name: true, text: true }
+
 /** Sealed once and re-sent as is: sealing again would desync the ratchet. */
-type Outgoing = { id: string; messages: (Box & { ref: string; body: string; ring: string })[] }
+type Outgoing = {
+  id: string
+  messages: (Box & { ref: string; body: string; ring: string; peek?: string })[]
+}
 
 type Waiting = { id: number; box: string; body: string }
 
@@ -907,6 +950,22 @@ export class ChatClient {
   }
 
   /**
+   * Lists this mailbox's peek key on the board, making one if need be.
+   * Numbered by the time (seconds), so a key listed later always replaces
+   * an earlier one: that's how a new key would take over.
+   */
+  private async postPeek(chatId: string) {
+    const local = await this.local(chatId)
+    const peek = local.peek ?? newPeekKeys()
+    if (!local.peek) await this.saveLocal(chatId, { ...local, peek })
+    const { selfId } = this.record(chatId)
+    const secrets = this.identity(chatId).secrets
+    const n = Math.floor(this.now() / 1000)
+    await this.postToBoard(chatId, peekEntry(chatId, selfId, secrets, local.box.id, peek.key, n))
+    await this.saveLocal(chatId, { ...(await this.local(chatId)), peek: { ...peek, posted: true } })
+  }
+
+  /**
    * Checks the accounts that vouched for members against what we know (M-A,
    * L-J): the account we invited, accounts already in the chat, and the
    * account each address or card led to before.
@@ -977,6 +1036,7 @@ export class ChatClient {
     }
     const { id, send } = local.box
     await this.postToBoard(chatId, boxEntry(chatId, record.selfId, identity.secrets, { id, send }))
+    await this.postPeek(chatId)
     await this.readBoard(chatId)
     const known = this.messages(chatId)
       .slice(-MAX_SYNC)
@@ -1346,6 +1406,7 @@ export class ChatClient {
     const messages: Outgoing['messages'] = []
     const peers = { ...local.peers }
     const { selfId, secret } = this.record(chatId)
+    const sender = { memberId: selfId, secrets: this.identity(chatId).secrets }
     for (const member of local.members) {
       // Notifies them about something new to read, not a copy or a catch-up.
       const rings = isContent(payload) && !only && member.memberId !== selfId
@@ -1367,7 +1428,12 @@ export class ChatClient {
         peers[box.id] = record
         const ref = newRef()
         const ring = rings ? ringFor(ringKey(fromB64(secret), box.id), ref) : toB64(randomBytes(32))
-        messages.push({ ...box, ref, body: JSON.stringify(envelope), ring })
+        // Only the mailbox's own phone can open a preview (see sealPeek).
+        const peekKey = rings ? member.peeks?.[box.id]?.key : undefined
+        const peek = peekKey
+          ? await sealPeek(peekKey, box.id, ref, sender, peekOf(payload))
+          : randomPeek()
+        messages.push({ ...box, ref, body: JSON.stringify(envelope), ring, peek })
       }
     }
     if (!messages.length) return
@@ -1829,6 +1895,17 @@ export class ChatClient {
     // Who has joined since: free, unlike looking them up again.
     for (const { record } of this.list()) {
       if (record.invited.some((i) => !record.pins[i.memberId])) await this.readBoard(record.chatId)
+    }
+    // Mailboxes listed before previews existed: their peek key goes up once.
+    // Not worth failing a catch-up over (offline, or out of passes): next time.
+    for (const { chatId } of await this.boxes()) {
+      const local = await this.existing(chatId)
+      if (local?.peek?.posted) continue
+      try {
+        await this.postPeek(chatId)
+      } catch (error) {
+        console.warn('Peek key not listed yet', (error as Error).message)
+      }
     }
     await this.stockUp()
     await this.renewAddressProof()
@@ -2320,6 +2397,85 @@ export class ChatClient {
   }
 
   /* ------------------------------ Notifications ----------------------------- */
+
+  /** What this phone's notifications show, unless a chat says otherwise. */
+  async previewSettings(): Promise<Preview> {
+    return { ...DEFAULT_PREVIEW, ...(await this.options.store.get<Preview>(PREVIEW)) }
+  }
+
+  async setPreviewSettings(preview: Preview) {
+    await this.options.store.put(PREVIEW, { name: preview.name, text: preview.text })
+  }
+
+  /** This chat's own choice; missing parts follow `previewSettings`. */
+  async chatPreview(chatId: string): Promise<PreviewChoice> {
+    const local = await this.existing(chatId)
+    return local?.preview ?? {}
+  }
+
+  async setChatPreview(chatId: string, choice: PreviewChoice) {
+    const preview: PreviewChoice = {}
+    if (choice.name !== undefined) preview.name = choice.name
+    if (choice.text !== undefined) preview.text = choice.text
+    await this.saveLocal(chatId, { ...(await this.local(chatId)), preview })
+  }
+
+  /**
+   * What the notification extension needs to show previews: for each chat
+   * that notifies this phone and shows something, its peek key, what to
+   * show, and a tag that groups its notifications. Chats showing neither
+   * name nor message leave their key out, so it isn't on the phone at all.
+   */
+  async previewKeys(): Promise<PreviewKeys[]> {
+    const settings = await this.previewSettings()
+    const chats: PreviewKeys[] = []
+    for (const { id, chatId } of await this.boxes()) {
+      const local = await this.existing(chatId)
+      if (!local?.peek || (local.notify ?? 'on') !== 'on') continue
+      const name = local.preview?.name ?? settings.name
+      const text = local.preview?.text ?? settings.text
+      if (!name && !text) continue
+      const names = new Map(this.people(chatId).map((p) => [p.memberId, p.name]))
+      // Who can sign a preview here: everyone else who has joined.
+      const members = local.members
+        .filter((m) => m.identity && m.memberId !== this.record(chatId).selfId)
+        .map((m) => ({
+          id: m.memberId,
+          key: m.identity!.sig,
+          ...(name && { name: names.get(m.memberId) ?? 'Someone' }),
+        }))
+      chats.push({
+        thread: threadOf(chatId),
+        box: id,
+        secret: local.peek.secret,
+        name,
+        text,
+        members,
+      })
+    }
+    return chats
+  }
+
+  /**
+   * Shown notifications that should go: read, deleted, expired, or in a chat
+   * that's gone. Ones about messages this browser hasn't fetched yet stay.
+   */
+  staleNotifications(shown: { id: string; thread?: string; message?: string }[]) {
+    const chats = new Map<string, string>()
+    for (const { chatId } of this.vault.list<ChatRecord>('chat/')) {
+      chats.set(threadOf(chatId), chatId)
+    }
+    return shown
+      .filter(({ thread, message }) => {
+        if (!thread || !message) return false
+        const chatId = chats.get(thread)
+        if (!chatId) return true
+        const found = this.messages(chatId).find((m) => m.payload.ref === message)
+        if (!found) return false
+        return isGone(found.payload) || found.payload.sentAt <= this.record(chatId).readAt
+      })
+      .map(({ id }) => id)
+  }
 
   /** Null while this browser has no mailbox here (nothing to notify about). */
   async notifications(chatId: string): Promise<'on' | 'off' | null> {

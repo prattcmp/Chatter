@@ -37,6 +37,9 @@ export const X25519 = {
     const { publicKey, secretKey } = x25519.keygen()
     return { publicKey: copy(publicKey), secretKey: copy(secretKey) }
   },
+  publicKeyOf(secretKey: Uint8Array): Bytes {
+    return copy(x25519.getPublicKey(secretKey))
+  },
   /** Throws on low-order / invalid public keys (all-zero shared secret). */
   dh(secretKey: Uint8Array, publicKey: Uint8Array): Bytes {
     return copy(x25519.getSharedSecret(secretKey, publicKey))

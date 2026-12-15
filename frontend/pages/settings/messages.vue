@@ -8,7 +8,8 @@ import { useAppState } from '~/lib/app_state'
 import { Form, Link } from '~/components/navigation'
 import { X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { ImageSetting, MessageRequests } from '@shared/chat/client'
+import type { ImageSetting, MessageRequests, Preview } from '@shared/chat/client'
+import { canNotify } from '~/lib/native'
 import type { Retention } from '@shared/chat/protocol'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
@@ -164,6 +165,41 @@ async function save(value: Retention = null) {
     saving.value = false
   }
 }
+
+/* ------------------------------ Notifications ----------------------------- */
+
+/** Only in the iOS app. Kept on this phone, not in the vault: each phone chooses. */
+const notifiable = canNotify()
+const PREVIEW_OPTIONS: { part: keyof Preview; label: string }[] = [
+  { part: 'name', label: "Show the sender's name" },
+  { part: 'text', label: 'Show the message' },
+]
+const preview = ref<Preview | null>(null)
+const savingPreview = ref(false)
+
+watch(
+  [chat, version],
+  async () => {
+    if (notifiable && !savingPreview.value)
+      preview.value = (await chat.value?.previewSettings()) ?? null
+  },
+  { immediate: true }
+)
+
+async function savePreview(part: keyof Preview, shown: boolean) {
+  if (!preview.value) return
+  const next = { ...preview.value, [part]: shown }
+  preview.value = next
+  savingPreview.value = true
+  try {
+    await run((c) => c.setPreviewSettings(next))
+    toast.success('Saved.')
+  } catch {
+    toast.error("Couldn't save that. Please try again.")
+  } finally {
+    savingPreview.value = false
+  }
+}
 </script>
 
 <template>
@@ -207,6 +243,44 @@ async function save(value: Retention = null) {
         </button>
       </div>
     </Form>
+  </Section>
+
+  <Section
+    v-if="notifiable"
+    title="Notifications"
+    description="What notifications show on this iPhone. They're decrypted on the iPhone: Apple and our server never see who wrote or what. Each chat can choose differently in its menu."
+  >
+    <p v-if="needsUnlock" class="text-sm text-muted">
+      <Link route="chats" :class="link">Unlock your chats</Link> to change this.
+    </p>
+    <div v-else-if="!chat && (error || failed)" class="text-sm text-muted">
+      Couldn't load this setting.
+      <button type="button" :class="['mt-3 block', button({ size: 'sm' })]" @click="retry">
+        Try again
+      </button>
+    </div>
+    <p v-else-if="!chat || !preview" class="text-sm text-muted">Loading…</p>
+    <fieldset v-else class="flex max-w-lg flex-col gap-3" :disabled="savingPreview">
+      <legend class="sr-only">Notification previews</legend>
+      <label
+        v-for="option in PREVIEW_OPTIONS"
+        :key="option.part"
+        class="flex cursor-pointer items-center gap-3"
+      >
+        <input
+          type="checkbox"
+          class="accent-brand"
+          :checked="preview[option.part]"
+          :data-testid="`preview-${option.part}`"
+          @change="savePreview(option.part, ($event.target as HTMLInputElement).checked)"
+        />
+        <span class="text-sm font-medium">{{ option.label }}</span>
+      </label>
+      <span :class="field.hint">
+        With both off, notifications just say "New message", and the keys that open previews aren't
+        kept on this iPhone at all.
+      </span>
+    </fieldset>
   </Section>
 
   <Section
