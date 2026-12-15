@@ -1,14 +1,21 @@
 import { test } from '@japa/runner'
 import type { Page } from 'playwright'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
-import { fill, submit } from './helpers.js'
+import User from '#models/user'
+import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
+import { fill, follow, submit } from './helpers.js'
 
 const KEY = 'app_text_size'
 
 // Runs in the page (inside evaluate), where it exists; the tests' types have no DOM.
 declare function getComputedStyle(element: unknown): { fontSize: string; height: string }
 
-const control = (page: Page, name: string) => page.getByTestId(`text-size-${name}`)
+/** A part of the header's text size panel. */
+const control = (page: Page, name: string) =>
+  page.getByTestId('text-size-panel').getByTestId(`text-size-${name}`)
+
+/** The same part in Settings → Appearance. */
+const inSettings = (page: Page, name: string) =>
+  page.getByTestId('settings-text-size').getByTestId(`text-size-${name}`)
 
 /** A font size in px, as drawn. */
 const fontSize = (page: Page, selector: string) =>
@@ -18,8 +25,8 @@ const fontSize = (page: Page, selector: string) =>
     .evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))
 
 /** The size the panel shows, like "120%". */
-async function shown(page: Page) {
-  const text = await control(page, 'value').textContent()
+async function shown(page: Page, where = control) {
+  const text = await where(page, 'value').textContent()
   return text?.trim()
 }
 
@@ -117,5 +124,60 @@ test.group('Browser: text size', (group) => {
       }),
       '16px'
     )
+  })
+
+  test('Settings → Appearance changes the same text size and theme as the header', async ({
+    visit,
+    assert,
+  }) => {
+    overrideConfig('chatter.auth.enabled', true)
+    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada' }))
+    const page = await visit('/login')
+    await fill(page, 'email', 'ada@example.com')
+    await submit(page, '/login')
+    await page.waitForURL('**/auth/check-email')
+    await follow(page, '/login/password')
+    await page.waitForURL('**/login/password')
+    await fill(page, 'password', 'secret-password')
+    await submit(page, '/login/password')
+    await page.waitForURL('**/chats')
+
+    await page.locator('button[aria-controls="account-menu"]').click()
+    await follow(page, '/settings/security')
+    await page.waitForURL('**/settings/security')
+    await follow(page, '/settings/appearance')
+    await page.waitForURL('**/settings/appearance')
+
+    // Text size: Settings and the header panel move together.
+    await inSettings(page, 'larger').click()
+    assert.equal(await shown(page, inSettings), '110%')
+    assert.equal(await fontSize(page, 'body'), 16.5)
+    await page.getByTestId('text-size').click()
+    assert.equal(await shown(page), '110%')
+    await control(page, 'larger').click()
+    assert.equal(await shown(page, inSettings), '120%')
+    assert.equal(await saved(page), '120')
+    await inSettings(page, 'reset').click()
+    assert.equal(await shown(page), '100%')
+    assert.isNull(await saved(page))
+
+    // Theme: picking one in Settings is what the header toggle shows, and back.
+    const dataTheme = () => page.locator('html').getAttribute('data-theme')
+    await page.getByTestId('theme-dark').check()
+    assert.equal(await dataTheme(), 'dark')
+    assert.equal(await page.evaluate(() => localStorage.getItem('app_theme')), 'dark')
+    assert.include(await page.getByTestId('theme-toggle').getAttribute('aria-label'), 'Theme: Dark')
+    // The header toggle goes Dark → System, and the radio follows.
+    await page.getByTestId('theme-toggle').click()
+    assert.equal(await dataTheme(), 'system')
+    assert.isTrue(await page.getByTestId('theme-system').isChecked())
+    assert.isNull(await page.evaluate(() => localStorage.getItem('app_theme')))
+
+    // Kept after a reload.
+    await page.getByTestId('theme-light').check()
+    await page.reload()
+    await page.waitForURL('**/settings/appearance')
+    assert.isTrue(await page.getByTestId('theme-light').isChecked())
+    assert.equal(await dataTheme(), 'light')
   })
 })

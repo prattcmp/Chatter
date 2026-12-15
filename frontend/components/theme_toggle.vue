@@ -1,26 +1,15 @@
 <script setup lang="ts">
 // Theme setting: cycles System → Light → Dark. The icon and label show the
-// current setting (not the next one). "System" follows the OS and clears the
-// cookie; Light and Dark are saved in the app_theme cookie for a year. In the
-// iOS app the native window is told too (see syncNativeTheme).
+// current setting (not the next one). Settings → Appearance changes the same
+// setting; how it's kept is in ~/lib/theme.
 import { onBeforeUnmount, ref } from 'vue'
 import { Monitor, Moon, Sun } from '@lucide/vue'
 import { iconButton } from '~/styles'
-import { syncNativeTheme } from '~/lib/native'
+import { THEMES, THEME_LABELS as LABELS, setTheme, theme } from '~/lib/theme'
 
-type Theme = 'system' | 'light' | 'dark'
-
-const COOKIE = 'app_theme'
-const ONE_YEAR = 60 * 60 * 24 * 365
 const LABEL_MS = 3000
 
-const ORDER: Theme[] = ['system', 'light', 'dark']
-const LABELS: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' }
-
-/** What theme.js applied before the page painted. */
-const applied = document.documentElement.getAttribute('data-theme')
-const theme = ref<Theme>(applied === 'light' || applied === 'dark' ? applied : 'system')
-const next = () => ORDER[(ORDER.indexOf(theme.value) + 1) % ORDER.length]
+const next = () => THEMES[(THEMES.indexOf(theme.value) + 1) % THEMES.length]
 
 // The label also shows on hover and keyboard focus (CSS). After a click it
 // stays for LABEL_MS, restarting with every click.
@@ -29,26 +18,7 @@ let hideTimer: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(hideTimer))
 
 function cycle() {
-  const value = next()
-  theme.value = value
-  document.documentElement.setAttribute('data-theme', value)
-  document.cookie =
-    value === 'system'
-      ? `${COOKIE}=; path=/; max-age=0; samesite=lax`
-      : `${COOKIE}=${value}; path=/; max-age=${ONE_YEAR}; samesite=lax`
-  // The iOS app's origin keeps no cookies: theme.js reads this there.
-  try {
-    if (value === 'system') localStorage.removeItem(COOKIE)
-    else localStorage.setItem(COOKIE, value)
-  } catch {
-    // Storage unavailable: the cookie still works on the website.
-  }
-  document
-    .querySelector('meta[name="color-scheme"]')
-    ?.setAttribute('content', value === 'system' ? 'light dark' : value)
-  // In the iOS app, the window around the page follows too.
-  syncNativeTheme(value)
-
+  setTheme(next())
   recentlyClicked.value = true
   clearTimeout(hideTimer)
   hideTimer = setTimeout(() => (recentlyClicked.value = false), LABEL_MS)
@@ -68,6 +38,7 @@ const icon = (visible: boolean) =>
       type="button"
       :class="['peer', iconButton]"
       :aria-label="`Theme: ${LABELS[theme]}. Switch to ${LABELS[next()]}.`"
+      data-testid="theme-toggle"
       @click="cycle"
     >
       <Monitor :size="16" :class="icon(theme === 'system')" />

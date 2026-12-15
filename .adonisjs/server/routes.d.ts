@@ -49,6 +49,7 @@ export type ScannedRoutes = {
     'door.pass_key': { paramsTuple?: []; params?: {} }
     'door.passes': { paramsTuple?: []; params?: {} }
     'door.card': { paramsTuple?: []; params?: {} }
+    'door.cards_off': { paramsTuple?: []; params?: {} }
     'door.proof': { paramsTuple?: []; params?: {} }
     'door.invitations': { paramsTuple?: []; params?: {} }
     'door.ack': { paramsTuple?: []; params?: {} }
@@ -56,18 +57,19 @@ export type ScannedRoutes = {
     'push.destroy': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
     'messages.update_requests': { paramsTuple?: []; params?: {} }
-    'phone.show': { paramsTuple?: []; params?: {} }
-    'phone.send_code': { paramsTuple?: []; params?: {} }
-    'phone.verify': { paramsTuple?: []; params?: {} }
-    'phone.cancel': { paramsTuple?: []; params?: {} }
-    'phone.destroy': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.store_confirm': { paramsTuple?: []; params?: {} }
     'security.send_confirm_link': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
     'security.send_confirm_text': { paramsTuple?: []; params?: {} }
+    'phone.show': { paramsTuple?: []; params?: {} }
+    'phone.send_code': { paramsTuple?: []; params?: {} }
+    'phone.verify': { paramsTuple?: []; params?: {} }
+    'phone.cancel': { paramsTuple?: []; params?: {} }
+    'phone.destroy': { paramsTuple?: []; params?: {} }
     'security.update_password': { paramsTuple?: []; params?: {} }
     'security.setup_two_factor': { paramsTuple?: []; params?: {} }
     'security.enable_two_factor': { paramsTuple?: []; params?: {} }
@@ -112,10 +114,11 @@ export type ScannedRoutes = {
     'door.invitations': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
-    'phone.show': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
+    'phone.show': { paramsTuple?: []; params?: {} }
     'security.setup_two_factor': { paramsTuple?: []; params?: {} }
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
@@ -148,10 +151,11 @@ export type ScannedRoutes = {
     'door.invitations': { paramsTuple?: []; params?: {} }
     'account_setup.create': { paramsTuple?: []; params?: {} }
     'security.show': { paramsTuple?: []; params?: {} }
+    'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
-    'phone.show': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
+    'phone.show': { paramsTuple?: []; params?: {} }
     'security.setup_two_factor': { paramsTuple?: []; params?: {} }
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
@@ -176,17 +180,18 @@ export type ScannedRoutes = {
     'e2ee.register_device': { paramsTuple?: []; params?: {} }
     'e2ee.renew_keys': { paramsTuple?: []; params?: {} }
     'door.passes': { paramsTuple?: []; params?: {} }
+    'door.cards_off': { paramsTuple?: []; params?: {} }
     'door.proof': { paramsTuple?: []; params?: {} }
     'door.ack': { paramsTuple?: []; params?: {} }
     'push.store': { paramsTuple?: []; params?: {} }
     'messages.update_requests': { paramsTuple?: []; params?: {} }
+    'security.store_confirm': { paramsTuple?: []; params?: {} }
+    'security.send_confirm_link': { paramsTuple?: []; params?: {} }
+    'security.send_confirm_text': { paramsTuple?: []; params?: {} }
     'phone.send_code': { paramsTuple?: []; params?: {} }
     'phone.verify': { paramsTuple?: []; params?: {} }
     'phone.cancel': { paramsTuple?: []; params?: {} }
     'phone.destroy': { paramsTuple?: []; params?: {} }
-    'security.store_confirm': { paramsTuple?: []; params?: {} }
-    'security.send_confirm_link': { paramsTuple?: []; params?: {} }
-    'security.send_confirm_text': { paramsTuple?: []; params?: {} }
     'security.update_password': { paramsTuple?: []; params?: {} }
     'security.enable_two_factor': { paramsTuple?: []; params?: {} }
     'security.disable_two_factor': { paramsTuple?: []; params?: {} }

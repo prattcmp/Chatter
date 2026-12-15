@@ -1,7 +1,7 @@
 // Runs before the page paints (a plain blocking script, so the CSP needs no
 // inline code): applies the theme picked with the toggle, "light" or "dark",
 // from localStorage (the iOS app, whose origin has no cookies) or the
-// app_theme cookie. Anything else follows the OS. See theme_toggle.vue.
+// app_theme cookie. Anything else follows the OS. See frontend/lib/theme.ts.
 ;(function () {
   var theme = null
   try {
