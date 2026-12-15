@@ -272,7 +272,8 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
         </button>
       </div>
     </div>
-    <div class="mx-auto flex max-w-[760px] items-end gap-2">
+    <!-- Message options sit in their own row above the field, not beside it. -->
+    <div class="mx-auto mb-2 flex max-w-[760px] items-center gap-2" data-testid="composer-tools">
       <!-- The select covers the icon, invisibly, so it opens the system's own list. -->
       <div
         :class="[
@@ -320,6 +321,8 @@ defineExpose({ focus: () => textarea.value?.focus(), restore })
         data-testid="image-input"
         @change="pick"
       />
+    </div>
+    <div class="mx-auto flex max-w-[760px] items-end gap-2">
       <textarea
         ref="textarea"
         v-model="text"
