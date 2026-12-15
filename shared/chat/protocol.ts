@@ -18,6 +18,8 @@
  *                 chat name stays unlinkable). It lets one safety number
  *                 cover every chat with that account, and lets browsers
  *                 notice when a new chat's keys belong to someone else.
+ *                 "peek" lists the key a mailbox's notification previews
+ *                 are sealed to, signed with their chat identity.
  */
 import {
   type Bytes,
@@ -47,6 +49,7 @@ import {
   GCM_IV_LEN,
   MLDSA87,
   ProtocolError,
+  X25519,
   aesGcmDecrypt,
   aesGcmEncrypt,
   hkdf,
@@ -120,6 +123,144 @@ export const ringKey = (secret: Uint8Array, boxId: string) =>
  */
 export const ringFor = (key: string, ref: string) =>
   toB64(derive(fromB64(key), `ring-message/${ref}`, 32))
+
+/* --------------------------------- Peeks ---------------------------------- */
+
+/**
+ * A notification's preview: who wrote and the start of what they wrote,
+ * sealed so that only the phone behind the mailbox can open it (its iOS
+ * notification extension does, NotificationService.swift).
+ *
+ * Each mailbox has its own X25519 peek key, listed on the board in a "peek"
+ * entry. A peek is sealed to it with a new ephemeral key every time:
+ *
+ *   epk     ephemeral X25519 public key (32 bytes)
+ *   info    lp("Chatter-chat-v1/peek", epk, recipient key, ref)
+ *   okm     HKDF-SHA256(X25519(epk, key), salt 32 zero bytes, info, 44)
+ *   peek    epk ‖ AES-256-GCM(okm[0..32], iv okm[32..44], plaintext, ad info)
+ *
+ * The plaintext is JSON `{m, t, r, s}` padded to PEEK_PLAINTEXT bytes, so
+ * every peek is PEEK_BYTES long; ones that don't notify are random bytes of
+ * the same length. The other members can't open a peek meant for someone
+ * else, even with the chat secret.
+ *
+ * `s` is the sender's Ed25519 signature (their chat identity's) over
+ * lp("Chatter-chat-v1/peek-sig", box id, ref, m, t, r): one member can't
+ * make a preview look like it came from another, or move one to another
+ * mailbox or message. There's no name in it: the phone shows the name it
+ * knows the sender by, with the same guard against look-alikes as the app.
+ */
+export const PEEK_PLAINTEXT = 400
+export const PEEK_BYTES = 32 + PEEK_PLAINTEXT + 16
+/** Base64url without padding. */
+export const PEEK_B64_LENGTH = Math.ceil((PEEK_BYTES * 4) / 3)
+/** How much of a text a preview shows. */
+export const PEEK_TEXT_LENGTH = 150
+
+/** The sender (member id), the text, which message it was, and the signature. */
+export type Peek = { m: string; t: string; r: string; s: string }
+type PeekContent = Pick<Peek, 't' | 'r'>
+
+export type PeekKeys = { secret: string; key: string }
+
+export function newPeekKeys(): PeekKeys {
+  const { publicKey, secretKey } = X25519.generate()
+  return { secret: toB64(secretKey), key: toB64(publicKey) }
+}
+
+/** A peek that notifies nobody: indistinguishable from a real one without the key. */
+export const randomPeek = () => toB64(randomBytes(PEEK_BYTES))
+
+const peekInfo = (epk: Uint8Array, key: Uint8Array, ref: string) =>
+  lp(label('peek'), epk, key, utf8(ref))
+
+/** Cuts `text` to `length` characters, marking that it was cut. */
+function cut(text: string, length: number) {
+  const chars = [...text]
+  return chars.length <= length
+    ? text
+    : `${chars
+        .slice(0, length - 1)
+        .join('')
+        .trimEnd()}…`
+}
+
+/** Room for the text once the rest of the JSON (with a 22-character id, ref and a signature) is in. */
+const PEEK_TEXT_BYTES =
+  PEEK_PLAINTEXT - 1 - JSON.stringify({ m: '', t: '', r: '', s: '' }).length - 22 - 22 - 86
+
+/** The preview of a message, shortened to fit. */
+export function peekOf(payload: ChatPayload): PeekContent {
+  const body = payload.body.replace(/\s+/g, ' ').trim()
+  const kind = payload.type === 'image' ? 'Photo' : payload.type === 'video' ? 'Video' : null
+  let text = cut(kind ? (body ? `${kind}: ${body}` : kind) : body, PEEK_TEXT_LENGTH)
+  // In bytes, JSON escapes included (quotes and backslashes take two).
+  const size = () => utf8(JSON.stringify(text)).length - 2
+  while (size() > PEEK_TEXT_BYTES && [...text].length > 1) text = cut(text, [...text].length - 1)
+  return { t: text, r: payload.ref }
+}
+
+const peekSigned = (boxId: string, ref: string, memberId: string, content: PeekContent) =>
+  lp(label('peek-sig'), utf8(boxId), utf8(ref), utf8(memberId), utf8(content.t), utf8(content.r))
+
+/**
+ * Seals a preview for mailbox `boxId`, whose peek key is `key`, to go with
+ * the message sent there as `ref`. Signed by `sender`'s chat identity.
+ */
+export async function sealPeek(
+  key: string,
+  boxId: string,
+  ref: string,
+  sender: { memberId: string; secrets: IdentitySecrets },
+  content: PeekContent
+) {
+  const recipient = fromB64(key)
+  const s = toB64(
+    Ed25519.sign(sender.secrets.sigSecret, peekSigned(boxId, ref, sender.memberId, content))
+  )
+  const peek: Peek = { m: sender.memberId, t: content.t, r: content.r, s }
+  const json = utf8(JSON.stringify(peek))
+  if (json.length >= PEEK_PLAINTEXT) throw new ProtocolError('Peek too long')
+  const plaintext = new Uint8Array(PEEK_PLAINTEXT)
+  plaintext.set(json)
+  plaintext[json.length] = 0x80
+  const ephemeral = X25519.generate()
+  const info = peekInfo(ephemeral.publicKey, recipient, ref)
+  const okm = hkdf(X25519.dh(ephemeral.secretKey, recipient), new Uint8Array(32), info, 44)
+  const sealed = await aesGcmEncrypt(okm.slice(0, 32), okm.slice(32), plaintext, info)
+  return toB64(concat(ephemeral.publicKey, sealed))
+}
+
+/**
+ * What the iOS extension does, for tests. Throws unless it's for `keys` and
+ * signed by the member it names (`identityOf` gives their Ed25519 key).
+ */
+export async function openPeek(
+  secret: string,
+  boxId: string,
+  ref: string,
+  sealed: string,
+  identityOf: (memberId: string) => Uint8Array | undefined
+): Promise<Peek> {
+  const peek = await openPeekUnsigned(fromB64(secret), ref, sealed)
+  const ed = identityOf(peek.m)
+  if (!ed || !Ed25519.verify(ed, peekSigned(boxId, ref, peek.m, peek), fromB64(peek.s)))
+    throw new ProtocolError('Peek not signed by its sender')
+  return peek
+}
+
+async function openPeekUnsigned(secret: Uint8Array, ref: string, peek: string): Promise<Peek> {
+  const bytes = fromB64(peek)
+  if (bytes.length !== PEEK_BYTES) throw new ProtocolError('Invalid peek')
+  const epk = bytes.slice(0, 32)
+  const info = peekInfo(epk, X25519.publicKeyOf(secret), ref)
+  const okm = hkdf(X25519.dh(secret, epk), new Uint8Array(32), info, 44)
+  const plaintext = await aesGcmDecrypt(okm.slice(0, 32), okm.slice(32), bytes.slice(32), info)
+  let end = plaintext.length - 1
+  while (end >= 0 && plaintext[end] === 0) end--
+  if (end < 0 || plaintext[end] !== 0x80) throw new ProtocolError('Invalid peek')
+  return JSON.parse(fromUtf8(plaintext.slice(0, end))) as Peek
+}
 
 /** This person's identity in one chat. */
 export function chatIdentity(account: IdentitySecrets, chatId: string): IdentityKeys {
@@ -381,7 +522,21 @@ export type VouchEntry = {
   sig: HybridSig
 }
 
-export type BoardEntry = JoinEntry | BoxEntry | VouchEntry
+/**
+ * The key that notification previews to one of a member's mailboxes are
+ * sealed to (see sealPeek). A higher `n` replaces it. Every browser lists
+ * one, phone or not, so the others can't tell which mailboxes are phones.
+ */
+export type PeekEntry = {
+  type: 'peek'
+  memberId: string
+  boxId: string
+  key: string
+  n: number
+  sig: HybridSig
+}
+
+export type BoardEntry = JoinEntry | BoxEntry | VouchEntry | PeekEntry
 
 const joinMessage = (chatId: string, memberId: string, identity: PublicIdentity) =>
   lp(label('join'), utf8(chatId), utf8(memberId), identityBytes(identity))
@@ -437,6 +592,28 @@ export function vouchEntry(
   }
 }
 
+const peekMessage = (chatId: string, entry: Omit<PeekEntry, 'sig'>) =>
+  lp(
+    label('peek-key'),
+    utf8(chatId),
+    utf8(entry.memberId),
+    utf8(entry.boxId),
+    fromB64(entry.key),
+    u32(entry.n)
+  )
+
+export function peekEntry(
+  chatId: string,
+  memberId: string,
+  self: IdentitySecrets,
+  boxId: string,
+  key: string,
+  n: number
+): PeekEntry {
+  const unsigned = { type: 'peek' as const, memberId, boxId, key, n }
+  return { ...unsigned, sig: signWithIdentity(self, peekMessage(chatId, unsigned)) }
+}
+
 export function boxEntry(
   chatId: string,
   memberId: string,
@@ -458,6 +635,8 @@ export type Member = {
   boxes: Box[]
   /** Removed for good: a replayed "add" can't bring one back. */
   removed: string[]
+  /** Each listed mailbox's peek key, by mailbox id. */
+  peeks?: Record<string, { key: string; n: number }>
 }
 
 export function membersOf(charter: Charter): Member[] {
@@ -505,6 +684,16 @@ export function applyEntry(
       member.account = entry.account
       return true
     }
+    if (entry.type === 'peek') {
+      if (!member.identity || !member.boxes.some((b) => b.id === entry.boxId)) return false
+      const current = member.peeks?.[entry.boxId]?.n ?? -1
+      if (!Number.isInteger(entry.n) || entry.n <= current || entry.n > 0xffffffff) return false
+      if (fromB64(entry.key).length !== 32) return false
+      const message = peekMessage(chatId, entry)
+      if (!verifyWithIdentity(decodeIdentity(member.identity), message, entry.sig)) return false
+      member.peeks = { ...member.peeks, [entry.boxId]: { key: entry.key, n: entry.n } }
+      return true
+    }
     if (entry.type !== 'box' || !member.identity) return false
     const { box, removed } = entry
     if (member.removed.includes(box.id)) return false
@@ -515,6 +704,11 @@ export function applyEntry(
     if (removed) {
       member.boxes = member.boxes.filter((b) => b.id !== box.id)
       member.removed.push(box.id)
+      if (member.peeks?.[box.id]) {
+        member.peeks = Object.fromEntries(
+          Object.entries(member.peeks).filter(([boxId]) => boxId !== box.id)
+        )
+      }
     } else {
       member.boxes.push({ id: box.id, send: box.send })
     }

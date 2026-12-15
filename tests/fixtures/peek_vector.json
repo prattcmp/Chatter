@@ -1,0 +1,18 @@
+{
+  "keys": {
+    "secret": "OidGBVi8fG93qResmrTbe6BIRCtwlWmRYaQscDtucXU",
+    "key": "Eitsx7nMjtCokO37Co_7fAAwICgRCX23HND3sMm9hAg"
+  },
+  "box": "N6IroGMxckyQl5ipss0d1w",
+  "ref": "2NljZCB1etx7y91y0gIhBQ",
+  "peek": "4jJ7wOdbft9sHXQ8Ku5kA1UUtsejBfbSvcGAtCjsInkUowG7FzX6JKzMQI827g8zwGB0lp6iET_1X5cqvMHI1XV0Ge_hBD1zAcbeVMLh9KQcAHHO-USowl44TCnTMUfzXUyReUGtLULsIMSW90gwMxNPLUqy2mbmL8ikDSAWMYB2Yv7sz7zWrYN9YnKu7CdIOYgFTICWDDEVWPXCrHFQBg_PKOlI3A8NA276A8VC7o9uRO-Bc3NrIqWhv8Og4rjonu6MF0BLHNJGrnArwcwvbt8gAabIwxKMdpsIWnXWR7qhIIjqw1eOLdpB4jjPYiBSeDtHlAfDCGcgC90eQd_MGPD-vMeozIMbQgTO4Xm2ya9D62R6V1fl-ah9HIhQhO4m3eR7CO1AWIHZUo1QQh7U_nbt2XYENtxxw-pGLzTKdtb2FkloqnLism0vuRvrHLQ95gjuVvRA5DiJ5npt9UQAtrzUS19fDD81G0eurU1zY1WF48V67u9XOjv8ISAv8qOnTV-s09CxBvCrqKDbSlka4QnQ6ROKFIsKP-s6Ca8FzBWUlbxEoEaB4EiiViIjJr0hL767Zcnoim91cDOiGpfF_A",
+  "member": {
+    "id": "-JymfUA2UQXv7l8zS3JSig",
+    "key": "lJjZuP_Gr8M9Yj7CWD1OpzKWh0yRuzPJzJtG7M6_19Y"
+  },
+  "expected": {
+    "t": "Café \"ok\" see you 🎉",
+    "r": "NvW9trhGGFdrO6p721CdxA",
+    "m": "-JymfUA2UQXv7l8zS3JSig"
+  }
+}

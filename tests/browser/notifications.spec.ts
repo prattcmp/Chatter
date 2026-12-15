@@ -26,22 +26,35 @@ function pretendToBeTheApp(token: string) {
             method('register'),
             method('addListener', 'callback'),
             method('removeListener', 'callback'),
+            method('getDeliveredNotifications'),
+            method('removeDeliveredNotifications'),
+            method('removeAllDeliveredNotifications'),
           ],
         },
-        // The server's cookies live in the Keychain in the bundled app.
+        // The server's cookies live in the Keychain in the bundled app, and
+        // so do the notification extension's preview keys.
         {
           name: 'SecureStore',
-          methods: [method('readSession'), method('saveSession'), method('removeSession')],
+          methods: [
+            method('readSession'),
+            method('saveSession'),
+            method('removeSession'),
+            method('savePreviews'),
+            method('removePreviews'),
+          ],
         },
         // Offered like in the app; these tests choose a password instead.
         { name: 'Passkey', methods: [method('create')] },
       ],
-      async nativePromise(plugin: string, name: string, options: { jar?: string }) {
+      async nativePromise(plugin: string, name: string, options: { jar?: string; chats?: string }) {
         if (plugin === 'SecureStore') {
           if (name === 'saveSession') sessionStorage.setItem('fake-session', options.jar ?? '')
           if (name === 'removeSession') sessionStorage.removeItem('fake-session')
+          if (name === 'savePreviews') sessionStorage.setItem('fake-previews', options.chats!)
+          if (name === 'removePreviews') sessionStorage.removeItem('fake-previews')
           return { jar: sessionStorage.getItem('fake-session') }
         }
+        if (name === 'getDeliveredNotifications') return { notifications: [] }
         if (name === 'register') setTimeout(() => listeners.registration({ value: token }))
         return { receive: 'granted' }
       },
@@ -152,5 +165,50 @@ test.group('Browser: chat notifications', (group) => {
     await menu.click()
     await ada.getByRole('menuitem', { name: 'Verify encryption' }).click()
     assert.isFalse(await ada.getByRole('menu').isVisible())
+  })
+
+  test('previews show the name and message unless hidden, for all chats or one', async ({
+    browser,
+    assert,
+  }) => {
+    const grace = await person(browser, 'grace@example.com', 'Grace Hopper')
+    const ada = await person(browser, 'ada@example.com', 'Ada Lovelace', true)
+    await ada.locator('[name="recipient"]').fill('grace@example.com')
+    await ada.locator('[name="recipient"]').press('Enter')
+    await write(ada, 'Hello Grace')
+    await grace.getByTestId('chat-link').click()
+    await write(grace, 'Hi Ada')
+    await ada.getByTestId('message').filter({ hasText: 'Hi Ada' }).waitFor()
+
+    /** What the notification extension would read from the Keychain. */
+    const saved = async (expected: { name: boolean; text: boolean } | null) => {
+      for (let i = 0; i < 200; i++) {
+        const json = await ada.evaluate(() => sessionStorage.getItem('fake-previews'))
+        const chats = json ? (JSON.parse(json) as { name: boolean; text: boolean }[]) : []
+        const shown = chats.length ? { name: chats[0].name, text: chats[0].text } : null
+        if (JSON.stringify(shown) === JSON.stringify(expected)) return true
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      return false
+    }
+    assert.isTrue(await saved({ name: true, text: true }), 'both by default')
+    const url = ada.url()
+
+    // For every chat, in Settings.
+    await ada.goto('/settings/messages')
+    await ada.getByTestId('preview-text').uncheck()
+    assert.isTrue(await saved({ name: true, text: false }))
+
+    // And for this one, in its menu.
+    await ada.goto(url)
+    await ada.getByTestId('chat-actions').click()
+    await ada.getByRole('menuitem', { name: 'Notification previews' }).click()
+    const panel = ada.getByTestId('preview-panel')
+    await panel.getByTestId('preview-text').selectOption('show')
+    assert.isTrue(await saved({ name: true, text: true }))
+    await panel.getByTestId('preview-name').selectOption('hide')
+    await panel.getByTestId('preview-text').selectOption('hide')
+    // Nothing to show here: its key isn't kept at all.
+    assert.isTrue(await saved(null))
   })
 })

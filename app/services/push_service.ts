@@ -20,8 +20,8 @@ const JWT_LIFETIME_MS = 40 * 60_000
 type ApnsConfig = { keyId?: string; privateKey?: string; sandbox: boolean }
 
 /**
- * What a notification says. Deliberately nothing about the message: no
- * sender, no content, no chat. We don't know any of them.
+ * What a notification says, as far as we know. Deliberately nothing about
+ * the message: no sender, no content, no chat. We don't know any of them.
  */
 export const NEW_MESSAGE = {
   aps: { alert: { title: 'Chatter', body: 'New message' }, sound: 'default' },
@@ -32,10 +32,25 @@ export const NEW_MESSAGE = {
  * open that chat when tapped: it finds the chat whose ring key turns `ref`
  * into `ring`. Both are new with every message, so neither Apple nor anyone
  * else can tell two notifications came from the same chat.
+ *
+ * `peek` is a preview only the phone can open (sealPeek): its notification
+ * extension, which `mutable-content` wakes, puts the sender and the text in
+ * place of "New message". Every one of these has both, so Apple can't tell
+ * which previews the phone shows.
  */
-export const mailboxMessage = (ref: string, ring: string) => ({ ...NEW_MESSAGE, ref, ring })
+export const mailboxMessage = (ref: string, ring: string, peek?: string) => ({
+  aps: { ...NEW_MESSAGE.aps, 'mutable-content': 1 },
+  ref,
+  ring,
+  ...(peek && { peek }),
+})
 
-type Payload = typeof NEW_MESSAGE & { ref?: string; ring?: string }
+type Payload = {
+  aps: typeof NEW_MESSAGE.aps & { 'mutable-content'?: number }
+  ref?: string
+  ring?: string
+  peek?: string
+}
 
 /**
  * Builds an APNs provider token (ES256 JWT). Exported for tests.
@@ -171,7 +186,7 @@ export default class PushService {
   }
 
   /** Tells the phone that asked about this mailbox, if `ring` is right for message `ref`. */
-  static notifyMailbox(mailboxId: string, ref: string, ring: string) {
+  static notifyMailbox(mailboxId: string, ref: string, ring: string, peek?: string) {
     if (!this.enabled) return
     this.inBackground(async () => {
       const row = await db.from('mailbox_pushes').where('mailbox_id', mailboxId).first()
@@ -185,7 +200,7 @@ export default class PushService {
         await db.from('mailbox_pushes').where('token_key', row.token_key).delete()
         return
       }
-      await this.sendAll(registrations, mailboxMessage(ref, ring))
+      await this.sendAll(registrations, mailboxMessage(ref, ring, peek))
     })
   }
 

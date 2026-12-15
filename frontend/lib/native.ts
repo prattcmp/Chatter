@@ -154,9 +154,10 @@ let registering: Promise<string | null> | null = null
 
 /**
  * Asks to send notifications and registers this device. Call once the keys
- * are unlocked, so the prompt appears when it makes sense. Notifications only
- * say "New message": the server never has the content. Returns the token, or
- * null if notifications aren't allowed.
+ * are unlocked, so the prompt appears when it makes sense. The server never
+ * has the content: the phone fills in who wrote and what from a preview only
+ * it can open (NotificationService.swift). Returns the token, or null if
+ * notifications aren't allowed.
  */
 export async function enablePushNotifications() {
   if (!canNotify()) return null
@@ -214,6 +215,33 @@ function openNotification(data: Record<string, unknown> | undefined) {
 /** Signing out: whoever signs in next registers this phone again. */
 export function forgetPushToken() {
   pushToken.value = null
+}
+
+type ShownNotification = { id: string; thread?: string; message?: string }
+
+/**
+ * Takes notifications out of Notification Center: the ones `stale` picks
+ * (by id), or all of them. The extension tags the ones it filled in with
+ * their chat (`thread`) and message, so ones about messages that were read
+ * or have disappeared can go too.
+ */
+export async function clearNotifications(stale: (shown: ShownNotification[]) => string[] | 'all') {
+  if (!canNotify()) return
+  const { PushNotifications } = await import('@capacitor/push-notifications')
+  const { notifications } = await PushNotifications.getDeliveredNotifications()
+  if (!notifications.length) return
+  const shown = notifications.map(({ id, data }) => ({
+    id,
+    thread: typeof data?.thread === 'string' ? data.thread : undefined,
+    message: typeof data?.message === 'string' ? data.message : undefined,
+  }))
+  const picked = stale(shown)
+  if (picked === 'all') return PushNotifications.removeAllDeliveredNotifications()
+  const ids = new Set(picked)
+  if (!ids.size) return
+  await PushNotifications.removeDeliveredNotifications({
+    notifications: notifications.filter((n) => ids.has(n.id)),
+  })
 }
 
 /* ---------------------------------- Sharing ------------------------------- */
