@@ -155,6 +155,8 @@
 
 /* Tighter spacing in the message and chat lists: compact:py-1 and the like. */
 @custom-variant compact (&:where([data-density='compact'] *));
+/* Settings → Appearance → Hide the options button (frontend/lib/appearance.ts). */
+@custom-variant hide-options (&:where([data-options='hide'] *));
 
 /* Design tokens exposed as Tailwind utilities (bg-card, text-muted, rounded-ui, ...). */
 @theme inline {

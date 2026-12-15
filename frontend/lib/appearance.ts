@@ -1,7 +1,7 @@
 /**
  * The appearance settings in shared/appearance.ts, on this device: kept in
  * localStorage and shown as data-* attributes on <html> (data-motion,
- * data-contrast, data-density, data-font), which frontend/css/app.css styles.
+ * data-contrast, data-density, data-font, data-options), which frontend/css/app.css styles.
  * The clock setting has no attribute; formatTime() and formatDateTime()
  * read it. Other tabs follow a change.
  */
@@ -23,6 +23,7 @@ const ATTRIBUTES: Partial<Record<AppearanceName, string>> = {
   contrast: 'data-contrast',
   density: 'data-density',
   font: 'data-font',
+  options: 'data-options',
 }
 
 function saved<Name extends AppearanceName>(name: Name): AppearanceValue<Name> {

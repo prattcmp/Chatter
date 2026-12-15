@@ -34,7 +34,7 @@ import VideoBubble from '~/components/chat/video_bubble.vue'
 import LinkCard from '~/components/chat/link_card.vue'
 import MessageText from '~/components/chat/message_text.vue'
 import { button } from '~/styles'
-import { formatDateTime, formatTime } from '~/lib/appearance'
+import { appearance, formatDateTime, formatTime } from '~/lib/appearance'
 
 const props = defineProps<{
   messages: Bubble[]
@@ -72,6 +72,20 @@ function copyWithCommand(text: string) {
   const copied = document.execCommand('copy')
   field.remove()
   if (!copied) throw new Error('Copy failed')
+}
+
+/**
+ * With the options button hidden (Settings → Appearance), tapping a message
+ * on a touch screen opens its options. Not a tap on a link, image, video or
+ * button inside it, and not when text was being selected.
+ */
+function tapMessage(message: Bubble, event: MouseEvent) {
+  if (appearance.options !== 'hide' || message.status === 'sending') return
+  if (!matchMedia('(pointer: coarse)').matches) return
+  const target = event.target as Element | null
+  if (target?.closest('a, button, video, input, [role="dialog"]')) return
+  if (getSelection()?.toString()) return
+  acting.value = acting.value === message.id ? null : message.id
 }
 
 function remove(message: Bubble) {
@@ -202,6 +216,7 @@ function onScroll() {
               ]"
               :title="time(message.sentAt)"
               :aria-busy="message.status === 'sending' || undefined"
+              @click="tapMessage(message, $event)"
             >
               <ImageBubble
                 v-if="message.image"
@@ -239,6 +254,7 @@ function onScroll() {
               ]"
               :title="time(message.sentAt)"
               :aria-busy="message.status === 'sending' || undefined"
+              @click="tapMessage(message, $event)"
             >
               <div
                 :class="[
@@ -267,7 +283,7 @@ function onScroll() {
                 'relative grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-subtle transition-opacity duration-150 after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-ink focus-visible:opacity-100 focus-visible:shadow-[0_0_0_3px_var(--ring)] focus-visible:outline-none',
                 acting === message.id
                   ? ''
-                  : 'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100',
+                  : 'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 hide-options:opacity-0 hide-options:group-hover:opacity-100 hide-options:pointer-coarse:sr-only',
               ]"
               aria-label="Message options"
               :aria-expanded="acting === message.id"

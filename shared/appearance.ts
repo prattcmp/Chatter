@@ -17,6 +17,11 @@ export const APPEARANCE = {
   font: ['lato', 'system'],
   /** How times show: the language's usual clock, or always 12- or 24-hour. */
   clock: ['auto', '12', '24'],
+  /**
+   * Each message's options button (…). "hide": only on hover; on a touch
+   * screen, tapping the message opens its options instead.
+   */
+  options: ['show', 'hide'],
 } as const
 
 export type AppearanceName = keyof typeof APPEARANCE

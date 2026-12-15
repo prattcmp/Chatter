@@ -10,14 +10,29 @@ import {
 
 test.group('Appearance settings', () => {
   test('every setting has a default first and a key of its own', ({ assert }) => {
-    assert.deepEqual(APPEARANCE_NAMES, ['motion', 'contrast', 'density', 'font', 'clock'])
+    assert.deepEqual(APPEARANCE_NAMES, [
+      'motion',
+      'contrast',
+      'density',
+      'font',
+      'clock',
+      'options',
+    ])
     assert.equal(defaultAppearance('motion'), 'system')
     assert.equal(defaultAppearance('contrast'), 'system')
     assert.equal(defaultAppearance('density'), 'comfortable')
     assert.equal(defaultAppearance('font'), 'lato')
     assert.equal(defaultAppearance('clock'), 'auto')
+    assert.equal(defaultAppearance('options'), 'show')
     const keys = APPEARANCE_NAMES.map(appearanceKey)
-    assert.deepEqual(keys, ['app_motion', 'app_contrast', 'app_density', 'app_font', 'app_clock'])
+    assert.deepEqual(keys, [
+      'app_motion',
+      'app_contrast',
+      'app_density',
+      'app_font',
+      'app_clock',
+      'app_options',
+    ])
     // None clashes with the theme's or the text size's.
     assert.notIncludeMembers(keys, ['app_theme', 'app_text_size'])
   })
@@ -38,6 +53,7 @@ test.group('Appearance settings', () => {
       ['clock', 12],
       ['clock', ' 24 '],
       ['clock', undefined],
+      ['options', 'hover'],
     ] as [(typeof APPEARANCE_NAMES)[number], unknown][])
     .run(({ assert }, [name, value]) => {
       assert.equal(normalizeAppearance(name, value), defaultAppearance(name))

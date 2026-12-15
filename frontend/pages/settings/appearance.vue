@@ -153,6 +153,27 @@ const CLOCK_OPTIONS: Option<AppearanceValue<'clock'>>[] = [
     </fieldset>
   </Section>
 
+  <Section title="Message options">
+    <label class="flex max-w-lg cursor-pointer gap-3">
+      <input
+        type="checkbox"
+        class="mt-1 accent-brand"
+        :checked="appearance.options === 'hide'"
+        data-testid="options-hide"
+        @change="
+          setAppearance('options', ($event.target as HTMLInputElement).checked ? 'hide' : 'show')
+        "
+      />
+      <span class="flex flex-col gap-0.5">
+        <span class="text-sm font-medium">Hide the options button</span>
+        <span :class="field.hint"
+          >The … button next to each message shows only when you point at the message. On a touch
+          screen, tap the message to see its options.</span
+        >
+      </span>
+    </label>
+  </Section>
+
   <Section
     title="Accessibility"
     description="When these are off, Chatter follows the matching settings on this device."

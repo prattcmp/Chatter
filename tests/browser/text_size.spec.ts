@@ -195,7 +195,7 @@ test.group('Browser: text size', (group) => {
     assert.equal(await dataTheme(), 'light')
   })
 
-  test('Settings → Appearance: motion, contrast, font, spacing and clock are kept', async ({
+  test('Settings → Appearance: motion, contrast, font, spacing, clock and options are kept', async ({
     visit,
     assert,
   }) => {
@@ -215,6 +215,7 @@ test.group('Browser: text size', (group) => {
     await page.getByTestId('font-system').check()
     await page.getByTestId('density-compact').check()
     await page.getByTestId('clock-24').check()
+    await page.getByTestId('options-hide').check()
 
     // Kept after a reload, and drawn: no transitions, the device's font.
     await page.reload()
@@ -225,6 +226,8 @@ test.group('Browser: text size', (group) => {
     assert.equal(await html.getAttribute('data-density'), 'compact')
     assert.isTrue(await page.getByTestId('clock-24').isChecked())
     assert.isTrue(await page.getByTestId('motion-reduce').isChecked())
+    assert.equal(await html.getAttribute('data-options'), 'hide')
+    assert.isTrue(await page.getByTestId('options-hide').isChecked())
     const drawn = await page
       .locator('body')
       .evaluate((element) => getComputedStyle(element).fontFamily)
@@ -236,8 +239,9 @@ test.group('Browser: text size', (group) => {
     await page.getByTestId('font-lato').check()
     await page.getByTestId('density-comfortable').check()
     await page.getByTestId('clock-auto').check()
+    await page.getByTestId('options-hide').uncheck()
     const left = await page.evaluate(() =>
-      ['app_motion', 'app_contrast', 'app_font', 'app_density', 'app_clock'].filter(
+      ['app_motion', 'app_contrast', 'app_font', 'app_density', 'app_clock', 'app_options'].filter(
         (key) => localStorage.getItem(key) !== null
       )
     )
