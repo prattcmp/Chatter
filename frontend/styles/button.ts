@@ -14,7 +14,7 @@ const buttonVariants: Record<ButtonVariant, string> = {
 const buttonSizes: Record<ButtonSize, string> = {
   md: 'h-[38px] px-[15px] text-sm',
   // The ::after extends the hit area to 40px tall without growing the visual.
-  sm: 'h-[34px] px-3 text-[13.5px] after:absolute after:inset-x-0 after:-inset-y-[3px]',
+  sm: 'h-[34px] px-3 text-px-13.5 after:absolute after:inset-x-0 after:-inset-y-[3px]',
 }
 
 /** Classes for a button (or a link styled as one). */

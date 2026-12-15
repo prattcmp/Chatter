@@ -17,7 +17,7 @@ import { nav } from '~/styles'
   <Page title="Settings" description="Manage your account settings and preferences.">
     <p
       v-if="pageFromCache"
-      class="mb-4 flex items-start gap-2 rounded-card border border-line px-4 py-3 text-[13.5px] text-pretty text-muted"
+      class="mb-4 flex items-start gap-2 rounded-card border border-line px-4 py-3 text-px-13.5 text-pretty text-muted"
       role="status"
       data-testid="settings-offline"
     >

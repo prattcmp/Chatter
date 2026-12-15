@@ -54,29 +54,29 @@ async function markVerified(row: Row) {
     role="dialog"
     aria-label="Verify safety numbers"
   >
-    <h3 class="flex items-center gap-2 text-[15px] font-semibold">
+    <h3 class="flex items-center gap-2 text-px-15 font-semibold">
       <ShieldCheck :size="16" /> Verify encryption
     </h3>
-    <p class="mt-1.5 text-[13px] text-pretty text-muted">
+    <p class="mt-1.5 text-px-13 text-pretty text-muted">
       Compare these numbers with each person (in person or on a call). If they match, your messages
       can only be read by them.
     </p>
 
-    <p v-if="loading" class="mt-4 text-[13px] text-muted">Loading…</p>
+    <p v-if="loading" class="mt-4 text-px-13 text-muted">Loading…</p>
     <ul v-else class="mt-4 flex flex-col gap-4">
       <li v-for="row in rows" :key="row.memberId">
-        <div class="text-[13px] font-medium">{{ labelOf(row.memberId) }}</div>
-        <div class="mt-1.5 grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-[13px] text-ink-2">
+        <div class="text-px-13 font-medium">{{ labelOf(row.memberId) }}</div>
+        <div class="mt-1.5 grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-px-13 text-ink-2">
           <span v-for="(group, i) in formatSafetyNumber(row.number)" :key="i">{{ group }}</span>
         </div>
-        <p v-if="row.warning" class="mt-1.5 text-[12.5px] text-pretty text-danger">
+        <p v-if="row.warning" class="mt-1.5 text-px-12.5 text-pretty text-danger">
           Their keys aren't the ones you had before. Compare before you trust them.
         </p>
-        <p v-if="row.scope === 'account'" class="mt-1.5 text-[12.5px] text-pretty text-subtle">
+        <p v-if="row.scope === 'account'" class="mt-1.5 text-px-12.5 text-pretty text-subtle">
           The same number in every chat with them.
           <template v-if="row.verified">You verified it.</template>
         </p>
-        <p v-else class="mt-1.5 text-[12.5px] text-pretty text-subtle">
+        <p v-else class="mt-1.5 text-px-12.5 text-pretty text-subtle">
           Only for this chat, because one of you uses a chat name here.
         </p>
         <button
@@ -90,9 +90,9 @@ async function markVerified(row: Row) {
           {{ row.verified ? 'Unmark as verified' : 'Mark as verified' }}
         </button>
       </li>
-      <li v-if="!rows.length" class="text-[13px] text-muted">Nobody to verify yet.</li>
+      <li v-if="!rows.length" class="text-px-13 text-muted">Nobody to verify yet.</li>
     </ul>
-    <p v-if="!loading && pending()" class="mt-4 text-[12.5px] text-pretty text-subtle">
+    <p v-if="!loading && pending()" class="mt-4 text-px-12.5 text-pretty text-subtle">
       People who haven't replied yet can be verified once they do.
     </p>
     <button

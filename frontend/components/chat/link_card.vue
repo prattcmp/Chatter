@@ -44,8 +44,8 @@ const thumb = computed(() => props.preview.thumb && `data:image/jpeg;base64,${pr
       <Link :size="16" />
     </span>
     <span :class="['flex min-w-0 flex-col gap-0.5', compact ? 'py-1.5 pr-2' : 'px-3.5 py-2.5']">
-      <span class="line-clamp-2 text-[13.5px] leading-snug font-medium">{{ preview.title }}</span>
-      <span class="truncate text-[12px] text-muted">{{ host }}</span>
+      <span class="line-clamp-2 text-px-13.5 leading-snug font-medium">{{ preview.title }}</span>
+      <span class="truncate text-px-12 text-muted">{{ host }}</span>
     </span>
   </component>
 </template>

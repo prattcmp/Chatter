@@ -168,7 +168,7 @@ const notice = computed(
 <template>
   <p
     v-if="notice && !job"
-    class="inline-flex items-center gap-1.5 rounded-[16px] border border-dashed border-line-2 px-3 py-2 text-[13px] text-muted"
+    class="inline-flex items-center gap-1.5 rounded-[16px] border border-dashed border-line-2 px-3 py-2 text-px-13 text-muted"
     data-testid="video-notice"
   >
     <VideoOff :size="14" /> {{ notice }}
@@ -235,7 +235,7 @@ const notice = computed(
         />
       </svg>
       <p
-        class="rounded-full bg-black/60 px-2.5 py-1 text-[12.5px] font-medium"
+        class="rounded-full bg-black/60 px-2.5 py-1 text-px-12.5 font-medium"
         role="status"
         aria-live="polite"
         data-testid="video-status"
@@ -278,7 +278,7 @@ const notice = computed(
       class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-card p-3 text-center"
       data-testid="video-ask"
     >
-      <p class="flex items-center gap-1.5 text-[13px] text-muted">
+      <p class="flex items-center gap-1.5 text-px-13 text-muted">
         <Film :size="14" /> Video ({{ length }}, {{ formatBytes(video.bytes) }})
       </p>
       <div class="flex flex-wrap justify-center gap-1.5">
@@ -314,7 +314,7 @@ const notice = computed(
 
     <span
       v-if="!job && video.state === 'saved'"
-      class="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-black/65 px-1.5 py-0.5 text-[11px] font-medium text-white"
+      class="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-black/65 px-1.5 py-0.5 text-px-11 font-medium text-white"
     >
       {{ length }}
     </span>
@@ -364,10 +364,7 @@ const notice = computed(
           class="max-h-full max-w-full"
           data-testid="video-player"
         />
-        <p
-          v-else-if="playFailed"
-          class="flex flex-col items-center gap-2 text-[13px] text-white/80"
-        >
+        <p v-else-if="playFailed" class="flex flex-col items-center gap-2 text-px-13 text-white/80">
           Couldn't open the video.
           <button type="button" :class="button({ variant: 'secondary', size: 'sm' })" @click="play">
             Try again
@@ -375,7 +372,7 @@ const notice = computed(
         </p>
         <p
           v-else
-          class="flex items-center gap-2 text-[13px] text-white/80"
+          class="flex items-center gap-2 text-px-13 text-white/80"
           role="status"
           aria-live="polite"
           data-testid="video-opening"

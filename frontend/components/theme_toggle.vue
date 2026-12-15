@@ -83,7 +83,7 @@ const icon = (visible: boolean) =>
     <span
       aria-hidden="true"
       :class="[
-        'pointer-events-none absolute top-1/2 right-full mr-2 -translate-y-1/2 text-[12.5px] whitespace-nowrap text-muted',
+        'pointer-events-none absolute top-1/2 right-full mr-2 -translate-y-1/2 text-px-12.5 whitespace-nowrap text-muted',
         'transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none',
         'peer-hover:translate-x-0 peer-hover:opacity-100 peer-focus-visible:translate-x-0 peer-focus-visible:opacity-100',
         recentlyClicked ? 'translate-x-0 opacity-100' : 'translate-x-1 opacity-0',

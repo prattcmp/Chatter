@@ -1,0 +1,121 @@
+import { test } from '@japa/runner'
+import type { Page } from 'playwright'
+import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { fill, submit } from './helpers.js'
+
+const KEY = 'app_text_size'
+
+// Runs in the page (inside evaluate), where it exists; the tests' types have no DOM.
+declare function getComputedStyle(element: unknown): { fontSize: string; height: string }
+
+const control = (page: Page, name: string) => page.getByTestId(`text-size-${name}`)
+
+/** A font size in px, as drawn. */
+const fontSize = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))
+
+/** The size the panel shows, like "120%". */
+async function shown(page: Page) {
+  const text = await control(page, 'value').textContent()
+  return text?.trim()
+}
+
+const saved = (page: Page) => page.evaluate((key) => localStorage.getItem(key), KEY)
+
+/** Signs in as the default user (auth disabled) and opens the chats. */
+async function openChats(page: Page) {
+  await page.waitForURL('**/start')
+  await fill(page, 'fullName', 'Ada Lovelace')
+  await submit(page, '/start')
+  await page.waitForURL('**/chats')
+}
+
+/**
+ * Text size from the header: A− and A+ change every font size (not the
+ * layout), it's kept on this device across reloads, and Reset goes back.
+ */
+test.group('Browser: text size', (group) => {
+  group.each.setup(resetDatabase)
+  group.each.setup(() => overrideConfig('chatter.auth.enabled', false))
+
+  test('makes text larger or smaller, keeps it and resets', async ({ visit, assert }) => {
+    const page = await visit('/')
+    await openChats(page)
+
+    // Normal: the body text is 15px, and nothing is saved.
+    assert.equal(await fontSize(page, 'body'), 15)
+    const headerHeight = await page
+      .locator('header')
+      .first()
+      .evaluate((element) => getComputedStyle(element).height)
+    assert.isNull(await saved(page))
+
+    await page.getByTestId('text-size').click()
+    await control(page, 'larger').click()
+    await control(page, 'larger').click()
+    assert.equal(await shown(page), '120%')
+    assert.equal(await fontSize(page, 'body'), 18)
+    // Tailwind's named sizes follow too (text-sm: 14px → 16.8px).
+    assert.closeTo(await fontSize(page, '.text-sm'), 16.8, 0.01)
+    // Only text: the header is as tall as before.
+    assert.equal(
+      await page
+        .locator('header')
+        .first()
+        .evaluate((element) => getComputedStyle(element).height),
+      headerHeight
+    )
+    assert.equal(await saved(page), '120')
+
+    // Still 120% after a reload.
+    await page.reload()
+    await page.waitForURL('**/chats')
+    await page.locator('[data-testid="text-size"]').waitFor()
+    assert.equal(await fontSize(page, 'body'), 18)
+
+    // Smaller, down to the smallest, where A− stops.
+    await page.getByTestId('text-size').click()
+    for (let i = 0; i < 4; i++) await control(page, 'smaller').click()
+    assert.equal(await fontSize(page, 'body'), 12)
+    assert.isTrue(await control(page, 'smaller').isDisabled())
+    assert.equal(await saved(page), '80')
+
+    // Back to normal: nothing kept.
+    await control(page, 'reset').click()
+    assert.equal(await fontSize(page, 'body'), 15)
+    assert.isTrue(await control(page, 'reset').isDisabled())
+    assert.isNull(await saved(page))
+  })
+
+  test('stops at the largest size', async ({ visit, assert }) => {
+    const page = await visit('/')
+    await openChats(page)
+    await page.getByTestId('text-size').click()
+    for (let i = 0; i < 5; i++) await control(page, 'larger').click()
+    assert.equal(await shown(page), '150%')
+    assert.isTrue(await control(page, 'larger').isDisabled())
+    assert.equal(await fontSize(page, 'body'), 22.5)
+  })
+
+  test('inputs on touch screens stay at least 16px', async ({ visit, assert }) => {
+    const page = await visit('/')
+    await page.waitForURL('**/start')
+    await page.evaluate((key) => localStorage.setItem(key, '80'), KEY)
+    await page.reload()
+    await page.waitForURL('**/start')
+
+    // pointer-coarse only applies on touch screens, so read the rule directly.
+    const input = page.locator('[name="fullName"]')
+    assert.equal(
+      await input.evaluate((element) => {
+        element.classList.remove('pointer-coarse:text-touch')
+        element.classList.add('text-touch')
+        return getComputedStyle(element).fontSize
+      }),
+      '16px'
+    )
+  })
+})

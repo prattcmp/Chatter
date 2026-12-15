@@ -55,6 +55,13 @@
   --field: light-dark(#ffffff, #0d0b1a);
   --ok: light-dark(#18794e, #3ecf8e);
   --danger: light-dark(#c0392b, #e0685c);
+
+  /*
+   * Text size, from the setting next to the theme toggle (1 is normal, 1.2 is
+   * 120%). frontend/lib/text_size.ts sets it on <html>. Every font size below
+   * is multiplied by it; spacing, icons and layout widths are not.
+   */
+  --text-scale: 1;
 }
 
 :root[data-theme='light'] {
@@ -91,6 +98,21 @@
     'Lato', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
+  /*
+   * Font sizes, scaled by the text size setting. These replace Tailwind's
+   * defaults (same sizes at 100%; their line heights are unitless, so they
+   * follow). For any other size use text-px-* below, never text-px-13: a
+   * fixed size would ignore the setting.
+   */
+  --text-xs: calc(0.75rem * var(--text-scale));
+  --text-sm: calc(0.875rem * var(--text-scale));
+  --text-base: calc(1rem * var(--text-scale));
+  --text-lg: calc(1.125rem * var(--text-scale));
+  --text-xl: calc(1.25rem * var(--text-scale));
+  --text-2xl: calc(1.5rem * var(--text-scale));
+  --text-3xl: calc(1.875rem * var(--text-scale));
+  --text-4xl: calc(2.25rem * var(--text-scale));
+
   --radius-ui: 8px;
   --radius-card: 14px;
 
@@ -107,4 +129,20 @@
       translate: 0 0;
     }
   }
+}
+
+/*
+ * A font size in px that follows the text size setting: text-px-13 is 13px at
+ * 100%, 15.6px at 120%. Halves work too (text-px-12.5).
+ */
+@utility text-px-* {
+  font-size: calc(--value(number) * 1px * var(--text-scale));
+}
+
+/*
+ * Inputs on touch screens: at least 16px, because iOS zooms into any focused
+ * field smaller than that and stays zoomed. Larger when the text size is.
+ */
+@utility text-touch {
+  font-size: max(1rem, calc(1rem * var(--text-scale)));
 }

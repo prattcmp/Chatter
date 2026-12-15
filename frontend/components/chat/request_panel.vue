@@ -17,7 +17,7 @@ const emit = defineEmits<{ accept: []; decline: [] }>()
   <div class="grid flex-1 place-items-center p-6" data-testid="request-panel">
     <div class="flex max-w-[380px] flex-col items-center gap-3 text-center">
       <MailQuestionMark :size="28" class="text-muted" aria-hidden="true" />
-      <p class="text-[15px] font-semibold text-pretty">
+      <p class="text-px-15 font-semibold text-pretty">
         {{ from }} wants to chat with you<template v-if="others">
           and {{ others }} other{{ others === 1 ? '' : 's' }}</template
         >
@@ -50,7 +50,7 @@ const emit = defineEmits<{ accept: []; decline: [] }>()
           Decline
         </button>
       </div>
-      <Link route="messages.show" :class="[link, 'text-[12.5px]']">Message request settings</Link>
+      <Link route="messages.show" :class="[link, 'text-px-12.5']">Message request settings</Link>
     </div>
   </div>
 </template>

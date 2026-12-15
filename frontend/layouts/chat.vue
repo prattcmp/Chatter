@@ -227,7 +227,7 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
 
       <div
         v-if="sharing"
-        class="flex shrink-0 items-center gap-2 border-b border-line bg-paper px-3 py-2.5 text-[13px]"
+        class="flex shrink-0 items-center gap-2 border-b border-line bg-paper px-3 py-2.5 text-px-13"
         role="status"
         data-testid="share-banner"
       >
@@ -247,7 +247,7 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
       <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
         <p
           v-if="!chats.length && emptyList"
-          class="px-2.5 py-6 text-center text-[13px] text-pretty text-muted"
+          class="px-2.5 py-6 text-center text-px-13 text-pretty text-muted"
         >
           {{ emptyList }}
         </p>
@@ -261,7 +261,7 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
           @click.prevent="openChat(item.id)"
         >
           <span
-            class="grid size-8 shrink-0 place-items-center rounded-full bg-paper text-[11px] font-semibold text-ink-2"
+            class="grid size-8 shrink-0 place-items-center rounded-full bg-paper text-px-11 font-semibold text-ink-2"
             aria-hidden="true"
           >
             {{ initialsOf(item.title) }}
@@ -271,11 +271,11 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
               <span :class="['truncate', item.unread ? 'font-semibold text-ink' : '']">
                 {{ item.title }}
               </span>
-              <span class="shrink-0 text-[11.5px] font-normal text-subtle">{{
+              <span class="shrink-0 text-px-11.5 font-normal text-subtle">{{
                 timeLabel(item.lastAt)
               }}</span>
             </span>
-            <span class="flex items-center gap-1 text-[12px] font-normal text-subtle">
+            <span class="flex items-center gap-1 text-px-12 font-normal text-subtle">
               <template v-if="item.request">Message request</template>
               <span
                 v-else-if="sendingVideo(item.id)"

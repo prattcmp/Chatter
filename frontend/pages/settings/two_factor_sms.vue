@@ -53,7 +53,7 @@ defineProps<{ suggestedPhone: string | null; pendingPhone: string | null }>()
         />
         <span>
           Also let people message me at this number
-          <span class="block text-[13px] text-muted">
+          <span class="block text-px-13 text-muted">
             People who know it can start a chat with you by typing it. It's never shown to anyone.
           </span>
         </span>

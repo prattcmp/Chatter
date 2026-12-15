@@ -122,7 +122,7 @@ const notice = computed(
 <template>
   <p
     v-if="notice"
-    class="inline-flex items-center gap-1.5 rounded-[16px] border border-dashed border-line-2 px-3 py-2 text-[13px] text-muted"
+    class="inline-flex items-center gap-1.5 rounded-[16px] border border-dashed border-line-2 px-3 py-2 text-px-13 text-muted"
     data-testid="image-notice"
   >
     <ImageOff :size="14" /> {{ notice }}
@@ -151,7 +151,7 @@ const notice = computed(
       class="flex size-full min-h-[120px] flex-col items-center justify-center gap-2 p-3 text-center"
       data-testid="image-ask"
     >
-      <p class="text-[13px] text-muted">Image ({{ size }})</p>
+      <p class="text-px-13 text-muted">Image ({{ size }})</p>
       <div class="flex flex-wrap justify-center gap-1.5">
         <button
           type="button"
@@ -175,7 +175,7 @@ const notice = computed(
     </div>
     <div
       v-else-if="failed"
-      class="flex size-full min-h-[120px] flex-col items-center justify-center gap-2 text-[13px] text-muted"
+      class="flex size-full min-h-[120px] flex-col items-center justify-center gap-2 text-px-13 text-muted"
     >
       Couldn't open the image.
       <button type="button" :class="button({ variant: 'secondary', size: 'sm' })" @click="load">

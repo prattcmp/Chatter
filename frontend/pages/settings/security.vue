@@ -104,7 +104,7 @@ function savePassword() {
     <div v-if="email" :class="[field.wrapper, 'max-w-sm']">
       <span id="account-email-label" :class="field.label">Email</span>
       <p
-        class="text-[14.5px] break-all text-ink"
+        class="text-px-14.5 break-all text-ink"
         aria-labelledby="account-email-label"
         data-testid="account-email"
       >
@@ -115,7 +115,7 @@ function savePassword() {
       <span id="account-phone-label" :class="field.label">Phone number</span>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p
-          :class="['text-[14.5px]', phone ? 'text-ink' : 'text-subtle']"
+          :class="['text-px-14.5', phone ? 'text-ink' : 'text-subtle']"
           aria-labelledby="account-phone-label"
           data-testid="account-phone"
         >
@@ -216,7 +216,7 @@ function savePassword() {
   >
     <div class="flex flex-col gap-6">
       <div class="flex flex-col gap-3">
-        <h3 class="text-[14.5px] font-medium text-ink">Authenticator app</h3>
+        <h3 class="text-px-14.5 font-medium text-ink">Authenticator app</h3>
         <div v-if="!hasAuthenticator">
           <Link route="security.setup_two_factor" :class="button({ variant: 'secondary' })">
             Set up an authenticator app
@@ -251,7 +251,7 @@ function savePassword() {
       </div>
 
       <div v-if="canText || smsTwoFactorPhone" class="flex flex-col gap-3">
-        <h3 class="text-[14.5px] font-medium text-ink">Text message</h3>
+        <h3 class="text-px-14.5 font-medium text-ink">Text message</h3>
         <div v-if="!smsTwoFactorPhone">
           <Link route="two_factor_sms.show" :class="button({ variant: 'secondary' })">
             Set up text message codes

@@ -174,7 +174,7 @@ function onScroll() {
   >
     <div class="mx-auto flex max-w-[760px] flex-col">
       <p
-        class="mx-auto mb-6 inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-[12px] text-muted"
+        class="mx-auto mb-6 inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-px-12 text-muted"
       >
         <Lock :size="11" /> Messages are end-to-end encrypted with post-quantum keys.
       </p>
@@ -187,7 +187,7 @@ function onScroll() {
           ]"
           data-testid="message"
         >
-          <span v-if="startsGroup(index) && !message.mine" class="mb-1 px-1 text-[12px] text-muted">
+          <span v-if="startsGroup(index) && !message.mine" class="mb-1 px-1 text-px-12 text-muted">
             {{ message.label }}
           </span>
           <div
@@ -222,7 +222,7 @@ function onScroll() {
               <div
                 v-if="message.body"
                 :class="[
-                  'rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
+                  'rounded-[16px] px-3.5 py-2 text-px-14.5 leading-snug break-words whitespace-pre-wrap',
                   message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
                   message.status && 'opacity-60',
                 ]"
@@ -242,7 +242,7 @@ function onScroll() {
             >
               <div
                 :class="[
-                  'max-w-full rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
+                  'max-w-full rounded-[16px] px-3.5 py-2 text-px-14.5 leading-snug break-words whitespace-pre-wrap',
                   message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
                 ]"
               >
@@ -307,7 +307,7 @@ function onScroll() {
           <span
             v-if="message.id === lastMineId"
             :class="[
-              'mt-0.5 px-1 text-[11px] text-subtle opacity-70 dark:text-white dark:opacity-100',
+              'mt-0.5 px-1 text-px-11 text-subtle opacity-70 dark:text-white dark:opacity-100',
               !shownLabel && 'invisible',
             ]"
             :data-testid="shownLabel ? 'message-status' : undefined"

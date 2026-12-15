@@ -124,11 +124,11 @@ function onKeydown(event: KeyboardEvent) {
     class="relative flex min-w-0 flex-1 flex-wrap items-center gap-1.5 py-2"
     @click="inputEl?.focus()"
   >
-    <span class="mr-0.5 text-[13px] text-muted">To:</span>
+    <span class="mr-0.5 text-px-13 text-muted">To:</span>
     <span
       v-for="recipient in modelValue"
       :key="recipient.token"
-      class="inline-flex h-7 max-w-[240px] items-center gap-1 rounded-full border border-line-2 bg-card pr-1 pl-2.5 text-[13px] text-ink"
+      class="inline-flex h-7 max-w-[240px] items-center gap-1 rounded-full border border-line-2 bg-card pr-1 pl-2.5 text-px-13 text-ink"
       data-testid="recipient-chip"
     >
       <span class="truncate">{{ recipient.label }}</span>
@@ -155,7 +155,7 @@ function onKeydown(event: KeyboardEvent) {
       aria-label="Add a recipient by email or phone number"
       :aria-invalid="invalid ? 'true' : 'false'"
       :class="[
-        'peer h-7 min-w-[160px] flex-1 bg-transparent text-sm text-ink pointer-coarse:text-base outline-none placeholder:text-subtle aria-invalid:text-danger',
+        'peer h-7 min-w-[160px] flex-1 bg-transparent text-sm text-ink pointer-coarse:text-touch outline-none placeholder:text-subtle aria-invalid:text-danger',
         collapsible && 'max-[720px]:not-focus:sr-only max-[720px]:not-focus:min-w-0',
       ]"
       @keydown="onKeydown"
@@ -170,7 +170,7 @@ function onKeydown(event: KeyboardEvent) {
     >
       <Plus :size="14" />
     </button>
-    <span v-if="invalid" class="w-full text-[12px] text-danger" data-testid="recipient-error">{{
+    <span v-if="invalid" class="w-full text-px-12 text-danger" data-testid="recipient-error">{{
       invalid
     }}</span>
 
@@ -191,7 +191,7 @@ function onKeydown(event: KeyboardEvent) {
         @mousedown.prevent="add(contact)"
       >
         <span
-          class="grid size-6 place-items-center rounded-full bg-paper text-[10px] font-semibold"
+          class="grid size-6 place-items-center rounded-full bg-paper text-px-10 font-semibold"
           >{{ initialsOf(contact.label) }}</span
         >
         {{ contact.label }}
