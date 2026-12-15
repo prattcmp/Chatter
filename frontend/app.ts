@@ -13,12 +13,14 @@ import { loadSessionJar } from '~/lib/session_jar'
 import { setUpNativeApp } from '~/lib/native'
 import { registerServiceWorker } from '~/lib/offline'
 import { applySavedTextSize } from '~/lib/text_size'
+import { applySavedAppearance } from '~/lib/appearance'
 
 /** After the first page, before Settings copies are fetched in the background. */
 const OFFLINE_COPY_DELAY_MS = 3000
 
-// Before anything is drawn: the text size picked on this device.
+// Before anything is drawn: the text size and appearance picked on this device.
 applySavedTextSize()
+applySavedAppearance()
 
 async function start() {
   // The iOS app's session comes from the Keychain before the first request.

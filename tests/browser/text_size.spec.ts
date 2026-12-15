@@ -7,7 +7,11 @@ import { fill, follow, submit } from './helpers.js'
 const KEY = 'app_text_size'
 
 // Runs in the page (inside evaluate), where it exists; the tests' types have no DOM.
-declare function getComputedStyle(element: unknown): { fontSize: string; height: string }
+declare function getComputedStyle(element: unknown): {
+  fontSize: string
+  height: string
+  fontFamily: string
+}
 
 /** A part of the header's text size panel. */
 const control = (page: Page, name: string) =>
@@ -38,6 +42,31 @@ async function openChats(page: Page) {
   await fill(page, 'fullName', 'Ada Lovelace')
   await submit(page, '/start')
   await page.waitForURL('**/chats')
+}
+
+/** Turns auth on (Settings needs it) and adds Ada, with a password. */
+async function addAda() {
+  overrideConfig('chatter.auth.enabled', true)
+  await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada' }))
+}
+
+/** Signs in as Ada on /login and opens Settings → Appearance. */
+async function openAppearance(page: Page) {
+  await fill(page, 'email', 'ada@example.com')
+  await submit(page, '/login')
+  await page.waitForURL('**/auth/check-email')
+  await follow(page, '/login/password')
+  await page.waitForURL('**/login/password')
+  await fill(page, 'password', 'secret-password')
+  await submit(page, '/login/password')
+  await page.waitForURL('**/chats')
+
+  await page.locator('button[aria-controls="account-menu"]').click()
+  await follow(page, '/settings/security')
+  await page.waitForURL('**/settings/security')
+  await follow(page, '/settings/appearance')
+  await page.waitForURL('**/settings/appearance')
+  return page
 }
 
 /**
@@ -130,23 +159,8 @@ test.group('Browser: text size', (group) => {
     visit,
     assert,
   }) => {
-    overrideConfig('chatter.auth.enabled', true)
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada' }))
-    const page = await visit('/login')
-    await fill(page, 'email', 'ada@example.com')
-    await submit(page, '/login')
-    await page.waitForURL('**/auth/check-email')
-    await follow(page, '/login/password')
-    await page.waitForURL('**/login/password')
-    await fill(page, 'password', 'secret-password')
-    await submit(page, '/login/password')
-    await page.waitForURL('**/chats')
-
-    await page.locator('button[aria-controls="account-menu"]').click()
-    await follow(page, '/settings/security')
-    await page.waitForURL('**/settings/security')
-    await follow(page, '/settings/appearance')
-    await page.waitForURL('**/settings/appearance')
+    await addAda()
+    const page = await openAppearance(await visit('/login'))
 
     // Text size: Settings and the header panel move together.
     await inSettings(page, 'larger').click()
@@ -179,5 +193,54 @@ test.group('Browser: text size', (group) => {
     await page.waitForURL('**/settings/appearance')
     assert.isTrue(await page.getByTestId('theme-light').isChecked())
     assert.equal(await dataTheme(), 'light')
+  })
+
+  test('Settings → Appearance: motion, contrast, font, spacing and clock are kept', async ({
+    visit,
+    assert,
+  }) => {
+    await addAda()
+    const page = await openAppearance(await visit('/login'))
+    const html = page.locator('html')
+
+    // Defaults: follow the device, Lato, comfortable, the language's clock.
+    assert.equal(await html.getAttribute('data-motion'), 'system')
+    assert.equal(await html.getAttribute('data-contrast'), 'system')
+    assert.equal(await html.getAttribute('data-font'), 'lato')
+    assert.equal(await html.getAttribute('data-density'), 'comfortable')
+    assert.isTrue(await page.getByTestId('clock-auto').isChecked())
+
+    await page.getByTestId('motion-reduce').check()
+    await page.getByTestId('contrast-more').check()
+    await page.getByTestId('font-system').check()
+    await page.getByTestId('density-compact').check()
+    await page.getByTestId('clock-24').check()
+
+    // Kept after a reload, and drawn: no transitions, the device's font.
+    await page.reload()
+    await page.waitForURL('**/settings/appearance')
+    assert.equal(await html.getAttribute('data-motion'), 'reduce')
+    assert.equal(await html.getAttribute('data-contrast'), 'more')
+    assert.equal(await html.getAttribute('data-font'), 'system')
+    assert.equal(await html.getAttribute('data-density'), 'compact')
+    assert.isTrue(await page.getByTestId('clock-24').isChecked())
+    assert.isTrue(await page.getByTestId('motion-reduce').isChecked())
+    const drawn = await page
+      .locator('body')
+      .evaluate((element) => getComputedStyle(element).fontFamily)
+    assert.match(drawn, /^system-ui/)
+
+    // Back to the defaults: nothing is left saved.
+    await page.getByTestId('motion-reduce').uncheck()
+    await page.getByTestId('contrast-more').uncheck()
+    await page.getByTestId('font-lato').check()
+    await page.getByTestId('density-comfortable').check()
+    await page.getByTestId('clock-auto').check()
+    const left = await page.evaluate(() =>
+      ['app_motion', 'app_contrast', 'app_font', 'app_density', 'app_clock'].filter(
+        (key) => localStorage.getItem(key) !== null
+      )
+    )
+    assert.deepEqual(left, [])
   })
 })

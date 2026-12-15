@@ -28,6 +28,7 @@ import {
   titleOf,
 } from '~/lib/chat'
 import { button, iconButton, nav } from '~/styles'
+import { formatTime } from '~/lib/appearance'
 
 const appState = useAppState()
 const pageProps = usePageProps<ChatPageProps>()
@@ -134,7 +135,7 @@ function timeLabel(iso: string | null) {
   const date = new Date(iso)
   const today = new Date()
   return date.toDateString() === today.toDateString()
-    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    ? formatTime(date)
     : date.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
@@ -256,7 +257,7 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
           :key="item.id"
           :href="`#${item.id}`"
           :aria-current="item.id === openChatId ? 'page' : undefined"
-          :class="[nav.sidebarItem, 'h-auto py-2']"
+          :class="[nav.sidebarItem, 'h-auto py-2 compact:py-1']"
           data-testid="chat-link"
           @click.prevent="openChat(item.id)"
         >

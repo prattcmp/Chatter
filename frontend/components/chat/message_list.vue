@@ -34,6 +34,7 @@ import VideoBubble from '~/components/chat/video_bubble.vue'
 import LinkCard from '~/components/chat/link_card.vue'
 import MessageText from '~/components/chat/message_text.vue'
 import { button } from '~/styles'
+import { formatDateTime, formatTime } from '~/lib/appearance'
 
 const props = defineProps<{
   messages: Bubble[]
@@ -78,8 +79,7 @@ function remove(message: Bubble) {
   emit('delete', message)
 }
 
-const expiryLabel = (ms: number) =>
-  `Disappears ${new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+const expiryLabel = (ms: number) => `Disappears ${formatDateTime(new Date(ms))}`
 
 const scroller = ref<HTMLElement | null>(null)
 
@@ -136,7 +136,7 @@ watch(lastMineId, (id) => {
 onBeforeUnmount(() => clearTimeout(labelTimer))
 
 function time(iso: string | null) {
-  return iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
+  return iso ? formatTime(new Date(iso)) : ''
 }
 
 /** Group consecutive messages from the same person. */
@@ -183,7 +183,7 @@ function onScroll() {
           :class="[
             'group flex flex-col',
             message.mine ? 'items-end' : 'items-start',
-            startsGroup(index) ? 'mt-3' : 'mt-0.5',
+            startsGroup(index) ? 'mt-3 compact:mt-1.5' : 'mt-0.5 compact:mt-px',
           ]"
           data-testid="message"
         >
@@ -222,7 +222,7 @@ function onScroll() {
               <div
                 v-if="message.body"
                 :class="[
-                  'rounded-[16px] px-3.5 py-2 text-px-14.5 leading-snug break-words whitespace-pre-wrap',
+                  'rounded-[16px] px-3.5 py-2 text-px-14.5 compact:py-1 leading-snug break-words whitespace-pre-wrap',
                   message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
                   message.status && 'opacity-60',
                 ]"
@@ -242,7 +242,7 @@ function onScroll() {
             >
               <div
                 :class="[
-                  'max-w-full rounded-[16px] px-3.5 py-2 text-px-14.5 leading-snug break-words whitespace-pre-wrap',
+                  'max-w-full rounded-[16px] px-3.5 py-2 text-px-14.5 compact:py-1 leading-snug break-words whitespace-pre-wrap',
                   message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
                 ]"
               >
