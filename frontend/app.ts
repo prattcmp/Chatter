@@ -12,6 +12,7 @@ import { bundled } from '~/lib/http'
 import { loadSessionJar } from '~/lib/session_jar'
 import { setUpNativeApp } from '~/lib/native'
 import { registerServiceWorker } from '~/lib/offline'
+import { watchKeyboard } from '~/lib/keyboard'
 
 /** After the first page, before Settings copies are fetched in the background. */
 const OFFLINE_COPY_DELAY_MS = 3000
@@ -22,6 +23,9 @@ async function start() {
   createApp(AppShell).use(router).mount('#app')
   await router.isReady()
 }
+
+// Lets the message bar drop its home-indicator padding while typing.
+watchKeyboard()
 
 const started = start()
 
