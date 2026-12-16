@@ -43,6 +43,13 @@ import {
   peekOf,
   randomPeek,
   sealPeek,
+  type ControlAct,
+  type ControlEntry,
+  applyControl,
+  controlEntry,
+  initialGroup,
+  isGroup,
+  MAX_PHOTO_BYTES,
 } from '#shared/chat/protocol'
 import { AUDIO_BITS, planVideo } from '#shared/chat/video_plan'
 
@@ -469,5 +476,185 @@ test.group('Notification previews', () => {
       identityOf
     )
     assert.deepEqual({ t: opened.t, r: opened.r, m: opened.m }, vector.expected)
+  })
+})
+
+test.group('Group chats', () => {
+  /** Ada's group with Grace, Linus and Mallory, everyone joined. */
+  function newGroup() {
+    const chat = newChat(3)
+    const { chatId, charter, invitees, self } = chat
+    const members = membersOf(charter)
+    const people = { ada: { memberId: charter.creator.memberId, secrets: self.secrets } }
+    const named = ['grace', 'linus', 'mallory'] as const
+    const others = Object.fromEntries(
+      invitees.map((invitee, index) => {
+        const identity = generateIdentity()
+        must(
+          applyEntry(
+            chatId,
+            charter,
+            members,
+            joinEntry(chatId, invitee.memberId, identity.public, invitee.joinKey)
+          )
+        )
+        return [named[index], { memberId: invitee.memberId, secrets: identity.secrets }]
+      })
+    ) as Record<(typeof named)[number], { memberId: string; secrets: typeof self.secrets }>
+    const group = initialGroup(charter)
+    const all = { ...people, ...others }
+    /** `who` makes the next change. */
+    const act = (who: keyof typeof all, what: ControlAct, target?: keyof typeof all, n?: number) =>
+      applyControl(
+        chatId,
+        charter,
+        members,
+        group,
+        controlEntry(
+          chatId,
+          all[who].memberId,
+          all[who].secrets,
+          n ?? group.n + 1,
+          what,
+          target ? all[target].memberId : ''
+        )
+      )
+    return { ...chat, members, group, all, act }
+  }
+
+  function must(ok: boolean) {
+    if (!ok) throw new Error('Setup failed')
+  }
+
+  test('only chats of three or more are groups, started by their owner', ({ assert }) => {
+    assert.isFalse(isGroup(newChat(1).charter))
+    const { group, all, charter } = newGroup()
+    assert.isTrue(isGroup(charter))
+    assert.equal(group.owner, all.ada.memberId)
+    assert.deepEqual(group.admins, [])
+  }).timeout(10_000)
+
+  test('the owner makes admins, and only the owner', ({ assert }) => {
+    const { group, all, act } = newGroup()
+    assert.isFalse(act('grace', 'admin', 'linus'))
+    assert.isTrue(act('ada', 'admin', 'grace'))
+    assert.deepEqual(group.admins, [all.grace.memberId])
+    // Admins can't make admins, or take it away from each other.
+    assert.isFalse(act('grace', 'admin', 'linus'))
+    assert.isTrue(act('ada', 'admin', 'linus'))
+    assert.isFalse(act('grace', 'unadmin', 'linus'))
+    assert.isTrue(act('ada', 'unadmin', 'linus'))
+    assert.deepEqual(group.admins, [all.grace.memberId])
+  }).timeout(10_000)
+
+  test('admins remove members, but not the owner or other admins', ({ assert }) => {
+    const { group, all, act } = newGroup()
+    act('ada', 'admin', 'grace')
+    act('ada', 'admin', 'linus')
+    assert.isFalse(act('grace', 'remove', 'ada'))
+    assert.isFalse(act('grace', 'remove', 'linus'))
+    assert.isFalse(act('mallory', 'remove', 'grace'))
+    assert.isTrue(act('grace', 'remove', 'mallory'))
+    assert.equal(group.gone[all.mallory.memberId], 'removed')
+    // Once out, nothing of theirs counts.
+    assert.isFalse(act('mallory', 'leave'))
+    // Only the owner removes an admin, who then isn't one.
+    assert.isTrue(act('ada', 'remove', 'linus'))
+    assert.deepEqual(group.admins, [all.grace.memberId])
+  }).timeout(10_000)
+
+  test('anyone but the owner can leave', ({ assert }) => {
+    const { group, all, act } = newGroup()
+    assert.isFalse(act('ada', 'leave'))
+    act('ada', 'admin', 'grace')
+    assert.isTrue(act('grace', 'leave'))
+    assert.equal(group.gone[all.grace.memberId], 'left')
+    assert.deepEqual(group.admins, [])
+  }).timeout(10_000)
+
+  test('the owner hands over the group and stays on as an admin', ({ assert }) => {
+    const { group, all, act } = newGroup()
+    assert.isFalse(act('grace', 'owner', 'grace'))
+    assert.isTrue(act('ada', 'owner', 'grace'))
+    assert.equal(group.owner, all.grace.memberId)
+    assert.deepEqual(group.admins, [all.ada.memberId])
+    assert.isFalse(act('ada', 'remove', 'grace'))
+    assert.isTrue(act('ada', 'leave'))
+    assert.isTrue(act('grace', 'end'))
+    assert.isTrue(group.ended)
+    assert.isFalse(act('grace', 'admin', 'linus'))
+  }).timeout(10_000)
+
+  test('only the owner deletes the group', ({ assert }) => {
+    const { group, act } = newGroup()
+    act('ada', 'admin', 'grace')
+    assert.isFalse(act('grace', 'end'))
+    assert.isFalse(group.ended)
+    assert.isTrue(act('ada', 'end'))
+    assert.isTrue(group.ended)
+  }).timeout(10_000)
+
+  test('changes count once, in order, signed by whoever makes them', ({ assert }) => {
+    const { chatId, charter, members, group, all, act } = newGroup()
+    const { ada, grace, linus, mallory } = all
+    const make = controlEntry(chatId, ada.memberId, ada.secrets, 1, 'admin', grace.memberId)
+    const apply = (entry: ControlEntry) => applyControl(chatId, charter, members, group, entry)
+    // Out of turn, forged or replayed: refused.
+    assert.isFalse(act('ada', 'admin', 'grace', 2))
+    assert.isFalse(apply({ ...make, memberId: linus.memberId }))
+    assert.isFalse(
+      apply(controlEntry(chatId, ada.memberId, mallory.secrets, 1, 'admin', mallory.memberId))
+    )
+    assert.isTrue(apply(make))
+    assert.isFalse(apply(make))
+    assert.isTrue(act('ada', 'unadmin', 'grace'))
+    assert.isFalse(apply(make))
+    assert.equal(group.n, 2)
+    // Nor in another chat, or a chat of two.
+    assert.isFalse(applyControl(newRef(), charter, members, initialGroup(charter), make))
+    const pair = newChat(1)
+    const pairMembers = membersOf(pair.charter)
+    assert.isFalse(applyControl(chatId, pair.charter, pairMembers, initialGroup(pair.charter), make))
+    assert.isFalse(apply(null as never))
+  }).timeout(10_000)
+
+  test("ownership and admin rights go only to people who've joined", ({ assert }) => {
+    const { chatId, charter, self } = newChat(2)
+    const members = membersOf(charter)
+    const group = initialGroup(charter)
+    const [invitee] = charter.invited
+    const entry = (n: number, act: ControlAct) =>
+      controlEntry(chatId, charter.creator.memberId, self.secrets, n, act, invitee.memberId)
+    assert.isFalse(applyControl(chatId, charter, members, group, entry(1, 'owner')))
+    assert.isFalse(applyControl(chatId, charter, members, group, entry(1, 'admin')))
+    // Removing them is fine.
+    assert.isTrue(applyControl(chatId, charter, members, group, entry(1, 'remove')))
+  }).timeout(10_000)
+
+  test('group changes, avatars and moderated deletes are well-formed', ({ assert }) => {
+    const chatId = newRef()
+    const base = { v: 1, chatId, ref: newRef(), name: 'Ace', card: null }
+    const check = (patch: object) =>
+      checkPayload({ ...base, sentAt: new Date().toISOString(), ...patch }, chatId)
+    const photo = { mime: 'image/jpeg', data: toB64(new Uint8Array(100)) }
+
+    assert.equal(check({ type: 'group', set: 'name', body: 'Book club' }).body, 'Book club')
+    assert.equal(check({ type: 'group', set: 'name', body: '' }).body, '')
+    assert.throws(() => check({ type: 'group', set: 'name', body: 'two\nlines' }))
+    assert.throws(() => check({ type: 'group', body: 'Book club' }))
+    assert.deepEqual(check({ type: 'group', set: 'photo', body: '', photo }).photo, photo)
+    assert.isNull(check({ type: 'group', set: 'photo', body: '', photo: null }).photo)
+    assert.throws(() => check({ type: 'group', set: 'photo', body: 'x', photo }))
+    assert.deepEqual(check({ type: 'avatar', body: '', photo }).photo, photo)
+    const svg = { ...photo, mime: 'image/svg+xml' }
+    assert.throws(() => check({ type: 'avatar', body: '', photo: svg }))
+    assert.throws(() => check({ type: 'avatar', body: '', photo: { ...photo, data: 'a b' } }))
+    const big = toB64(new Uint8Array(MAX_PHOTO_BYTES + 3))
+    assert.throws(() => check({ type: 'avatar', body: '', photo: { ...photo, data: big } }))
+
+    const ref = newRef()
+    const of = newRef()
+    assert.equal(check({ type: 'delete', body: ref, of }).of, of)
+    assert.throws(() => check({ type: 'delete', body: ref, of: 'someone' }))
   })
 })

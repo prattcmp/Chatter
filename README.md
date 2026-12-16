@@ -107,6 +107,18 @@ deletes it for everyone; deleting someone else's removes it from your devices
 only. The browsers handle both, and to the server they look like any other
 message.
 
+**Group chats** (three or more people) have a name anyone in them can change,
+and an optional photo. Whoever starts one owns it. The owner can hand it to
+someone else (staying on as an admin), make admins, and delete the group for
+everyone. The owner and admins can delete anyone's message for everyone and
+change the photo; they can remove people, though only the owner removes admins.
+Anyone but the owner can leave. A group starts with notifications off, and each
+phone asks once whether to turn them on.
+
+**Profile pictures** are set in Settings → Messages and shown in chats where you
+use your account name, from your next message in each. They and group photos
+travel inside messages, about 6 KB each, so viewing one fetches nothing.
+
 ### What the server never learns
 
 - **Message content and names,** encrypted in the browser.
@@ -155,7 +167,12 @@ uses the audited noble libraries plus WebCrypto.
   one in their name. The trade-off, chosen on purpose: the recipient can prove a
   session was started (not what was said), unlike Signal's deniable handshake.
 - **Groups:** messages are encrypted separately for every browser. The chat's
-  creator signs who may join, so nobody can take someone else's place.
+  creator signs who may join, so nobody can take someone else's place. Roles,
+  removals, leaving and deleting the group are numbered entries on the chat's
+  board, signed by whoever makes them. The server can't check them (it doesn't
+  know who's in the chat), so every member's app applies them in order and
+  refuses what the rules don't allow, along with deletes of others' messages
+  and photo changes from people who aren't owner or admin.
 
 ### Keys on new browsers
 
@@ -190,6 +207,13 @@ the recovery key then brings the chats back.
 - **Several browsers show.** A lookup returns one key set per browser, and a
   decoy always has one, so more than one means a real account.
 - **In a group,** you get only the creator's messages until you reply.
+- **Group roles are enforced by everyone's app,** not the server. A modified app
+  can show its own user anything, but nobody else's app accepts a change the
+  rules don't allow. Someone removed still holds the chat's keys and can see
+  later role changes, but gets no new messages. An owner whose account is
+  deleted leaves the group with no owner, so hand it over first.
+- **Deleting a group** empties it in every member's app as they next connect.
+  Its board stays on the server, unreadable, until it expires.
 - **Resetting encryption** without a way to unlock loses your chats.
 - **Unverified identities:** until safety numbers are compared, a malicious
   server could swap keys, or keep decoy keys and read first messages sent to

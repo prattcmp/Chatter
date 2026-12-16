@@ -536,7 +536,27 @@ export type PeekEntry = {
   sig: HybridSig
 }
 
-export type BoardEntry = JoinEntry | BoxEntry | VouchEntry | PeekEntry
+/**
+ * A change to who runs a group, or who's in it (see applyControl). Signed
+ * with the chat identity of the member making it, and numbered: each one
+ * must follow the last one applied, so an old one can't be replayed and
+ * two made at once can't both count.
+ */
+export type ControlEntry = {
+  type: 'control'
+  /** Who makes the change. */
+  memberId: string
+  n: number
+  act: ControlAct
+  /** Whom it's about. Empty for 'leave' and 'end'. */
+  target: string
+  sig: HybridSig
+}
+
+export type ControlAct = 'owner' | 'admin' | 'unadmin' | 'remove' | 'leave' | 'end'
+const CONTROL_ACTS: ControlAct[] = ['owner', 'admin', 'unadmin', 'remove', 'leave', 'end']
+
+export type BoardEntry = JoinEntry | BoxEntry | VouchEntry | PeekEntry | ControlEntry
 
 const joinMessage = (chatId: string, memberId: string, identity: PublicIdentity) =>
   lp(label('join'), utf8(chatId), utf8(memberId), identityBytes(identity))
@@ -718,6 +738,202 @@ export function applyEntry(
   }
 }
 
+/* --------------------------------- Groups --------------------------------- */
+
+/** A chat with more than two people. Only these have owners, admins and a name. */
+export const isGroup = (charter: Pick<Charter, 'invited'>) => charter.invited.length >= 2
+
+/**
+ * Who runs a group, as the control entries seen so far say. The server
+ * can't read or check any of it (it doesn't know who's in which chat), so
+ * every member's browser applies the same signed entries in the same order
+ * and refuses the ones the rules don't allow.
+ *
+ * `n` counts the entries applied. `gone` is everyone who left or was
+ * removed, for good. `ended`: the owner deleted the group.
+ */
+export type GroupState = {
+  n: number
+  owner: string
+  admins: string[]
+  gone: Record<string, 'left' | 'removed'>
+  ended: boolean
+}
+
+export const initialGroup = (charter: Charter): GroupState => ({
+  n: 0,
+  owner: charter.creator.memberId,
+  admins: [],
+  gone: {},
+  ended: false,
+})
+
+export type Role = 'owner' | 'admin' | 'member'
+
+export function roleOf(group: GroupState, memberId: string): Role {
+  if (group.owner === memberId) return 'owner'
+  return group.admins.includes(memberId) ? 'admin' : 'member'
+}
+
+/** Still in the group: hasn't left, wasn't removed, and the group wasn't deleted. */
+export const isIn = (group: GroupState, memberId: string) => !group.ended && !group.gone[memberId]
+
+/** Owners and admins can delete anyone's message for everyone, and change the group photo. */
+export const canModerate = (group: GroupState, memberId: string) =>
+  isIn(group, memberId) && roleOf(group, memberId) !== 'member'
+
+/**
+ * Whether `actor` may take `target` out: the owner can remove anyone else,
+ * admins only people who are neither the owner nor admins.
+ */
+export function canRemove(group: GroupState, actor: string, target: string) {
+  if (!isIn(group, actor) || !isIn(group, target) || actor === target) return false
+  const role = roleOf(group, actor)
+  const theirs = roleOf(group, target)
+  if (role === 'owner') return true
+  return role === 'admin' && theirs === 'member'
+}
+
+const controlMessage = (chatId: string, entry: Omit<ControlEntry, 'sig'>) =>
+  lp(
+    label('control'),
+    utf8(chatId),
+    utf8(entry.memberId),
+    u32(entry.n),
+    utf8(entry.act),
+    utf8(entry.target)
+  )
+
+export function controlEntry(
+  chatId: string,
+  memberId: string,
+  self: IdentitySecrets,
+  n: number,
+  act: ControlAct,
+  target = ''
+): ControlEntry {
+  const unsigned = { type: 'control' as const, memberId, n, act, target }
+  return { ...unsigned, sig: signWithIdentity(self, controlMessage(chatId, unsigned)) }
+}
+
+/**
+ * Whether the rules let `actor` do `act` to `target` now. `joined` says who
+ * has joined (has a chat identity): the owner's place and admin rights only
+ * go to someone who has, so they can't sit with someone who never shows up.
+ */
+export function controlAllowed(
+  group: GroupState,
+  actor: string,
+  act: ControlAct,
+  target: string,
+  joined: (memberId: string) => boolean
+) {
+  if (!isIn(group, actor)) return false
+  const role = roleOf(group, actor)
+  switch (act) {
+    case 'owner':
+      return role === 'owner' && target !== actor && isIn(group, target) && joined(target)
+    case 'admin':
+      return (
+        role === 'owner' &&
+        isIn(group, target) &&
+        joined(target) &&
+        roleOf(group, target) === 'member'
+      )
+    case 'unadmin':
+      return role === 'owner' && isIn(group, target) && roleOf(group, target) === 'admin'
+    case 'remove':
+      return canRemove(group, actor, target)
+    case 'leave':
+      return role !== 'owner' && !target
+    case 'end':
+      return role === 'owner' && !target
+  }
+}
+
+/**
+ * Applies one control entry to `group` (changing it) if it's the next one,
+ * signed by its member, and the rules allow it. Returns whether it did.
+ * Only for groups, and only members with a chat identity can make one.
+ */
+export function applyControl(
+  chatId: string,
+  charter: Charter,
+  members: Member[],
+  group: GroupState,
+  entry: ControlEntry
+): boolean {
+  try {
+    if (!isGroup(charter) || entry?.type !== 'control') return false
+    const actor = members.find((m) => m.memberId === entry.memberId)
+    if (!actor?.identity) return false
+    if (!CONTROL_ACTS.includes(entry.act) || typeof entry.target !== 'string') return false
+    if (entry.n !== group.n + 1) return false
+    if (entry.target && !members.some((m) => m.memberId === entry.target)) return false
+    const joined = (id: string) => Boolean(members.find((m) => m.memberId === id)?.identity)
+    if (!controlAllowed(group, actor.memberId, entry.act, entry.target, joined)) return false
+    const message = controlMessage(chatId, entry)
+    if (!verifyWithIdentity(decodeIdentity(actor.identity), message, entry.sig)) return false
+    const { target } = entry
+    const without = (id: string) => group.admins.filter((a) => a !== id)
+    switch (entry.act) {
+      case 'owner':
+        // The old owner stays on as an admin; the new one is owner, not both.
+        group.admins = [...without(target), group.owner]
+        group.owner = target
+        break
+      case 'admin':
+        group.admins = [...group.admins, target]
+        break
+      case 'unadmin':
+        group.admins = without(target)
+        break
+      case 'remove':
+        group.admins = without(target)
+        group.gone = { ...group.gone, [target]: 'removed' }
+        break
+      case 'leave':
+        group.admins = without(actor.memberId)
+        group.gone = { ...group.gone, [actor.memberId]: 'left' }
+        break
+      case 'end':
+        group.ended = true
+        break
+    }
+    group.n = entry.n
+    return true
+  } catch {
+    return false // malformed
+  }
+}
+
+/* --------------------------------- Photos --------------------------------- */
+
+/**
+ * A small picture sent inside a message: someone's profile picture, or a
+ * group's photo. Inline rather than uploaded, so it never expires, opening
+ * it fetches nothing (nobody learns it was seen), and it goes only where
+ * the message goes.
+ */
+export type Photo = { mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }
+
+/** Most bytes of a photo before base64. Browsers shrink them to about 6 KB. */
+export const MAX_PHOTO_BYTES = 16 * 1024
+/** Widest and tallest a photo is made. */
+export const PHOTO_SIZE = 160
+
+function checkPhoto(value: any): Photo | null {
+  if (value === null) return null
+  const valid =
+    ['image/jpeg', 'image/png', 'image/webp'].includes(value?.mime) &&
+    typeof value.data === 'string' &&
+    value.data.length > 0 &&
+    value.data.length <= Math.ceil((MAX_PHOTO_BYTES * 4) / 3) &&
+    /^[A-Za-z0-9_-]+$/.test(value.data)
+  if (!valid) throw new ProtocolError('Malformed message')
+  return { mime: value.mime, data: value.data }
+}
+
 /* --------------------------------- Messages ------------------------------- */
 
 /**
@@ -741,8 +957,10 @@ export type ChatPayload = {
    * 'sync' asks for messages we missed;
    * 'delete' erases the sender's own text or image whose ref is in `body`.
    * 'image' and 'video' have their caption in `body`.
+   * 'group' sets the group's name (in `body`, empty to clear it) or photo
+   * (`photo`), as `set` says; 'avatar' sets the sender's profile picture.
    */
-  type: 'text' | 'image' | 'video' | 'name' | 'sync' | 'delete'
+  type: 'text' | 'image' | 'video' | 'name' | 'sync' | 'delete' | 'group' | 'avatar'
   chatId: string
   /** Unique per message, and the same however often it's sent. */
   ref: string
@@ -761,6 +979,15 @@ export type ChatPayload = {
   video?: VideoRef | null
   /** A text's link preview, made by the sender's device. */
   preview?: LinkPreview
+  /**
+   * For 'delete' by a group's owner or an admin: whose message it erases
+   * (for everyone). Without it, a 'delete' is only ever for the sender's own.
+   */
+  of?: string
+  /** For 'group': which detail it sets. */
+  set?: 'name' | 'photo'
+  /** For 'group' setting the photo, and 'avatar'. Null removes it. */
+  photo?: Photo | null
 }
 
 /**
@@ -883,7 +1110,7 @@ export function checkPayload(value: any, chatId: string): ChatPayload {
   const ttl = isContent(value ?? {}) ? (value.ttl ?? null) : null
   const valid =
     value?.v === 1 &&
-    ['text', 'image', 'video', 'name', 'sync', 'delete'].includes(value.type) &&
+    ['text', 'image', 'video', 'name', 'sync', 'delete', 'group', 'avatar'].includes(value.type) &&
     value.chatId === chatId &&
     isRef(value.ref) &&
     typeof value.sentAt === 'string' &&
@@ -911,6 +1138,24 @@ export function checkPayload(value: any, chatId: string): ChatPayload {
   if (type === 'text') {
     const preview = checkPreview(value.preview, body)
     if (preview) payload.preview = preview
+  }
+  if (type === 'delete' && value.of !== undefined) {
+    if (!isRef(value.of)) throw new ProtocolError('Malformed message')
+    payload.of = value.of
+  }
+  if (type === 'group') {
+    if (value.set === 'name') {
+      if (body !== cleanName(body)) throw new ProtocolError('Malformed message')
+      payload.set = 'name'
+    } else if (value.set === 'photo') {
+      if (body) throw new ProtocolError('Malformed message')
+      payload.set = 'photo'
+      payload.photo = checkPhoto(value.photo)
+    } else throw new ProtocolError('Malformed message')
+  }
+  if (type === 'avatar') {
+    if (body) throw new ProtocolError('Malformed message')
+    payload.photo = checkPhoto(value.photo)
   }
   return payload
 }
