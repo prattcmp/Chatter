@@ -128,8 +128,12 @@ test.group('Phone numbers / adding one', (group) => {
         .redirects(0)
 
     // Five wrong codes and a new one is needed.
-    let session = (await requestCode(client, bob, BOB_PHONE)).session()
-    for (let i = 0; i < 5; i++) session = (await verify(session, wrongCode(sent))).session()
+    const requested = await requestCode(client, bob, BOB_PHONE)
+    let session = requested.session()
+    for (let i = 0; i < 5; i++) {
+      const wrong = await verify(session, wrongCode(sent))
+      session = wrong.session()
+    }
     await verify(session, codeIn(sent))
     await bob.refresh()
     assert.isNull(bob.phone)

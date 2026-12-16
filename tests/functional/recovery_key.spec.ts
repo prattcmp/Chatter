@@ -64,15 +64,17 @@ test.group('Recovery key / replace', (group) => {
     const unconfirmed = await replace(client, ada, await recoveryMethod(ada), stale())
     unconfirmed.assertStatus(403)
     assert.equal(unconfirmed.body().error, 'confirm')
+    const unchanged = await recoveries(ada)
     assert.deepEqual(
-      (await recoveries(ada)).map((m) => m.id),
+      unchanged.map((m) => m.id),
       [old.id]
     )
 
     const wrongKind = await replace(client, ada, await recoveryMethod(ada, 'password'), fresh())
     wrongKind.assertStatus(422)
     assert.lengthOf(await E2eeUnlockMethod.query().where('userId', ada.id), 1)
-    assert.equal((await recoveries(ada))[0].id, old.id)
+    const [kept] = await recoveries(ada)
+    assert.equal(kept.id, old.id)
 
     const method = await recoveryMethod(ada)
     const response = await replace(client, ada, method, fresh())

@@ -63,16 +63,20 @@ test.group('Phone sign-in / choosing the form', (group) => {
       const page = await client.get(path).header('user-agent', userAgent).accept('json')
       return page.body() as { method: string; canText: boolean }
     }
+    const methodOf = async (path: string, userAgent: string) => {
+      const page = await method(path, userAgent)
+      return page.method
+    }
 
     const phone = await method('/login', IPHONE)
     assert.equal(phone.method, 'phone')
     assert.isTrue(phone.canText)
-    assert.equal((await method('/login', DESKTOP)).method, 'email')
+    assert.equal(await methodOf('/login', DESKTOP), 'email')
 
     // An asked-for method or an invite email wins.
-    assert.equal((await method('/login?method=email', IPHONE)).method, 'email')
-    assert.equal((await method('/login?email=ada@example.com', IPHONE)).method, 'email')
-    assert.equal((await method('/login?method=phone', DESKTOP)).method, 'phone')
+    assert.equal(await methodOf('/login?method=email', IPHONE), 'email')
+    assert.equal(await methodOf('/login?email=ada@example.com', IPHONE), 'email')
+    assert.equal(await methodOf('/login?method=phone', DESKTOP), 'phone')
 
     cleanup(overrideConfig('chatter.sms.driver', 'none'))
     const none = await method('/login?method=phone', IPHONE)

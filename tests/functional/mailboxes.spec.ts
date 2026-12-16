@@ -219,7 +219,8 @@ test.group('Anonymous mailboxes', (group) => {
     // Every slot comes back once the streams close.
     await new Promise((resolve) => setTimeout(resolve, 200))
     const again = new AbortController()
-    assert.equal((await watch(boxes, again.signal)).status, 200)
+    const reopened = await watch(boxes, again.signal)
+    assert.equal(reopened.status, 200)
     again.abort()
   })
 

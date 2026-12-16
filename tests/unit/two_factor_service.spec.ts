@@ -26,9 +26,7 @@ test.group('TwoFactorService', (group) => {
     }
   })
 
-  test('app and recovery codes each work once; turning it off forgets them', async ({
-    assert,
-  }) => {
+  test('app and recovery codes each work once; turning it off forgets them', async ({ assert }) => {
     const user = await User.create({ email: 'ada@example.com' })
     const secret = TwoFactorService.newSecret()
     const recoveryCodes = (await TwoFactorService.enable(user, secret, totpCode(secret)))!

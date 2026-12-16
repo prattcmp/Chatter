@@ -129,11 +129,7 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     providers.google(ada)
     providers.google(ada)
     const handoff = (token: string, verifier: string) =>
-      client
-        .post('/auth/app-handoff')
-        .json({ token, verifier })
-        .withCsrfToken()
-        .redirects(0)
+      client.post('/auth/app-handoff').json({ token, verifier }).withCsrfToken().redirects(0)
 
     const token = await signInSheet(client, assert)
     const wrong = await handoff(token, 'someone-else')

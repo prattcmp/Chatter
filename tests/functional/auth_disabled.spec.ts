@@ -45,9 +45,7 @@ test.group('Auth disabled', (group) => {
     state.assertBodyContains({ authEnabled: false })
   })
 
-  test('logout, auth, two-factor, account and appearance pages respond 404', async ({
-    client,
-  }) => {
+  test('logout, auth, two-factor, account and appearance pages respond 404', async ({ client }) => {
     for (const url of ['/login', '/auth/check-email', '/auth/magic/abc', '/auth/google/redirect']) {
       const response = await client.get(url).redirects(0)
       response.assertStatus(404)

@@ -742,7 +742,7 @@ test.group('Browser: chat', (group) => {
   }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
-    const { page: grace } = await person(browser, 'Grace Hopper')
+    await person(browser, 'Grace Hopper')
     const { page: ada, recoveryKey: oldKey } = await person(browser, 'Ada Lovelace')
 
     await addRecipient(ada, 'grace@example.com')

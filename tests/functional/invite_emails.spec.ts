@@ -53,7 +53,7 @@ test.group('Invite emails / limits', (group) => {
     assert.lengthOf(invites(), 6)
 
     const rows = await db.from('invite_emails')
-    assert.lengthOf(rows, 6) // one per email sent
+    assert.lengthOf(rows, 5) // one per email sent this week; the first was pruned
     for (const row of rows) assert.match(row.email_key, /^[0-9a-f]{64}$/)
     assert.notInclude(JSON.stringify(rows), 'nobody')
   })

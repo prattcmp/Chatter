@@ -58,9 +58,16 @@ test.group('Encryption devices', (group) => {
       call(client, ada, null, 'post', '/e2ee/unlock-methods', { method: method(kind) })
 
     // A borrowed session can't add a recovery key or password of its own.
-    for (const kind of ['recovery', 'password']) (await addMethod(kind)).assertStatus(422)
-    for (let i = 0; i < MAX_PASSKEYS_PER_USER; i++) (await addMethod('passkey')).assertStatus(201)
-    ;(await addMethod('passkey')).assertStatus(422)
+    for (const kind of ['recovery', 'password']) {
+      const refused = await addMethod(kind)
+      refused.assertStatus(422)
+    }
+    for (let i = 0; i < MAX_PASSKEYS_PER_USER; i++) {
+      const added = await addMethod('passkey')
+      added.assertStatus(201)
+    }
+    const overLimit = await addMethod('passkey')
+    overLimit.assertStatus(422)
     const passkeys = await E2eeUnlockMethod.query().where('userId', ada.id).where('kind', 'passkey')
     assert.lengthOf(passkeys, MAX_PASSKEYS_PER_USER)
 

@@ -18,7 +18,7 @@ test.group('App client / JSON navigation', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('redirects become the app's next page; plain forms still redirect; errors are 422', async ({
+  test('redirects become the next page for the app; plain forms still redirect; errors are 422', async ({
     client,
     assert,
     cleanup,

@@ -85,10 +85,7 @@ test.group('MagicLinkService', (group) => {
     )
   })
 
-  test('one link per email per cooldown; the next one replaces it', async ({
-    assert,
-    cleanup,
-  }) => {
+  test('one link per email per cooldown; the next one replaces it', async ({ assert, cleanup }) => {
     cleanup(overrideConfig('chatter.auth.magicLinkCooldown', '1m'))
 
     assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
