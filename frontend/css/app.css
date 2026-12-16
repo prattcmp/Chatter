@@ -194,7 +194,7 @@
   /*
    * Font sizes, scaled by the text size setting. These replace Tailwind's
    * defaults (same sizes at 100%; their line heights are unitless, so they
-   * follow). For any other size use text-px-* below, never text-px-13: a
+   * follow). For any other size use text-px-* below, never text-[13px]: a
    * fixed size would ignore the setting.
    */
   --text-xs: calc(0.75rem * var(--text-scale));
