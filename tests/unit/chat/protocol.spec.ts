@@ -614,7 +614,9 @@ test.group('Group chats', () => {
     assert.isFalse(applyControl(newRef(), charter, members, initialGroup(charter), make))
     const pair = newChat(1)
     const pairMembers = membersOf(pair.charter)
-    assert.isFalse(applyControl(chatId, pair.charter, pairMembers, initialGroup(pair.charter), make))
+    assert.isFalse(
+      applyControl(chatId, pair.charter, pairMembers, initialGroup(pair.charter), make)
+    )
     assert.isFalse(apply(null as never))
   }).timeout(10_000)
 

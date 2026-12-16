@@ -193,9 +193,7 @@ async function trustKeys(memberId: string) {
 
 const draft = props.chatId ? null : pendingDraft.value
 const draftChips = ref<Chip[]>(draft?.chips ?? [])
-const chips = computed(() =>
-  props.chatId ? present(people.value).map(chipFor) : draftChips.value
-)
+const chips = computed(() => (props.chatId ? present(people.value).map(chipFor) : draftChips.value))
 const contacts = computed<Chip[]>(
   () => (
     void version.value,

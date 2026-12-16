@@ -1257,8 +1257,7 @@ export class ChatClient {
     for (let attempt = 0; attempt < CONTROL_TRIES; attempt++) {
       const local = await this.readBoard(chatId)
       const group = local.group ?? initialGroup(record.charter)
-      const joined = (id: string) =>
-        Boolean(local.members.find((m) => m.memberId === id)?.identity)
+      const joined = (id: string) => Boolean(local.members.find((m) => m.memberId === id)?.identity)
       if (!controlAllowed(group, selfId, act, target, joined)) {
         throw new Error("That can't be done in this group now.")
       }

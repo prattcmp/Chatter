@@ -98,6 +98,12 @@ export default class AnonymousGatewayMiddleware {
   private static streams = new Map<string, number>()
   private static windowEnds = 0
 
+  /** Starts the per-minute request counts over, for tests that each act as a fresh visitor. */
+  static resetLimits() {
+    AnonymousGatewayMiddleware.requests.clear()
+    AnonymousGatewayMiddleware.windowEnds = 0
+  }
+
   async handle(ctx: HttpContext, next: NextFn) {
     const url = ctx.request.url(false)
     if (!url.startsWith(PREFIX)) return next()

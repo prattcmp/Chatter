@@ -222,7 +222,9 @@ const roleLabel = (role: string | null) =>
             @click="confirm(`remove:${person.memberId}`, () => emit('remove', person.memberId))"
           >
             {{
-              confirming === `remove:${person.memberId}` ? 'Tap again to remove' : 'Remove from group'
+              confirming === `remove:${person.memberId}`
+                ? 'Tap again to remove'
+                : 'Remove from group'
             }}
           </button>
         </div>
