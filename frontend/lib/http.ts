@@ -14,6 +14,7 @@
  * carry the session (see lib/anonymous.ts).
  */
 import { Capacitor } from '@capacitor/core'
+import { unreachableReply } from '@shared/startup'
 import { loadSessionJar, peekSessionJar, saveSessionJar } from '~/lib/session_jar'
 
 export const UNREACHABLE = "Can't reach Chatter. Check your connection and try again."
@@ -165,13 +166,14 @@ export type Reply<T = any> = {
 
 /**
  * Sends a request and returns the server's reply. Throws OfflineError if
- * the server can't be reached, and ApiError for any 4xx or 5xx.
+ * the server can't be reached (or doesn't answer within `timeoutMs`, by
+ * default REQUEST_TIMEOUT_MS), and ApiError for any 4xx or 5xx.
  */
 export async function request<T = any>(
   method: string,
   path: string,
   body?: unknown,
-  options: { page?: string } = {}
+  options: { page?: string; timeoutMs?: number } = {}
 ): Promise<Reply<T>> {
   const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -185,7 +187,7 @@ export async function request<T = any>(
     credentials: bundled ? 'omit' : 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body),
     // Also covers reading the body below.
-    signal: deadline(REQUEST_TIMEOUT_MS),
+    signal: deadline(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
   }).catch(() => {
     throw new OfflineError()
   })
@@ -194,6 +196,8 @@ export async function request<T = any>(
   const text = await response.text().catch(() => {
     throw new OfflineError()
   })
+  // A Wi-Fi sign-in page or a gateway's error page: not the server talking.
+  if (unreachableReply(response.status, text)) throw new OfflineError()
   let parsed: any = null
   try {
     parsed = text ? JSON.parse(text) : null
