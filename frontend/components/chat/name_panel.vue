@@ -38,10 +38,10 @@ function save() {
     @submit.prevent="save"
     @keydown.esc="emit('close')"
   >
-    <h3 class="flex items-center gap-2 text-[15px] font-semibold">
+    <h3 class="flex items-center gap-2 text-px-15 font-semibold">
       <UserPen :size="16" /> Your name in this chat
     </h3>
-    <p class="mt-1.5 text-[13px] text-pretty text-muted">
+    <p class="mt-1.5 text-px-13 text-pretty text-muted">
       <template v-if="draft">
         With a different name, this starts as a separate chat that doesn't show your account name.
       </template>
@@ -87,7 +87,7 @@ function save() {
       >
         Use my account name
       </button>
-      <p v-if="!draft" class="mt-1.5 text-[12.5px] text-pretty text-muted">
+      <p v-if="!draft" class="mt-1.5 text-px-12.5 text-pretty text-muted">
         Shows “{{ accountName }}” to everyone in this chat.
       </p>
     </div>
@@ -100,7 +100,7 @@ function save() {
       >
         Start a separate chat
       </button>
-      <p class="mt-1.5 text-[12.5px] text-pretty text-muted">
+      <p class="mt-1.5 text-px-12.5 text-pretty text-muted">
         With the same people, under another name. This chat stays as it is.
       </p>
     </div>

@@ -3,4 +3,4 @@ export const link =
   'cursor-pointer text-ink underline decoration-line-2 decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-brand'
 
 /** Small uppercase monospace label, without a color so callers can pick one. */
-export const tagText = 'font-mono text-[11px] tracking-[0.09em] uppercase'
+export const tagText = 'font-mono text-px-11 tracking-[0.09em] uppercase'

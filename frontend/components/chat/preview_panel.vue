@@ -42,10 +42,10 @@ function change(part: Part, value: string) {
     data-testid="preview-panel"
     @keydown.esc="emit('close')"
   >
-    <h3 class="flex items-center gap-2 text-[15px] font-semibold">
+    <h3 class="flex items-center gap-2 text-px-15 font-semibold">
       <Eye :size="16" /> Notification previews
     </h3>
-    <p class="mt-1.5 text-[13px] text-pretty text-muted">
+    <p class="mt-1.5 text-px-13 text-pretty text-muted">
       What notifications from this chat show on this iPhone. They're decrypted on the iPhone: Apple
       and our server never see them.
     </p>
@@ -66,7 +66,7 @@ function change(part: Part, value: string) {
     </div>
     <div class="mt-4 flex items-center justify-between gap-2">
       <button type="button" :class="button({ size: 'sm' })" @click="emit('close')">Done</button>
-      <Link route="messages.show" :class="[link, 'text-[13px]']">Change for all chats</Link>
+      <Link route="messages.show" :class="[link, 'text-px-13']">Change for all chats</Link>
     </div>
   </div>
 </template>

@@ -26,7 +26,7 @@ useTitle(() => props.title)
         <h1 v-if="!hideTitle" class="text-2xl leading-tight font-semibold tracking-[-0.02em]">
           {{ title }}
         </h1>
-        <p v-if="description" class="mt-1 text-[14.5px] text-pretty text-muted">
+        <p v-if="description" class="mt-1 text-px-14.5 text-pretty text-muted">
           {{ description }}
         </p>
       </div>

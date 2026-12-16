@@ -593,6 +593,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['card']>>>
     }
   }
+  'door.cards_off': {
+    methods: ["POST"]
+    pattern: '/door/cards/off'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['turnOffCards']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['turnOffCards']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/front_door_controller').default['turnOffCards']>>>
+    }
+  }
   'door.proof': {
     methods: ["POST"]
     pattern: '/door/proof'
@@ -684,6 +697,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/security_controller').default['show']>>>
     }
   }
+  'appearance.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/appearance'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/appearance_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/appearance_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/appearance_controller').default['show']>>>
+    }
+  }
   'messages.show': {
     methods: ["GET","HEAD"]
     pattern: '/settings/messages'
@@ -708,71 +734,6 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>> | { status: 422; response: { errors: SimpleError[] } }
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>> | { status: 422; response: { errors: SimpleError[] } }
-    }
-  }
-  'phone.show': {
-    methods: ["GET","HEAD"]
-    pattern: '/settings/phone'
-    types: {
-      body: {}
-      paramsTuple: []
-      params: {}
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['show']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['show']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['show']>>>
-    }
-  }
-  'phone.send_code': {
-    methods: ["POST"]
-    pattern: '/settings/phone'
-    types: {
-      body: ExtractBody<InferInput<(typeof import('#validators/user').phoneValidator)>>
-      paramsTuple: []
-      params: {}
-      query: ExtractQuery<InferInput<(typeof import('#validators/user').phoneValidator)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['sendCode']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['sendCode']>>> | { status: 422; response: { errors: SimpleError[] } }
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['sendCode']>>> | { status: 422; response: { errors: SimpleError[] } }
-    }
-  }
-  'phone.verify': {
-    methods: ["POST"]
-    pattern: '/settings/phone/verify'
-    types: {
-      body: ExtractBody<InferInput<(typeof import('#validators/user').phoneCodeValidator)>>
-      paramsTuple: []
-      params: {}
-      query: ExtractQuery<InferInput<(typeof import('#validators/user').phoneCodeValidator)>>
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['verify']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['verify']>>> | { status: 422; response: { errors: SimpleError[] } }
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['verify']>>> | { status: 422; response: { errors: SimpleError[] } }
-    }
-  }
-  'phone.cancel': {
-    methods: ["POST"]
-    pattern: '/settings/phone/cancel'
-    types: {
-      body: {}
-      paramsTuple: []
-      params: {}
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['cancel']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['cancel']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['cancel']>>>
-    }
-  }
-  'phone.destroy': {
-    methods: ["POST"]
-    pattern: '/settings/phone/remove'
-    types: {
-      body: {}
-      paramsTuple: []
-      params: {}
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['destroy']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['destroy']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['destroy']>>>
     }
   }
   'security.confirm': {
@@ -838,6 +799,71 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/security_controller').default['sendConfirmText']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/security_controller').default['sendConfirmText']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/security_controller').default['sendConfirmText']>>>
+    }
+  }
+  'phone.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/phone'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['show']>>>
+    }
+  }
+  'phone.send_code': {
+    methods: ["POST"]
+    pattern: '/settings/phone'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/user').phoneValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/user').phoneValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['sendCode']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['sendCode']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['sendCode']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'phone.verify': {
+    methods: ["POST"]
+    pattern: '/settings/phone/verify'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/user').phoneCodeValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/user').phoneCodeValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['verify']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['verify']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['verify']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'phone.cancel': {
+    methods: ["POST"]
+    pattern: '/settings/phone/cancel'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['cancel']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['cancel']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['cancel']>>>
+    }
+  }
+  'phone.destroy': {
+    methods: ["POST"]
+    pattern: '/settings/phone/remove'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/phone_controller').default['destroy']>>>
     }
   }
   'security.update_password': {

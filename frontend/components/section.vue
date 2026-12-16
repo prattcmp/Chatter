@@ -11,8 +11,8 @@ defineProps<{ title?: string; description?: string }>()
   <!-- Consecutive sections are separated by a divider. -->
   <section class="[section+&]:mt-6 [section+&]:border-t [section+&]:border-line [section+&]:pt-6">
     <header v-if="title || description">
-      <h2 v-if="title" class="text-[15px] font-[560] tracking-[-0.01em]">{{ title }}</h2>
-      <p v-if="description" class="mt-0.5 text-[13.5px] text-pretty text-muted">
+      <h2 v-if="title" class="text-px-15 font-[560] tracking-[-0.01em]">{{ title }}</h2>
+      <p v-if="description" class="mt-0.5 text-px-13.5 text-pretty text-muted">
         {{ description }}
       </p>
     </header>

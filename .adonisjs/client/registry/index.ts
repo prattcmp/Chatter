@@ -278,6 +278,12 @@ const routes = {
     tokens: [[0,"door"],[0,"card"]],
     types: placeholder as Registry['door.card']['types'],
   },
+  'door.cards_off': {
+    methods: ["POST"],
+    pattern: '/door/cards/off',
+    tokens: [[0,"door"],[0,"cards"],[0,"off"]],
+    types: placeholder as Registry['door.cards_off']['types'],
+  },
   'door.proof': {
     methods: ["POST"],
     pattern: '/door/proof',
@@ -320,6 +326,12 @@ const routes = {
     tokens: [[0,"settings"],[0,"security"]],
     types: placeholder as Registry['security.show']['types'],
   },
+  'appearance.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/settings/appearance',
+    tokens: [[0,"settings"],[0,"appearance"]],
+    types: placeholder as Registry['appearance.show']['types'],
+  },
   'messages.show': {
     methods: ["GET","HEAD"],
     pattern: '/settings/messages',
@@ -331,36 +343,6 @@ const routes = {
     pattern: '/settings/messages/requests',
     tokens: [[0,"settings"],[0,"messages"],[0,"requests"]],
     types: placeholder as Registry['messages.update_requests']['types'],
-  },
-  'phone.show': {
-    methods: ["GET","HEAD"],
-    pattern: '/settings/phone',
-    tokens: [[0,"settings"],[0,"phone"]],
-    types: placeholder as Registry['phone.show']['types'],
-  },
-  'phone.send_code': {
-    methods: ["POST"],
-    pattern: '/settings/phone',
-    tokens: [[0,"settings"],[0,"phone"]],
-    types: placeholder as Registry['phone.send_code']['types'],
-  },
-  'phone.verify': {
-    methods: ["POST"],
-    pattern: '/settings/phone/verify',
-    tokens: [[0,"settings"],[0,"phone"],[0,"verify"]],
-    types: placeholder as Registry['phone.verify']['types'],
-  },
-  'phone.cancel': {
-    methods: ["POST"],
-    pattern: '/settings/phone/cancel',
-    tokens: [[0,"settings"],[0,"phone"],[0,"cancel"]],
-    types: placeholder as Registry['phone.cancel']['types'],
-  },
-  'phone.destroy': {
-    methods: ["POST"],
-    pattern: '/settings/phone/remove',
-    tokens: [[0,"settings"],[0,"phone"],[0,"remove"]],
-    types: placeholder as Registry['phone.destroy']['types'],
   },
   'security.confirm': {
     methods: ["GET","HEAD"],
@@ -391,6 +373,36 @@ const routes = {
     pattern: '/settings/security/confirm/text',
     tokens: [[0,"settings"],[0,"security"],[0,"confirm"],[0,"text"]],
     types: placeholder as Registry['security.send_confirm_text']['types'],
+  },
+  'phone.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/settings/phone',
+    tokens: [[0,"settings"],[0,"phone"]],
+    types: placeholder as Registry['phone.show']['types'],
+  },
+  'phone.send_code': {
+    methods: ["POST"],
+    pattern: '/settings/phone',
+    tokens: [[0,"settings"],[0,"phone"]],
+    types: placeholder as Registry['phone.send_code']['types'],
+  },
+  'phone.verify': {
+    methods: ["POST"],
+    pattern: '/settings/phone/verify',
+    tokens: [[0,"settings"],[0,"phone"],[0,"verify"]],
+    types: placeholder as Registry['phone.verify']['types'],
+  },
+  'phone.cancel': {
+    methods: ["POST"],
+    pattern: '/settings/phone/cancel',
+    tokens: [[0,"settings"],[0,"phone"],[0,"cancel"]],
+    types: placeholder as Registry['phone.cancel']['types'],
+  },
+  'phone.destroy': {
+    methods: ["POST"],
+    pattern: '/settings/phone/remove',
+    tokens: [[0,"settings"],[0,"phone"],[0,"remove"]],
+    types: placeholder as Registry['phone.destroy']['types'],
   },
   'security.update_password': {
     methods: ["POST"],

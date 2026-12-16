@@ -34,6 +34,7 @@ import VideoBubble from '~/components/chat/video_bubble.vue'
 import LinkCard from '~/components/chat/link_card.vue'
 import MessageText from '~/components/chat/message_text.vue'
 import { button } from '~/styles'
+import { appearance, formatDateTime, formatTime } from '~/lib/appearance'
 
 const props = defineProps<{
   messages: Bubble[]
@@ -73,13 +74,26 @@ function copyWithCommand(text: string) {
   if (!copied) throw new Error('Copy failed')
 }
 
+/**
+ * With the options button hidden (Settings → Appearance), tapping a message
+ * on a touch screen opens its options. Not a tap on a link, image, video or
+ * button inside it, and not when text was being selected.
+ */
+function tapMessage(message: Bubble, event: MouseEvent) {
+  if (appearance.options !== 'hide' || message.status === 'sending') return
+  if (!matchMedia('(pointer: coarse)').matches) return
+  const target = event.target as Element | null
+  if (target?.closest('a, button, video, input, [role="dialog"]')) return
+  if (getSelection()?.toString()) return
+  acting.value = acting.value === message.id ? null : message.id
+}
+
 function remove(message: Bubble) {
   acting.value = null
   emit('delete', message)
 }
 
-const expiryLabel = (ms: number) =>
-  `Disappears ${new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+const expiryLabel = (ms: number) => `Disappears ${formatDateTime(new Date(ms))}`
 
 const scroller = ref<HTMLElement | null>(null)
 
@@ -136,7 +150,7 @@ watch(lastMineId, (id) => {
 onBeforeUnmount(() => clearTimeout(labelTimer))
 
 function time(iso: string | null) {
-  return iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
+  return iso ? formatTime(new Date(iso)) : ''
 }
 
 /** Group consecutive messages from the same person. */
@@ -174,7 +188,7 @@ function onScroll() {
   >
     <div class="mx-auto flex max-w-[760px] flex-col">
       <p
-        class="mx-auto mb-6 inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-[12px] text-muted"
+        class="mx-auto mb-6 inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-px-12 text-muted"
       >
         <Lock :size="11" /> Messages are end-to-end encrypted with post-quantum keys.
       </p>
@@ -183,11 +197,11 @@ function onScroll() {
           :class="[
             'group flex flex-col',
             message.mine ? 'items-end' : 'items-start',
-            startsGroup(index) ? 'mt-3' : 'mt-0.5',
+            startsGroup(index) ? 'mt-3 compact:mt-1.5' : 'mt-0.5 compact:mt-px',
           ]"
           data-testid="message"
         >
-          <span v-if="startsGroup(index) && !message.mine" class="mb-1 px-1 text-[12px] text-muted">
+          <span v-if="startsGroup(index) && !message.mine" class="mb-1 px-1 text-px-12 text-muted">
             {{ message.label }}
           </span>
           <div
@@ -202,6 +216,7 @@ function onScroll() {
               ]"
               :title="time(message.sentAt)"
               :aria-busy="message.status === 'sending' || undefined"
+              @click="tapMessage(message, $event)"
             >
               <ImageBubble
                 v-if="message.image"
@@ -222,7 +237,7 @@ function onScroll() {
               <div
                 v-if="message.body"
                 :class="[
-                  'rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
+                  'rounded-[16px] px-3.5 py-2 text-px-14.5 compact:py-1 leading-snug break-words whitespace-pre-wrap',
                   message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
                   message.status && 'opacity-60',
                 ]"
@@ -239,10 +254,11 @@ function onScroll() {
               ]"
               :title="time(message.sentAt)"
               :aria-busy="message.status === 'sending' || undefined"
+              @click="tapMessage(message, $event)"
             >
               <div
                 :class="[
-                  'max-w-full rounded-[16px] px-3.5 py-2 text-[14.5px] leading-snug break-words whitespace-pre-wrap',
+                  'max-w-full rounded-[16px] px-3.5 py-2 text-px-14.5 compact:py-1 leading-snug break-words whitespace-pre-wrap',
                   message.mine ? 'bg-btn text-btn-fg' : 'border border-line bg-card text-ink',
                 ]"
               >
@@ -267,7 +283,7 @@ function onScroll() {
                 'relative grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-subtle transition-opacity duration-150 after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-ink focus-visible:opacity-100 focus-visible:shadow-[0_0_0_3px_var(--ring)] focus-visible:outline-none',
                 acting === message.id
                   ? ''
-                  : 'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100',
+                  : 'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 hide-options:opacity-0 hide-options:group-hover:opacity-100 hide-options:pointer-coarse:sr-only',
               ]"
               aria-label="Message options"
               :aria-expanded="acting === message.id"
@@ -307,7 +323,7 @@ function onScroll() {
           <span
             v-if="message.id === lastMineId"
             :class="[
-              'mt-0.5 px-1 text-[11px] text-subtle opacity-70 dark:text-white dark:opacity-100',
+              'mt-0.5 px-1 text-px-11 text-subtle opacity-70 dark:text-white dark:opacity-100',
               !shownLabel && 'invisible',
             ]"
             :data-testid="shownLabel ? 'message-status' : undefined"

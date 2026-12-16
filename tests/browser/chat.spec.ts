@@ -17,9 +17,15 @@ import { confirmMagicLink, fill, follow, submit } from './helpers.js'
 
 const contexts: BrowserContext[] = []
 
+// Runs in the page (inside evaluate), where it exists; the tests' types have no DOM.
+declare function getComputedStyle(element: unknown): { opacity: string }
+
 /** Each person gets their own browser (separate cookies and IndexedDB). */
-async function newBrowser(browser: { newContext: (options?: object) => Promise<BrowserContext> }) {
-  const context = await browser.newContext({ baseURL: env.get('APP_URL') })
+async function newBrowser(
+  browser: { newContext: (options?: object) => Promise<BrowserContext> },
+  options: object = {}
+) {
+  const context = await browser.newContext({ baseURL: env.get('APP_URL'), ...options })
   context.setDefaultTimeout(20_000)
   contexts.push(context)
   return context
@@ -636,6 +642,78 @@ test.group('Browser: chat', (group) => {
     await ada.getByTestId('open-retention').click()
     await ada.getByTestId('retention-panel').waitFor()
     assert.isTrue(await ada.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  }).timeout(120_000)
+
+  test('with the options button hidden, tapping a message opens its options', async ({
+    browser,
+    assert,
+  }) => {
+    const pages: Page[] = []
+    for (const name of ['Ada', 'Grace']) {
+      const email = `${name.toLowerCase()}@example.com`
+      await givePassword(await User.create({ email, fullName: name }), 'secret-password')
+      // Ada is on a phone: a touch screen, so (pointer: coarse).
+      const context = await newBrowser(
+        browser,
+        name === 'Ada'
+          ? { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } }
+          : {}
+      )
+      const page = await context.newPage()
+      await signIn(page, email)
+      await setUpWithAccountPassword(page)
+      pages.push(page)
+    }
+    const [ada, grace] = pages
+    const message = (page: Page, text: string) =>
+      page.getByTestId('message').filter({ hasText: text })
+    const optionsWidth = async (text: string) => {
+      const box = await message(ada, text).getByTestId('message-options').boundingBox()
+      return box?.width ?? 0
+    }
+
+    await ada.locator('[name="recipient"]').fill('grace@example.com')
+    await ada.locator('[name="recipient"]').press('Enter')
+    await sendMessage(ada, 'Tap me')
+    await grace.getByTestId('chat-link').click()
+    await message(grace, 'Tap me').waitFor()
+
+    // As before: on a phone the button shows, and tapping the text does nothing.
+    await message(ada, 'Tap me').getByTestId('message-options').waitFor()
+    assert.isAbove(await optionsWidth('Tap me'), 1)
+    await message(ada, 'Tap me').getByText('Tap me').tap()
+    assert.equal(await message(ada, 'Tap me').getByTestId('message-copy').count(), 0)
+
+    // Hidden: the button is gone from view, and tapping the message opens
+    // its options; tapping again closes them.
+    await ada.evaluate(() => localStorage.setItem('app_options', 'hide'))
+    await ada.reload()
+    await message(ada, 'Tap me').getByTestId('message-options').waitFor({ state: 'attached' })
+    assert.isAtMost(await optionsWidth('Tap me'), 1)
+    await message(ada, 'Tap me').getByText('Tap me').tap()
+    await message(ada, 'Tap me').getByTestId('message-copy').waitFor()
+    await message(ada, 'Tap me').getByText('Tap me').tap()
+    await message(ada, 'Tap me').getByTestId('message-copy').waitFor({ state: 'detached' })
+
+    // A link inside a message still opens the link, not the options.
+    await sendMessage(grace, 'See example.com/notes')
+    await message(ada, 'See example.com').waitFor()
+    const [popup] = await Promise.all([
+      ada.waitForEvent('popup'),
+      message(ada, 'See example.com').getByTestId('message-link').tap(),
+    ])
+    await popup.close()
+    assert.equal(await message(ada, 'See example.com').getByTestId('message-copy').count(), 0)
+
+    // On a computer, the button shows when pointing at the message.
+    await grace.evaluate(() => localStorage.setItem('app_options', 'hide'))
+    await grace.reload()
+    const graceOptions = message(grace, 'Tap me').getByTestId('message-options')
+    await graceOptions.waitFor({ state: 'attached' })
+    assert.equal(await graceOptions.evaluate((element) => getComputedStyle(element).opacity), '0')
+    await message(grace, 'Tap me').hover()
+    await graceOptions.click()
+    await message(grace, 'Tap me').getByTestId('message-copy').waitFor()
   }).timeout(120_000)
 
   test('new browsers unlock with the password (no second prompt) or the recovery key', async ({

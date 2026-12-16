@@ -48,6 +48,7 @@ const SERVER_PAGES: [path: string, name: string][] = [
   ['/account/setup', 'auth/setup'],
   ['/settings/security', 'settings/security'],
   ['/settings/messages', 'settings/messages'],
+  ['/settings/appearance', 'settings/appearance'],
   ['/settings/phone', 'settings/phone'],
   ['/settings/security/confirm', 'settings/confirm'],
   ['/settings/security/confirm/link', 'settings/confirm_link_sent'],
@@ -59,9 +60,9 @@ const SERVER_PAGES: [path: string, name: string][] = [
 /**
  * Pages besides the chats that open offline, as they last looked: much of
  * Settings lives on the device (PIN lock, saved password, the vault's
- * allowlist and image and disappearing-message settings).
+ * allowlist and image and disappearing-message settings, theme and text size).
  */
-const OFFLINE_PAGES = ['/settings/security', '/settings/messages']
+const OFFLINE_PAGES = ['/settings/security', '/settings/messages', '/settings/appearance']
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/chats' },

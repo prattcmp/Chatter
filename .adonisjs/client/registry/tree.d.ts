@@ -71,6 +71,7 @@ export interface ApiDefinition {
     passKey: typeof routes['door.pass_key']
     passes: typeof routes['door.passes']
     card: typeof routes['door.card']
+    cardsOff: typeof routes['door.cards_off']
     proof: typeof routes['door.proof']
     invitations: typeof routes['door.invitations']
     ack: typeof routes['door.ack']
@@ -95,6 +96,9 @@ export interface ApiDefinition {
     disableTwoFactor: typeof routes['security.disable_two_factor']
     regenerateRecoveryCodes: typeof routes['security.regenerate_recovery_codes']
     recoveryKey: typeof routes['security.recovery_key']
+  }
+  appearance: {
+    show: typeof routes['appearance.show']
   }
   messages: {
     show: typeof routes['messages.show']

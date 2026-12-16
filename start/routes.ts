@@ -253,6 +253,9 @@ router
         // Settings → Security.
         router.get('settings/security', [controllers.Security, 'show']).as('security.show')
 
+        // Settings → Appearance: theme and text size, both kept on the device.
+        router.get('settings/appearance', [controllers.Appearance, 'show']).as('appearance.show')
+
         // Settings → Messages. Most of it is kept in the encrypted vault; who
         // can send requests is here, so turned-away requests don't notify.
         router.get('settings/messages', [controllers.Messages, 'show']).as('messages.show')

@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
         us, can recover your messages without it.
       </p>
       <div
-        class="rounded-ui border border-line-2 bg-paper p-4 text-center font-mono text-[14px] leading-7 tracking-wide break-words select-all"
+        class="rounded-ui border border-line-2 bg-paper p-4 text-center font-mono text-px-14 leading-7 tracking-wide break-words select-all"
         data-testid="new-recovery-key"
       >
         {{ prepared.recoveryKey }}

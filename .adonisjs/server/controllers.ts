@@ -7,6 +7,7 @@ export const controllers = {
   AccountSetup: () => import('#controllers/account_setup_controller'),
   AppSignIn: () => import('#controllers/app_sign_in_controller'),
   AppState: () => import('#controllers/app_state_controller'),
+  Appearance: () => import('#controllers/appearance_controller'),
   AuthEntry: () => import('#controllers/auth_entry_controller'),
   Chats: () => import('#controllers/chats_controller'),
   Encryption: () => import('#controllers/encryption_controller'),

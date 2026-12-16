@@ -202,7 +202,7 @@ const pinInput = {
           Turn off
         </button>
       </div>
-      <p v-if="hasPin && isSaved" class="text-[13px] text-pretty text-muted">
+      <p v-if="hasPin && isSaved" class="text-px-13 text-pretty text-muted">
         Your password is saved on this iPhone too, so someone who knows its passcode can get past
         the PIN.
       </p>

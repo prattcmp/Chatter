@@ -437,7 +437,7 @@ function skipPasskey() {
             password manager or print it.
           </p>
           <div
-            class="mt-5 rounded-ui border border-line-2 bg-paper p-4 text-center font-mono text-[14px] leading-7 tracking-wide break-words select-all"
+            class="mt-5 rounded-ui border border-line-2 bg-paper p-4 text-center font-mono text-px-14 leading-7 tracking-wide break-words select-all"
             data-testid="recovery-key"
           >
             {{ setup.recoveryKey }}
@@ -462,7 +462,7 @@ function skipPasskey() {
           </button>
         </template>
 
-        <p v-if="failure" class="mt-4 text-[13px] text-danger" role="alert">{{ failure }}</p>
+        <p v-if="failure" class="mt-4 text-px-13 text-danger" role="alert">{{ failure }}</p>
         <button
           v-if="resetting"
           type="button"
@@ -498,8 +498,8 @@ function skipPasskey() {
             {{ busy ? 'Unlocking…' : 'Unlock' }}
           </button>
         </form>
-        <p v-if="failure" class="mt-4 text-[13px] text-danger" role="alert">{{ failure }}</p>
-        <details class="mt-6 text-[13px] text-muted">
+        <p v-if="failure" class="mt-4 text-px-13 text-danger" role="alert">{{ failure }}</p>
+        <details class="mt-6 text-px-13 text-muted">
           <summary class="cursor-pointer">Forgot your PIN?</summary>
           <p class="mt-2 text-pretty">
             Turn off the PIN and unlock with your password, passkey, or recovery key instead. Your
@@ -622,9 +622,9 @@ function skipPasskey() {
           </button>
         </form>
 
-        <p v-if="failure" class="mt-4 text-[13px] text-danger" role="alert">{{ failure }}</p>
+        <p v-if="failure" class="mt-4 text-px-13 text-danger" role="alert">{{ failure }}</p>
 
-        <details class="mt-6 text-[13px] text-muted">
+        <details class="mt-6 text-px-13 text-muted">
           <summary class="cursor-pointer">Lost all of them?</summary>
           <p class="mt-2 text-pretty">
             You can start over with new keys. Messages encrypted with your old keys can't be read
@@ -663,7 +663,7 @@ function skipPasskey() {
         >
           Not now
         </button>
-        <p v-if="failure" class="mt-4 text-[13px] text-danger" role="alert">{{ failure }}</p>
+        <p v-if="failure" class="mt-4 text-px-13 text-danger" role="alert">{{ failure }}</p>
       </template>
     </div>
   </div>

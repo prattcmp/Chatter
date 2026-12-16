@@ -27,7 +27,7 @@ defineProps<{ qrSvg: string; manualKey: string }>()
       <div class="flex flex-col gap-1.5">
         <span :class="field.label">Or enter this key</span>
         <code
-          class="rounded-[6px] border border-line-2 bg-paper px-2 py-1 font-mono text-[13px] tracking-wide"
+          class="rounded-[6px] border border-line-2 bg-paper px-2 py-1 font-mono text-px-13 tracking-wide"
         >
           {{ manualKey }}
         </code>

@@ -21,7 +21,7 @@ const emit = defineEmits<{ verify: []; accept: [memberId: string] }>()
     data-testid="key-warning"
   >
     <ShieldAlert :size="16" class="shrink-0 text-danger" aria-hidden="true" />
-    <p class="min-w-0 flex-1 text-[13px] text-pretty">
+    <p class="min-w-0 flex-1 text-px-13 text-pretty">
       <template v-if="person.keyWarning?.kind === 'unconfirmed'"
         >This chat says it's from {{ person.name }}, but their account didn't vouch for
         it.</template

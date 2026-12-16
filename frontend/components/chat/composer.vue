@@ -245,12 +245,12 @@ defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
         />
         <p
           v-else
-          class="flex h-16 items-center gap-2 rounded-ui border border-line px-3 text-[12.5px] text-muted"
+          class="flex h-16 items-center gap-2 rounded-ui border border-line px-3 text-px-12.5 text-muted"
         >
           <Film :size="15" /> Video
         </p>
         <span
-          class="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/65 px-1.5 py-0.5 text-[11px] font-medium text-white"
+          class="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/65 px-1.5 py-0.5 text-px-11 font-medium text-white"
           data-testid="composer-video-info"
         >
           <Film :size="11" aria-hidden="true" />
@@ -277,7 +277,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
         <LinkCard v-if="preview" :preview="preview" compact />
         <p
           v-else
-          class="flex items-center gap-2 rounded-[16px] border border-line px-3 py-2 text-[12.5px] text-muted"
+          class="flex items-center gap-2 rounded-[16px] border border-line px-3 py-2 text-px-12.5 text-muted"
           role="status"
         >
           <LoaderCircle :size="13" class="animate-spin" /> Getting a preview…
@@ -309,7 +309,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
           <Timer :size="lasts ? 14 : 17" />
           <span
             v-if="lasts"
-            class="text-[10px] leading-tight font-medium"
+            class="text-px-10 leading-tight font-medium"
             data-testid="message-retention"
             >{{ shortRetention(lasts) }}</span
           >
@@ -353,7 +353,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
         :disabled="disabled"
         :placeholder="attached ? 'Add a caption' : (placeholder ?? 'Write a message')"
         aria-label="Message"
-        class="max-h-[200px] min-h-10 flex-1 resize-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-ui border border-line-2 bg-field px-3 py-2 text-[14.5px] pointer-coarse:text-base text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-subtle focus:border-brand focus:shadow-[0_0_0_3px_var(--ring)] focus:outline-none disabled:opacity-60"
+        class="max-h-[200px] min-h-10 flex-1 resize-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-ui border border-line-2 bg-field px-3 py-2 text-px-14.5 pointer-coarse:text-touch text-ink transition-[border-color,box-shadow] duration-150 placeholder:text-subtle focus:border-brand focus:shadow-[0_0_0_3px_var(--ring)] focus:outline-none disabled:opacity-60"
         @input="resize"
         @keydown="onKeydown"
       />
@@ -372,7 +372,7 @@ defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
     </div>
     <p
       v-if="notice"
-      class="mx-auto mt-1 max-w-[760px] px-1 text-[12px] text-danger"
+      class="mx-auto mt-1 max-w-[760px] px-1 text-px-12 text-danger"
       role="alert"
       data-testid="send-notice"
     >

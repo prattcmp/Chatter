@@ -66,7 +66,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
       <button type="submit" :class="['mt-1', button({ block: true })]" :disabled="processing">
         {{ processing ? 'Sending a code…' : 'Text me a code' }}
       </button>
-      <p class="text-[12.5px] text-muted">US and Canadian numbers only.</p>
+      <p class="text-px-12.5 text-muted">US and Canadian numbers only.</p>
     </div>
   </Form>
 
@@ -109,7 +109,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
 
   <template v-if="providers.length">
     <div
-      class="mt-[22px] flex items-center gap-3 text-[12.5px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
+      class="mt-[22px] flex items-center gap-3 text-px-12.5 text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
     >
       <span>or</span>
     </div>

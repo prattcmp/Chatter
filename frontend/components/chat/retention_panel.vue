@@ -24,10 +24,10 @@ const emit = defineEmits<{ save: [retention: Retention | undefined]; close: [] }
     data-testid="retention-panel"
     @keydown.esc="emit('close')"
   >
-    <h3 class="flex items-center gap-2 text-[15px] font-semibold">
+    <h3 class="flex items-center gap-2 text-px-15 font-semibold">
       <Timer :size="16" /> Disappearing messages
     </h3>
-    <p class="mt-1.5 text-[13px] text-pretty text-muted">
+    <p class="mt-1.5 text-px-13 text-pretty text-muted">
       New messages you send here are deleted for everyone this long after you send them, even if
       they haven't been read. Messages you already sent don't change.
     </p>
@@ -45,7 +45,7 @@ const emit = defineEmits<{ save: [retention: Retention | undefined]; close: [] }
     </div>
     <div class="mt-4 flex items-center justify-between gap-2">
       <button type="button" :class="button({ size: 'sm' })" @click="emit('close')">Done</button>
-      <Link route="messages.show" :class="[link, 'text-[13px]']">Change my default</Link>
+      <Link route="messages.show" :class="[link, 'text-px-13']">Change my default</Link>
     </div>
   </div>
 </template>

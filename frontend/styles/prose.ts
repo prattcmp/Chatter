@@ -10,6 +10,6 @@ export const prose = {
   status: `inline-flex items-center gap-2 ${tagText}`,
   // A ring with a filled center, in the current text color.
   dot: 'relative size-[7px] rounded-full border-[1.5px] border-current after:absolute after:inset-[1.5px] after:rounded-full after:bg-current',
-  lead: 'mt-[26px] flex flex-col text-[34px] leading-[1.12] font-normal tracking-[0.2px] text-balance max-[880px]:text-[30px]',
+  lead: 'mt-[26px] flex flex-col text-px-34 leading-[1.12] font-normal tracking-[0.2px] text-balance max-[880px]:text-px-30',
   paragraph: 'mt-4 text-sm leading-[1.6] text-pretty text-ink-2',
 }

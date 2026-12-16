@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CloudOff, MessageSquare, ShieldCheck } from '@lucide/vue'
+import { CloudOff, MessageSquare, Palette, ShieldCheck } from '@lucide/vue'
 import Page from '~/components/page.vue'
 import NavLink from '~/components/nav_link.vue'
 import { pageFromCache } from '~/router'
@@ -17,7 +17,7 @@ import { nav } from '~/styles'
   <Page title="Settings" description="Manage your account settings and preferences.">
     <p
       v-if="pageFromCache"
-      class="mb-4 flex items-start gap-2 rounded-card border border-line px-4 py-3 text-[13.5px] text-pretty text-muted"
+      class="mb-4 flex items-start gap-2 rounded-card border border-line px-4 py-3 text-px-13.5 text-pretty text-muted"
       role="status"
       data-testid="settings-offline"
     >
@@ -45,6 +45,10 @@ import { nav } from '~/styles'
         <NavLink route="messages.show" :class="nav.sidebarItem">
           <MessageSquare :size="16" />
           Messages
+        </NavLink>
+        <NavLink route="appearance.show" :class="nav.sidebarItem">
+          <Palette :size="16" />
+          Appearance
         </NavLink>
       </nav>
       <div class="min-w-0 rounded-card border border-line-2 bg-card p-7 max-[720px]:p-5">
