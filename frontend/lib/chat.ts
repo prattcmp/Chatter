@@ -3,7 +3,7 @@ import { ref, shallowRef } from 'vue'
 import { router } from '~/router'
 import type { CountryCode } from 'libphonenumber-js/min'
 import type { ChatClient, Recipient } from '@shared/chat/client'
-import type { Retention } from '@shared/chat/protocol'
+import type { Photo, Retention } from '@shared/chat/protocol'
 import type { VideoFile } from '~/lib/videos'
 
 export type ChatPageProps = {
@@ -110,6 +110,21 @@ export function recipientOf({ kind, token, label }: Chip): Recipient {
 }
 
 export const titleOf = (people: Person[]) => people.map((p) => p.name).join(', ')
+
+/** Who's still in a chat: in a group, not those who left or were removed. */
+export const present = (people: Person[]) => people.filter((p) => !p.gone)
+
+/** A chat's title: a group's own name, or the people still in it. */
+export function chatTitle(people: Person[], groupName?: string | null) {
+  const here = present(people)
+  return groupName || titleOf(here.length ? here : people)
+}
+
+/** A chat's picture: a group's photo, or the other person's in a chat of two. */
+export function chatPhoto(people: Person[], group: { photo: Photo | null } | null) {
+  if (group) return group.photo
+  return people.length === 1 ? people[0].avatar : null
+}
 
 export function initialsOf(name: string) {
   if (/^[+\d]/.test(name)) return '#'

@@ -8,9 +8,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
 import { useTitle } from '~/composables/use_title'
-import { Bell, BellOff, Eye, EyeOff, ShieldCheck, Timer, UserPen } from '@lucide/vue'
+import { Bell, BellOff, Eye, EyeOff, ShieldCheck, Timer, UserPen, Users } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import { type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
+import { type Photo, type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
 import { isE164 } from '@shared/phone'
 import Composer from '~/components/chat/composer.vue'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
@@ -20,31 +20,33 @@ import { type VideoFile, canPrepareVideos } from '~/lib/videos'
 import MessageList, { type Bubble } from '~/components/chat/message_list.vue'
 import ChatActions, { type ChatAction } from '~/components/chat/chat_actions.vue'
 import NamePanel from '~/components/chat/name_panel.vue'
+import GroupPanel from '~/components/chat/group_panel.vue'
 import RetentionPanel from '~/components/chat/retention_panel.vue'
 import PreviewPanel from '~/components/chat/preview_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import KeyWarningBar from '~/components/chat/key_warning_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
-import type { OutgoingImage, Preview, PreviewChoice } from '@shared/chat/client'
+import type { ChatClient, OutgoingImage, Preview, PreviewChoice } from '@shared/chat/client'
 import type { LinkPreview } from '@shared/chat/links'
 import { useChat } from '~/composables/use_chat'
 import { ApiError } from '~/lib/http'
-import { prepareImage } from '~/lib/images'
+import { photoUrl, prepareImage } from '~/lib/images'
 import {
   type ChatPageProps,
   type Chip,
+  chatTitle,
   chipFor,
   handOver,
   pendingDraft,
+  present,
   recipientOf,
   retentionLabel,
   showChat,
   sidebarCollapsed,
-  titleOf,
 } from '~/lib/chat'
 import { canNotify, enablePushNotifications } from '~/lib/native'
-import { link } from '~/styles'
+import { button, link } from '~/styles'
 
 const props = defineProps<{
   chatId: string | null
@@ -65,6 +67,88 @@ const record = computed(
 const people = computed(
   () => (void version.value, props.chatId ? (chat.value?.people(props.chatId) ?? []) : [])
 )
+/** A group's name, photo and roles. Null in a chat of two and in a draft. */
+const group = computed(
+  () => (void version.value, props.chatId ? (chat.value?.group(props.chatId) ?? null) : null)
+)
+/** We left, were removed, or the group was deleted: nothing more goes out. */
+const over = computed(() => group.value?.over ?? null)
+
+/* --------------------------------- Groups --------------------------------- */
+
+const showGroup = ref(false)
+const savingGroup = ref(false)
+const groupError = ref<string | null>(null)
+
+async function changeGroup(
+  change: (client: ChatClient, chatId: string) => Promise<unknown>,
+  done?: () => void
+) {
+  const chatId = props.chatId!
+  groupError.value = null
+  savingGroup.value = true
+  try {
+    await run((client) => change(client, chatId))
+    done?.()
+  } catch (error) {
+    groupError.value = navigator.onLine
+      ? ((error as Error)?.message ?? "Couldn't save that. Please try again.")
+      : "You're offline. Connect and try again."
+  } finally {
+    savingGroup.value = false
+  }
+}
+
+const groupActions = {
+  rename: (name: string | null) => changeGroup((client, id) => client.renameGroup(id, name)),
+  photo: (photo: Photo | null) => changeGroup((client, id) => client.setGroupPhoto(id, photo)),
+  owner: (memberId: string) => changeGroup((client, id) => client.makeOwner(id, memberId)),
+  admin: (memberId: string, admin: boolean) =>
+    changeGroup((client, id) => client.setAdmin(id, memberId, admin)),
+  remove: (memberId: string) => changeGroup((client, id) => client.removeMember(id, memberId)),
+  leave: () =>
+    changeGroup(
+      (client, id) => client.leaveGroup(id),
+      () => (showGroup.value = false)
+    ),
+  delete: () =>
+    changeGroup(
+      (client, id) => client.deleteGroup(id),
+      () => {
+        toast.success('Group deleted.')
+        showChat(null)
+      }
+    ),
+}
+
+const forgetting = ref(false)
+
+/** Empties a chat we're no longer in from this account. */
+async function forget() {
+  const chatId = props.chatId!
+  forgetting.value = true
+  try {
+    await run((client) => client.forget(chatId))
+    showChat(null)
+  } catch {
+    toast.error("Couldn't delete the chat. Please try again.")
+  } finally {
+    forgetting.value = false
+  }
+}
+
+const overLabel = computed(() => {
+  switch (over.value) {
+    case 'left':
+      return "You left this group. You won't get new messages here."
+    case 'removed':
+      return "You were removed from this group. You won't get new messages here."
+    case 'ended':
+      return 'This group was deleted.'
+    default:
+      return null
+  }
+})
 
 /* -------------------------------- Requests -------------------------------- */
 
@@ -109,7 +193,7 @@ async function trustKeys(memberId: string) {
 
 const draft = props.chatId ? null : pendingDraft.value
 const draftChips = ref<Chip[]>(draft?.chips ?? [])
-const chips = computed(() => (props.chatId ? people.value.map(chipFor) : draftChips.value))
+const chips = computed(() => (props.chatId ? present(people.value).map(chipFor) : draftChips.value))
 const contacts = computed<Chip[]>(
   () => (
     void version.value,
@@ -209,11 +293,11 @@ async function saveRetention(next: Retention | undefined) {
   }
 }
 
-async function deleteMessage({ id, memberId }: Bubble) {
+async function deleteMessage({ id, memberId }: Bubble, forEveryone: boolean) {
   const chatId = props.chatId
   if (!chatId) return
   try {
-    await run((client) => client.deleteMessage(chatId, memberId, id))
+    await run((client) => client.deleteMessage(chatId, memberId, id, forEveryone))
   } catch {
     // Already gone here: the rest goes out by itself.
     const message = all.value.find((m) => m.memberId === memberId && m.payload.ref === id)
@@ -238,6 +322,30 @@ watch(
   },
   { immediate: true }
 )
+
+/**
+ * Groups start with notifications off. The first time a group opens on a
+ * phone that can be notified, it asks once whether to turn them on.
+ */
+const askNotify = ref(false)
+
+watch(
+  [version, chat],
+  async () => {
+    const client = chat.value
+    askNotify.value = Boolean(
+      props.chatId && client && canNotify() && (await client.asksAboutNotifications(props.chatId))
+    )
+  },
+  { immediate: true }
+)
+
+async function answerNotify(on: boolean) {
+  const chatId = props.chatId!
+  askNotify.value = false
+  if (on) await setNotify(true)
+  await run((client) => client.askedAboutNotifications(chatId)).catch(() => undefined)
+}
 
 async function setNotify(on: boolean) {
   const chatId = props.chatId!
@@ -293,8 +401,9 @@ async function savePreview(choice: PreviewChoice) {
 /* --------------------------------- Header --------------------------------- */
 
 /** One panel at a time. */
-function toggle(panel: 'name' | 'retention' | 'verify' | 'preview') {
+function toggle(panel: 'group' | 'name' | 'retention' | 'verify' | 'preview') {
   const panels = {
+    group: showGroup,
     name: showName,
     retention: showRetention,
     verify: showVerify,
@@ -307,7 +416,10 @@ function toggle(panel: 'name' | 'retention' | 'verify' | 'preview') {
 
 const actions = computed(() => {
   const list: ChatAction[] = []
-  if (!isRequest.value) {
+  if (group.value && !isRequest.value) {
+    list.push({ key: 'group', label: 'Group settings', icon: Users, testId: 'open-group' })
+  }
+  if (!isRequest.value && !over.value) {
     list.push(
       { key: 'name', label: 'Your name in this chat', icon: UserPen, testId: 'open-name' },
       {
@@ -346,7 +458,7 @@ const actions = computed(() => {
 
 function onAction(key: string) {
   if (key === 'notify') setNotify(notify.value !== 'on')
-  else toggle(key as 'name' | 'retention' | 'verify' | 'preview')
+  else toggle(key as 'group' | 'name' | 'retention' | 'verify' | 'preview')
 }
 
 /* -------------------------------- Messages -------------------------------- */
@@ -373,11 +485,22 @@ const all = computed(
 
 const bubbles = computed<Bubble[]>(() => {
   const labels = new Map(people.value.map((p) => [p.memberId, p.name]))
+  const avatars = new Map(
+    people.value.map((p) => [p.memberId, p.avatar ? photoUrl(p.avatar) : null])
+  )
   const selfId = record.value?.selfId
   const out: Bubble[] = []
   for (const { memberId, payload, imageState } of all.value) {
     const mine = memberId === selfId
-    const base = { id: payload.ref, memberId, mine, sentAt: payload.sentAt }
+    const moderate = !mine && Boolean(group.value?.can(memberId).deleteMessages)
+    const base = {
+      id: payload.ref,
+      memberId,
+      mine,
+      sentAt: payload.sentAt,
+      moderate,
+      avatar: avatars.get(memberId) ?? null,
+    }
     const status = mine && unsent.value.has(payload.ref) ? 'pending' : undefined
     const label = labels.get(memberId) ?? 'Someone'
     if (payload.type === 'image') {
@@ -615,7 +738,9 @@ let onDraft = !props.chatId
 onBeforeUnmount(() => (onDraft = false))
 
 const composer = ref<InstanceType<typeof Composer> | null>(null)
-const title = computed(() => (props.chatId ? titleOf(people.value) : 'New chat'))
+const title = computed(() =>
+  props.chatId ? chatTitle(people.value, group.value?.name) : 'New chat'
+)
 useTitle(title)
 </script>
 
@@ -637,6 +762,22 @@ useTitle(title)
       <ChatActions :actions="actions" @choose="onAction" />
     </header>
 
+    <GroupPanel
+      v-if="showGroup && group"
+      :group="group"
+      :people="people"
+      :self-name="name ?? accountName"
+      :busy="savingGroup"
+      :error="groupError"
+      @rename="groupActions.rename"
+      @photo="groupActions.photo"
+      @owner="groupActions.owner"
+      @admin="groupActions.admin"
+      @remove="groupActions.remove"
+      @leave="groupActions.leave"
+      @delete="groupActions.delete"
+      @close="showGroup = false"
+    />
     <NamePanel
       v-if="showName"
       :name="name"
@@ -681,6 +822,34 @@ useTitle(title)
       @accept="trustKeys"
     />
 
+    <div
+      v-if="askNotify && !isRequest"
+      class="flex flex-wrap items-center gap-2 border-b border-line bg-card px-4 py-2.5 text-px-13"
+      data-testid="notify-ask"
+    >
+      <Bell :size="14" class="shrink-0 text-muted" />
+      <span class="min-w-0 flex-1 text-pretty">
+        Notifications for groups start off. Turn them on for this group?
+      </span>
+      <button
+        type="button"
+        :class="button({ size: 'sm' })"
+        :disabled="savingNotify"
+        data-testid="notify-ask-on"
+        @click="answerNotify(true)"
+      >
+        Turn on
+      </button>
+      <button
+        type="button"
+        :class="button({ variant: 'ghost', size: 'sm' })"
+        data-testid="notify-ask-off"
+        @click="answerNotify(false)"
+      >
+        Not now
+      </button>
+    </div>
+
     <RequestPanel
       v-if="isRequest"
       :from="people[0]?.name ?? 'Someone'"
@@ -722,8 +891,24 @@ useTitle(title)
       </div>
     </div>
 
+    <div
+      v-if="overLabel"
+      class="flex flex-wrap items-center justify-center gap-3 border-t border-line bg-card px-4 py-3 text-px-13 text-muted"
+      data-testid="group-over"
+    >
+      <span class="text-pretty">{{ overLabel }}</span>
+      <button
+        type="button"
+        :class="[button({ variant: 'secondary', size: 'sm' }), 'text-danger!']"
+        :disabled="forgetting"
+        data-testid="forget-chat"
+        @click="forget"
+      >
+        Delete chat
+      </button>
+    </div>
     <Composer
-      v-if="!isRequest"
+      v-else-if="!isRequest"
       ref="composer"
       :chat-id="chatId"
       :disabled="!chips.length"

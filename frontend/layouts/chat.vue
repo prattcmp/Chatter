@@ -19,14 +19,16 @@ import { useChatStream } from '~/composables/use_chat_stream'
 import { enablePushNotifications, incomingShare } from '~/lib/native'
 import {
   type ChatPageProps,
+  chatPhoto,
+  chatTitle,
   handOver,
   initialsOf,
   openChatId,
   pendingDraft,
   showChat,
   sidebarCollapsed,
-  titleOf,
 } from '~/lib/chat'
+import { photoUrl } from '~/lib/images'
 import { button, iconButton, nav } from '~/styles'
 import { formatTime } from '~/lib/appearance'
 
@@ -73,8 +75,18 @@ function toggleSidebar() {
 const chats = computed(() =>
   list.value.map(({ record, lastAt, unread }) => {
     const people = chat.value!.people(record.chatId)
+    const group = chat.value!.group(record.chatId)
     const request = record.request === 'pending'
-    return { id: record.chatId, title: titleOf(people), lastAt, unread, request }
+    // A request shows only who it's from, until it's accepted.
+    const photo = request ? null : chatPhoto(people, group)
+    return {
+      id: record.chatId,
+      title: chatTitle(people, request ? null : group?.name),
+      photo: photo ? photoUrl(photo) : null,
+      lastAt,
+      unread,
+      request,
+    }
   })
 )
 
@@ -262,7 +274,15 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
           data-testid="chat-link"
           @click.prevent="openChat(item.id)"
         >
+          <img
+            v-if="item.photo"
+            :src="item.photo"
+            alt=""
+            class="size-8 shrink-0 rounded-full object-cover"
+            data-testid="chat-photo"
+          />
           <span
+            v-else
             class="grid size-8 shrink-0 place-items-center rounded-full bg-paper text-px-11 font-semibold text-ink-2"
             aria-hidden="true"
           >

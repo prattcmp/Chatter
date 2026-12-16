@@ -3,7 +3,8 @@
  * handed back to the person to keep.
  */
 import type { OutgoingImage } from '@shared/chat/client'
-import { MAX_IMAGE_BYTES } from '@shared/chat/protocol'
+import { MAX_IMAGE_BYTES, MAX_PHOTO_BYTES, PHOTO_SIZE, type Photo } from '@shared/chat/protocol'
+import { toB64 } from '@shared/e2ee/bytes'
 import { canSaveToPhotos, saveToPhotoLibrary, toBase64 } from '~/lib/native'
 
 /**
@@ -73,6 +74,48 @@ export async function prepareImage(file: Blob): Promise<OutgoingImage> {
     }
   }
   throw new Error('That image is too large to send.')
+}
+
+/**
+ * A profile picture or group photo: the middle square of the picked image,
+ * redrawn as a small JPEG (which also drops where it was taken). It goes
+ * inside messages, so it's kept to a few kilobytes.
+ */
+export async function preparePhoto(file: Blob): Promise<Photo> {
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  } catch {
+    throw new Error("That file isn't an image this browser can open.")
+  }
+  const side = Math.min(bitmap.width, bitmap.height)
+  const square = await createImageBitmap(
+    bitmap,
+    Math.floor((bitmap.width - side) / 2),
+    Math.floor((bitmap.height - side) / 2),
+    side,
+    side
+  )
+  bitmap.close()
+  const size = Math.min(PHOTO_SIZE, side)
+  const canvas = resize(square, size, size)
+  square.close()
+  for (const quality of [0.85, 0.75, 0.6, 0.45]) {
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', quality)
+    )
+    if (!blob) break
+    if (blob.size <= MAX_PHOTO_BYTES) {
+      return { mime: 'image/jpeg', data: toB64(new Uint8Array(await blob.arrayBuffer())) }
+    }
+  }
+  throw new Error("That picture couldn't be made small enough.")
+}
+
+/** Where an `<img>` can show a photo from. */
+export function photoUrl(photo: Photo) {
+  const base64 = photo.data.replace(/-/g, '+').replace(/_/g, '/')
+  return `data:${photo.mime};base64,${base64}`
 }
 
 /** A file name for a saved image or video, by when it was sent. */

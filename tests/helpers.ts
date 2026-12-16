@@ -6,6 +6,7 @@ import MagicLinkNotification from '#mails/magic_link_notification'
 import TwoFactorService from '#services/two_factor_service'
 import DailyBudget from '#services/daily_budget'
 import StorageGuard from '#services/storage_guard'
+import AnonymousGatewayMiddleware from '#middleware/anonymous_gateway_middleware'
 import type User from '#models/user'
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
@@ -58,9 +59,11 @@ export async function resetDatabase() {
   } finally {
     if (foreignKeys) await db.rawQuery('PRAGMA foreign_keys = ON')
   }
-  // In-memory daily limits (uploads, invite emails) start clean too.
+  // In-memory limits (uploads, invite emails, requests a minute) start clean too.
   DailyBudget.resetAll()
   StorageGuard.recheck()
+  // Every test calls from the same address, so the suite would otherwise share one count.
+  AnonymousGatewayMiddleware.resetLimits()
 }
 
 /**

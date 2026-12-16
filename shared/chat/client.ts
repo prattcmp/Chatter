@@ -49,6 +49,10 @@ import {
   type Box,
   type Charter,
   type ChatPayload,
+  type ControlAct,
+  type GroupState,
+  type Photo,
+  type Role,
   type ImageRef,
   type Invitation,
   type JoinKey,
@@ -57,11 +61,20 @@ import {
   type VideoRef,
   MAX_IMAGE_BYTES,
   MAX_INVITED,
+  MAX_PHOTO_BYTES,
   MAX_POSTER_BYTES,
   MAX_VIDEO_BYTES,
   MAX_VIDEO_SECONDS,
+  applyControl,
   applyEntry,
   boxEntry,
+  canModerate,
+  controlAllowed,
+  controlEntry,
+  initialGroup,
+  isGroup,
+  isIn,
+  roleOf,
   chatIdentity,
   chatKeys,
   checkInvitation,
@@ -157,6 +170,29 @@ export type ChatRecord = {
    * can't come back as a new request.
    */
   request?: 'pending' | 'declined'
+  /**
+   * A group's owner and admins, and who left or was removed, as the newest
+   * board entries any of our browsers applied say (see GroupState).
+   */
+  control?: GroupState
+  /** A group's name and photo, each from the newest change allowed. */
+  group?: GroupInfo
+  /** Our profile picture went out here as of this change (see `setAvatar`). */
+  avatarSent?: string
+  /**
+   * We left, were removed, or the owner deleted the group: nothing more is
+   * sent or received. 'forgotten': we deleted the chat (or the owner deleted
+   * the group), so it's emptied and no longer listed.
+   */
+  over?: 'left' | 'removed' | 'ended' | 'forgotten'
+}
+
+/** A group's name and photo, and when each was set (the newest wins). */
+export type GroupInfo = {
+  name: string | null
+  nameAt?: string
+  photo: Photo | null
+  photoAt?: string
 }
 
 /** Who may start chats with us (kept on the server, so turned-away ones don't notify). */
@@ -245,8 +281,13 @@ const erased = ({ memberId, payload: { preview: _, ...payload } }: ChatMessage):
     body: '',
     ...(payload.type === 'image' && { image: null }),
     ...(payload.type === 'video' && { video: null }),
+    ...(payload.photo !== undefined && { photo: null }),
   },
 })
+
+/** Anything of a message left to erase: words, an image or video, or a picture. */
+const hasContent = ({ payload }: ChatMessage) =>
+  Boolean(payload.body || payload.image || payload.video || payload.photo)
 
 /** This browser's part of a chat: its mailbox, sessions and unsaved messages. */
 type LocalChat = {
@@ -272,6 +313,12 @@ type LocalChat = {
   peek?: PeekKeys & { posted?: boolean }
   /** What this phone's notifications show for this chat. Unset: as in Settings. */
   preview?: PreviewChoice
+  /** A group's control entries applied so far, by this browser's reading of the board. */
+  group?: GroupState
+  /** This phone was asked once whether to turn on a group's notifications. */
+  asked?: boolean
+  /** Our mailbox here is gone: we left, were removed, or the group was deleted. */
+  retired?: boolean
 }
 
 /** What a notification shows: the sender's name, the message, both or neither. */
@@ -325,6 +372,9 @@ type Options = {
 }
 
 const DEFAULT_RETENTION = 'settings/retention'
+/** Our profile picture, shown where we write under our account name. */
+const AVATAR = 'settings/avatar'
+type Avatar = { photo: Photo | null; at: string }
 const ALLOWLIST = 'settings/allowlist'
 const IMAGES = 'settings/images'
 /** Invitations already opened, by session id, so one sent again is ignored. */
@@ -384,6 +434,25 @@ function checkImage(image: OutgoingImage, caption: string) {
   }
 }
 
+function checkOutgoingPhoto(photo: Photo | null) {
+  if (photo === null) return
+  const mimes: Photo['mime'][] = ['image/jpeg', 'image/png', 'image/webp']
+  if (!mimes.includes(photo.mime) || !/^[A-Za-z0-9_-]+$/.test(photo.data)) {
+    throw new Error("That picture can't be used.")
+  }
+  if (fromB64(photo.data).length > MAX_PHOTO_BYTES) throw new Error('That picture is too large.')
+}
+
+const restatedRef = (chatId: string, set: 'name' | 'photo', at: string) =>
+  toB64(sha256Hash(utf8(`Chatter/restate/${chatId}/${set}/${at}`))).slice(0, 22)
+
+/**
+ * A group's owner repeating its name or photo for a new browser (see
+ * `restatements`), rather than changing it: not worth a line in the chat.
+ */
+export const isRestatement = ({ chatId, ref, set, sentAt }: ChatPayload) =>
+  Boolean(set) && ref === restatedRef(chatId, set!, sentAt)
+
 function checkVideo(video: OutgoingVideo, caption: string) {
   if (caption.length > MAX_MESSAGE_LENGTH) throw new Error('That message is too long.')
   if (!video.bytes.length || video.bytes.length > MAX_VIDEO_BYTES) {
@@ -438,6 +507,12 @@ const receivedAt = (payload: ChatPayload): ChatPayload => ({
 })
 
 const statusOf = (error: unknown) => (error as { status?: number })?.status
+
+/** Emptied and off the list: we deleted it, or its owner deleted the group. */
+const isHidden = (record: ChatRecord) => record.over === 'ended' || record.over === 'forgotten'
+
+/** How often a group change is tried again when someone else's took its place first. */
+const CONTROL_TRIES = 3
 
 export class ChatClient {
   readonly vault: Vault
@@ -583,7 +658,7 @@ export class ChatClient {
   list() {
     return this.vault
       .list<ChatRecord>('chat/')
-      .filter((record) => record.request !== 'declined')
+      .filter((record) => record.request !== 'declined' && !isHidden(record))
       .map((record) => {
         const messages = this.messages(record.chatId)
         const latest = messages.findLast((m) => m.payload.type !== 'delete')
@@ -642,6 +717,9 @@ export class ChatClient {
     if (record.name) claim(record.name, record.selfId)
     const shared = (name: string) => (claims.get(nameKey(name))?.size ?? 0) > 1
 
+    const control = this.control(chatId)
+    const group = isGroup(record.charter)
+    const avatars = this.avatars(chatId, messages)
     return others.map(({ memberId, latest, invited, chosen }) => {
       let name = chosen || invited?.label || (latest ? 'Someone' : 'Invited participant')
       if (chosen && shared(chosen)) {
@@ -663,8 +741,64 @@ export class ChatClient {
         invited: invited
           ? { address: invited.address, card: invited.card, label: invited.label }
           : null,
+        /** In a group: owner, admin or member. Null in a chat of two. */
+        role: group ? roleOf(control, memberId) : null,
+        /** Left or was removed from the group: no longer gets or sends anything here. */
+        gone: control.gone[memberId] ?? null,
+        avatar: avatars.get(memberId) ?? null,
       }
     })
+  }
+
+  /** Each member's profile picture: from their newest 'avatar' message. */
+  private avatars(chatId: string, messages = this.messages(chatId)) {
+    const found = new Map<string, Photo | null>()
+    for (const { memberId, payload } of messages) {
+      if (payload.type === 'avatar') found.set(memberId, payload.photo ?? null)
+    }
+    return found
+  }
+
+  /** A group's owner and admins, and who's gone. For a chat of two, nobody runs it. */
+  private control(chatId: string): GroupState {
+    const record = this.record(chatId)
+    return record.control ?? initialGroup(record.charter)
+  }
+
+  /**
+   * Everything about a group that its screens need, or null for a chat of
+   * two. `role` is ours; `over` says why we can't write here any more.
+   */
+  group(chatId: string) {
+    const record = this.record(chatId)
+    if (!isGroup(record.charter)) return null
+    const control = this.control(chatId)
+    const self = record.selfId
+    return {
+      name: record.group?.name ?? null,
+      photo: record.group?.photo ?? null,
+      owner: control.owner,
+      admins: control.admins,
+      role: roleOf(control, self) as Role,
+      over: record.over && record.over !== 'forgotten' ? record.over : null,
+      /** What we may do to each other member, by id. */
+      can: (memberId: string) => {
+        const joined = Boolean(record.pins[memberId])
+        const allowed = (act: ControlAct) =>
+          !record.over && controlAllowed(control, self, act, memberId, () => joined)
+        return {
+          owner: allowed('owner'),
+          admin: allowed('admin'),
+          unadmin: allowed('unadmin'),
+          remove: allowed('remove'),
+          deleteMessages: !record.over && canModerate(control, self),
+        }
+      },
+      canLeave: !record.over && controlAllowed(control, self, 'leave', '', () => true),
+      canDelete: !record.over && controlAllowed(control, self, 'end', '', () => true),
+      canSetPhoto: !record.over && canModerate(control, self),
+      canRename: !record.over && isIn(control, self),
+    }
   }
 
   /** People currently using their account name with us, for suggestions. */
@@ -688,8 +822,8 @@ export class ChatClient {
   find(recipients: Recipient[]) {
     const wanted = recipients.map((r) => r.card ?? r.address)
     for (const { record } of this.list()) {
-      if (record.separate || record.request) continue
-      const people = this.people(record.chatId)
+      if (record.separate || record.request || record.over) continue
+      const people = this.people(record.chatId).filter((p) => !p.gone)
       const used = new Set<string | undefined>()
       const matches =
         people.length === wanted.length &&
@@ -851,6 +985,8 @@ export class ChatClient {
       syncs: [],
       after: 0,
       members: membersOf(this.record(chatId).charter),
+      // Groups start quiet on each phone; opening one asks (see `askNotifications`).
+      ...(isGroup(this.record(chatId).charter) && { notify: 'off' as const }),
     }
     // The public half goes out when announced; kept until then.
     const bundle: DeviceBundle = {
@@ -880,7 +1016,9 @@ export class ChatClient {
     const boxes: { id: string; read: string; chatId: string }[] = []
     for (const { chatId } of this.vault.list<ChatRecord>('chat/')) {
       const local = await this.existing(chatId)
-      if (local?.announced) boxes.push({ id: local.box.id, read: local.box.read, chatId })
+      if (local?.announced && !local.retired) {
+        boxes.push({ id: local.box.id, read: local.box.read, chatId })
+      }
     }
     return boxes
   }
@@ -925,9 +1063,13 @@ export class ChatClient {
       const pin = this.record(chatId).pins[entry?.memberId]
       // Our other browsers saw someone else in this place first.
       if (entry?.type === 'join' && pin && pin !== fingerprint(entry.identity)) continue
-      applyEntry(chatId, charter, local.members, entry)
+      if (entry?.type === 'control') {
+        local.group ??= initialGroup(charter)
+        applyControl(chatId, charter, local.members, local.group, entry)
+      } else applyEntry(chatId, charter, local.members, entry)
     }
     await this.saveLocal(chatId, local)
+    if (local.group) await this.settleControl(chatId, local.group)
     const unpinned = local.members.filter(
       (m) => m.identity && !this.record(chatId).pins[m.memberId]
     )
@@ -1043,6 +1185,263 @@ export class ChatClient {
       .map((m) => m.payload.ref)
     await this.deliver(chatId, this.payload(chatId, 'sync', known.join(' ')))
     await this.saveLocal(chatId, { ...(await this.local(chatId)), announced: true })
+  }
+
+  /* --------------------------------- Groups -------------------------------- */
+
+  /**
+   * Keeps the newest group state any of our browsers applied, and acts on
+   * it: once we're out (or the group was deleted) this browser's mailbox
+   * goes, so nothing more arrives, and a deleted group is emptied.
+   */
+  private async settleControl(chatId: string, group: GroupState) {
+    const record = this.record(chatId)
+    if ((record.control?.n ?? 0) < group.n) {
+      await this.updateRecord(chatId, (current) =>
+        (current.control?.n ?? 0) >= group.n ? current : { ...current, control: { ...group } }
+      )
+    }
+    const control = this.control(chatId)
+    const gone = control.gone[record.selfId]
+    const over = control.ended ? 'ended' : gone
+    if (!over) return
+    if (!this.record(chatId).over || (over === 'ended' && !isHidden(this.record(chatId)))) {
+      await this.updateRecord(chatId, (current) =>
+        current.over === over || current.over === 'forgotten' ? current : { ...current, over }
+      )
+    }
+    if (over === 'ended') await this.wipe(chatId)
+    await this.retire(chatId)
+  }
+
+  /** Empties every message here, pictures included, and the group's name and photo. */
+  private async wipe(chatId: string) {
+    const left = this.vault
+      .list<ChatMessage>(`message/${chatId}/`)
+      .filter((m) => hasContent(m) && m.payload.type !== 'sync')
+    await this.erase(left)
+    if (this.record(chatId).group) {
+      await this.updateRecord(chatId, ({ group: _, ...record }) => record)
+    }
+  }
+
+  /** Takes this browser's mailbox out of a chat we're no longer in. */
+  private async retire(chatId: string) {
+    const local = await this.existing(chatId)
+    if (!local || local.retired) return
+    if (local.announced) {
+      const { id, read } = local.box
+      await this.options.anonymous('mailbox/remove', { boxes: [{ id, read }] })
+    }
+    await this.saveLocal(chatId, { ...(await this.local(chatId)), retired: true })
+  }
+
+  /**
+   * Makes a change to the group (see ControlEntry), after checking the rules
+   * allow it as things stand. If someone else's change got there first, the
+   * board is read again and it's tried on top of theirs.
+   */
+  private async changeGroup(chatId: string, act: ControlAct, target = '') {
+    const record = this.record(chatId)
+    if (!isGroup(record.charter)) throw new Error('Only group chats have this.')
+    if (record.over) throw new Error("You're no longer in this group.")
+    const { selfId } = record
+    const secrets = this.identity(chatId).secrets
+    // Someone invited who hasn't written yet has no identity here: joining comes first.
+    if (record.joinKey && !record.pins[selfId]) {
+      await this.postToBoard(
+        chatId,
+        joinEntry(chatId, selfId, this.identity(chatId).public, record.joinKey)
+      )
+    }
+    for (let attempt = 0; attempt < CONTROL_TRIES; attempt++) {
+      const local = await this.readBoard(chatId)
+      const group = local.group ?? initialGroup(record.charter)
+      const joined = (id: string) => Boolean(local.members.find((m) => m.memberId === id)?.identity)
+      if (!controlAllowed(group, selfId, act, target, joined)) {
+        throw new Error("That can't be done in this group now.")
+      }
+      const entry = controlEntry(chatId, selfId, secrets, group.n + 1, act, target)
+      await this.postToBoard(chatId, entry)
+      const after = await this.readBoard(chatId)
+      if ((after.group?.n ?? 0) >= entry.n && this.applied(after.group!, act, selfId, target)) {
+        return
+      }
+    }
+    throw new Error('The group changed while saving. Please try again.')
+  }
+
+  /** Whether `group` shows the change `act` made. */
+  private applied(group: GroupState, act: ControlAct, actor: string, target: string) {
+    switch (act) {
+      case 'owner':
+        return group.owner === target
+      case 'admin':
+        return group.admins.includes(target)
+      case 'unadmin':
+        return !group.admins.includes(target) && group.owner !== target
+      case 'remove':
+        return group.gone[target] === 'removed'
+      case 'leave':
+        return group.gone[actor] === 'left'
+      case 'end':
+        return group.ended
+    }
+  }
+
+  /** Hands the group to someone else who has joined. We stay on as an admin. */
+  makeOwner(chatId: string, memberId: string) {
+    return this.changeGroup(chatId, 'owner', memberId)
+  }
+
+  /** Owner only. */
+  setAdmin(chatId: string, memberId: string, admin: boolean) {
+    return this.changeGroup(chatId, admin ? 'admin' : 'unadmin', memberId)
+  }
+
+  /** The owner can remove anyone else; admins only people who aren't the owner or admins. */
+  removeMember(chatId: string, memberId: string) {
+    return this.changeGroup(chatId, 'remove', memberId)
+  }
+
+  /** Anyone but the owner. The messages so far stay here. */
+  leaveGroup(chatId: string) {
+    return this.changeGroup(chatId, 'leave')
+  }
+
+  /** Owner only: the group is emptied and goes from everyone's chat list. */
+  deleteGroup(chatId: string) {
+    return this.changeGroup(chatId, 'end')
+  }
+
+  /**
+   * Empties a chat here and drops it from the list, for a group we're no
+   * longer in. Tells nobody.
+   */
+  async forget(chatId: string) {
+    const record = this.record(chatId)
+    if (!record.over) throw new Error('Leave the group first.')
+    await this.wipe(chatId)
+    await this.updateRecord(chatId, (current) => ({ ...current, over: 'forgotten' }))
+    await this.retire(chatId)
+  }
+
+  /** Any member can name the group, or (`null`) take the name away. */
+  async renameGroup(chatId: string, name: string | null) {
+    const group = this.group(chatId)
+    if (!group?.canRename) throw new Error("You can't rename this chat.")
+    const chosen = name === null ? '' : cleanName(name)
+    if (name !== null && !chosen) throw new Error('Enter a name.')
+    const payload = { ...this.payload(chatId, 'group', chosen), set: 'name' as const }
+    return this.sendPayload(chatId, payload)
+  }
+
+  /** The owner and admins can change the group's photo, or (`null`) remove it. */
+  async setGroupPhoto(chatId: string, photo: Photo | null) {
+    const group = this.group(chatId)
+    if (!group?.canSetPhoto) throw new Error('Only the owner and admins can change the photo.')
+    checkOutgoingPhoto(photo)
+    const payload = { ...this.payload(chatId, 'group', ''), set: 'photo' as const, photo }
+    return this.sendPayload(chatId, payload)
+  }
+
+  /**
+   * Whether `memberId` was allowed to send `payload` (a group change, or a
+   * delete of someone else's message). If not as far as we know, the board
+   * may have news (a new admin, say), so it's read once before saying no.
+   */
+  private async allowed(chatId: string, memberId: string, payload: ChatPayload) {
+    const check = () => {
+      const record = this.record(chatId)
+      if (!isGroup(record.charter)) return false
+      const control = this.control(chatId)
+      if (payload.type === 'group' && payload.set === 'name') return isIn(control, memberId)
+      return canModerate(control, memberId)
+    }
+    if (check()) return true
+    // Someone else's browser applying it already would have read it; ours may not have yet.
+    if (!(await this.existing(chatId))) return false
+    try {
+      await this.readBoard(chatId)
+    } catch {
+      return false
+    }
+    return check()
+  }
+
+  /** Keeps the newest name or photo a group change sets. */
+  private async applyGroupChange(chatId: string, { payload }: ChatMessage) {
+    const field = payload.set
+    if (!field) return
+    const at = payload.sentAt
+    await this.updateRecord(chatId, (record) => {
+      const info: GroupInfo = record.group ?? { name: null, photo: null }
+      const current = field === 'name' ? info.nameAt : info.photoAt
+      if (current && current >= at) return record
+      const next: GroupInfo =
+        field === 'name'
+          ? { ...info, name: payload.body || null, nameAt: at }
+          : { ...info, photo: payload.photo ?? null, photoAt: at }
+      return { ...record, group: next }
+    })
+  }
+
+  /* ------------------------------ Profile picture ---------------------------- */
+
+  /** Ours, or null. */
+  avatar(): Photo | null {
+    return this.vault.get<Avatar>(AVATAR)?.photo ?? null
+  }
+
+  /**
+   * Sets (or, with null, removes) our profile picture. People see it with
+   * our next message in each chat where we write under our account name,
+   * the way a new name travels. Never in a chat under another name: it
+   * would show who's behind it.
+   */
+  async setAvatar(photo: Photo | null) {
+    checkOutgoingPhoto(photo)
+    await this.vault.update<Avatar>(AVATAR, () => ({
+      photo,
+      at: new Date(this.now()).toISOString(),
+    }))
+  }
+
+  /**
+   * Saves our profile picture as a message to go out here (returning its
+   * name), if it changed since it last did. Older ones of ours are emptied:
+   * only the newest counts.
+   */
+  private async queueAvatar(chatId: string) {
+    const avatar = this.vault.get<Avatar>(AVATAR)
+    const record = this.record(chatId)
+    if (!avatar || !this.vouches(chatId) || record.avatarSent === avatar.at || record.over) {
+      return null
+    }
+    // Nothing to take back where none ever went out.
+    if (!avatar.photo && !record.avatarSent) return null
+    const payload = { ...this.payload(chatId, 'avatar', ''), photo: avatar.photo }
+    const { selfId } = record
+    const name = messageName(chatId, selfId, payload.ref)
+    await this.vault.update<ChatMessage>(
+      name,
+      (current) => current ?? { memberId: selfId, payload }
+    )
+    const older = this.messages(chatId).filter(
+      (m) =>
+        m.memberId === selfId &&
+        m.payload.type === 'avatar' &&
+        m.payload.ref !== payload.ref &&
+        m.payload.photo
+    )
+    await this.vault.replace(
+      older.map((m) => ({
+        name: messageName(chatId, selfId, m.payload.ref),
+        value: { ...m, payload: { ...m.payload, photo: null } },
+      }))
+    )
+    await this.updateRecord(chatId, (current) => ({ ...current, avatarSent: avatar.at }))
+    return name
   }
 
   /* --------------------------------- Sending -------------------------------- */
@@ -1334,18 +1733,23 @@ export class ChatClient {
   }
 
   private async sendPayload(chatId: string, payload: ChatPayload, imageState?: ImageState) {
-    const { selfId } = this.record(chatId)
+    const record = this.record(chatId)
+    if (record.over) throw new Error("You're no longer in this group.")
+    const { selfId } = record
+    // A new profile picture of ours goes out just before what we write.
+    const avatar = isContent(payload) ? await this.queueAvatar(chatId) : null
     const name = messageName(chatId, selfId, payload.ref)
     const saved = await this.vault.update<ChatMessage>(
       name,
       (current) => current ?? { memberId: selfId, payload, ...(imageState && { imageState }) }
     )
+    const names = avatar ? [avatar, name] : [name]
     const others = await this.pending()
     await this.options.store.put('pending', [
-      ...others.filter((p) => p.name !== name),
-      { chatId, name },
+      ...others.filter((p) => !names.includes(p.name)),
+      ...names.map((n) => ({ chatId, name: n })),
     ])
-    await this.finishSending(chatId, name)
+    for (const each of names) await this.finishSending(chatId, each)
     return saved
   }
 
@@ -1362,8 +1766,9 @@ export class ChatClient {
   private async finishSending(chatId: string, name: string) {
     const message = this.vault.get<ChatMessage>(name)!
     if (message.payload.type === 'delete') await this.applyDelete(chatId, message)
-    // Deleted or expired before it went out: it never does.
-    if (!isGone(message.payload)) {
+    if (message.payload.type === 'group') await this.applyGroupChange(chatId, message)
+    // Deleted or expired before it went out, or we've left: it never does.
+    if (!isGone(message.payload) && !this.record(chatId).over) {
       await this.announce(chatId)
       await this.readBoard(chatId)
       await this.deliver(chatId, message.payload)
@@ -1405,9 +1810,13 @@ export class ChatClient {
     const local = await this.local(chatId)
     const messages: Outgoing['messages'] = []
     const peers = { ...local.peers }
-    const { selfId, secret } = this.record(chatId)
+    const { selfId, secret, over } = this.record(chatId)
+    if (over) return
+    const { gone } = this.control(chatId)
     const sender = { memberId: selfId, secrets: this.identity(chatId).secrets }
     for (const member of local.members) {
+      // Left or removed: nothing more goes to them.
+      if (gone[member.memberId]) continue
       // Notifies them about something new to read, not a copy or a catch-up.
       const rings = isContent(payload) && !only && member.memberId !== selfId
       if (!member.identity) continue
@@ -1527,10 +1936,21 @@ export class ChatClient {
     await this.updateRecord(chatId, (record) => ({ ...record, retention }))
   }
 
-  /** Ours disappears for everyone, someone else's only for us. */
-  async deleteMessage(chatId: string, memberId: string, ref: string) {
+  /**
+   * Ours disappears for everyone, someone else's only for us, unless
+   * `forEveryone` and we own or administer the group: then it goes for
+   * everyone too.
+   */
+  async deleteMessage(chatId: string, memberId: string, ref: string, forEveryone = false) {
     if (memberId === this.record(chatId).selfId) {
       await this.sendPayload(chatId, this.payload(chatId, 'delete', ref))
+      return
+    }
+    if (forEveryone) {
+      if (!this.group(chatId)?.can(memberId).deleteMessages) {
+        throw new Error("Only the group's owner and admins can delete other people's messages.")
+      }
+      await this.sendPayload(chatId, { ...this.payload(chatId, 'delete', ref), of: memberId })
       return
     }
     const message = this.vault.get<ChatMessage>(messageName(chatId, memberId, ref))
@@ -1550,10 +1970,12 @@ export class ChatClient {
 
   /**
    * Erases the text that `memberId`, who sent this, wants gone. Only their
-   * own messages are under their id, so it can't reach anyone else's. If the
-   * text isn't here yet, this takes its place.
+   * own messages are under their id, so it can't reach anyone else's, except
+   * a group owner's or admin's delete of someone else's (`of`), checked
+   * before it gets here. If the text isn't here yet, this takes its place.
    */
-  private async applyDelete(chatId: string, { memberId, payload }: ChatMessage) {
+  private async applyDelete(chatId: string, { memberId: sender, payload }: ChatMessage) {
+    const memberId = payload.of ?? sender
     const before = this.vault.get<ChatMessage>(messageName(chatId, memberId, payload.body))
     await this.vault.update<ChatMessage>(messageName(chatId, memberId, payload.body), (current) => {
       if (current && (!isContent(current.payload) || isGone(current.payload))) return current
@@ -1855,6 +2277,12 @@ export class ChatClient {
     const { memberId, payload } = message
     // Older browsers still announce name changes. Not kept: see `rename`.
     if (payload.type === 'name') return
+    const moderated = payload.type === 'delete' && payload.of && payload.of !== memberId
+    if (moderated || payload.type === 'group') {
+      // Not allowed to: as if it never came.
+      if (!(await this.allowed(chatId, memberId, payload))) return
+    }
+    if (payload.type === 'group') await this.applyGroupChange(chatId, message)
     if (payload.type === 'delete') await this.applyDelete(chatId, message)
     await this.vault.update<ChatMessage>(
       messageName(chatId, memberId, payload.ref),
@@ -1892,9 +2320,13 @@ export class ChatClient {
     if (all) while (more) more = await this.setUpNext()
     await this.receive()
     await this.settleImages()
-    // Who has joined since: free, unlike looking them up again.
+    // Who has joined since: free, unlike looking them up again. In a group,
+    // also who runs it, and who left or was removed.
     for (const { record } of this.list()) {
-      if (record.invited.some((i) => !record.pins[i.memberId])) await this.readBoard(record.chatId)
+      const group = isGroup(record.charter) && !record.over
+      if (group || record.invited.some((i) => !record.pins[i.memberId])) {
+        await this.readBoard(record.chatId)
+      }
     }
     // Mailboxes listed before previews existed: their peek key goes up once.
     // Not worth failing a catch-up over (offline, or out of passes): next time.
@@ -2068,6 +2500,8 @@ export class ChatClient {
     if (!owner()) local = await this.readBoard(chatId)
     const member = owner()
     if (!member?.identity) return this.hold(waiting)
+    // Left or removed from the group: nothing of theirs counts any more.
+    if (this.control(chatId).gone[member.memberId]) return 'done'
 
     let opened: Awaited<ReturnType<typeof openFrom>>
     try {
@@ -2117,6 +2551,32 @@ export class ChatClient {
       .filter((m) => m.memberId === selfId && !has.has(m.payload.ref) && !isGone(m.payload))
       .slice(-MAX_SYNC)
     for (const { payload } of missing) await this.deliver(chatId, payload, box)
+    for (const payload of this.restatements(chatId)) {
+      if (!has.has(payload.ref)) await this.deliver(chatId, payload, box)
+    }
+  }
+
+  /**
+   * The group's name and photo as they stand, from its owner, for a new
+   * browser in the chat: whoever set them may have left since, and nobody
+   * else would send them. Each keeps the time it was set, so it never
+   * overrides a newer change, and the same ref however often it's sent.
+   */
+  private restatements(chatId: string): ChatPayload[] {
+    const record = this.record(chatId)
+    const info = record.group
+    if (!info || !isGroup(record.charter) || this.control(chatId).owner !== record.selfId) return []
+    const restate = (set: 'name' | 'photo', at: string) => ({
+      ...this.payload(chatId, 'group', set === 'name' ? (info.name ?? '') : ''),
+      ref: restatedRef(chatId, set, at),
+      sentAt: at,
+      set,
+      ...(set === 'photo' && { photo: info.photo }),
+    })
+    return [
+      ...(info.nameAt ? [restate('name', info.nameAt)] : []),
+      ...(info.photoAt ? [restate('photo', info.photoAt)] : []),
+    ]
   }
 
   /* -------------------------------- Requests -------------------------------- */
@@ -2480,7 +2940,25 @@ export class ChatClient {
   /** Null while this browser has no mailbox here (nothing to notify about). */
   async notifications(chatId: string): Promise<'on' | 'off' | null> {
     const local = await this.existing(chatId)
-    return local?.announced ? (local.notify ?? 'on') : null
+    return local?.announced && !local.retired ? (local.notify ?? 'on') : null
+  }
+
+  /**
+   * Whether to ask, on opening this group, if this phone should be notified
+   * about it. Groups start with notifications off, and each phone asks once,
+   * as soon as it has a mailbox there to be notified about.
+   */
+  async asksAboutNotifications(chatId: string) {
+    const record = this.record(chatId)
+    if (!isGroup(record.charter) || record.over || record.request) return false
+    const local = await this.existing(chatId)
+    return Boolean(local?.announced && !local.retired && !local.asked && local.notify === 'off')
+  }
+
+  /** The question was answered (or put aside): it isn't asked again on this phone. */
+  async askedAboutNotifications(chatId: string) {
+    const local = await this.existing(chatId)
+    if (local && !local.asked) await this.saveLocal(chatId, { ...local, asked: true })
   }
 
   /**

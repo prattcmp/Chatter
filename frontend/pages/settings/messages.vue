@@ -10,7 +10,8 @@ import { X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import type { ImageSetting, MessageRequests, Preview } from '@shared/chat/client'
 import { canNotify } from '~/lib/native'
-import type { Retention } from '@shared/chat/protocol'
+import type { Photo, Retention } from '@shared/chat/protocol'
+import { photoUrl, preparePhoto } from '~/lib/images'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import RetentionSelect from '~/components/chat/retention_select.vue'
@@ -41,6 +42,37 @@ async function retry() {
 }
 
 const needsUnlock = computed(() => ['new', 'locked', 'pin'].includes(status.value))
+
+/* ----------------------------- Profile picture ---------------------------- */
+
+const avatar = computed(() => (void version.value, chat.value?.avatar() ?? null))
+const savingAvatar = ref(false)
+const avatarError = ref<string | null>(null)
+
+async function saveAvatar(photo: Photo | null) {
+  savingAvatar.value = true
+  try {
+    await run((c) => c.setAvatar(photo))
+    toast.success(photo ? 'Profile picture saved.' : 'Profile picture removed.')
+  } catch {
+    avatarError.value = "Couldn't save that. Please try again."
+  } finally {
+    savingAvatar.value = false
+  }
+}
+
+async function pickAvatar(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  avatarError.value = null
+  try {
+    await saveAvatar(await preparePhoto(file))
+  } catch (e) {
+    avatarError.value = (e as Error).message
+  }
+}
 
 /* -------------------------------- Requests -------------------------------- */
 
@@ -203,6 +235,59 @@ async function savePreview(part: keyof Preview, shown: boolean) {
 </script>
 
 <template>
+  <Section
+    title="Profile picture"
+    description="Shown next to your name in chats where you use your account name, starting with your next message in each. Never in chats under another name. It's sent encrypted, like your messages."
+  >
+    <p v-if="needsUnlock" class="text-sm text-muted">
+      <Link route="chats" :class="link">Unlock your chats</Link> to change it.
+    </p>
+    <div v-else-if="!chat && (error || failed)" class="text-sm text-muted">
+      Couldn't load your profile picture.
+      <button type="button" :class="['mt-3 block', button({ size: 'sm' })]" @click="retry">
+        Try again
+      </button>
+    </div>
+    <p v-else-if="!chat" class="text-sm text-muted">Loading…</p>
+    <div v-else class="flex flex-wrap items-center gap-4">
+      <img
+        v-if="avatar"
+        :src="photoUrl(avatar)"
+        alt="Your profile picture"
+        class="size-16 rounded-full object-cover"
+        data-testid="avatar-preview"
+      />
+      <span
+        v-else
+        class="grid size-16 place-items-center rounded-full bg-paper text-px-12 text-muted"
+      >
+        None
+      </span>
+      <label :class="[button({ variant: 'secondary', size: 'sm' }), 'cursor-pointer']">
+        {{ avatar ? 'Change picture' : 'Add a picture' }}
+        <input
+          type="file"
+          accept="image/*"
+          class="sr-only"
+          :disabled="savingAvatar"
+          data-testid="avatar-input"
+          @change="pickAvatar"
+        />
+      </label>
+      <button
+        v-if="avatar"
+        type="button"
+        :class="button({ variant: 'ghost', size: 'sm' })"
+        :disabled="savingAvatar"
+        data-testid="avatar-remove"
+        @click="saveAvatar(null)"
+      >
+        Remove
+      </button>
+      <p v-if="avatarError" :class="['w-full', field.error]" role="alert">{{ avatarError }}</p>
+    </div>
+  </Section>
+
   <Section
     title="Message requests"
     description="What happens when someone you haven't chatted with starts a chat with you."

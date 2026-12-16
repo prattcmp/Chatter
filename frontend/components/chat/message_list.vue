@@ -21,6 +21,10 @@ export type Bubble = {
   video?: BubbleVideo
   /** A text's link preview, from its sender. */
   preview?: LinkPreview
+  /** Someone else's message that we may delete for everyone (a group's owner or admin). */
+  moderate?: boolean
+  /** The sender's profile picture, as an image URL. */
+  avatar?: string | null
 }
 </script>
 
@@ -42,7 +46,10 @@ const props = defineProps<{
   /** Someone here hasn't written to us yet, so they may not have joined. */
   awaitingJoin?: boolean
 }>()
-const emit = defineEmits<{ loadMore: []; delete: [message: Bubble] }>()
+const emit = defineEmits<{
+  loadMore: []
+  delete: [message: Bubble, forEveryone: boolean]
+}>()
 
 /** The message whose delete button is showing. */
 const acting = ref<string | null>(null)
@@ -88,9 +95,9 @@ function tapMessage(message: Bubble, event: MouseEvent) {
   acting.value = acting.value === message.id ? null : message.id
 }
 
-function remove(message: Bubble) {
+function remove(message: Bubble, forEveryone = message.mine) {
   acting.value = null
-  emit('delete', message)
+  emit('delete', message, forEveryone)
 }
 
 const expiryLabel = (ms: number) => `Disappears ${formatDateTime(new Date(ms))}`
@@ -201,7 +208,17 @@ function onScroll() {
           ]"
           data-testid="message"
         >
-          <span v-if="startsGroup(index) && !message.mine" class="mb-1 px-1 text-px-12 text-muted">
+          <span
+            v-if="startsGroup(index) && !message.mine"
+            class="mb-1 flex items-center gap-1.5 px-1 text-px-12 text-muted"
+          >
+            <img
+              v-if="message.avatar"
+              :src="message.avatar"
+              alt=""
+              class="size-5 rounded-full object-cover"
+              data-testid="message-avatar"
+            />
             {{ message.label }}
           </span>
           <div
@@ -310,6 +327,15 @@ function onScroll() {
               @click="remove(message)"
             >
               {{ message.mine ? 'Delete for everyone' : 'Delete for me' }}
+            </button>
+            <button
+              v-if="message.moderate"
+              type="button"
+              :class="[button({ variant: 'secondary', size: 'sm' }), 'text-danger!']"
+              data-testid="message-delete-everyone"
+              @click="remove(message, true)"
+            >
+              Delete for everyone
             </button>
             <button
               type="button"
