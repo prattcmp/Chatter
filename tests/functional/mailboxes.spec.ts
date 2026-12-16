@@ -115,6 +115,44 @@ test.group('Anonymous mailboxes', (group) => {
     assert.lengthOf(after.body.messages, 0)
   })
 
+  test('a new send token, with the old one kept for a while, then dropped', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { passes } = await getPasses(client, ada, 1)
+    const box = await newMailbox(passes[0])
+    /** The mailboxes a send with `token` found gone. */
+    const send = async (token: string) => {
+      const { body } = await anon('mailbox/send', {
+        messages: [{ id: box.id, send: token, ref: newId(), body: 'sealed' }],
+      })
+      return body.gone as string[]
+    }
+    const fresh = newToken()
+
+    // Only the owner (read token) can change it.
+    const stolen = await anon('mailbox/rekey', {
+      id: box.id,
+      read: box.send,
+      send: fresh,
+      keepOld: false,
+    })
+    assert.equal(stolen.status, 404)
+
+    await anon('mailbox/rekey', { id: box.id, read: box.read, send: fresh, keepOld: true })
+    assert.deepEqual(await send(box.send), [])
+    assert.deepEqual(await send(fresh), [])
+    // Asking again is safe, and without keepOld the old one stops working.
+    await anon('mailbox/rekey', { id: box.id, read: box.read, send: fresh, keepOld: true })
+    assert.deepEqual(await send(box.send), [])
+    await anon('mailbox/rekey', { id: box.id, read: box.read, send: fresh, keepOld: false })
+    assert.deepEqual(await send(box.send), [box.id])
+    assert.deepEqual(await send(fresh), [])
+    const bundle = await anon('mailbox/bundle', { id: box.id, send: box.send })
+    assert.equal(bundle.status, 404)
+  })
+
   test('wrong tokens can neither send, read, ack nor delete', async ({ client, assert }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const { passes } = await getPasses(client, ada, 1)
