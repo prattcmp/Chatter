@@ -1,5 +1,13 @@
 import { test } from '@japa/runner'
-import { checkPreview, firstLink, linkify, MAX_PREVIEW_THUMB } from '#shared/chat/links'
+import {
+  type LinkPreview,
+  checkPreview,
+  firstLink,
+  linkify,
+  MAX_PREVIEW_THUMB,
+  previewQueue,
+  settlePreview,
+} from '#shared/chat/links'
 import { plainName } from '#shared/chat/client'
 
 const links = (body: string) =>
@@ -90,6 +98,53 @@ test.group('Link previews', () => {
     assert.equal(checkPreview({ url: body, title: 'T', thumb: jpeg(100) }, body)?.thumb, jpeg(100))
     const big = checkPreview({ url: body, title: 'T', thumb: jpeg(MAX_PREVIEW_THUMB + 4) }, body)
     assert.notProperty(big, 'thumb')
+  })
+})
+
+test.group('Previews still loading when a text is sent', () => {
+  const preview: LinkPreview = { url: 'https://x.io', title: 'X' }
+  const later = <T>(value: T, ms: number) =>
+    new Promise<T>((resolve) => setTimeout(() => resolve(value), ms))
+
+  test('are waited for, so the text still goes with them', async ({ assert }) => {
+    assert.deepEqual(await settlePreview(later(preview, 20), 500), preview)
+    assert.deepEqual(await settlePreview(preview), preview)
+    assert.isUndefined(await settlePreview(undefined))
+  })
+
+  test('are left out when there is none, the fetch fails, or it takes too long', async ({
+    assert,
+  }) => {
+    assert.isUndefined(await settlePreview(Promise.resolve(null)))
+    assert.isUndefined(await settlePreview(Promise.reject(new Error('offline'))))
+    const started = Date.now()
+    assert.isUndefined(await settlePreview(later(preview, 1000), 30))
+    assert.isBelow(Date.now() - started, 500)
+  })
+
+  test('hold back what was sent after them, keeping the order', async ({ assert }) => {
+    const inOrder = previewQueue(500)
+    const sent: string[] = []
+    const send = async (text: string, pending?: Promise<LinkPreview | null> | LinkPreview) => {
+      const ready = await inOrder(pending)
+      sent.push(ready ? `${text} (${ready.title})` : text)
+    }
+    await Promise.all([send('first', later(preview, 40)), send('second'), send('third', preview)])
+    assert.deepEqual(sent, ['first (X)', 'second', 'third (X)'])
+  })
+
+  test('that never arrive hold back the next ones only until the wait is over', async ({
+    assert,
+  }) => {
+    const inOrder = previewQueue(30)
+    const started = Date.now()
+    const [first, second] = await Promise.all([
+      inOrder(new Promise<LinkPreview | null>(() => {})),
+      inOrder(undefined),
+    ])
+    assert.isUndefined(first)
+    assert.isUndefined(second)
+    assert.isBelow(Date.now() - started, 500)
   })
 })
 

@@ -28,7 +28,7 @@ import KeyWarningBar from '~/components/chat/key_warning_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
 import type { ChatClient, OutgoingImage, Preview, PreviewChoice } from '@shared/chat/client'
-import type { LinkPreview } from '@shared/chat/links'
+import { type LinkPreview, type PendingPreview, previewQueue } from '@shared/chat/links'
 import { useChat } from '~/composables/use_chat'
 import { ApiError } from '~/lib/http'
 import { photoUrl, prepareImage } from '~/lib/images'
@@ -594,16 +594,20 @@ watch(
 )
 
 const creating = ref(false)
+/** Keeps what's sent here in order while a text waits for its link preview. */
+const inOrder = previewQueue()
 
 /**
  * Sends a text, or an image with `text` as its caption, starting the chat
- * first in a draft. It shows at once, while it's sealed and delivered.
+ * first in a draft. It shows at once, while it's sealed and delivered. A
+ * text sent before its link preview was ready waits for it (a few seconds
+ * at most), so the preview still goes inside the message.
  */
 async function send(
   text: string,
   ttl: Retention,
   image?: OutgoingImage,
-  linkPreview?: LinkPreview
+  pendingPreview?: PendingPreview
 ) {
   const id = newRef()
   failure.value = null
@@ -616,12 +620,19 @@ async function send(
     height: image.height,
     bytes: image.bytes.length,
   }
+  const shownPreview = pendingPreview instanceof Promise ? undefined : pendingPreview
   sending.value = [
     ...sending.value,
-    { ref: id, body: text, sentAt, ttl, image: preview, preview: linkPreview },
+    { ref: id, body: text, sentAt, ttl, image: preview, preview: shownPreview },
   ]
   const chatId = props.chatId
+  // Held from the start, so a second message can't start a second chat.
+  if (!chatId) creating.value = true
   try {
+    const linkPreview = await inOrder(pendingPreview)
+    if (linkPreview !== shownPreview) {
+      sending.value = sending.value.map((s) => (s.ref === id ? { ...s, preview: linkPreview } : s))
+    }
     if (chatId) {
       await run((client) =>
         image
@@ -630,7 +641,6 @@ async function send(
       )
       return
     }
-    creating.value = true
     const known = new Set(chat.value?.list().map((c) => c.record.chatId))
     try {
       const recipients = draftChips.value.map(recipientOf)
@@ -916,7 +926,7 @@ useTitle(title)
       :notice="failure"
       :retention="retention"
       :placeholder="chips.length ? 'Write a message' : 'Add someone above to start'"
-      @send="(text, ttl, linkPreview) => send(text, ttl, undefined, linkPreview)"
+      @send="(text, ttl, pendingPreview) => send(text, ttl, undefined, pendingPreview)"
       @send-image="sendImage"
       @send-video="sendVideo"
     />

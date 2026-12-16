@@ -5,7 +5,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Film, ImagePlus, LoaderCircle, SendHorizontal, Timer, X } from '@lucide/vue'
-import { type LinkPreview, firstLink, linkHref } from '@shared/chat/links'
+import { type LinkPreview, type PendingPreview, firstLink, linkHref } from '@shared/chat/links'
 import type { Retention } from '@shared/chat/protocol'
 import LinkCard from '~/components/chat/link_card.vue'
 import RetentionSelect from '~/components/chat/retention_select.vue'
@@ -26,7 +26,8 @@ const props = defineProps<{
   retention: Retention
 }>()
 const emit = defineEmits<{
-  send: [text: string, retention: Retention, preview?: LinkPreview]
+  /** `preview` may still be loading: the message then waits for it. */
+  send: [text: string, retention: Retention, preview?: PendingPreview]
   sendImage: [file: File, caption: string, retention: Retention]
   sendVideo: [file: VideoFile, caption: string, retention: Retention]
 }>()
@@ -86,7 +87,8 @@ const textarea = ref<HTMLTextAreaElement | null>(null)
 /*
  * Link previews, in the app only (see canPreviewLinks). This phone fetches
  * the first link once typing pauses; the preview then goes inside the
- * encrypted message. Removing it keeps it off for that link.
+ * encrypted message. Removing it keeps it off for that link. Sending before
+ * it's ready doesn't drop it: the message waits for it (see `send`).
  */
 const PREVIEW_DELAY_MS = 700
 const preview = ref<LinkPreview | null>(null)
@@ -94,6 +96,8 @@ const preview = ref<LinkPreview | null>(null)
 const previewing = ref<string | null>(null)
 const dismissed = new Set<string>()
 let previewTimer: ReturnType<typeof setTimeout> | undefined
+/** The fetch under way, so sending can wait for it rather than start another. */
+let loading: { link: string; result: Promise<LinkPreview | null> } | null = null
 
 watch([text, attached], ([value, picked]) => {
   clearTimeout(previewTimer)
@@ -105,21 +109,47 @@ watch([text, attached], ([value, picked]) => {
 })
 onBeforeUnmount(() => clearTimeout(previewTimer))
 
-async function loadPreview(link: string) {
-  const href = linkHref(link)
-  if (!href) return
-  previewing.value = link
-  try {
-    const { title, thumb } = await fetchLinkPreview(href)
-    if (previewing.value === link && title) {
-      preview.value = { url: link, title, ...(thumb && { thumb }) }
-    }
-  } catch {
-    // No preview: the link still goes, as text. Not asked again while typing.
-    dismissed.add(link)
-  } finally {
-    if (previewing.value === link) previewing.value = null
+/** Fetches the preview for `link`; null if there's none. Never throws. */
+function loadPreview(link: string): Promise<LinkPreview | null> {
+  if (loading?.link === link) {
+    previewing.value = link
+    return loading.result
   }
+  const href = linkHref(link)
+  if (!href) return Promise.resolve(null)
+  previewing.value = link
+  const result = fetchLinkPreview(href).then(({ title, thumb }) =>
+    title ? { url: link, title, ...(thumb && { thumb }) } : null
+  )
+  loading = { link, result }
+  result
+    .then(
+      (found) => {
+        // Still in the box, not sent or changed meanwhile.
+        if (previewing.value === link && found) preview.value = found
+      },
+      () => {
+        // No preview: the link still goes, as text. Not asked again while typing.
+        if (previewing.value === link) dismissed.add(link)
+      }
+    )
+    .finally(() => {
+      if (loading?.result === result) loading = null
+      if (previewing.value === link) previewing.value = null
+    })
+  return result.catch(() => null)
+}
+
+/**
+ * The preview to send with `value`: the one shown, or the one still on its
+ * way (fetched now if typing hadn't paused long enough to start it).
+ */
+function previewToSend(value: string): PendingPreview | undefined {
+  if (preview.value) return preview.value
+  const link = canPreviewLinks() ? firstLink(value) : null
+  if (!link || dismissed.has(link)) return undefined
+  clearTimeout(previewTimer)
+  return loadPreview(link)
 }
 
 function dismissPreview() {
@@ -147,7 +177,7 @@ async function send() {
   } else if (video.value) {
     emit('sendVideo', video.value.file, value, lasts.value)
     clearImage()
-  } else emit('send', value, lasts.value, preview.value ?? undefined)
+  } else emit('send', value, lasts.value, previewToSend(value))
   text.value = ''
   preview.value = null
   previewing.value = null
