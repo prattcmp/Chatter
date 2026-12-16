@@ -44,12 +44,38 @@ test.group('Message requests', (group) => {
     return () => mail.restore()
   })
 
-  test('ask shows only the sender until accepted', async ({ client, assert }) => {
+  test('ask holds requests: accepted ones open, declined ones are erased for good', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
+    const linus = await browserOf(client, 'Linus')
+    const alan = await browserOf(client, 'Alan', { emailVerifiedAt: null })
     const grace = await browserOf(client, 'Grace')
     await setRequests(grace, 'ask')
-    const id = await ada.chat.start([to('Grace')], null, 'Hello')
 
+    // A declined request is erased and never comes back.
+    const spam = await linus.chat.start([to('Grace')], null, 'Buy now')
+    await grace.chat.catchUp()
+    await grace.chat.declineRequest(spam)
+    assert.lengthOf(grace.chat.list(), 0)
+    assert.isTrue(grace.chat.messages(spam).every((m) => m.payload.body === ''))
+    await linus.chat.send(spam, 'Still there?')
+    await grace.chat.catchUp()
+    assert.lengthOf(grace.chat.list(), 0)
+    // Linus can't tell: Grace never joined either way.
+    await linus.chat.catchUp()
+    assert.isFalse(linus.chat.people(spam)[0].joined)
+
+    // Allowlisting an address someone has not verified does nothing.
+    await assert.rejects(() => grace.chat.setAllowlist(['not an address']))
+    await grace.chat.setAllowlist(['ALAN@example.com'])
+    const unverified = await alan.chat.start([to('Grace')], null, 'Hello')
+    await grace.chat.catchUp()
+    assert.equal(grace.chat.record(unverified).request, 'pending')
+
+    // Only the sender is shown until accepted.
+    const id = await ada.chat.start([to('Grace')], null, 'Hello')
     await grace.chat.catchUp()
     assert.equal(grace.chat.record(id).request, 'pending')
     assert.equal(grace.chat.people(id)[0].name, 'Ada Full')
@@ -62,30 +88,19 @@ test.group('Message requests', (group) => {
     await grace.chat.send(id, 'Hi Ada')
     await ada.chat.catchUp()
     assert.include(ada.transcript(id), 'Grace Full: Hi Ada')
-  })
+  }).timeout(60_000)
 
-  test('a declined request is erased and never comes back', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    await setRequests(grace, 'ask')
-    const id = await ada.chat.start([to('Grace')], null, 'Buy now')
-    await grace.chat.catchUp()
-    await grace.chat.declineRequest(id)
-    assert.lengthOf(grace.chat.list(), 0)
-    assert.isTrue(grace.chat.messages(id).every((m) => m.payload.body === ''))
-
-    await ada.chat.send(id, 'Still there?')
-    await grace.chat.catchUp()
-    assert.lengthOf(grace.chat.list(), 0)
-    // Ada can't tell: Grace never joined either way.
-    await ada.chat.catchUp()
-    assert.isFalse(ada.chat.people(id)[0].joined)
-  })
-
-  test('block turns requests away without notifying', async ({ client, assert, cleanup }) => {
-    const ada = await browserOf(client, 'Ada')
+  test('block turns requests away without notifying, except from the allowlist', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const ada = await browserOf(client, 'Ada', { phone: '+12025550123' })
+    const linus = await browserOf(client, 'Linus')
     const grace = await browserOf(client, 'Grace')
     await setRequests(grace, 'block')
+    await grace.chat.setAllowlist(['(202) 555-0123'])
+    assert.deepEqual(grace.chat.allowlist(), ['+12025550123'])
     const original = PushService.notifyInvitation
     let notified = 0
     PushService.notifyInvitation = () => void notified++
@@ -93,22 +108,15 @@ test.group('Message requests', (group) => {
       PushService.notifyInvitation = original
     })
 
-    await ada.chat.start([to('Grace')], null, 'Hello')
+    await linus.chat.start([to('Grace')], null, 'Hello')
     await grace.chat.catchUp()
     assert.lengthOf(grace.chat.list(), 0)
     assert.equal(notified, 0)
     // Picked up and emptied, like any other.
     const left = await db.from('chat_invitations').whereNot('body', '')
     assert.lengthOf(left, 0)
-  })
 
-  test('allowlisted senders skip the request', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada', { phone: '+12025550123' })
-    const grace = await browserOf(client, 'Grace')
-    await setRequests(grace, 'block')
-    await grace.chat.setAllowlist(['(202) 555-0123'])
-    assert.deepEqual(grace.chat.allowlist(), ['+12025550123'])
-
+    // Allowlisted senders skip the request.
     const id = await ada.chat.start([to('Grace')], null, 'Hello')
     await grace.chat.catchUp()
     assert.isUndefined(grace.chat.record(id).request)
@@ -118,30 +126,16 @@ test.group('Message requests', (group) => {
     await ada.chat.start([to('Grace')], 'Secret admirer', 'Guess who')
     await grace.chat.catchUp()
     assert.lengthOf(grace.chat.list(), 1)
-  })
+  }).timeout(60_000)
 
-  test('allowlisting an address someone has not verified does nothing', async ({
+  test('an address claim counts only for its chat and place; the proof endpoint stores nothing', async ({
     client,
     assert,
   }) => {
-    const ada = await browserOf(client, 'Ada', { emailVerifiedAt: null })
-    const grace = await browserOf(client, 'Grace')
-    await setRequests(grace, 'ask')
-    await grace.chat.setAllowlist(['ADA@example.com'])
-    const id = await ada.chat.start([to('Grace')], null, 'Hello')
-    await grace.chat.catchUp()
-    assert.equal(grace.chat.record(id).request, 'pending')
-  })
-
-  test('the allowlist rejects things that are not addresses', async ({ client, assert }) => {
-    const grace = await browserOf(client, 'Grace')
-    await assert.rejects(() => grace.chat.setAllowlist(['not an address']))
-  })
-
-  test('a claim only counts for the chat and place it was made for', async ({ assert }) => {
+    const user = await person('Ada')
     const identity = generateIdentity()
     const account = identity.secrets
-    const proof = AddressProofService.issue(await person('Ada'), proofKeyOf(account).key)
+    const proof = AddressProofService.issue(user, proofKeyOf(account).key)
     const sender = identity.public
     const claim = makeClaim(account, proof, 'chat-a', 'member-a', sender)
     const serverKey = AddressProofService.publicKey()
@@ -151,10 +145,8 @@ test.group('Message requests', (group) => {
     assert.lengthOf(claimedHashes(serverKey, claim, 'chat-a', 'member-b', sender), 0)
     const forged = { ...claim, proof: { ...claim.proof, hashes: ['someone-else'] } }
     assert.lengthOf(claimedHashes(serverKey, forged, 'chat-a', 'member-a', sender), 0)
-  })
 
-  test('the proof endpoint stores nothing', async ({ client, assert }) => {
-    const ada = await TestDevice.create(client, await person('Ada'))
+    const ada = await TestDevice.create(client, user)
     const tables = async () => {
       const rows = await db.rawQuery("select name from sqlite_master where type = 'table'")
       const counts: Record<string, number> = {}

@@ -48,15 +48,21 @@ test.group('Group chats', (g) => {
     return () => mail.restore()
   })
 
-  test('whoever starts a group owns it, and only the owner makes admins', async ({
+  test('who makes admins, names the group, sets its photo and deletes messages', async ({
     client,
     assert,
   }) => {
     const { ada, grace, linus, id, idOf } = await group(client)
+    // Group notifications start off, and each phone asks once.
+    assert.equal(await grace.chat.notifications(id), 'off')
+    assert.isTrue(await grace.chat.asksAboutNotifications(id))
+    await grace.chat.askedAboutNotifications(id)
+    assert.isFalse(await grace.chat.asksAboutNotifications(id))
+
+    // Whoever starts a group owns it, and only the owner makes admins.
     assert.equal(ada.chat.group(id)!.role, 'owner')
     assert.equal(grace.chat.group(id)!.role, 'member')
     assert.equal(grace.chat.group(id)!.owner, idOf(ada))
-
     await assert.rejects(() => grace.chat.setAdmin(id, idOf(linus), true))
     await ada.chat.setAdmin(id, idOf(grace), true)
     await grace.chat.catchUp()
@@ -66,10 +72,56 @@ test.group('Group chats', (g) => {
     assert.equal(seen?.role, 'admin')
     assert.isFalse(grace.chat.group(id)!.can(idOf(linus)).admin)
 
-    // A chat of two has none of this.
+    // Anyone names the group; only the owner and admins change its photo.
+    await linus.chat.renameGroup(id, 'Book club')
+    await ada.chat.catchUp()
+    await grace.chat.catchUp()
+    assert.equal(ada.chat.group(id)!.name, 'Book club')
+    assert.equal(grace.chat.group(id)!.name, 'Book club')
+    await assert.rejects(() => linus.chat.setGroupPhoto(id, photo()))
+    const forgedPhoto = {
+      ...(linus.chat as any).payload(id, 'group', ''),
+      set: 'photo',
+      photo: photo(),
+    }
+    await (linus.chat as any).sendPayload(id, forgedPhoto)
+    await ada.chat.catchUp()
+    assert.isNull(ada.chat.group(id)!.photo)
+    const chosen = photo()
+    await grace.chat.setGroupPhoto(id, chosen)
+    await ada.chat.catchUp()
+    await linus.chat.catchUp()
+    assert.deepEqual(ada.chat.group(id)!.photo, chosen)
+    assert.deepEqual(linus.chat.group(id)!.photo, chosen)
+
+    // The owner and admins delete anyone’s message for everyone; others can’t.
+    await linus.chat.send(id, 'Oops')
+    await grace.chat.catchUp()
+    const oops = grace.chat
+      .messages(id)
+      .find((m) => m.memberId === idOf(linus) && m.payload.body === 'Oops')!
+    await grace.chat.deleteMessage(id, idOf(linus), oops.payload.ref, true)
+    await ada.chat.catchUp()
+    await linus.chat.catchUp()
+    assert.notInclude(ada.transcript(id), 'Linus Full: Oops')
+    assert.notInclude(linus.transcript(id), 'me: Oops')
+    // Linus isn't allowed, so his app won't, and nobody else's takes it.
+    const grace1 = ada.chat.messages(id).find((m) => m.memberId === idOf(grace))!
+    await assert.rejects(() => linus.chat.deleteMessage(id, idOf(grace), grace1.payload.ref, true))
+    const forged = {
+      ...(linus.chat as any).payload(id, 'delete', grace1.payload.ref),
+      of: idOf(grace),
+    }
+    await (linus.chat as any).sendPayload(id, forged)
+    await ada.chat.catchUp()
+    assert.include(ada.transcript(id), 'Grace Full: Grace here')
+
+    // A chat of two has none of this, and notifies from the start.
     const pair = await ada.chat.start([to('Grace')], null, 'Just us')
     assert.isNull(ada.chat.group(pair))
-  }).timeout(90_000)
+    assert.equal(await ada.chat.notifications(pair), 'on')
+    assert.isFalse(await ada.chat.asksAboutNotifications(pair))
+  }).timeout(120_000)
 
   test('admins remove members but not the owner or admins; the removed get nothing more', async ({
     client,
@@ -129,69 +181,26 @@ test.group('Group chats', (g) => {
     )
   }).timeout(90_000)
 
-  test('the owner and admins delete anyone’s message for everyone; others can’t', async ({
+  test('a picture goes out under the account name only; a new owner deletes the group', async ({
     client,
     assert,
   }) => {
     const { ada, grace, linus, id, idOf } = await group(client)
-    await ada.chat.setAdmin(id, idOf(grace), true)
+    const picture = photo()
+    await ada.chat.setAvatar(picture)
+    await ada.chat.send(id, 'New picture')
     await grace.chat.catchUp()
-    await linus.chat.send(id, 'Oops')
+    const seen = grace.chat.people(id).find((p) => p.memberId === idOf(ada))
+    assert.deepEqual(seen?.avatar, picture)
+    const other = await ada.chat.start([to('Grace')], 'Zed', 'Guess who')
     await grace.chat.catchUp()
-    const oops = grace.chat
-      .messages(id)
-      .find((m) => m.memberId === idOf(linus) && m.payload.body === 'Oops')!
-
-    await grace.chat.deleteMessage(id, idOf(linus), oops.payload.ref, true)
-    await ada.chat.catchUp()
-    await linus.chat.catchUp()
-    assert.notInclude(ada.transcript(id), 'Linus Full: Oops')
-    assert.notInclude(linus.transcript(id), 'me: Oops')
-
-    // Linus isn't allowed, so his app won't, and nobody else's takes it.
-    const grace1 = ada.chat.messages(id).find((m) => m.memberId === idOf(grace))!
-    await assert.rejects(() => linus.chat.deleteMessage(id, idOf(grace), grace1.payload.ref, true))
-    const forged = {
-      ...(linus.chat as any).payload(id, 'delete', grace1.payload.ref),
-      of: idOf(grace),
-    }
-    await (linus.chat as any).sendPayload(id, forged)
-    await ada.chat.catchUp()
-    assert.include(ada.transcript(id), 'Grace Full: Grace here')
-  }).timeout(90_000)
-
-  test('anyone names the group; only the owner and admins change its photo', async ({
-    client,
-    assert,
-  }) => {
-    const { ada, grace, linus, id, idOf } = await group(client)
-    await linus.chat.renameGroup(id, 'Book club')
-    await ada.chat.catchUp()
+    assert.isNull(grace.chat.people(other)[0].avatar)
+    await ada.chat.setAvatar(null)
+    await ada.chat.send(id, 'No picture')
     await grace.chat.catchUp()
-    assert.equal(ada.chat.group(id)!.name, 'Book club')
-    assert.equal(grace.chat.group(id)!.name, 'Book club')
+    assert.isNull(grace.chat.people(id).find((p) => p.memberId === idOf(ada))?.avatar ?? null)
 
-    await assert.rejects(() => linus.chat.setGroupPhoto(id, photo()))
-    const forged = { ...(linus.chat as any).payload(id, 'group', ''), set: 'photo', photo: photo() }
-    await (linus.chat as any).sendPayload(id, forged)
-    await ada.chat.catchUp()
-    assert.isNull(ada.chat.group(id)!.photo)
-
-    await ada.chat.setAdmin(id, idOf(grace), true)
-    await grace.chat.catchUp()
-    const chosen = photo()
-    await grace.chat.setGroupPhoto(id, chosen)
-    await ada.chat.catchUp()
-    await linus.chat.catchUp()
-    assert.deepEqual(ada.chat.group(id)!.photo, chosen)
-    assert.deepEqual(linus.chat.group(id)!.photo, chosen)
-  }).timeout(90_000)
-
-  test('the owner hands over the group, and the new owner deletes it for everyone', async ({
-    client,
-    assert,
-  }) => {
-    const { ada, grace, linus, id, idOf } = await group(client)
+    // The new owner deletes the group for everyone.
     await ada.chat.makeOwner(id, idOf(grace))
     await grace.chat.catchUp()
     assert.equal(grace.chat.group(id)!.role, 'owner')
@@ -199,7 +208,6 @@ test.group('Group chats', (g) => {
     await assert.rejects(() => ada.chat.deleteGroup(id))
     // Now Ada can leave.
     assert.isTrue(ada.chat.group(id)!.canLeave)
-
     await grace.chat.deleteGroup(id)
     await ada.chat.catchUp()
     await linus.chat.catchUp()
@@ -210,39 +218,5 @@ test.group('Group chats', (g) => {
       )
       assert.deepEqual(browser.transcript(id), [])
     }
-  }).timeout(90_000)
-
-  test('a profile picture goes out with the next message, only under the account name', async ({
-    client,
-    assert,
-  }) => {
-    const { ada, grace, id, idOf } = await group(client)
-    const picture = photo()
-    await ada.chat.setAvatar(picture)
-    await ada.chat.send(id, 'New picture')
-    await grace.chat.catchUp()
-    const seen = grace.chat.people(id).find((p) => p.memberId === idOf(ada))
-    assert.deepEqual(seen?.avatar, picture)
-
-    const other = await ada.chat.start([to('Grace')], 'Zed', 'Guess who')
-    await grace.chat.catchUp()
-    assert.isNull(grace.chat.people(other)[0].avatar)
-
-    await ada.chat.setAvatar(null)
-    await ada.chat.send(id, 'No picture')
-    await grace.chat.catchUp()
-    assert.isNull(grace.chat.people(id).find((p) => p.memberId === idOf(ada))?.avatar ?? null)
-  }).timeout(90_000)
-
-  test('group notifications start off, and each phone asks once', async ({ client, assert }) => {
-    const { ada, grace, id } = await group(client)
-    assert.equal(await grace.chat.notifications(id), 'off')
-    assert.isTrue(await grace.chat.asksAboutNotifications(id))
-    await grace.chat.askedAboutNotifications(id)
-    assert.isFalse(await grace.chat.asksAboutNotifications(id))
-
-    const pair = await ada.chat.start([to('Grace')], null, 'Just us')
-    assert.equal(await ada.chat.notifications(pair), 'on')
-    assert.isFalse(await ada.chat.asksAboutNotifications(pair))
   }).timeout(90_000)
 })

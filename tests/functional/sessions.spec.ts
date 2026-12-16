@@ -7,7 +7,6 @@ import {
   enableTwoFactor,
   givePassword,
   overrideConfig,
-  passwordProof,
   recentlyConfirmed,
   totpCode,
   resetDatabase,
@@ -20,7 +19,7 @@ test.group('Signing out other sessions', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('changing the password signs out other sessions, not this one', async ({
+  test('changing the password or 2FA signs out other sessions, not this one', async ({
     client,
     assert,
   }) => {
@@ -33,7 +32,6 @@ test.group('Signing out other sessions', (group) => {
       'old-password',
       'new-password'
     )
-
     const change = await client
       .post('/settings/security/password')
       .loginAs(user)
@@ -51,42 +49,36 @@ test.group('Signing out other sessions', (group) => {
       .withSession(atVersion(newVersion))
       .redirects(0)
     current.assertStatus(200)
-
     // Any other session still holds the old version and is signed out.
     const other = await client.get('/chats').loginAs(user).withSession(atVersion(0)).redirects(0)
     assertRedirect(other, '/login')
-  })
 
-  test('turning 2FA on, off, or regenerating codes signs out other sessions', async ({
-    client,
-    assert,
-  }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    // Regenerating recovery codes and turning 2FA off do the same.
+    await user.refresh()
     const { secret } = await enableTwoFactor(user)
-
     const regenerated = await client
       .post('/settings/security/two-factor/recovery-codes')
       .loginAs(user)
-      .withSession(recentlyConfirmed())
+      .withSession(recentlyConfirmed(atVersion(1)))
       .form({ code: totpCode(secret, 1) })
       .withCsrfToken()
       .accept('json')
     await user.refresh()
-    assert.equal(user.sessionVersion, 1)
+    assert.equal(user.sessionVersion, 2)
 
     // The next authenticator code isn't valid yet, so use a new recovery code.
     const [recoveryCode] = regenerated.body().recoveryCodes as string[]
     await client
       .post('/settings/security/two-factor/disable')
       .loginAs(user)
-      .withSession(recentlyConfirmed(atVersion(1)))
+      .withSession(recentlyConfirmed(atVersion(2)))
       .form({ code: recoveryCode })
       .withCsrfToken()
       .redirects(0)
     await user.refresh()
-    assert.equal(user.sessionVersion, 2)
+    assert.equal(user.sessionVersion, 3)
 
-    const stale = await client.get('/chats').loginAs(user).withSession(atVersion(1)).redirects(0)
+    const stale = await client.get('/chats').loginAs(user).withSession(atVersion(2)).redirects(0)
     assertRedirect(stale, '/login')
   })
 })
@@ -94,59 +86,23 @@ test.group('Signing out other sessions', (group) => {
 test.group('Accounts stay in their own mode', (group) => {
   group.each.setup(resetDatabase)
 
-  test('with auth enabled, the default account is signed out', async ({ client, cleanup }) => {
-    cleanup(overrideConfig('chatter.auth.enabled', true))
-    const user = await DefaultUserService.create('Ada')
-
-    const response = await client.get('/chats').loginAs(user).redirects(0)
-    assertRedirect(response, '/login')
-  })
-
-  test('with auth disabled, a real account is signed out for the default one', async ({
+  test('each mode signs out the accounts of the other mode', async ({
     client,
     assert,
     cleanup,
   }) => {
-    cleanup(overrideConfig('chatter.auth.enabled', false))
-    const real = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const fallback = await DefaultUserService.create('Default')
+    const real = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
+    // With auth enabled, the default account is signed out.
+    cleanup(overrideConfig('chatter.auth.enabled', true))
+    assertRedirect(await client.get('/chats').loginAs(fallback).redirects(0), '/login')
+
+    // With auth disabled, a real account is signed out for the default one.
+    // (The cleanup above restores the original value afterward.)
+    overrideConfig('chatter.auth.enabled', false)
     const response = await client.get('/chats').loginAs(real).redirects(0)
-
     response.assertStatus(200)
-    // The session now belongs to the default account, not the real one.
     assert.equal(response.session('auth_web'), fallback.id)
-  })
-})
-
-test.group('Password step', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-
-  test('fails the same way for unknown, passwordless and wrong-password', async ({
-    client,
-    assert,
-  }) => {
-    await givePassword(await User.create({ email: 'password@example.com', fullName: 'P' }))
-    await User.create({ email: 'passwordless@example.com', fullName: 'L' })
-
-    for (const email of [
-      'nobody@example.com',
-      'passwordless@example.com',
-      'password@example.com',
-    ]) {
-      const { session, signature } = await passwordProof(email, 'wrong-password', 'login')
-      const response = await client
-        .post('/login/password')
-        .withSession({ 'auth.email': email, ...session })
-        .header('referrer', '/login/password')
-        .json({ signature })
-        .withCsrfToken()
-        .redirects(0)
-
-      assertRedirect(response, '/login/password')
-      response.assertFlashMessage('error')
-      assert.notExists(response.session('auth_web'))
-    }
   })
 })

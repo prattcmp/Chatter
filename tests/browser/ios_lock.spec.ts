@@ -161,7 +161,7 @@ test.group('Browser: iOS app lock', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('the PIN is asked for on launch, not on a reload, and can be changed and turned off', async ({
+  test('the PIN is asked on launch only, survives a Keychain error, changes and turns off', async ({
     browser,
     assert,
   }) => {
@@ -176,6 +176,14 @@ test.group('Browser: iOS app lock', (group) => {
     await relaunch(page)
     await enterPin(page, '9999')
     await page.getByRole('alert').filter({ hasText: '9' }).waitFor()
+    await enterPin(page, '1234')
+    await unlocked(page)
+
+    // A Keychain error keeps everything, and the PIN still works after it.
+    await relaunch(page, { broken: true })
+    await enterPin(page, '1234')
+    await page.getByRole('alert').filter({ hasText: 'Keychain error' }).waitFor()
+    await relaunch(page, { broken: false })
     await enterPin(page, '1234')
     await unlocked(page)
 
@@ -198,32 +206,9 @@ test.group('Browser: iOS app lock', (group) => {
       [device.publicId]
     )
     assert.notProperty(await keychain(page), `pin/u${device.userId}`)
-  }).timeout(90_000)
+  }).timeout(120_000)
 
-  test('a Keychain error keeps everything, and the PIN still works after it', async ({
-    browser,
-    assert,
-  }) => {
-    const page = await openApp(browser)
-    await setUp(page)
-    const [device] = await activeDevices()
-    await setPin(page, '1234')
-
-    await relaunch(page, { broken: true })
-    await enterPin(page, '1234')
-    await page.getByRole('alert').filter({ hasText: 'Keychain error' }).waitFor()
-
-    await relaunch(page, { broken: false })
-    await enterPin(page, '1234')
-    await unlocked(page)
-    const devices = await activeDevices()
-    assert.deepEqual(
-      devices.map((d) => d.publicId),
-      [device.publicId]
-    )
-  }).timeout(90_000)
-
-  test('without the PIN, the saved password unlocks and replaces the device', async ({
+  test('without the PIN, the saved password unlocks a new device; logging out clears all', async ({
     browser,
     assert,
   }) => {
@@ -256,14 +241,8 @@ test.group('Browser: iOS app lock', (group) => {
     await passkeyOffer.click()
     await unlocked(page)
     assert.lengthOf(await activeDevices(), 1)
-  }).timeout(90_000)
 
-  test('logging out while PIN-locked revokes the device and clears the Keychain', async ({
-    browser,
-    assert,
-  }) => {
-    const page = await openApp(browser)
-    await setUp(page, { save: true })
+    // Logging out while PIN-locked revokes the device and clears the Keychain.
     await setPin(page, '1234')
     await relaunch(page)
     await page.locator('[name="e2eePin"]').waitFor()
@@ -272,11 +251,11 @@ test.group('Browser: iOS app lock', (group) => {
 
     assert.lengthOf(await activeDevices(), 0)
     // Only a signed-out session (the next sign-in's CSRF token) is left.
-    const { session, ...left } = await keychain(page)
-    assert.deepEqual(left, { unlocked: false })
+    const { session, ...rest } = await keychain(page)
+    assert.deepEqual(rest, { unlocked: false })
     const jar = JSON.parse(session ?? '{}')
     assert.notProperty(jar, 'remember_web')
-  }).timeout(90_000)
+  }).timeout(120_000)
 
   test('the saved password signs in, and follows a password change', async ({
     browser,
@@ -317,44 +296,7 @@ test.group('Browser: iOS app lock', (group) => {
     assert.notProperty(await keychain(page), 'password/ada@example.com')
   }).timeout(90_000)
 
-  test('a link and photo shared from another app wait in the chat chosen for them', async ({
-    browser,
-    assert,
-  }) => {
-    const page = await openApp(browser)
-    await setUp(page)
-
-    // Shared from Photos with a caption while the app was elsewhere.
-    const png =
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-    await page.goto('/settings/security')
-    await page.evaluate(
-      (image) =>
-        localStorage.setItem('fake-share', JSON.stringify({ text: 'Look at this', image })),
-      png
-    )
-    await page.reload()
-    await page.waitForURL('**/chats')
-    await page.getByTestId('share-banner').filter({ hasText: 'a photo' }).waitFor()
-
-    // Nothing is sent: it waits in the new chat's box.
-    await page.getByRole('button', { name: 'New chat' }).click()
-    await page.getByTestId('composer-image').waitFor()
-    assert.equal(await page.locator('[name="message"]').inputValue(), 'Look at this')
-    assert.equal(await page.getByTestId('share-banner').count(), 0)
-
-    // A share can also be dropped.
-    await page.evaluate(() =>
-      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/a' }))
-    )
-    await page.reload()
-    await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
-    await page.getByRole('button', { name: "Don't send it" }).click()
-    await page.getByTestId('share-banner').waitFor({ state: 'detached' })
-    assert.equal(await page.locator('[name="message"]').inputValue(), '')
-  }).timeout(60_000)
-
-  test('a share made while locked waits in the chat picked for it, once unlocked', async ({
+  test('shares from other apps wait in the chat picked for them, also when locked', async ({
     browser,
     assert,
   }) => {
@@ -413,5 +355,36 @@ test.group('Browser: iOS app lock', (group) => {
         (globalThis as any).document.querySelector('[name="message"]').value ===
         'https://example.com/b'
     )
-  }).timeout(90_000)
+    // Emptied, so no draft of Grace's chat is left to show in the steps below.
+    await fill(page, 'message', '')
+
+    // Shared from Photos with a caption while the app was open elsewhere.
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    await page.goto('/settings/security')
+    await page.evaluate(
+      (image) =>
+        localStorage.setItem('fake-share', JSON.stringify({ text: 'Look at this', image })),
+      png
+    )
+    await page.reload()
+    await page.waitForURL((url) => url.pathname === '/chats')
+    await page.getByTestId('share-banner').filter({ hasText: 'a photo' }).waitFor()
+
+    // Nothing is sent: it waits in the new chat's box.
+    await page.getByRole('button', { name: 'New chat' }).click()
+    await page.getByTestId('composer-image').waitFor()
+    assert.equal(await page.locator('[name="message"]').inputValue(), 'Look at this')
+    assert.equal(await page.getByTestId('share-banner').count(), 0)
+
+    // A share can also be dropped.
+    await page.evaluate(() =>
+      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/a' }))
+    )
+    await page.reload()
+    await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
+    await page.getByRole('button', { name: "Don't send it" }).click()
+    await page.getByTestId('share-banner').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('[name="message"]').inputValue(), '')
+  }).timeout(120_000)
 })

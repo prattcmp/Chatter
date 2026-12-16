@@ -16,40 +16,36 @@ test.group('Email entry', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('signed-out visitors are sent to the email page', async ({ client }) => {
-    assertRedirect(await client.get('/').redirects(0), '/chats')
-
-    const response = await client.get('/chats').redirects(0)
-    assertRedirect(response, '/login')
-  })
-
-  test('lists only configured social providers', async ({ client, assert, cleanup }) => {
+  test('visitors are sent to the right step, which lists only configured providers', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
     cleanup(overrideConfig('chatter.auth.providers', ['google']))
 
-    const response = await client.get('/login').accept('json')
+    // Signed-out visitors are sent to the email page.
+    assertRedirect(await client.get('/').redirects(0), '/chats')
+    assertRedirect(await client.get('/chats').redirects(0), '/login')
+
     // Only the provider ids matter here; labels are display text.
-    const providers = response.body().providers as { name: string }[]
+    const entry = await client.get('/login').accept('json')
+    const providers = entry.body().providers as { name: string }[]
     assert.deepEqual(
       providers.map((provider) => provider.name),
       ['google']
     )
-  })
 
-  test('an unknown email gets a signup link', async ({ client, assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
+    // The check-email page needs an email from the entry step.
+    assertRedirect(await client.get('/auth/check-email').redirects(0), '/login')
+    const withEmail = await client
+      .get('/auth/check-email')
+      .withSession({ 'auth.email': 'ada@example.com' })
+      .accept('json')
+    withEmail.assertBodyContains({ email: 'ada@example.com' })
 
-    const response = await client
-      .post('/login')
-      .form({ email: 'New@Example.com' })
-      .withCsrfToken()
-      .redirects(0)
-
-    assertRedirect(response, '/auth/check-email')
-    response.assertSession('auth.email', 'new@example.com')
-    assert.equal(links.sent()[0].purpose, 'signup')
-    // No account exists until the link is clicked.
-    assert.lengthOf(await User.all(), 0)
+    // Signed-in users are sent away from the entry page.
+    const user = await User.create({ email: 'ada@example.com' })
+    assertRedirect(await client.get('/login').loginAs(user).redirects(0), '/chats')
   })
 
   test('every email gets the same response, so accounts cannot be discovered', async ({
@@ -59,76 +55,39 @@ test.group('Email entry', (group) => {
   }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
+    const enter = (email: string) =>
+      client.post('/login').form({ email }).withCsrfToken().redirects(0)
+
+    // An unknown email gets a signup link; no account exists until it is clicked.
+    const signup = await enter('New@Example.com')
+    assertRedirect(signup, '/auth/check-email')
+    signup.assertSession('auth.email', 'new@example.com')
+    assert.lengthOf(await User.all(), 0)
+
     await givePassword(await User.create({ email: 'password@example.com', fullName: 'P' }))
     await User.create({ email: 'passwordless@example.com', fullName: 'L' })
-
-    const emails = ['password@example.com', 'passwordless@example.com', 'nobody@example.com']
-    const responses = []
-    for (const email of emails) {
-      responses.push(await client.post('/login').form({ email }).withCsrfToken().redirects(0))
+    // Identical outcome for an account with a password, without one, and none at all, and
+    // for the default account, which never gets a link while auth is enabled.
+    for (const email of [
+      'password@example.com',
+      'passwordless@example.com',
+      'nobody@example.com',
+      'default@chatter.local',
+    ]) {
+      assertRedirect(await enter(email), '/auth/check-email')
     }
+    // An invalid email is rejected without sending anything.
+    await enter('not-an-email')
 
-    // Identical outcome for an account with a password, without one, and none at all.
-    for (const response of responses) {
-      assertRedirect(response, '/auth/check-email')
-    }
     // Accounts get a login link; anyone else a signup link.
     assert.deepEqual(
       links.sent().map((mail) => [mail.email, mail.purpose]),
       [
+        ['new@example.com', 'signup'],
         ['password@example.com', 'login'],
         ['passwordless@example.com', 'login'],
         ['nobody@example.com', 'signup'],
       ]
     )
-  })
-
-  test('the default account never gets a link while auth is enabled', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
-    const response = await client
-      .post('/login')
-      .form({ email: 'default@chatter.local' })
-      .withCsrfToken()
-      .redirects(0)
-
-    // Same response as any other email, but nothing is sent.
-    assertRedirect(response, '/auth/check-email')
-    assert.lengthOf(links.sent(), 0)
-  })
-
-  test('an invalid email is rejected without sending anything', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
-    await client.post('/login').form({ email: 'not-an-email' }).withCsrfToken().redirects(0)
-    assert.lengthOf(links.sent(), 0)
-  })
-
-  test('the check-email page needs an email from the entry step', async ({ client }) => {
-    const withoutEmail = await client.get('/auth/check-email').redirects(0)
-    assertRedirect(withoutEmail, '/login')
-
-    const withEmail = await client
-      .get('/auth/check-email')
-      .withSession({ 'auth.email': 'ada@example.com' })
-      .accept('json')
-    withEmail.assertBodyContains({ email: 'ada@example.com' })
-  })
-
-  test('signed-in users are sent away from the entry page', async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com' })
-
-    const response = await client.get('/login').loginAs(user).redirects(0)
-    assertRedirect(response, '/chats')
   })
 })

@@ -13,48 +13,73 @@ import {
  * Clicking an emailed link: signup confirmation and passwordless login.
  */
 test.group('Magic links', (group) => {
+  let links: ReturnType<typeof fakeMagicLinks>
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  group.each.setup(() => {
+    links = fakeMagicLinks()
+    return () => links.restore()
+  })
 
-  test('a signup link creates a verified account and asks for the name', async ({
+  test('a signup link shows Continue, needs CSRF, works once and verifies the account', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
     await MagicLinkService.send('ada@example.com', 'signup')
+    const path = links.lastPath()
 
-    const response = await redeemMagicLink(client, links.lastPath())
+    // Email scanners open links (GET); that must neither sign in nor use the token.
+    for (let i = 0; i < 2; i++) {
+      const opened = await client.get(path).accept('json')
+      opened.assertBodyContains({ email: 'ada@example.com' })
+      assert.notExists(opened.session('auth_web'))
+    }
 
-    assertRedirect(response, '/start')
-    assert.exists(response.session('auth_web'))
+    // A post from another site has no CSRF token, so it can't sign anyone in.
+    const forged = await client.post(path).redirects(0)
+    assert.notExists(forged.session('auth_web'))
+    assert.lengthOf(await User.all(), 0)
+
+    const redeemed = await redeemMagicLink(client, path)
+    assertRedirect(redeemed, '/start')
+    assert.exists(redeemed.session('auth_web'))
     const user = await User.findByOrFail('email', 'ada@example.com')
     assert.isNotNull(user.emailVerifiedAt)
     assert.isFalse(user.hasPassword)
+
+    const reused = await redeemMagicLink(client, path)
+    assertRedirect(reused, '/login')
+    reused.assertFlashMessage('error')
+
+    const unknown = await client.get('/auth/magic/not-a-real-token').redirects(0)
+    assertRedirect(unknown, '/login')
+    unknown.assertFlashMessage('error')
   })
 
-  test('a login link signs in and verifies the email', async ({ client, assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    await MagicLinkService.send(user.email!, 'login', user)
+  test('a login link signs in, verifies the email, stays on-site, asks for a missing name', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    // A stored destination must be a same-site path.
+    await MagicLinkService.send(ada.email!, 'login', ada, { redirectTo: '//evil.example' })
 
     const response = await redeemMagicLink(client, links.lastPath())
-
     assertRedirect(response, '/chats')
     assert.exists(response.session('auth_web'))
-    await user.refresh()
-    assert.isNotNull(user.emailVerifiedAt)
+    await ada.refresh()
+    assert.isNotNull(ada.emailVerifiedAt)
+
+    // For example, the signup was abandoned before saving the name.
+    const unnamed = await User.create({ email: 'grace@example.com' })
+    await MagicLinkService.send(unnamed.email!, 'login', unnamed)
+    assertRedirect(await redeemMagicLink(client, links.lastPath()), '/start')
   })
 
   test("signing in says when another account took this one's phone notifications (L-H)", async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const other = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
     const register = async (as: User) => {
@@ -80,143 +105,46 @@ test.group('Magic links', (group) => {
     assert.isNull(user.pushTakenAt)
   })
 
-  test('an account that never confirmed its name is asked again', async ({ client, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    // For example, the signup was abandoned before saving the name.
-    const user = await User.create({ email: 'ada@example.com' })
-    await MagicLinkService.send(user.email!, 'login', user)
-
-    const response = await redeemMagicLink(client, links.lastPath())
-    assertRedirect(response, '/start')
-  })
-
-  test('a link works only once', async ({ client, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await MagicLinkService.send('ada@example.com', 'signup')
-
-    await redeemMagicLink(client, links.lastPath())
-    const reused = await redeemMagicLink(client, links.lastPath())
-
-    assertRedirect(reused, '/login')
-    reused.assertFlashMessage('error')
-  })
-
-  test('an unknown token is rejected', async ({ client }) => {
-    const response = await client.get('/auth/magic/not-a-real-token').redirects(0)
-    assertRedirect(response, '/login')
-    response.assertFlashMessage('error')
-  })
-
-  test('opening a link only shows the Continue page; it does not use it', async ({
+  test('a link signs in by itself only where it was asked for, and returns to the page', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await MagicLinkService.send('ada@example.com', 'signup')
-
-    // Email scanners open links (GET); that must neither sign in nor use the token.
-    for (let i = 0; i < 2; i++) {
-      const opened = await client.get(links.lastPath()).accept('json')
-      opened.assertBodyContains({ email: 'ada@example.com' })
-      assert.notExists(opened.session('auth_web'))
-    }
-
-    const redeemed = await redeemMagicLink(client, links.lastPath())
-    assertRedirect(redeemed, '/start')
-  })
-
-  test('using a link needs the CSRF token from the Continue page', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await MagicLinkService.send('ada@example.com', 'signup')
-
-    // A post from another site has no CSRF token, so it can't sign anyone in.
-    const forged = await client.post(links.lastPath()).redirects(0)
-    assert.notExists(forged.session('auth_web'))
-    assert.lengthOf(await User.all(), 0)
-  })
-
-  test('a link returns to the page the user was heading to', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
     // Signed out, opening a protected page sends them to /login...
     const bounced = await client.get('/settings/security?tab=2fa').redirects(0)
     assertRedirect(bounced, '/login')
 
     // ...and asking for a link from there remembers it.
-    await client
+    const asked = await client
       .post('/login')
       .form({ email: 'ada@example.com' })
       .withSession(bounced.session())
       .withCsrfToken()
       .redirects(0)
-
-    // A fresh client: the link also works when opened in another browser.
-    const response = await redeemMagicLink(client, links.lastPath())
-    assertRedirect(response, '/settings/security')
-    // The query string comes along too.
-    assert.equal(response.header('location'), '/settings/security?tab=2fa')
-  })
-
-  test('a link signs in by itself only in the browser that asked for it', async ({
-    client,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-
-    const asked = await client
-      .post('/login')
-      .form({ email: 'ada@example.com' })
-      .withCsrfToken()
-      .redirects(0)
+    const path = links.lastPath()
 
     // The browser that asked goes straight in.
-    const here = await client.get(links.lastPath()).withSession(asked.session()).accept('json')
+    const here = await client.get(path).withSession(asked.session()).accept('json')
     here.assertBodyContains({ email: 'ada@example.com', autoSubmit: true })
 
     // Anywhere else (for example, a link someone asked for and sent on) asks first.
-    const elsewhere = await client.get(links.lastPath()).accept('json')
+    const elsewhere = await client.get(path).accept('json')
     elsewhere.assertBodyContains({ email: 'ada@example.com', autoSubmit: false })
-  })
 
-  test('a link for another account asks before switching accounts', async ({ client, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    const victim = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const attacker = await User.create({ email: 'eve@example.com', fullName: 'Eve' })
-    await MagicLinkService.send(attacker.email!, 'login', attacker)
+    // A fresh client: the link also works in another browser, query string included.
+    const response = await redeemMagicLink(client, path)
+    assertRedirect(response, '/settings/security')
+    assert.equal(response.header('location'), '/settings/security?tab=2fa')
 
-    const opened = await client.get(links.lastPath()).loginAs(victim).accept('json')
+    // A link for another account asks before switching accounts.
+    const eve = await User.create({ email: 'eve@example.com', fullName: 'Eve' })
+    await MagicLinkService.send(eve.email!, 'login', eve)
+    const opened = await client.get(links.lastPath()).loginAs(ada).accept('json')
     opened.assertBodyContains({
       email: 'eve@example.com',
       autoSubmit: false,
       signedInAs: 'ada@example.com',
     })
-  })
-
-  test('a stored destination must be a same-site path', async ({ client, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    await MagicLinkService.send(user.email!, 'login', user, { redirectTo: '//evil.example' })
-
-    const response = await redeemMagicLink(client, links.lastPath())
-    assertRedirect(response, '/chats')
   })
 })

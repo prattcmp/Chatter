@@ -63,6 +63,10 @@ function newChat(invited = 2) {
   return { ada, secret, chatId, self, ...createCharter(chatId, self, invited) }
 }
 
+/** Checks payloads of `base`, sent now, with a patch. */
+const checker = (chatId: string, base: object) => (patch: object) =>
+  checkPayload({ ...base, sentAt: new Date().toISOString(), ...patch }, chatId)
+
 test.group('Chat protocol', () => {
   test('one person has unrelated identities in two chats, the same on each browser', ({
     assert,
@@ -85,8 +89,10 @@ test.group('Chat protocol', () => {
     assert.notEqual(vaultKeys(ada.secrets).id, vaultKeys(grace.secrets).id)
   }).timeout(10_000)
 
-  test("only the person invited can take a place, and can't be replaced", ({ assert }) => {
-    const { chatId, charter, invitees } = newChat()
+  test('only the invitee takes their place; mailboxes need their owner and stay removed', ({
+    assert,
+  }) => {
+    const { chatId, charter, invitees, self } = newChat()
     const members = membersOf(charter)
     const grace = generateIdentity()
     const mallory = generateIdentity()
@@ -103,17 +109,10 @@ test.group('Chat protocol', () => {
     assert.deepEqual(members[1].identity, grace.public)
     // Nor does an entry work in another chat.
     assert.isFalse(applyEntry(newRef(), charter, membersOf(charter), real))
-  }).timeout(10_000)
 
-  test('mailboxes need their owner, and stay removed', ({ assert }) => {
-    const { chatId, charter, self } = newChat()
-    const members = membersOf(charter)
     const { memberId } = charter.creator
-    const apply = (entry: Parameters<typeof applyEntry>[3]) =>
-      applyEntry(chatId, charter, members, entry)
     const box = newBox()
     const added = boxEntry(chatId, memberId, self.secrets, box)
-
     assert.isFalse(apply(boxEntry(chatId, memberId, generateIdentity().secrets, box)))
     assert.isFalse(apply({ ...added, box: { ...box, send: newRef() } }))
     assert.isTrue(apply(added))
@@ -125,17 +124,14 @@ test.group('Chat protocol', () => {
     assert.isFalse(apply(null as never))
   }).timeout(10_000)
 
-  test('a charter is only good for its chat, creator and member list', ({ assert }) => {
-    const { chatId, charter, self } = newChat()
+  test('a charter and an invitation only fit their chat, creator and member list', ({ assert }) => {
+    const { chatId, secret, charter, self, invitees } = newChat()
     verifyCharter(chatId, charter, self.public)
     assert.throws(() => verifyCharter(newRef(), charter, self.public))
     assert.throws(() => verifyCharter(chatId, charter, generateIdentity().public))
     const fewer = { ...charter, invited: charter.invited.slice(1) }
     assert.throws(() => verifyCharter(chatId, fewer, self.public))
-  }).timeout(10_000)
 
-  test('an invitation must fit together', ({ assert }) => {
-    const { chatId, secret, charter, self, invitees } = newChat()
     const message: ChatPayload = {
       v: 1,
       type: 'text',
@@ -167,11 +163,12 @@ test.group('Chat protocol', () => {
     assert.throws(() => checkInvitation(invitation, generateIdentity().public))
   }).timeout(10_000)
 
-  test('messages say how long they last, and deletes name one message', ({ assert }) => {
+  test('texts say how long they last, deletes name one message, items are sealed', async ({
+    assert,
+  }) => {
     const chatId = newRef()
     const base = { v: 1, type: 'text', chatId, ref: newRef(), body: 'hi', name: 'Ace', card: null }
-    const check = (patch: object) =>
-      checkPayload({ ...base, sentAt: new Date().toISOString(), ...patch }, chatId)
+    const check = checker(chatId, base)
 
     assert.isNull(check({}).ttl) // from before messages could disappear
     for (const ttl of [null, ...RETENTION_SECONDS]) assert.equal(check({ ttl }).ttl, ttl)
@@ -188,9 +185,8 @@ test.group('Chat protocol', () => {
     assert.isFalse(isGone(check({ sentAt, ttl: 3600 })))
     assert.isFalse(isGone(check({ sentAt })))
     assert.isTrue(isGone(check({ body: '' })))
-  })
 
-  test('sealed items are tied to their place and hide their length', async ({ assert }) => {
+    // Sealed items are tied to their place and hide their length.
     const key = newChatSecret()
     const short = await sealItem(key, 'a', { text: 'x' })
     const longer = await sealItem(key, 'a', { text: 'x'.repeat(60) })
@@ -200,7 +196,9 @@ test.group('Chat protocol', () => {
     await assert.rejects(() => openItem(newChatSecret(), 'a', short))
   })
 
-  test('image messages carry a well-formed key, or none once erased', ({ assert }) => {
+  test('images carry a key, open only with it and their hash, and hide their size', async ({
+    assert,
+  }) => {
     const chatId = newRef()
     const image = {
       id: newRef(),
@@ -213,8 +211,7 @@ test.group('Chat protocol', () => {
       bytes: 1000,
     }
     const base = { v: 1, type: 'image', chatId, ref: newRef(), body: '', name: 'Ace', card: null }
-    const check = (patch: object) =>
-      checkPayload({ ...base, sentAt: new Date().toISOString(), image, ...patch }, chatId)
+    const check = checker(chatId, { ...base, image })
 
     assert.deepEqual(check({}).image, image)
     assert.equal(check({ ttl: 60 }).ttl, 60)
@@ -235,9 +232,7 @@ test.group('Chat protocol', () => {
     }
     // Texts never pick up an image.
     assert.notProperty(check({ type: 'text', body: 'hi' }), 'image')
-  })
 
-  test('images open only with their key and hash, and hide their size', async ({ assert }) => {
     const photo = new Uint8Array(1000).fill(7)
     const { key, hash, sealed } = await sealBytes(photo)
     assert.deepEqual(await openBytes(key, hash, sealed), photo)
@@ -255,15 +250,17 @@ test.group('Chat protocol', () => {
     await assert.rejects(() => openVaultBlob(vaultKey, 'b', kept))
   })
 
-  test('video messages carry a hash for each part, as many as their size needs', ({ assert }) => {
+  test('videos are planned to fit, with a hash per part, each opening only in place', async ({
+    assert,
+  }) => {
     const chatId = newRef()
-    const hash = () => toB64(newChatSecret())
+    const newHash = () => toB64(newChatSecret())
     const video = {
       id: newRef(),
       token: toB64(newChatSecret()),
       key: toB64(newChatSecret()),
       // The poster, then 9 MB in three parts.
-      parts: [hash(), hash(), hash(), hash()],
+      parts: [newHash(), newHash(), newHash(), newHash()],
       mime: 'video/mp4',
       width: 1920,
       height: 1080,
@@ -271,8 +268,7 @@ test.group('Chat protocol', () => {
       bytes: 9 * 1024 * 1024,
     }
     const base = { v: 1, type: 'video', chatId, ref: newRef(), body: '', name: 'Ace', card: null }
-    const check = (patch: object) =>
-      checkPayload({ ...base, sentAt: new Date().toISOString(), video, ...patch }, chatId)
+    const check = checker(chatId, { ...base, video })
 
     assert.deepEqual(check({}).video, video)
     assert.isFalse(isGone(check({})))
@@ -282,7 +278,7 @@ test.group('Chat protocol', () => {
     for (const patch of [
       { mime: 'video/quicktime' },
       { parts: video.parts.slice(1) }, // one part short of its size
-      { parts: [...video.parts, hash()] },
+      { parts: [...video.parts, newHash()] },
       { parts: ['short', ...video.parts.slice(1)] },
       { duration: 0 },
       { duration: 7 * 60 * 60 },
@@ -292,9 +288,7 @@ test.group('Chat protocol', () => {
       assert.throws(() => check({ video: { ...video, ...patch } }))
     }
     assert.notProperty(check({ type: 'text', body: 'hi' }), 'video')
-  })
 
-  test('video parts open only in their place, with their key and hash', async ({ assert }) => {
     const key = newVideoKey()
     const clip = new Uint8Array(VIDEO_CHUNK + 1000).map((_, i) => i % 251)
     const chunks = videoChunks(clip)
@@ -320,9 +314,8 @@ test.group('Chat protocol', () => {
     // The last part's exact size is hidden.
     const shorter = await sealPart(key, 2, total, chunks[1].slice(0, 10))
     assert.equal(shorter.sealed.length, second.sealed.length)
-  })
 
-  test('a video is planned to fit, however big the picked file was', ({ assert }) => {
+    // A video is planned to fit, however big the picked file was.
     const size = (plan: NonNullable<ReturnType<typeof planVideo>>, seconds: number) =>
       ((plan.bitrate + AUDIO_BITS) * seconds) / 8
     // Ten minutes of 4K: smaller, and under the limit with room to spare.
@@ -381,7 +374,9 @@ test.group('Notification previews', () => {
   const textPayload = (body: string, type: ChatPayload['type'] = 'text') =>
     ({ type, body, ref: newRef() }) as ChatPayload
 
-  test("a mailbox's peek key needs its owner, and a newer one replaces it", ({ assert }) => {
+  test("a mailbox's peek key needs its owner; only its phone opens previews", async ({
+    assert,
+  }) => {
     const { chatId, apply, members, ada, place, self, grace, adaBox, graceBox } = twoPeople()
     const first = newPeekKeys()
     const entry = peekEntry(chatId, ada.memberId, self.secrets, adaBox.id, first.key, 0)
@@ -404,12 +399,8 @@ test.group('Notification previews', () => {
     assert.isTrue(apply(boxEntry(chatId, ada.memberId, self.secrets, adaBox, true)))
     assert.deepEqual(members[0].peeks, {})
     assert.isUndefined(place.peeks)
-  }).timeout(10_000)
 
-  test('only the phone behind the mailbox can open a preview, from its sender', async ({
-    assert,
-  }) => {
-    const { ada, place, self, grace, graceBox } = twoPeople()
+    // Only the phone behind the mailbox can open a preview, from its sender.
     const keys = newPeekKeys()
     const identities: Record<string, Uint8Array> = {
       [ada.memberId]: fromB64(self.public.sig),
@@ -444,7 +435,9 @@ test.group('Notification previews', () => {
     )
   }).timeout(10_000)
 
-  test('a preview fits whatever the message, and says what it is', ({ assert }) => {
+  test('a preview fits any message, says what it is, and matches iOS (test vector)', async ({
+    assert,
+  }) => {
     assert.equal(peekOf(textPayload('  Two\n\nlines  ')).t, 'Two lines')
     assert.equal(peekOf(textPayload('', 'image')).t, 'Photo')
     assert.equal(peekOf(textPayload('Look', 'video')).t, 'Video: Look')
@@ -460,9 +453,8 @@ test.group('Notification previews', () => {
       assert.isBelow(new TextEncoder().encode(json).length, PEEK_PLAINTEXT)
       assert.isTrue(t.endsWith('…'))
     }
-  })
 
-  test('the iOS extension reads the same format (test vector)', async ({ assert }) => {
+    // The iOS extension reads the same format.
     const vector = JSON.parse(
       await readFile(new URL('../../fixtures/peek_vector.json', import.meta.url), 'utf8')
     )
@@ -526,16 +518,15 @@ test.group('Group chats', () => {
     if (!ok) throw new Error('Setup failed')
   }
 
-  test('only chats of three or more are groups, started by their owner', ({ assert }) => {
+  test('only chats of three or more are groups; only the owner makes and unmakes admins', ({
+    assert,
+  }) => {
     assert.isFalse(isGroup(newChat(1).charter))
-    const { group, all, charter } = newGroup()
+    const { group, all, charter, act } = newGroup()
     assert.isTrue(isGroup(charter))
     assert.equal(group.owner, all.ada.memberId)
     assert.deepEqual(group.admins, [])
-  }).timeout(10_000)
 
-  test('the owner makes admins, and only the owner', ({ assert }) => {
-    const { group, all, act } = newGroup()
     assert.isFalse(act('grace', 'admin', 'linus'))
     assert.isTrue(act('ada', 'admin', 'grace'))
     assert.deepEqual(group.admins, [all.grace.memberId])
@@ -545,10 +536,13 @@ test.group('Group chats', () => {
     assert.isFalse(act('grace', 'unadmin', 'linus'))
     assert.isTrue(act('ada', 'unadmin', 'linus'))
     assert.deepEqual(group.admins, [all.grace.memberId])
-  }).timeout(10_000)
+  }).timeout(20_000)
 
-  test('admins remove members, but not the owner or other admins', ({ assert }) => {
+  test('admins remove members, but not the owner or other admins; all but the owner can leave', ({
+    assert,
+  }) => {
     const { group, all, act } = newGroup()
+    assert.isFalse(act('ada', 'leave'))
     act('ada', 'admin', 'grace')
     act('ada', 'admin', 'linus')
     assert.isFalse(act('grace', 'remove', 'ada'))
@@ -561,40 +555,33 @@ test.group('Group chats', () => {
     // Only the owner removes an admin, who then isn't one.
     assert.isTrue(act('ada', 'remove', 'linus'))
     assert.deepEqual(group.admins, [all.grace.memberId])
-  }).timeout(10_000)
-
-  test('anyone but the owner can leave', ({ assert }) => {
-    const { group, all, act } = newGroup()
-    assert.isFalse(act('ada', 'leave'))
-    act('ada', 'admin', 'grace')
+    // An admin who leaves isn't one either.
     assert.isTrue(act('grace', 'leave'))
     assert.equal(group.gone[all.grace.memberId], 'left')
     assert.deepEqual(group.admins, [])
   }).timeout(10_000)
 
-  test('the owner hands over the group and stays on as an admin', ({ assert }) => {
+  test('the owner hands over the group, stays on as an admin, and only the owner deletes it', ({
+    assert,
+  }) => {
     const { group, all, act } = newGroup()
     assert.isFalse(act('grace', 'owner', 'grace'))
     assert.isTrue(act('ada', 'owner', 'grace'))
     assert.equal(group.owner, all.grace.memberId)
     assert.deepEqual(group.admins, [all.ada.memberId])
     assert.isFalse(act('ada', 'remove', 'grace'))
+    // An admin can't delete the group.
+    assert.isFalse(act('ada', 'end'))
+    assert.isFalse(group.ended)
     assert.isTrue(act('ada', 'leave'))
     assert.isTrue(act('grace', 'end'))
     assert.isTrue(group.ended)
     assert.isFalse(act('grace', 'admin', 'linus'))
   }).timeout(10_000)
 
-  test('only the owner deletes the group', ({ assert }) => {
-    const { group, act } = newGroup()
-    act('ada', 'admin', 'grace')
-    assert.isFalse(act('grace', 'end'))
-    assert.isFalse(group.ended)
-    assert.isTrue(act('ada', 'end'))
-    assert.isTrue(group.ended)
-  }).timeout(10_000)
-
-  test('changes count once, in order, signed by whoever makes them', ({ assert }) => {
+  test('changes count once, in order, signed by whoever makes them, about joined people', ({
+    assert,
+  }) => {
     const { chatId, charter, members, group, all, act } = newGroup()
     const { ada, grace, linus, mallory } = all
     const make = controlEntry(chatId, ada.memberId, ada.secrets, 1, 'admin', grace.memberId)
@@ -618,26 +605,35 @@ test.group('Group chats', () => {
       applyControl(chatId, pair.charter, pairMembers, initialGroup(pair.charter), make)
     )
     assert.isFalse(apply(null as never))
-  }).timeout(10_000)
 
-  test("ownership and admin rights go only to people who've joined", ({ assert }) => {
-    const { chatId, charter, self } = newChat(2)
-    const members = membersOf(charter)
-    const group = initialGroup(charter)
-    const [invitee] = charter.invited
-    const entry = (n: number, act: ControlAct) =>
-      controlEntry(chatId, charter.creator.memberId, self.secrets, n, act, invitee.memberId)
-    assert.isFalse(applyControl(chatId, charter, members, group, entry(1, 'owner')))
-    assert.isFalse(applyControl(chatId, charter, members, group, entry(1, 'admin')))
-    // Removing them is fine.
-    assert.isTrue(applyControl(chatId, charter, members, group, entry(1, 'remove')))
-  }).timeout(10_000)
+    // Ownership and admin rights go only to people who've joined; removing them is fine.
+    const pending = newChat(2)
+    const pendingMembers = membersOf(pending.charter)
+    const pendingGroup = initialGroup(pending.charter)
+    const [invitee] = pending.charter.invited
+    const toInvitee = (what: ControlAct) =>
+      applyControl(
+        pending.chatId,
+        pending.charter,
+        pendingMembers,
+        pendingGroup,
+        controlEntry(
+          pending.chatId,
+          pending.charter.creator.memberId,
+          pending.self.secrets,
+          1,
+          what,
+          invitee.memberId
+        )
+      )
+    assert.isFalse(toInvitee('owner'))
+    assert.isFalse(toInvitee('admin'))
+    assert.isTrue(toInvitee('remove'))
+  }).timeout(20_000)
 
   test('group changes, avatars and moderated deletes are well-formed', ({ assert }) => {
     const chatId = newRef()
-    const base = { v: 1, chatId, ref: newRef(), name: 'Ace', card: null }
-    const check = (patch: object) =>
-      checkPayload({ ...base, sentAt: new Date().toISOString(), ...patch }, chatId)
+    const check = checker(chatId, { v: 1, chatId, ref: newRef(), name: 'Ace', card: null })
     const photo = { mime: 'image/jpeg', data: toB64(new Uint8Array(100)) }
 
     assert.equal(check({ type: 'group', set: 'name', body: 'Book club' }).body, 'Book club')

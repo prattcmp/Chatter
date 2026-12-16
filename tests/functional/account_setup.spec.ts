@@ -16,41 +16,32 @@ test.group('Account setup', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('requires a signed-in user', async ({ client }) => {
-    const response = await client.get('/account/setup').redirects(0)
-    assertRedirect(response, '/login')
-  })
+  test('only signed-in accounts without 2FA see it; it offers 2FA, never a password', async ({
+    client,
+    assert,
+  }) => {
+    assertRedirect(await client.get('/account/setup').redirects(0), '/login')
 
-  test('offers 2FA only', async ({ client, assert }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-
     const response = await client.get('/account/setup').loginAs(user).accept('json')
     response.assertBodyContains({ hasTwoFactor: false })
     assert.notProperty(response.body(), 'challenge')
     assert.notProperty(response.body(), 'hasPassword')
-  })
 
-  test('there is no way to set a password here anymore', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-
-    const response = await client
+    // There is no way to set a password here anymore.
+    const post = await client
       .post('/account/setup')
       .loginAs(user)
       .withSession(recentlyConfirmed())
       .json({})
       .withCsrfToken()
       .redirects(0)
-
-    response.assertStatus(404)
+    post.assertStatus(404)
     await user.refresh()
     assert.isFalse(user.hasPassword)
-  })
 
-  test('with 2FA already on, there is nothing to set up', async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    // With 2FA already on, there is nothing to set up.
     await enableTwoFactor(user)
-
-    const response = await client.get('/account/setup').loginAs(user).redirects(0)
-    assertRedirect(response, '/chats')
+    assertRedirect(await client.get('/account/setup').loginAs(user).redirects(0), '/chats')
   })
 })

@@ -101,7 +101,10 @@ test.group('Disappearing messages', (group) => {
     assert.equal(ada.chat.retention(draft), HOUR)
   })
 
-  test('an expired message is erased everywhere, also offline', async ({ client, assert }) => {
+  test('expired messages are erased everywhere, also offline and in batches', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const id = await chatOf(ada, ['Grace', grace])
@@ -127,42 +130,73 @@ test.group('Disappearing messages', (group) => {
     await ada.chat.catchUp()
     assert.isFalse(stored(ada, 'burn after reading'))
     assert.deepEqual(ada.transcript(id), ['me: Hello', 'Grace: Grace here'])
-  })
 
-  test('more expired messages than fit in one request', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await chatOf(ada, ['Grace', grace])
+    // More expired messages than fit in one request. The clock is already 61s ahead.
     for (let i = 0; i < 105; i++) await ada.chat.send(id, `secret ${i}`, undefined, HOUR)
-    later(HOUR + 1)
+    later(2 * HOUR)
     ada.requests.length = 0
     await ada.chat.eraseExpired()
     assert.lengthOf(
       ada.requests.filter((r) => r.operation === 'vault/write'),
       2
     )
-    const second = await TestBrowser.open(client, ada.device.user, ada)
-    assert.isFalse(stored(second, 'secret '))
-  }).timeout(60_000)
+    const fresh = await TestBrowser.open(client, ada.device.user, ada)
+    assert.isFalse(stored(fresh, 'secret '))
+  }).timeout(90_000)
 
-  test('a message opened too late is never shown', async ({ client, assert }) => {
+  test('a message opened too late is never shown, nor sent once expired', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const id = await chatOf(ada, ['Grace', grace])
     await ada.chat.send(id, 'too late', undefined, 60)
+    const ours = ada.chat as any
+    const { readBoard } = ours
+    ours.readBoard = async () => {
+      throw new TypeError('offline')
+    }
+    await assert.rejects(() => ada.chat.send(id, 'never sent', undefined, 60))
+    ours.readBoard = readBoard
+    assert.lengthOf(await ada.chat.unsent(), 1)
     await grace.chat.markRead(id)
+
     later(61)
+    const before = sends(ada)
+    await ada.chat.catchUp()
+    assert.lengthOf(await ada.chat.unsent(), 0)
+    assert.equal(sends(ada), before)
     await grace.chat.catchUp()
     assert.notInclude(grace.transcript(id), 'Ada: too late')
     assert.isFalse(stored(grace, 'too late'))
     assert.isFalse(grace.chat.list()[0].unread)
-  })
+  }).timeout(60_000)
 
-  test('deleting your own message deletes it for everyone', async ({ client, assert }) => {
+  test('only the sender deletes a message for everyone, and nobody changes its lifetime', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const alan = await browserOf(client, 'Alan')
     const id = await chatOf(ada, ['Grace', grace], ['Alan', alan])
+    const ref = refOf(grace, id, 'Hello')
+
+    // A modified client skips the checks in deleteMessage().
+    const modified = grace.chat as any
+    await modified.sendPayload(id, modified.payload(id, 'delete', ref))
+    await modified.deliver(id, modified.payload(id, 'text', 'rewritten', ref, 60))
+    // Nor can a sender change their own afterwards.
+    const ours = ada.chat as any
+    await ours.deliver(id, ours.payload(id, 'text', 'Hello', ref, 60))
+    for (const b of [ada, alan]) {
+      await b.chat.catchUp()
+      const hello = b.chat.messages(id).find((m) => m.memberId === selfIn(ada, id))!
+      assert.equal(hello.payload.body, 'Hello')
+      assert.isNull(hello.payload.ttl)
+    }
+
     const second = await TestBrowser.open(client, ada.device.user, ada)
     await second.chat.catchUp()
     await ada.chat.send(id, 'oops, wrong chat')
@@ -177,11 +211,14 @@ test.group('Disappearing messages', (group) => {
       await b.chat.catchUp()
       assert.isFalse(stored(b, 'oops, wrong chat'))
       assert.notInclude(b.transcript(id).join(), 'oops, wrong chat')
-      assert.include(b.transcript(id).join(), 'Hello')
+      assert.include(b.transcript(id).join(), 'Alan here')
     }
-  })
+  }).timeout(60_000)
 
-  test("deleting someone else's message deletes only your copies", async ({ client, assert }) => {
+  test("deleting someone else's message deletes only your copies; a delete may overtake", async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const id = await chatOf(ada, ['Grace', grace])
@@ -203,38 +240,8 @@ test.group('Disappearing messages', (group) => {
     const third = await TestBrowser.open(client, grace.device.user, grace)
     for (const b of [third, ada, third]) await b.chat.catchUp()
     assert.deepEqual(third.transcript(id), ['me: Grace here'])
-  })
 
-  test("nobody can delete someone else's message or change how long it lasts", async ({
-    client,
-    assert,
-  }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const alan = await browserOf(client, 'Alan')
-    const id = await chatOf(ada, ['Grace', grace], ['Alan', alan])
-    const ref = refOf(grace, id, 'Hello')
-
-    // A modified client skips the checks in deleteMessage().
-    const modified = grace.chat as any
-    await modified.sendPayload(id, modified.payload(id, 'delete', ref))
-    await modified.deliver(id, modified.payload(id, 'text', 'rewritten', ref, 60))
-    // Nor can a sender change their own afterwards.
-    const ours = ada.chat as any
-    await ours.deliver(id, ours.payload(id, 'text', 'Hello', ref, 60))
-
-    for (const b of [ada, alan]) {
-      await b.chat.catchUp()
-      const hello = b.chat.messages(id).find((m) => m.memberId === selfIn(ada, id))!
-      assert.equal(hello.payload.body, 'Hello')
-      assert.isNull(hello.payload.ttl)
-    }
-  })
-
-  test('a delete that overtakes its message still works', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await chatOf(ada, ['Grace', grace])
+    // A delete that overtakes its message still works.
     const ours = ada.chat as any
     const text = ours.payload(id, 'text', 'overtaken by its delete')
     await ada.chat.deleteMessage(id, selfIn(ada, id), text.ref)
@@ -242,8 +249,8 @@ test.group('Disappearing messages', (group) => {
     await ours.deliver(id, text)
     await grace.chat.catchUp()
     assert.isFalse(stored(grace, 'overtaken by its delete'))
-    assert.notInclude(grace.transcript(id), 'Ada: overtaken')
-  })
+    assert.deepEqual(grace.transcript(id), ['me: Grace here'])
+  }).timeout(60_000)
 
   test('someone who has not replied also loses a deleted message', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -284,24 +291,5 @@ test.group('Disappearing messages', (group) => {
     await grace.chat.send(id, 'Still here')
     await ada.chat.catchUp()
     assert.deepEqual(ada.transcript(id), ['Grace: Still here'])
-  })
-
-  test('a message that expires before it goes out is never sent', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await chatOf(ada, ['Grace', grace])
-    const ours = ada.chat as any
-    const { readBoard } = ours
-    ours.readBoard = async () => {
-      throw new TypeError('offline')
-    }
-    await assert.rejects(() => ada.chat.send(id, 'never sent', undefined, 60))
-    ours.readBoard = readBoard
-    assert.lengthOf(await ada.chat.unsent(), 1)
-    later(61)
-    const before = sends(ada)
-    await ada.chat.catchUp()
-    assert.lengthOf(await ada.chat.unsent(), 0)
-    assert.equal(sends(ada), before)
   })
 })

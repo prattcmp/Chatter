@@ -5,7 +5,7 @@ import { generateIdentity, generateOneTimePrekeys, verifyOneTimeUpload } from '#
 import { decodeIdentity } from '#shared/e2ee/keys'
 
 test.group('E2EE / Merkle batches', () => {
-  test('every leaf verifies for every batch size (odd levels included)', ({ assert }) => {
+  test('every leaf verifies for every batch size; anything else is rejected', ({ assert }) => {
     for (let count = 1; count <= 33; count++) {
       const leaves = Array.from({ length: count }, () => randomBytes(40))
       const { root, paths } = buildTree(leaves)
@@ -13,9 +13,8 @@ test.group('E2EE / Merkle batches', () => {
         assert.doesNotThrow(() => verifyPath(leaf, index, count, paths[index], root))
       })
     }
-  })
 
-  test('a wrong leaf, index, count, path or root is rejected', ({ assert }) => {
+    // A wrong leaf, index, count, path or root.
     const leaves = Array.from({ length: 7 }, () => randomBytes(40))
     const { root, paths } = buildTree(leaves)
     assert.throws(() => verifyPath(randomBytes(40), 2, 7, paths[2], root))
@@ -27,14 +26,12 @@ test.group('E2EE / Merkle batches', () => {
     assert.throws(() => verifyPath(leaves[2], 2, 7, paths[2].slice(1), root))
     assert.throws(() => verifyPath(leaves[2], 2, 7, paths[2], randomBytes(32)))
     assert.throws(() => verifyPath(leaves[2], 7, 7, paths[2], root))
-  })
 
-  test('an inner node can never pass as a leaf', ({ assert }) => {
-    // With domain-separated hashing, the hash of two leaves isn't a leaf.
-    const leaves = Array.from({ length: 4 }, () => randomBytes(40))
-    const { root, paths } = buildTree(leaves)
-    const fakeLeaf = new Uint8Array([...paths[1][0], ...paths[0][0]])
-    assert.throws(() => verifyPath(fakeLeaf, 0, 2, [paths[2][1]], root))
+    // An inner node can never pass as a leaf: with domain-separated hashing,
+    // the hash of two leaves isn't a leaf.
+    const four = buildTree(leaves.slice(0, 4))
+    const fakeLeaf = new Uint8Array([...four.paths[1][0], ...four.paths[0][0]])
+    assert.throws(() => verifyPath(fakeLeaf, 0, 2, [four.paths[2][1]], four.root))
   })
 
   test('a signed upload verifies, and any tampering is caught', ({ assert }) => {

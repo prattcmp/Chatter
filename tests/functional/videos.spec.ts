@@ -76,7 +76,10 @@ test.group('Videos', (group) => {
     return () => mail.restore()
   })
 
-  test('go up in parts for one pass, and are kept in the vault', async ({ client, assert }) => {
+  test('go up in parts for one pass, are kept in the vault, and deleted from both', async ({
+    client,
+    assert,
+  }) => {
     const { ada, grace, chatId, video, progress } = await sendClip(client)
     assert.equal(count(ada, 'blob/put'), 1)
     assert.equal(count(ada, 'blob/part'), 2)
@@ -116,11 +119,21 @@ test.group('Videos', (group) => {
     const ownLoaded = await adaAgain.chat.loadVideo(chatId, own.memberId, own.payload.ref)
     assert.deepEqual(joined(ownLoaded!.chunks), Buffer.from(video.bytes))
     assert.equal(count(adaAgain, 'blob/get'), 0)
-  })
 
-  test('a retried upload sends only the parts still missing', async ({ client, assert }) => {
+    // Deleting it takes its parts out of both vaults.
+    const sentVideo = videoOf(ada, chatId)
+    await ada.chat.deleteMessage(chatId, sentVideo.memberId, sentVideo.payload.ref)
+    await grace.chat.catchUp()
+    assert.isTrue(!videoOf(grace, chatId)?.payload.video)
+    assert.lengthOf(await db.from('vault_blobs'), 0)
+  }).timeout(60_000)
+
+  test('a retried upload sends only the missing parts; a tampered part leaves it lost', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
-    await browserOf(client, 'Grace')
+    const grace = await browserOf(client, 'Grace')
     const chatId = await ada.chat.start([to('Grace')], null, 'Look')
     const upload = await ada.chat.reserveVideo(chatId, clip())
     await assert.rejects(() => ada.chat.sendVideo(upload), "The video isn't uploaded yet.")
@@ -138,10 +151,33 @@ test.group('Videos', (group) => {
     assert.equal(count(ada, 'vault/blob/put'), 3)
     await ada.chat.sendVideo(upload)
     assert.equal(videoOf(ada, chatId).imageState, 'saved')
-  })
 
-  test('ask fetches nothing until asked, and declining erases it', async ({ client, assert }) => {
-    const { grace, chatId } = await sendClip(client, 'ask')
+    // A tampered part leaves the video lost, not wrong.
+    await grace.chat.catchUp()
+    await db.from('blob_parts').where('idx', 2).update({ body: 'AAAA' })
+    await fetchWaiting(grace)
+    const received = videoOf(grace, chatId)
+    assert.equal(received.imageState, 'lost')
+    assert.isNull(await grace.chat.loadVideo(chatId, received.memberId, received.payload.ref))
+  }).timeout(60_000)
+
+  test('block erases videos unfetched; ask fetches nothing until asked, and declining erases', async ({
+    client,
+    assert,
+  }) => {
+    const { ada, grace, chatId } = await sendClip(client, 'ask')
+    const linus = await browserOf(client, 'Linus')
+    await linus.chat.setImages('block')
+    const other = await ada.chat.start([to('Linus')], null, 'Look')
+    const upload = await ada.chat.reserveVideo(other, clip(), 'Waves')
+    await ada.chat.uploadVideo(upload)
+    await ada.chat.sendVideo(upload)
+    await linus.chat.catchUp()
+    const blocked = videoOf(linus, other)
+    assert.equal(blocked.imageState, 'blocked')
+    assert.isNull(blocked.payload.video ?? null)
+    assert.equal(count(linus, 'blob/get'), 0)
+
     let received = videoOf(grace, chatId)
     assert.equal(received.imageState, 'ask')
     assert.lengthOf(grace.chat.videosToFetch(), 0)
@@ -152,26 +188,7 @@ test.group('Videos', (group) => {
     assert.equal(received.imageState, 'declined')
     assert.isNull(received.payload.video ?? null)
     assert.equal(count(grace, 'blob/get'), 0)
-  })
-
-  test('block erases videos without fetching them', async ({ client, assert }) => {
-    const { grace, chatId } = await sendClip(client, 'block')
-    const received = videoOf(grace, chatId)
-    assert.equal(received.imageState, 'blocked')
-    assert.isNull(received.payload.video ?? null)
-    assert.equal(count(grace, 'blob/get'), 0)
-  })
-
-  test('deleting a video takes its parts out of both vaults', async ({ client, assert }) => {
-    const { ada, grace, chatId } = await sendClip(client)
-    await fetchWaiting(grace)
-    assert.lengthOf(await db.from('vault_blobs'), 6)
-    const sent = videoOf(ada, chatId)
-    await ada.chat.deleteMessage(chatId, sent.memberId, sent.payload.ref)
-    await grace.chat.catchUp()
-    assert.isTrue(!videoOf(grace, chatId)?.payload.video)
-    assert.lengthOf(await db.from('vault_blobs'), 0)
-  })
+  }).timeout(60_000)
 
   test('a chat can start with a video; nobody hears of it until it is sent', async ({
     client,
@@ -226,14 +243,5 @@ test.group('Videos', (group) => {
     await fetchWaiting(grace)
     assert.equal(videoOf(grace, chatId).imageState, 'saved')
     assert.equal(videoOf(grace, chatId).payload.body, '')
-  })
-
-  test('a tampered part leaves the video lost, not wrong', async ({ client, assert }) => {
-    const { grace, chatId } = await sendClip(client)
-    await db.from('blob_parts').where('idx', 2).update({ body: 'AAAA' })
-    await fetchWaiting(grace)
-    const received = videoOf(grace, chatId)
-    assert.equal(received.imageState, 'lost')
-    assert.isNull(await grace.chat.loadVideo(chatId, received.memberId, received.payload.ref))
   })
 })

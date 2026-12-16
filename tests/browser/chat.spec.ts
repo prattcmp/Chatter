@@ -109,6 +109,29 @@ function chatPathOf(page: Page) {
   return `${url.pathname}${url.hash}`
 }
 
+/** Someone with a password, in their own browser, signed in with encryption set up. */
+async function person(
+  browser: Parameters<typeof newBrowser>[0],
+  name: string,
+  options: object = {}
+) {
+  const email = `${name.split(' ')[0].toLowerCase()}@example.com`
+  await givePassword(await User.create({ email, fullName: name }))
+  const context = await newBrowser(browser, options)
+  const page = await context.newPage()
+  await signIn(page, email)
+  const recoveryKey = await setUpWithAccountPassword(page)
+  return { context, page, recoveryKey }
+}
+
+/** Starts a chat with `to` from the "To:" box. */
+async function addRecipient(page: Page, to: string) {
+  await page.locator('[name="recipient"]').fill(to)
+  await page.locator('[name="recipient"]').press('Enter')
+}
+
+const message = (page: Page, text: string) => page.getByTestId('message').filter({ hasText: text })
+
 async function sendMessage(page: Page, text: string) {
   await page.locator('[name="message"]').fill(text)
   await page.locator('[name="message"]').press('Enter')
@@ -122,13 +145,15 @@ test.group('Browser: chat', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('two people chat end to end; names appear only after a reply', async ({
+  test('two people chat end to end (one found by phone); names appear only after a reply', async ({
     browser,
     assert,
     cleanup,
   }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
+    const sms = SmsService.fake()
+    cleanup(sms.restore)
     await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
     // Grace has no password: she signs in by link and creates one to protect her keys.
     await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
@@ -138,6 +163,24 @@ test.group('Browser: chat', (group) => {
     await signInWithLink(grace, 'grace@example.com', links)
     await setUpWithNewPassword(grace, 'tidal-kettle-orbit')
 
+    // Grace adds her number: a code is texted to it, and she types it back.
+    await grace.goto('/settings/security')
+    await grace.getByTestId('edit-phone').click()
+    await fill(grace, 'phone', '555 0123')
+    await grace.locator('[name="phone"]').press('Enter')
+    await grace.getByTestId('phone-error').waitFor()
+    // Ten digits, punctuated any way, count as a US or Canadian number.
+    await fill(grace, 'phone', '(415) 555-0123')
+    await grace.locator('[name="phone"]').press('Enter')
+    await grace.locator('[name="code"]').waitFor()
+    const code = /\b(\d{6})\b/.exec(sms.sent.at(-1)!.body)![1]
+    await fill(grace, 'code', code)
+    await grace.locator('[name="code"]').press('Enter')
+    await grace.waitForURL('**/settings/security')
+    const shown = await grace.getByTestId('account-phone').textContent()
+    assert.equal(shown?.trim(), '+1 415 555 0123')
+    await grace.goto('/chats')
+
     // Ada signs in, lands on an empty chat, and sets up with a passkey.
     const adaContext = await newBrowser(browser)
     const ada = await adaContext.newPage()
@@ -145,19 +188,36 @@ test.group('Browser: chat', (group) => {
     await signIn(ada, 'ada@example.com')
     await setUpWithPasskey(ada)
 
-    // Ada adds Grace by email and writes to her.
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    // Ada writes to the number, without its country code (a short one is refused).
+    await addRecipient(ada, '415 555 012')
+    await ada.getByTestId('recipient-error').waitFor()
+    const desktop = ada.viewportSize()!
+    await ada.setViewportSize({ width: 390, height: 844 })
+    await addRecipient(ada, '(415) 555-0123')
+
+    // On a phone, the text box is now hidden until she taps +.
+    const boxWidth = async () => (await ada.locator('[name="recipient"]').boundingBox())!.width
+    const plus = ada.getByRole('button', { name: 'Add someone', exact: true })
+    await plus.waitFor()
+    assert.isAtMost(await boxWidth(), 1)
+    await plus.click()
+    await plus.waitFor({ state: 'hidden' })
+    assert.isAtLeast(await boxWidth(), 160)
+    await ada.locator('[name="recipient"]').blur()
+    await plus.waitFor()
+    await ada.setViewportSize(desktop)
+    await plus.waitFor({ state: 'hidden' })
+    assert.isAtLeast(await boxWidth(), 160)
+
     await sendMessage(ada, 'Hello Grace, this is encrypted')
     await ada.waitForURL(/\/chats#/)
-    await ada.getByTestId('message').filter({ hasText: 'Hello Grace, this is encrypted' }).waitFor()
+    await message(ada, 'Hello Grace, this is encrypted').waitFor()
 
-    // Until Grace replies, Ada only sees the address she typed, and can't
+    // Until Grace replies, Ada only sees the number she typed, and can't
     // tell whether Grace has joined, so the message stays "Pending".
-    assert.equal(await ada.getByTestId('recipient-chip').textContent(), 'grace@example.com')
-    await ada
-      .getByTestId('message')
-      .filter({ hasText: 'Hello Grace, this is encrypted' })
+    const typed = await ada.getByTestId('recipient-chip').textContent()
+    assert.equal(typed?.trim(), '+1 415 555 0123')
+    await message(ada, 'Hello Grace, this is encrypted')
       .getByTestId('message-status')
       .filter({ hasText: 'Pending' })
       .waitFor()
@@ -165,32 +225,25 @@ test.group('Browser: chat', (group) => {
 
     // Grace sees the new chat appear live, opens it and reads the message.
     await grace.getByTestId('chat-link').click()
-    await grace
-      .getByTestId('message')
-      .filter({ hasText: 'Hello Grace, this is encrypted' })
-      .waitFor()
+    await message(grace, 'Hello Grace, this is encrypted').waitFor()
     const chip = await grace.getByTestId('recipient-chip').textContent()
     assert.equal(chip?.trim(), 'Ada Lovelace')
 
     // Grace replies; Ada receives it live and now sees Grace's name.
     // Grace already knows Ada (she wrote first), so it shows as delivered.
     await sendMessage(grace, 'Hi Ada!')
-    await grace
-      .getByTestId('message')
-      .filter({ hasText: 'Hi Ada!' })
+    await message(grace, 'Hi Ada!')
       .getByTestId('message-status')
       .filter({ hasText: 'Delivered' })
       .waitFor()
-    await ada.getByTestId('message').filter({ hasText: 'Hi Ada!' }).waitFor()
+    await message(ada, 'Hi Ada!').waitFor()
     await ada.reload()
     await ada.getByTestId('recipient-chip').filter({ hasText: 'Grace Hopper' }).waitFor()
 
     // Now Ada's messages are delivered too.
     await sendMessage(ada, 'Glad you made it')
     // Only the last message carries the status, and nothing shows under the box.
-    await ada
-      .getByTestId('message')
-      .filter({ hasText: 'Glad you made it' })
+    await message(ada, 'Glad you made it')
       .getByTestId('message-status')
       .filter({ hasText: 'Delivered' })
       .waitFor()
@@ -199,10 +252,7 @@ test.group('Browser: chat', (group) => {
 
     // Links in messages open outside the chat, without saying where from.
     await sendMessage(ada, 'Notes at example.com/notes.')
-    const link = grace
-      .getByTestId('message')
-      .filter({ hasText: 'Notes at' })
-      .getByTestId('message-link')
+    const link = message(grace, 'Notes at').getByTestId('message-link')
     await link.waitFor()
     assert.equal(await link.textContent(), 'example.com/notes')
     assert.equal(await link.getAttribute('href'), 'https://example.com/notes')
@@ -211,7 +261,7 @@ test.group('Browser: chat', (group) => {
 
     // A message's text can be copied from its options.
     await graceContext.grantPermissions(['clipboard-read', 'clipboard-write'])
-    const notes = grace.getByTestId('message').filter({ hasText: 'Notes at' })
+    const notes = message(grace, 'Notes at')
     await notes.getByTestId('message-options').click()
     await notes.getByTestId('message-copy').click()
     await grace.getByText('Copied').waitFor()
@@ -224,35 +274,24 @@ test.group('Browser: chat', (group) => {
     await ada.getByTestId('sidebar-hide').click()
     await ada.getByTestId('sidebar-show').click()
     await ada.getByTestId('sidebar').getByTestId('chat-link').waitFor()
-
-    await adaContext.close()
-    await graceContext.close()
   })
 
   test('with "Ask me first", a new chat shows only its sender until accepted', async ({
     browser,
     assert,
   }) => {
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
-    await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
-
-    const graceContext = await newBrowser(browser)
-    const grace = await graceContext.newPage()
-    await signIn(grace, 'grace@example.com')
-    await setUpWithAccountPassword(grace)
+    const { page: grace } = await person(browser, 'Grace Hopper')
     await grace.goto('/settings/messages')
     await grace.getByTestId('requests-ask').check()
     await grace.getByRole('button', { name: 'Save' }).click()
     await grace.getByText('Saved.').waitFor()
 
-    const adaContext = await newBrowser(browser)
-    const ada = await adaContext.newPage()
-    await signIn(ada, 'ada@example.com')
-    await setUpWithAccountPassword(ada)
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    const { page: ada } = await person(browser, 'Ada Lovelace')
+    await addRecipient(ada, 'grace@example.com')
     await sendMessage(ada, 'Hello Grace')
     await ada.waitForURL(/\/chats#/)
+    // Until Grace replies, Ada only sees the address she typed.
+    assert.equal(await ada.getByTestId('recipient-chip').textContent(), 'grace@example.com')
 
     await grace.goto('/chats')
     await grace.getByTestId('chat-link').filter({ hasText: 'Message request' }).click()
@@ -261,31 +300,21 @@ test.group('Browser: chat', (group) => {
     assert.equal(await grace.locator('[name="message"]').count(), 0)
 
     await grace.getByTestId('request-accept').click()
-    await grace.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
+    await message(grace, 'Hello Grace').waitFor()
     await sendMessage(grace, 'Hi Ada')
-    await ada.getByTestId('message').filter({ hasText: 'Hi Ada' }).waitFor()
+    await message(ada, 'Hi Ada').waitFor()
   })
 
   test('images are sent encrypted, asked about, shown and saved', async ({ browser, assert }) => {
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
-    await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
-
     // Grace wants to be asked about each image.
-    const graceContext = await newBrowser(browser)
-    const grace = await graceContext.newPage()
-    await signIn(grace, 'grace@example.com')
-    await setUpWithAccountPassword(grace)
+    const { page: grace } = await person(browser, 'Grace Hopper')
     await grace.goto('/settings/messages')
     await grace.getByTestId('images-ask').check()
     await grace.getByText('Saved.').waitFor()
 
-    const adaContext = await newBrowser(browser)
-    const ada = await adaContext.newPage()
-    await signIn(ada, 'ada@example.com')
-    await setUpWithAccountPassword(ada)
+    const { page: ada } = await person(browser, 'Ada Lovelace')
     // The chat starts with the image itself.
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    await addRecipient(ada, 'grace@example.com')
     const png = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
       'base64'
@@ -296,13 +325,13 @@ test.group('Browser: chat', (group) => {
     await ada.getByTestId('composer-image').waitFor()
     await sendMessage(ada, 'A tiny sunset')
     await ada.waitForURL(/\/chats#/)
-    const sent = ada.getByTestId('message').filter({ hasText: 'A tiny sunset' })
+    const sent = message(ada, 'A tiny sunset')
     await sent.locator('img').waitFor()
 
     // Grace sees only that there's an image until she asks for it.
     await grace.goto('/chats')
     await grace.getByTestId('chat-link').click()
-    const received = grace.getByTestId('message').filter({ hasText: 'A tiny sunset' })
+    const received = message(grace, 'A tiny sunset')
     await received.getByTestId('image-ask').waitFor()
     assert.equal(await received.locator('img').count(), 0)
     await received.getByTestId('image-show').click()
@@ -328,8 +357,6 @@ test.group('Browser: chat', (group) => {
     browser,
     assert,
   }) => {
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
-    await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
     // Two seconds, tagged with a title and where it was filmed.
     const clip = readFileSync(app.makePath('tests/fixtures/video/clip.mp4'))
     const pickClip = (page: Page) =>
@@ -337,18 +364,12 @@ test.group('Browser: chat', (group) => {
         .getByTestId('image-input')
         .setInputFiles({ name: 'clip.mp4', mimeType: 'video/mp4', buffer: clip })
 
-    const graceContext = await newBrowser(browser)
-    const grace = await graceContext.newPage()
-    await signIn(grace, 'grace@example.com')
-    await setUpWithAccountPassword(grace)
+    const { page: grace } = await person(browser, 'Grace Hopper')
     await grace.goto('/settings/messages')
     await grace.getByTestId('images-ask').check()
     await grace.getByText('Saved.').waitFor()
 
-    const adaContext = await newBrowser(browser)
-    const ada = await adaContext.newPage()
-    await signIn(ada, 'ada@example.com')
-    await setUpWithAccountPassword(ada)
+    const { page: ada } = await person(browser, 'Ada Lovelace')
     // Every status the bubble shows, however briefly. (As a string: these
     // tests are type-checked without the DOM's types.)
     await ada.evaluate(`{
@@ -375,12 +396,11 @@ test.group('Browser: chat', (group) => {
       await partsHeld
       await route.continue()
     })
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    await addRecipient(ada, 'grace@example.com')
     await pickClip(ada)
     await ada.getByTestId('composer-video').waitFor()
     await sendMessage(ada, 'First light')
-    const first = ada.getByTestId('message').filter({ hasText: 'First light' })
+    const first = message(ada, 'First light')
     await first.getByTestId('video-status').waitFor()
     await ada.waitForURL(/\/chats#/)
     // Its row says so in the chat list, and nobody has been invited yet.
@@ -413,7 +433,7 @@ test.group('Browser: chat', (group) => {
     await pickClip(ada)
     await ada.getByTestId('composer-video').waitFor()
     await sendMessage(ada, 'Never mind')
-    const cancelled = ada.getByTestId('message').filter({ hasText: 'Never mind' })
+    const cancelled = message(ada, 'Never mind')
     await cancelled.getByTestId('video-status').filter({ hasText: 'Encrypting' }).waitFor()
     await cancelled.getByTestId('video-cancel').click()
     await cancelled.waitFor({ state: 'detached' })
@@ -427,7 +447,7 @@ test.group('Browser: chat', (group) => {
     await ada.route('**/m/blob/part', (route) => (failing ? route.abort() : route.continue()))
     await pickClip(ada)
     await sendMessage(ada, 'Waves')
-    const sent = ada.getByTestId('message').filter({ hasText: 'Waves' })
+    const sent = message(ada, 'Waves')
     await sent.getByTestId('video-status').filter({ hasText: 'Tap to retry' }).waitFor()
     const { length: before } = await statuses()
     const puts = requests.filter((r) => r === 'blob/put').length
@@ -460,9 +480,9 @@ test.group('Browser: chat', (group) => {
     await grace.goto('/chats')
     await grace.getByTestId('chat-link').click()
     // The chat came with its first video, invited with it.
-    const opening = grace.getByTestId('message').filter({ hasText: 'First light' })
+    const opening = message(grace, 'First light')
     await opening.getByTestId('video-ask').waitFor()
-    const received = grace.getByTestId('message').filter({ hasText: 'Waves' })
+    const received = message(grace, 'Waves')
     await received.getByTestId('video-ask').waitFor()
     await received.getByTestId('video-download').click()
     await received.getByTestId('video-play').click()
@@ -497,10 +517,7 @@ test.group('Browser: chat', (group) => {
     await signIn(ada, 'ada@example.com')
     await setUpWithAccountPassword(ada)
 
-    const addGrace = async () => {
-      await ada.locator('[name="recipient"]').fill('grace@example.com')
-      await ada.locator('[name="recipient"]').press('Enter')
-    }
+    const addGrace = () => addRecipient(ada, 'grace@example.com')
     const rename = async (name: string) => {
       await ada.locator('[name="chatName"]').fill(name)
       await ada.locator('[name="chatName"]').press('Enter')
@@ -536,7 +553,7 @@ test.group('Browser: chat', (group) => {
     await sendMessage(ada, 'It is Nova')
     await ada.waitForURL((url) => url.hash !== '' && !first.endsWith(url.hash))
     await inGrace('Nova').click()
-    await grace.getByTestId('message').filter({ hasText: 'It is Nova' }).waitFor()
+    await message(grace, 'It is Nova').waitFor()
     assert.equal(await grace.getByTestId('chat-link').count(), 2)
     const seen = await grace.locator('section:has([name="message"])').textContent()
     assert.notInclude(seen!, 'Ada')
@@ -544,12 +561,12 @@ test.group('Browser: chat', (group) => {
     // A new name comes with the next message, also on the old one, and the
     // chat keeps no record of the change: telling people is up to her.
     await sendMessage(grace, 'Who is this?')
-    await ada.getByTestId('message').filter({ hasText: 'Who is this?' }).waitFor()
+    await message(ada, 'Who is this?').waitFor()
     await ada.getByTestId('open-name').click()
     await rename('Zed')
     await sendMessage(ada, 'Still me')
-    await grace.getByTestId('message').filter({ hasText: 'Still me' }).waitFor()
-    await grace.getByTestId('message').filter({ hasText: 'It is Nova' }).getByText('Zed').waitFor()
+    await message(grace, 'Still me').waitFor()
+    await message(grace, 'It is Nova').getByText('Zed').waitFor()
     const shown = await grace.locator('section:has([name="message"])').textContent()
     assert.notInclude(shown!, 'is now')
     await grace.reload()
@@ -561,17 +578,19 @@ test.group('Browser: chat', (group) => {
     const second = await laptop.newPage()
     await signIn(second, 'ada@example.com')
     await second.getByTestId('chat-link').first().click()
-    await second.getByTestId('message').filter({ hasText: 'Who is this?' }).waitFor()
+    await message(second, 'Who is this?').waitFor()
     await sendMessage(second, 'From my laptop')
-    await grace.getByTestId('message').filter({ hasText: 'From my laptop' }).waitFor()
+    await message(grace, 'From my laptop').waitFor()
     const chip = await grace.getByTestId('recipient-chip').textContent()
     assert.equal(chip?.trim(), 'Zed')
 
     assert.deepEqual(leaks, [])
-    for (const context of [laptop, adaContext, graceContext]) await context.close()
   })
 
-  test('messages disappear, and can be deleted', async ({ browser, assert }) => {
+  test('messages disappear, can be deleted, and a send that never ends goes out later', async ({
+    browser,
+    assert,
+  }) => {
     const pages: Page[] = []
     for (const name of ['Ada', 'Grace']) {
       const email = `${name.toLowerCase()}@example.com`
@@ -584,8 +603,6 @@ test.group('Browser: chat', (group) => {
       pages.push(page)
     }
     const [ada, grace] = pages
-    const message = (page: Page, text: string) =>
-      page.getByTestId('message').filter({ hasText: text })
     const remove = async (page: Page, text: string, label: string) => {
       await message(page, text).hover()
       await message(page, text).getByTestId('message-options').click()
@@ -598,8 +615,7 @@ test.group('Browser: chat', (group) => {
     await ada.locator('[name="defaultRetention"]').selectOption({ label: '7 days' })
     await ada.getByText('Saved.').waitFor()
     await ada.goto('/chats')
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    await addRecipient(ada, 'grace@example.com')
     const period = ada.getByTestId('message-retention')
     await period.filter({ hasText: '7d' }).waitFor()
     await sendMessage(ada, 'For a week')
@@ -636,6 +652,25 @@ test.group('Browser: chat', (group) => {
     await message(ada, 'From Grace').waitFor({ state: 'detached' })
     assert.isTrue(await message(ada, 'For a week').isVisible())
 
+    // A send that never ends gives up, and goes out once it can. The
+    // connection dies silently mid-send (as after iOS suspends the app).
+    // Before, this held every chat operation up for good, even once back.
+    // Only the first one hangs (for good: never unrouted); retries go through.
+    // (Grace has replied above, so messages go straight to her mailbox.)
+    let stall = true
+    await ada.route('**/m/mailbox/send', (route) => {
+      if (!stall) return route.continue()
+      stall = false
+      return new Promise(() => undefined)
+    })
+    const stalled = ada.waitForRequest('**/m/mailbox/send')
+    await sendMessage(ada, 'Stuck for a while')
+    await stalled
+    await ada.clock.fastForward(31_000)
+    // The next retry, or catch-up at the latest.
+    await ada.clock.fastForward(61_000)
+    await message(grace, 'Stuck for a while').waitFor()
+
     // On a phone everything fits.
     await ada.setViewportSize({ width: 390, height: 844 })
     await ada.getByTestId('chat-actions').click()
@@ -648,32 +683,16 @@ test.group('Browser: chat', (group) => {
     browser,
     assert,
   }) => {
-    const pages: Page[] = []
-    for (const name of ['Ada', 'Grace']) {
-      const email = `${name.toLowerCase()}@example.com`
-      await givePassword(await User.create({ email, fullName: name }), 'secret-password')
-      // Ada is on a phone: a touch screen, so (pointer: coarse).
-      const context = await newBrowser(
-        browser,
-        name === 'Ada'
-          ? { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } }
-          : {}
-      )
-      const page = await context.newPage()
-      await signIn(page, email)
-      await setUpWithAccountPassword(page)
-      pages.push(page)
-    }
-    const [ada, grace] = pages
-    const message = (page: Page, text: string) =>
-      page.getByTestId('message').filter({ hasText: text })
+    // Ada is on a phone: a touch screen, so (pointer: coarse).
+    const phone = { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } }
+    const { page: ada } = await person(browser, 'Ada', phone)
+    const { page: grace } = await person(browser, 'Grace')
     const optionsWidth = async (text: string) => {
       const box = await message(ada, text).getByTestId('message-options').boundingBox()
       return box?.width ?? 0
     }
 
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    await addRecipient(ada, 'grace@example.com')
     await sendMessage(ada, 'Tap me')
     await grace.getByTestId('chat-link').click()
     await message(grace, 'Tap me').waitFor()
@@ -716,31 +735,20 @@ test.group('Browser: chat', (group) => {
     await message(grace, 'Tap me').getByTestId('message-copy').waitFor()
   }).timeout(120_000)
 
-  test('new browsers unlock with the password (no second prompt) or the recovery key', async ({
+  test('new browsers unlock by password or recovery key, and Settings replaces the key', async ({
     browser,
     assert,
     cleanup,
   }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
-    await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
+    const { page: grace } = await person(browser, 'Grace Hopper')
+    const { page: ada, recoveryKey: oldKey } = await person(browser, 'Ada Lovelace')
 
-    const graceContext = await newBrowser(browser)
-    const grace = await graceContext.newPage()
-    await signIn(grace, 'grace@example.com')
-    await setUpWithAccountPassword(grace)
-
-    const adaContext = await newBrowser(browser)
-    const ada = await adaContext.newPage()
-    await signIn(ada, 'ada@example.com')
-    const recoveryKey = await setUpWithAccountPassword(ada)
-
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    await addRecipient(ada, 'grace@example.com')
     await sendMessage(ada, 'Remember this')
     await ada.waitForURL(/\/chats#/)
-    await ada.getByTestId('message').filter({ hasText: 'Remember this' }).waitFor()
+    await message(ada, 'Remember this').waitFor()
     const chatPath = chatPathOf(ada)
 
     // A fresh browser: signing in with the password unlocks the keys too.
@@ -749,7 +757,7 @@ test.group('Browser: chat', (group) => {
     await signIn(second, 'ada@example.com')
     await second.locator('[name="message"]').waitFor()
     await second.goto(`/chats?fresh${chatPath.slice('/chats'.length)}`)
-    await second.getByTestId('message').filter({ hasText: 'Remember this' }).waitFor()
+    await message(second, 'Remember this').waitFor()
 
     // Signed in by link instead: the gate asks for the account password.
     const tablet = await newBrowser(browser)
@@ -765,102 +773,75 @@ test.group('Browser: chat', (group) => {
     await third.locator('[name="e2eeUnlockPassword"]').press('Enter')
     await third.getByTestId('e2ee-skip-passkey').click()
     await third.goto(`/chats?fresh${chatPath.slice('/chats'.length)}`)
-    await third.getByTestId('message').filter({ hasText: 'Remember this' }).waitFor()
+    await message(third, 'Remember this').waitFor()
 
-    // And the recovery key always works.
+    // Settings show the email, and make a new recovery key.
+    await ada.goto('/settings/security')
+    const shownEmail = await ada.getByTestId('account-email').textContent()
+    assert.equal(shownEmail?.trim(), 'ada@example.com')
+    // A full load, so the password from sign-in isn't in memory: it asks.
+    await ada.goto('/settings/security/recovery-key')
+    await fill(ada, 'password', 'wrong password')
+    await ada.locator('[name="password"]').press('Enter')
+    await ada.getByRole('alert').waitFor()
+    await fill(ada, 'password', 'secret-password')
+    await ada.locator('[name="password"]').press('Enter')
+    const newKey = (await ada.getByTestId('new-recovery-key').textContent())!.trim()
+    assert.notEqual(newKey, oldKey)
+    await ada.getByTestId('recovery-key-saved').click()
+    await ada.getByTestId('recovery-key-replaced').waitFor()
+
+    // On a new browser the old recovery key no longer unlocks; the new one does.
     const phone = await newBrowser(browser)
     const fourth = await phone.newPage()
     await signInWithLink(fourth, 'ada@example.com', links)
     await fourth.getByTestId('e2ee-choose-recovery').click()
-    await fill(fourth, 'e2eeRecoveryKey', recoveryKey)
+    await fill(fourth, 'e2eeRecoveryKey', oldKey)
+    await fourth.locator('form:has([name="e2eeRecoveryKey"]) [type="submit"]').click()
+    await fourth.getByRole('alert').waitFor()
+    await fill(fourth, 'e2eeRecoveryKey', newKey)
     await fourth.locator('form:has([name="e2eeRecoveryKey"]) [type="submit"]').click()
     await fourth.getByTestId('e2ee-skip-passkey').click()
     await fourth.goto(`/chats?fresh${chatPath.slice('/chats'.length)}`)
-    await fourth.getByTestId('message').filter({ hasText: 'Remember this' }).waitFor()
-    assert.isTrue(
-      await fourth.getByTestId('message').filter({ hasText: 'Remember this' }).isVisible()
-    )
-
-    for (const context of [phone, tablet, laptop, adaContext, graceContext]) await context.close()
+    await message(fourth, 'Remember this').waitFor()
+    assert.isTrue(await message(fourth, 'Remember this').isVisible())
   })
 
-  test('add a phone number in settings, and get messages sent to it', async ({
+  test('a passkey without PRF offers a password; with the server down, the page says so', async ({
     browser,
     assert,
     cleanup,
   }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
-    const sms = SmsService.fake()
-    cleanup(sms.restore)
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
-    await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
+    await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' })
 
-    // Grace adds her number: a code is texted to it, and she types it back.
-    const graceContext = await newBrowser(browser)
-    const grace = await graceContext.newPage()
-    await signInWithLink(grace, 'grace@example.com', links)
-    await setUpWithNewPassword(grace, 'tidal-kettle-orbit')
-    await grace.goto('/settings/security')
-    await grace.getByTestId('edit-phone').click()
-    await fill(grace, 'phone', '555 0123')
-    await grace.locator('[name="phone"]').press('Enter')
-    await grace.getByTestId('phone-error').waitFor()
-    // Ten digits, punctuated any way, count as a US or Canadian number.
-    await fill(grace, 'phone', '(415) 555-0123')
-    await grace.locator('[name="phone"]').press('Enter')
-    await grace.locator('[name="code"]').waitFor()
-    const code = /\b(\d{6})\b/.exec(sms.sent.at(-1)!.body)![1]
-    await fill(grace, 'code', code)
-    await grace.locator('[name="code"]').press('Enter')
-    await grace.waitForURL('**/settings/security')
-    const shown = await grace.getByTestId('account-phone').textContent()
-    assert.equal(shown?.trim(), '+1 415 555 0123')
-    await grace.goto('/chats')
-
-    // Ada writes to the number, without its country code (a short one is refused).
-    const adaContext = await newBrowser(browser)
-    const ada = await adaContext.newPage()
-    await signIn(ada, 'ada@example.com')
-    await setUpWithAccountPassword(ada)
-    await ada.locator('[name="recipient"]').fill('415 555 012')
-    await ada.locator('[name="recipient"]').press('Enter')
-    await ada.getByTestId('recipient-error').waitFor()
-    const desktop = ada.viewportSize()!
-    await ada.setViewportSize({ width: 390, height: 844 })
-    await ada.locator('[name="recipient"]').fill('(415) 555-0123')
-    await ada.locator('[name="recipient"]').press('Enter')
-    const chip = await ada.getByTestId('recipient-chip').textContent()
-    assert.equal(chip?.trim(), '+1 415 555 0123')
-
-    // On a phone, the text box is now hidden until she taps +.
-    const boxWidth = async () => (await ada.locator('[name="recipient"]').boundingBox())!.width
-    const plus = ada.getByRole('button', { name: 'Add someone', exact: true })
-    await plus.waitFor()
-    assert.isAtMost(await boxWidth(), 1)
-    await plus.click()
-    await plus.waitFor({ state: 'hidden' })
-    assert.isAtLeast(await boxWidth(), 160)
-    await ada.locator('[name="recipient"]').blur()
-    await plus.waitFor()
-    await ada.setViewportSize(desktop)
-    await plus.waitFor({ state: 'hidden' })
-    assert.isAtLeast(await boxWidth(), 160)
-
-    await sendMessage(ada, 'Hello by phone')
-    await ada.waitForURL(/\/chats#/)
-
-    await grace.getByTestId('chat-link').click()
-    await grace.getByTestId('message').filter({ hasText: 'Hello by phone' }).waitFor()
-    for (const context of [adaContext, graceContext]) await context.close()
-  })
-
-  test('when the server is down, the page stays and says so', async ({ browser, assert }) => {
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
+    // A passkey without PRF (like Bitwarden) explains why and offers a password.
     const context = await newBrowser(browser)
     const ada = await context.newPage()
-    await signIn(ada, 'ada@example.com')
-    await setUpWithAccountPassword(ada)
+    await addPasskeyAuthenticator(context, ada, { prf: false })
+    await signInWithLink(ada, 'ada@example.com', links)
+
+    await ada.getByTestId('e2ee-start').click()
+    await ada.getByTestId('e2ee-create-passkey').click()
+    await ada.getByTestId('recovery-key').waitFor()
+    // The passkey is only created after the recovery key is saved.
+    const recoveryKey = (await ada.getByTestId('recovery-key').textContent())!.trim()
+    await ada.getByTestId('e2ee-recovery-saved').click()
+
+    const alert = ada.getByRole('alert')
+    await alert.waitFor()
+    const explained = (await alert.textContent())!
+    assert.include(explained, "This passkey can't unlock encryption keys")
+    assert.notInclude(explained.toLowerCase(), 'passphrase')
+
+    // Back on the choice, with the password form open; the same recovery key stays.
+    await fill(ada, 'e2eeNewPassword', 'ada-password')
+    await fill(ada, 'e2eeNewPasswordAgain', 'ada-password')
+    await ada.getByTestId('e2ee-choose-password-setup').click()
+    await ada.locator('[name="message"]').waitFor()
+    assert.isNotEmpty(recoveryKey)
+
     const proxyError = { status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }
 
     // Moving to another page: still on this one, with a toast and no error dialog.
@@ -895,133 +876,5 @@ test.group('Browser: chat', (group) => {
     await context.unrouteAll({ behavior: 'ignoreErrors' })
     await ada.getByTestId('e2ee-retry').click()
     await ada.locator('[name="message"]').waitFor()
-  })
-
-  test('a send that never ends gives up, and goes out once it can', async ({ browser }) => {
-    const pages: Page[] = []
-    const browsers: BrowserContext[] = []
-    for (const name of ['Ada', 'Grace']) {
-      const email = `${name.toLowerCase()}@example.com`
-      await givePassword(await User.create({ email, fullName: name }), 'secret-password')
-      const context = await newBrowser(browser)
-      const page = await context.newPage()
-      await page.clock.install()
-      await signIn(page, email)
-      await setUpWithAccountPassword(page)
-      pages.push(page)
-      browsers.push(context)
-    }
-    const [ada, grace] = pages
-    const message = (page: Page, text: string) =>
-      page.getByTestId('message').filter({ hasText: text })
-
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
-    await sendMessage(ada, 'Hello')
-    await grace.getByTestId('chat-link').click()
-    await message(grace, 'Hello').waitFor()
-    // Once she replies, messages go straight to her mailbox.
-    await sendMessage(grace, 'Hi Ada')
-    await message(ada, 'Hi Ada').waitFor()
-
-    // The connection dies silently mid-send (as after iOS suspends the app).
-    // Before, this held every chat operation up for good, even once back.
-    // Only the first one hangs (for good: never unrouted); retries go through.
-    let stall = true
-    await browsers[0].route('**/m/mailbox/send', (route) => {
-      if (!stall) return route.continue()
-      stall = false
-      return new Promise(() => undefined)
-    })
-    const stalled = ada.waitForRequest('**/m/mailbox/send')
-    await sendMessage(ada, 'Stuck for a while')
-    await stalled
-    await ada.clock.fastForward(31_000)
-    // The next retry, or catch-up at the latest.
-    await ada.clock.fastForward(61_000)
-    await message(grace, 'Stuck for a while').waitFor()
-  })
-
-  test('settings show the email and make a new recovery key that replaces the old one', async ({
-    browser,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
-
-    const adaContext = await newBrowser(browser)
-    const ada = await adaContext.newPage()
-    await signIn(ada, 'ada@example.com')
-    const oldKey = await setUpWithAccountPassword(ada)
-
-    await ada.goto('/settings/security')
-    const shownEmail = await ada.getByTestId('account-email').textContent()
-    assert.equal(shownEmail?.trim(), 'ada@example.com')
-
-    // A full load, so the password from sign-in isn't in memory: it asks.
-    await ada.goto('/settings/security/recovery-key')
-    await fill(ada, 'password', 'wrong password')
-    await ada.locator('[name="password"]').press('Enter')
-    await ada.getByRole('alert').waitFor()
-    await fill(ada, 'password', 'secret-password')
-    await ada.locator('[name="password"]').press('Enter')
-    const newKey = (await ada.getByTestId('new-recovery-key').textContent())!.trim()
-    assert.notEqual(newKey, oldKey)
-    await ada.getByTestId('recovery-key-saved').click()
-    await ada.getByTestId('recovery-key-replaced').waitFor()
-
-    // On a new browser the old key no longer unlocks; the new one does.
-    const phone = await newBrowser(browser)
-    const second = await phone.newPage()
-    await signInWithLink(second, 'ada@example.com', links)
-    await second.getByTestId('e2ee-choose-recovery').click()
-    await fill(second, 'e2eeRecoveryKey', oldKey)
-    await second.locator('form:has([name="e2eeRecoveryKey"]) [type="submit"]').click()
-    await second.getByRole('alert').waitFor()
-    await fill(second, 'e2eeRecoveryKey', newKey)
-    await second.locator('form:has([name="e2eeRecoveryKey"]) [type="submit"]').click()
-    await second.getByTestId('e2ee-skip-passkey').click()
-    await second.locator('[name="message"]').waitFor()
-
-    for (const context of [phone, adaContext]) await context.close()
-  })
-
-  test('a passkey without PRF (like Bitwarden) explains why and offers a password', async ({
-    browser,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' })
-
-    const context = await newBrowser(browser)
-    const page = await context.newPage()
-    await addPasskeyAuthenticator(context, page, { prf: false })
-    await signInWithLink(page, 'ada@example.com', links)
-
-    await page.getByTestId('e2ee-start').click()
-    await page.getByTestId('e2ee-create-passkey').click()
-    await page.getByTestId('recovery-key').waitFor()
-    // The passkey is only created after the recovery key is saved.
-    const recoveryKey = (await page.getByTestId('recovery-key').textContent())!.trim()
-    await page.getByTestId('e2ee-recovery-saved').click()
-
-    const alert = page.getByRole('alert')
-    await alert.waitFor()
-    const message = (await alert.textContent())!
-    assert.include(message, "This passkey can't unlock encryption keys")
-    assert.notInclude(message.toLowerCase(), 'passphrase')
-
-    // Back on the choice, with the password form open; the same recovery key stays.
-    await fill(page, 'e2eeNewPassword', 'ada-password')
-    await fill(page, 'e2eeNewPasswordAgain', 'ada-password')
-    await page.getByTestId('e2ee-choose-password-setup').click()
-    await page.locator('[name="message"]').waitFor()
-    assert.isNotEmpty(recoveryKey)
-
-    await context.close()
   })
 })

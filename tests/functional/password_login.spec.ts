@@ -12,17 +12,22 @@ import {
 
 const EMAIL = 'ada@example.com'
 // The password step reads the email the entry step stored in the session.
-const fromEntry = { 'auth.email': EMAIL }
+const fromEntry = (email = EMAIL) => ({ 'auth.email': email })
 
 async function adaWithPassword() {
   return givePassword(await User.create({ email: EMAIL, fullName: 'Ada' }))
 }
 
 /** Posts a signature the way the password page does. */
-function postLogin(client: any, session: Record<string, unknown>, body: Record<string, unknown>) {
+function postLogin(
+  client: any,
+  session: Record<string, unknown>,
+  body: Record<string, unknown>,
+  email = EMAIL
+) {
   return client
     .post('/login/password')
-    .withSession({ ...fromEntry, ...session })
+    .withSession({ ...fromEntry(email), ...session })
     .header('referrer', '/login/password')
     .json(body)
     .withCsrfToken()
@@ -33,39 +38,44 @@ test.group('Password login', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('the password step needs an email from the entry step', async ({ client }) => {
-    const response = await client.get('/login/password').redirects(0)
-    assertRedirect(response, '/login')
-  })
+  test('the password step needs an email, shows a fresh challenge and offers a link', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    assertRedirect(await client.get('/login/password').redirects(0), '/login')
 
-  test('shows the email and a fresh one-time challenge', async ({ client, assert }) => {
-    const first = await client.get('/login/password').withSession(fromEntry).accept('json')
+    const first = await client.get('/login/password').withSession(fromEntry()).accept('json')
     first.assertBodyContains({ via: 'email', identifier: EMAIL, passwordId: EMAIL })
     const nonce = first.body().challenge.nonce
     assert.match(nonce, /^[A-Za-z0-9_-]{43}$/)
-
-    const second = await client.get('/login/password').withSession(fromEntry).accept('json')
+    const second = await client.get('/login/password').withSession(fromEntry()).accept('json')
     assert.notEqual(second.body().challenge.nonce, nonce)
-  })
 
-  test('a signature from the right password signs in', async ({ client, assert }) => {
+    // "Email me a link instead" sends a login link.
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
     await adaWithPassword()
-    const { session, signature } = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
-
-    const response = await postLogin(client, session, { signature })
-
-    assertRedirect(response, '/chats')
-    assert.exists(response.session('auth_web'))
-    response.assertSessionMissing('auth.email')
-    response.assertSessionMissing('auth.challenge.login')
+    const response = await client
+      .post('/login/link')
+      .withSession(fromEntry())
+      .withCsrfToken()
+      .redirects(0)
+    assertRedirect(response, '/auth/check-email')
+    assert.equal(links.sent()[0].purpose, 'login')
   })
 
-  test('a replayed signature is rejected: the nonce is spent', async ({ client, assert }) => {
+  test('a signature from the right password signs in once; a replay is rejected', async ({
+    client,
+    assert,
+  }) => {
     await adaWithPassword()
     const { session, signature } = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
 
     const first = await postLogin(client, session, { signature })
+    assertRedirect(first, '/chats')
     assert.exists(first.session('auth_web'))
+    first.assertSessionMissing('auth.email')
     first.assertSessionMissing('auth.challenge.login')
 
     // Even sending the old session back (as with a replayed session cookie)
@@ -75,60 +85,50 @@ test.group('Password login', (group) => {
     replay.assertFlashMessage('error')
   })
 
-  test('an expired challenge is rejected', async ({ client, assert }) => {
+  test('wrong, expired or misused proofs never sign in, and fail alike for any account', async ({
+    client,
+    assert,
+  }) => {
     await adaWithPassword()
-    const { session, signature } = await passwordProof(EMAIL, TEST_PASSWORD, 'login', {
-      expired: true,
-    })
+    await User.create({ email: 'passwordless@example.com', fullName: 'L' })
 
-    const response = await postLogin(client, session, { signature })
-    assert.notExists(response.session('auth_web'))
-  })
+    // Unknown, passwordless and wrong-password fail the same way.
+    for (const email of ['nobody@example.com', 'passwordless@example.com', EMAIL]) {
+      const { session, signature } = await passwordProof(email, 'wrong-password', 'login')
+      const response = await postLogin(client, session, { signature }, email)
+      assertRedirect(response, '/login/password')
+      response.assertFlashMessage('error')
+      assert.notExists(response.session('auth_web'))
+    }
 
-  test('a signature made to confirm a change cannot sign in', async ({ client, assert }) => {
-    await adaWithPassword()
+    const expired = await passwordProof(EMAIL, TEST_PASSWORD, 'login', { expired: true })
+    const late = await postLogin(client, expired.session, { signature: expired.signature })
+    assert.notExists(late.session('auth_web'))
+
+    // A 'confirm' signature, sent with a valid 'login' nonce in the session.
     const confirm = await passwordProof(EMAIL, TEST_PASSWORD, 'confirm')
     const login = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
+    const misused = await postLogin(client, login.session, { signature: confirm.signature })
+    assert.notExists(misused.session('auth_web'))
 
-    // The 'confirm' signature, sent with a valid 'login' nonce in the session.
-    const response = await postLogin(client, login.session, { signature: confirm.signature })
-    assert.notExists(response.session('auth_web'))
+    // The password itself is never accepted.
+    const plain = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
+    const sent = await postLogin(client, plain.session, { password: TEST_PASSWORD })
+    sent.assertStatus(302)
+    assert.notExists(sent.session('auth_web'))
   })
 
-  test('the password itself is never accepted', async ({ client, assert }) => {
-    await adaWithPassword()
-    const { session } = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
-
-    const response = await postLogin(client, session, { password: TEST_PASSWORD })
-    response.assertStatus(302)
-    assert.notExists(response.session('auth_web'))
-  })
-
-  test('"email me a link instead" sends a login link', async ({ client, assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await adaWithPassword()
-
-    const response = await client
-      .post('/login/link')
-      .withSession(fromEntry)
-      .withCsrfToken()
-      .redirects(0)
-
-    assertRedirect(response, '/auth/check-email')
-    assert.equal(links.sent()[0].purpose, 'login')
-  })
-
-  test('logout returns to the entry page and forgets the email and any challenge', async ({
+  test('logout (even before naming the account) forgets the email and any challenge', async ({
     client,
   }) => {
-    const user = await User.create({ email: EMAIL, fullName: 'Ada' })
+    // No name yet: an account still on the name step can log out too.
+    const user = await User.create({ email: EMAIL })
     const { session } = await passwordProof(EMAIL, TEST_PASSWORD, 'confirm')
 
     const response = await client
       .post('/logout')
       .loginAs(user)
-      .withSession({ ...fromEntry, ...session })
+      .withSession({ ...fromEntry(), ...session })
       .withCsrfToken()
       .redirects(0)
 

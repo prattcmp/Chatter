@@ -90,13 +90,27 @@ async function newMailbox(pass: Pass) {
 
 const readOf = ({ id, read }: { id: string; read: string }) => ({ id, read })
 
+const person = (name: string) =>
+  User.create({ email: `${name.toLowerCase()}@example.com`, fullName: name })
+
+const watchUrl = () => `http://${env.get('HOST')}:${env.get('PORT')}/m/mailbox/watch`
+const watch = (boxes: unknown, signal: AbortSignal) =>
+  fetch(watchUrl(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boxes }),
+    signal,
+  })
+
 test.group('Anonymous mailboxes', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('delivers to whoever holds the read token, once', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
+  test('only the read token reads, once, and wrong tokens look like no mailbox', async ({
+    client,
+    assert,
+  }) => {
+    const { passes } = await getPasses(client, await person('Ada'), 1)
     const box = await newMailbox(passes[0])
     assert.equal(box.status, 200)
 
@@ -105,50 +119,38 @@ test.group('Anonymous mailboxes', (group) => {
     assert.deepEqual(sent.body, { gone: [], full: [] })
     await anon('mailbox/send', { messages: [message] }) // a retry
 
+    // The read token can't send, and the send token can't read, ack or delete.
+    const misused = await anon('mailbox/send', {
+      messages: [{ ...message, ref: newId(), send: box.read }],
+    })
+    assert.deepEqual(misused.body.gone, [box.id])
+    const thief = [{ id: box.id, read: box.send }]
+    const stolen = await anon('mailbox/read', { boxes: thief })
+    assert.deepEqual(stolen.body, { open: [], low: [], messages: [] })
+    const [{ id }] = await db.from('mailbox_messages').select('id')
+    await anon('mailbox/ack', { boxes: thief, ids: [id] })
+    await anon('mailbox/remove', { boxes: thief })
+
     const { body } = await anon('mailbox/read', { boxes: [readOf(box)] })
     assert.deepEqual(body.open, [box.id])
     assert.lengthOf(body.messages, 1)
     assert.equal(body.messages[0].body, 'sealed')
+
+    // A wrong token looks exactly like a mailbox that doesn't exist.
+    const wrong = await anon('mailbox/bundle', { id: box.id, send: box.read })
+    const missing = await anon('mailbox/bundle', { id: newId(), send: box.send })
+    assert.deepEqual([wrong.status, wrong.body], [missing.status, missing.body])
 
     await anon('mailbox/ack', { boxes: [readOf(box)], ids: [body.messages[0].id] })
     const after = await anon('mailbox/read', { boxes: [readOf(box)] })
     assert.lengthOf(after.body.messages, 0)
   })
 
-  test('wrong tokens can neither send, read, ack nor delete', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
-    const box = await newMailbox(passes[0])
-    const good = { id: box.id, send: box.send, ref: newId(), body: 'sealed' }
-    await anon('mailbox/send', { messages: [good] })
-
-    // The read token can't send, and the send token can't read.
-    const sent = await anon('mailbox/send', {
-      messages: [{ ...good, ref: newId(), send: box.read }],
-    })
-    assert.deepEqual(sent.body.gone, [box.id])
-    const thief = [{ id: box.id, read: box.send }]
-    const read = await anon('mailbox/read', { boxes: thief })
-    assert.deepEqual(read.body, { open: [], low: [], messages: [] })
-    const [{ id }] = await db.from('mailbox_messages').select('id')
-    await anon('mailbox/ack', { boxes: thief, ids: [id] })
-    await anon('mailbox/remove', { boxes: thief })
-
-    const mine = await anon('mailbox/read', { boxes: [readOf(box)] })
-    assert.lengthOf(mine.body.messages, 1)
-
-    // A wrong token looks exactly like a mailbox that doesn't exist.
-    const wrong = await anon('mailbox/bundle', { id: box.id, send: box.read })
-    const missing = await anon('mailbox/bundle', { id: newId(), send: box.send })
-    assert.deepEqual([wrong.status, wrong.body], [missing.status, missing.body])
-  })
-
   test('one-time keys are handed out only a few an hour, whoever asks (L-D)', async ({
     client,
     assert,
   }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
+    const { passes } = await getPasses(client, await person('Ada'), 1)
     const box = { id: newId(), read: newToken(), send: newToken() }
     const keys = Array.from({ length: ONE_TIME_PER_HOUR + 5 }, (_, i) => `k${i}`)
     const created = await anon('mailbox/create', {
@@ -174,22 +176,26 @@ test.group('Anonymous mailboxes', (group) => {
     assert.equal(Number(total), 5)
   })
 
-  test('a watcher hears about new messages in its own mailboxes only', async ({
+  test('a watcher hears only its own mailboxes, and streams stop at the per-IP cap (L-F)', async ({
     client,
     assert,
+    cleanup,
   }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 2)
+    // A slow lookup leaves room for the other streams to arrive meanwhile.
+    const readable = MailboxService.readable
+    MailboxService.readable = async (boxes) => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      return readable.call(MailboxService, boxes)
+    }
+    cleanup(() => {
+      MailboxService.readable = readable
+    })
+
+    const { passes } = await getPasses(client, await person('Ada'), 2)
     const mine = await newMailbox(passes[0])
     const other = await newMailbox(passes[1])
-
     const abort = new AbortController()
-    const response = await fetch(`http://${env.get('HOST')}:${env.get('PORT')}/m/mailbox/watch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ boxes: [readOf(mine), { id: other.id, read: other.send }] }),
-      signal: abort.signal,
-    })
+    const response = await watch([readOf(mine), { id: other.id, read: other.send }], abort.signal)
     const reader = response.body!.getReader()
     await reader.read() // connected
     for (const box of [other, mine]) {
@@ -200,53 +206,26 @@ test.group('Anonymous mailboxes', (group) => {
     const { value } = await reader.read()
     assert.equal(new TextDecoder().decode(value), `${mine.id}\n`)
     abort.abort()
-  })
 
-  test('watch streams opened all at once still stop at the per-IP cap (L-F)', async ({
-    assert,
-    cleanup,
-  }) => {
-    // A slow lookup leaves room for the others to arrive meanwhile.
-    const readable = MailboxService.readable
-    MailboxService.readable = async (boxes) => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      return readable.call(MailboxService, boxes)
-    }
-    cleanup(() => {
-      MailboxService.readable = readable
-    })
-    const url = `http://${env.get('HOST')}:${env.get('PORT')}/m/mailbox/watch`
-    const abort = new AbortController()
+    // Opened all at once, they still stop at the cap.
+    const many = new AbortController()
     const boxes = [{ id: newId(), read: newToken() }]
-    const responses = await Promise.all(
-      Array.from({ length: 60 }, () =>
-        fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ boxes }),
-          signal: abort.signal,
-        })
-      )
-    )
+    const responses = await Promise.all(Array.from({ length: 60 }, () => watch(boxes, many.signal)))
     const open = responses.filter((r) => r.status === 200).length
-    abort.abort()
+    many.abort()
     assert.isAtMost(open, 30)
     assert.equal(responses.filter((r) => r.status === 429).length, 60 - open)
 
     // Every slot comes back once the streams close.
     await new Promise((resolve) => setTimeout(resolve, 200))
     const again = new AbortController()
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ boxes }),
-      signal: again.signal,
-    })
-    assert.equal(response.status, 200)
+    assert.equal((await watch(boxes, again.signal)).status, 200)
     again.abort()
   })
 
-  test('requests with a cookie are refused, and none get a session', async ({ assert }) => {
+  test('nothing ties a request to a person: no cookie, no session, no stored IP (M-B)', async ({
+    assert,
+  }) => {
     const boxes = [{ id: newId(), read: newToken() }]
     const withCookie = await anon('mailbox/read', { boxes }, { Cookie: 'adonis-session=abc' })
     assert.equal(withCookie.status, 400)
@@ -257,11 +236,8 @@ test.group('Anonymous mailboxes', (group) => {
     assert.lengthOf(await db.from('sessions'), 0)
     assert.equal(await statusOf(anon('mailbox/nope', {})), 404)
     assert.equal(await statusOf(anon('constructor', {})), 404)
-  })
 
-  test('only invitations and the daily pass count are tied to an account (M-B)', async ({
-    assert,
-  }) => {
+    // Only invitations and the daily pass count are tied to an account.
     const tied: string[] = []
     for (const table of [
       'mailboxes',
@@ -293,23 +269,19 @@ test.group('Anonymous passes', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('what the server signs never shows up again when the pass is spent', async ({
+  test('a pass is unlinkable, works once and is never forged; its key is public (L-I)', async ({
     client,
     assert,
   }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const ada = await person('Ada')
     const { passes, blinded, signatures } = await getPasses(client, ada, 3)
+    // What the server signs never shows up again when the pass is spent.
     const seen = [...blinded, ...signatures]
     for (const pass of passes) {
       assert.notInclude(seen, pass.message)
       assert.notInclude(seen, pass.signature)
-      assert.equal(await statusOf(newMailbox(pass)), 200)
     }
-  })
 
-  test('a pass works once, and a forged one never', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 2)
     const box = await newMailbox(passes[0])
     assert.equal(box.status, 200)
     assert.equal(await statusOf(newMailbox(passes[0])), 402)
@@ -335,10 +307,9 @@ test.group('Anonymous passes', (group) => {
     })
     assert.equal(taken.status, 409)
     assert.equal(await statusOf(newMailbox(passes[1])), 200)
-  })
+    assert.equal(await statusOf(newMailbox(passes[2])), 200)
 
-  test('the pass key can be checked without an account (L-I)', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    // The pass key can be checked without an account.
     const mine = await bodyOf(call(client, ada, null, 'get', '/door/pass-key'))
     const everyones = await anon('door/pass-key', {})
     assert.equal(everyones.status, 200)
@@ -346,7 +317,7 @@ test.group('Anonymous passes', (group) => {
   })
 
   test('accounts get a daily allowance', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const ada = await person('Ada')
     await getPasses(client, ada, 1)
     await db.from('pass_allowances').update({ issued: PASSES_PER_DAY })
     const { keyId } = await PassService.publicKey()
@@ -365,14 +336,16 @@ test.group('Boards and vaults', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('members add to a board; outsiders see nothing', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
+  test('only members read a board; a busy one takes passes, never past its limit (L-E)', async ({
+    client,
+    assert,
+  }) => {
+    const { passes } = await getPasses(client, await person('Ada'), 12)
     const board = { id: newId(), token: newToken() }
     await anon('board/create', { ...board, pass: passes[0] })
-    const ref = newId()
-    await anon('board/post', { ...board, ref, body: 'first' })
-    await anon('board/post', { ...board, ref, body: 'overwrite' })
+    const first = newId()
+    await anon('board/post', { ...board, ref: first, body: 'first' })
+    await anon('board/post', { ...board, ref: first, body: 'overwrite' })
     await anon('board/post', { ...board, ref: newId(), body: 'second' })
 
     const { body } = await anon('board/read', { ...board, after: 0 })
@@ -382,16 +355,7 @@ test.group('Boards and vaults', (group) => {
     )
     const outsider = await anon('board/read', { id: board.id, token: newToken(), after: 0 })
     assert.equal(outsider.status, 404)
-  })
 
-  test('a busy board takes passes, and never more than its limit (L-E)', async ({
-    client,
-    assert,
-  }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 12)
-    const board = { id: newId(), token: newToken() }
-    await anon('board/create', { ...board, pass: passes[0] })
     const fill = (count: number) =>
       db
         .table('chat_board_entries')
@@ -406,7 +370,7 @@ test.group('Boards and vaults', (group) => {
       return Number(row.total)
     }
 
-    await fill(FREE_BOARD_ENTRIES)
+    await fill(FREE_BOARD_ENTRIES - (await total()))
     const free = await anon('board/post', { ...board, ref: newId(), body: 'b' })
     assert.deepEqual([free.status, free.body.error], [402, 'pass_needed'])
     const ref = newId()
@@ -429,173 +393,101 @@ test.group('Boards and vaults', (group) => {
     assert.equal(await total(), 300)
   })
 
-  test('two browsers writing the same vault item get a conflict, not a lost write', async ({
+  test('vault writes conflict instead of being lost, and images are kept once', async ({
     client,
     assert,
   }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
+    const { passes } = await getPasses(client, await person('Ada'), 2)
     const vault = { id: newId(), token: newToken() }
     await anon('vault/create', { ...vault, pass: passes[0] })
-    const key = newToken()
+    const item = newToken()
     const write = (base: number, body: string) =>
-      anon('vault/write', { ...vault, items: [{ key, base, body }] })
+      anon('vault/write', { ...vault, items: [{ key: item, base, body }] })
 
     const first = await write(0, 'one')
-    assert.deepEqual(first.body.saved, [{ key, seq: 1 }])
+    assert.deepEqual(first.body.saved, [{ key: item, seq: 1 }])
     const stale = await write(0, 'two')
-    assert.deepEqual(stale.body, { saved: [], conflicts: [{ key, seq: 1, body: 'one' }] })
+    assert.deepEqual(stale.body, { saved: [], conflicts: [{ key: item, seq: 1, body: 'one' }] })
     const merged = await write(1, 'both')
-    assert.deepEqual(merged.body.saved, [{ key, seq: 2 }])
+    assert.deepEqual(merged.body.saved, [{ key: item, seq: 2 }])
 
     const changes = await anon('vault/read', { ...vault, after: 1 })
-    assert.deepEqual(changes.body, { items: [{ key, seq: 2, body: 'both' }], more: false })
+    assert.deepEqual(changes.body, { items: [{ key: item, seq: 2, body: 'both' }], more: false })
     const outsider = await anon('vault/read', { id: vault.id, token: newToken(), after: 0 })
     assert.equal(outsider.status, 404)
+
+    // A second vault, for images: each kept once and counted towards its size.
+    const images = { id: newId(), token: newToken() }
+    await anon('vault/create', { ...images, pass: passes[1] })
+    const key = newToken()
+    const bytes = async () => {
+      const row = await db.from('vaults').where('id', images.id).first()
+      return row.bytes
+    }
+
+    await anon('vault/blob/put', { ...images, key, body: 'first' })
+    await anon('vault/blob/put', { ...images, key, body: 'second' }) // another browser
+    assert.deepEqual(await bodyOf(anon('vault/blob/get', { ...images, key })), { body: 'first' })
+    assert.equal(await bytes(), 'first'.length)
+    // Never part of a sync.
+    const synced = await bodyOf(anon('vault/read', { ...images, after: 0 }))
+    assert.deepEqual(synced.items, [])
+
+    const stranger = await anon('vault/blob/get', { id: images.id, token: newToken(), key })
+    assert.equal(stranger.status, 404)
+
+    await anon('vault/blob/remove', { ...images, keys: [key] })
+    assert.deepEqual(await bodyOf(anon('vault/blob/get', { ...images, key })), { body: null })
+    assert.equal(await bytes(), 0)
+
+    await db
+      .from('vaults')
+      .where('id', images.id)
+      .update({ bytes: MAX_VAULT_BYTES - 3 })
+    const full = await anon('vault/blob/put', { ...images, key, body: 'more' })
+    assert.equal(full.status, 413)
   })
 
-  test('an image costs a pass, and only its token fetches it', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
-    const blob = { id: newId(), token: newToken() }
-    const put = (pass: Pass) => anon('blob/put', { ...blob, pass, body: 'c2VhbGVk', days: 30 })
+  test('an image or a whole video costs one pass, and only its token reads or adds', async ({
+    client,
+    assert,
+  }) => {
+    const { passes } = await getPasses(client, await person('Ada'), 2)
+    const image = { id: newId(), token: newToken() }
+    const put = (pass: Pass) => anon('blob/put', { ...image, pass, body: 'c2VhbGVk', days: 30 })
 
     assert.equal(await statusOf(put(passes[0])), 200)
-    const again = await anon('blob/put', {
+    const spent = await anon('blob/put', {
       id: newId(),
       token: newToken(),
       pass: passes[0],
       body: 'x',
       days: 1,
     })
-    assert.equal(again.status, 402) // the pass is spent
+    assert.equal(spent.status, 402) // the pass is spent
     assert.equal(await statusOf(put(passes[0])), 409) // and the id taken
 
-    const fetched = await anon('blob/get', blob)
+    const fetched = await anon('blob/get', image)
     assert.deepEqual(fetched.body, { body: 'c2VhbGVk' })
-    assert.equal(await statusOf(anon('blob/get', { id: blob.id, token: newToken() })), 404)
+    assert.equal(await statusOf(anon('blob/get', { id: image.id, token: newToken() })), 404)
 
     const tooBig = await anon('blob/put', {
-      ...blob,
+      ...image,
       pass: passes[0],
       body: 'a'.repeat(8_600_001),
       days: 1,
     })
     assert.oneOf(tooBig.status, [413, 422])
-  })
 
-  test('each network may store only so much a day', async ({ client, assert, cleanup }) => {
-    cleanup(overrideConfig('chatter.storage.dailyBytesPerNetwork', 3000))
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 2)
-    const put = (pass: Pass) =>
-      anon('blob/put', { id: newId(), token: newToken(), pass, body: 'a'.repeat(1500), days: 1 })
-
-    assert.equal(await statusOf(put(passes[0])), 200)
-    const over = await put(passes[1])
-    assert.equal(over.status, 429)
-    assert.deepEqual(over.body, { error: 'storage_quota' })
-  })
-
-  test("a refused upload doesn't count against the day's storage", async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 2)
-    const upload = (pass: Pass) => ({
-      id: newId(),
-      token: newToken(),
-      pass,
-      body: 'a'.repeat(1500),
-      days: 1,
-    })
-    const put = (pass: Pass) => anon('blob/put', upload(pass))
-    // Room for two of these uploads, not three.
-    const size = Buffer.byteLength(JSON.stringify(upload(passes[0])))
-    cleanup(overrideConfig('chatter.storage.dailyBytesPerNetwork', Math.floor(size * 2.5)))
-
-    assert.equal(await statusOf(put(passes[0])), 200)
-    // The same pass again is refused, and stores nothing.
-    assert.notInclude([200, 429], await statusOf(put(passes[0])))
-    assert.equal(await statusOf(put(passes[1])), 200)
-  })
-
-  test('nothing new is stored while the disk is nearly full', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    cleanup(overrideConfig('chatter.storage.minFreeBytes', Number.MAX_SAFE_INTEGER))
-    StorageGuard.recheck()
-    cleanup(() => StorageGuard.recheck())
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
-
-    const refused = await anon('blob/put', {
-      id: newId(),
-      token: newToken(),
-      pass: passes[0],
-      body: 'c2VhbGVk',
-      days: 1,
-    })
-    assert.equal(refused.status, 507)
-    assert.deepEqual(refused.body, { error: 'storage_full' })
-  })
-
-  test('a vault keeps each image once and counts it towards its size', async ({
-    client,
-    assert,
-  }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
-    const vault = { id: newId(), token: newToken() }
-    await anon('vault/create', { ...vault, pass: passes[0] })
-    const key = newToken()
-    const bytes = async () => {
-      const row = await db.from('vaults').where('id', vault.id).first()
-      return row.bytes
-    }
-
-    await anon('vault/blob/put', { ...vault, key, body: 'first' })
-    await anon('vault/blob/put', { ...vault, key, body: 'second' }) // another browser
-    assert.deepEqual(await bodyOf(anon('vault/blob/get', { ...vault, key })), { body: 'first' })
-    assert.equal(await bytes(), 'first'.length)
-    // Never part of a sync.
-    const synced = await bodyOf(anon('vault/read', { ...vault, after: 0 }))
-    assert.deepEqual(synced.items, [])
-
-    const outsider = await anon('vault/blob/get', { id: vault.id, token: newToken(), key })
-    assert.equal(outsider.status, 404)
-
-    await anon('vault/blob/remove', { ...vault, keys: [key] })
-    assert.deepEqual(await bodyOf(anon('vault/blob/get', { ...vault, key })), { body: null })
-    assert.equal(await bytes(), 0)
-
-    await db
-      .from('vaults')
-      .where('id', vault.id)
-      .update({ bytes: MAX_VAULT_BYTES - 3 })
-    const full = await anon('vault/blob/put', { ...vault, key, body: 'more' })
-    assert.equal(full.status, 413)
-  })
-
-  test('a video costs one pass for all its parts, and only its token adds them', async ({
-    client,
-    assert,
-  }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 1)
     const blob = { id: newId(), token: newToken() }
-    const put = await anon('blob/put', {
+    const video = await anon('blob/put', {
       ...blob,
-      pass: passes[0],
+      pass: passes[1],
       body: 'cG9zdGVy',
       days: 30,
       parts: 3,
     })
-    assert.equal(put.status, 200)
+    assert.equal(video.status, 200)
 
     // The rest need no pass, only the token.
     assert.equal(await statusOf(anon('blob/part', { ...blob, idx: 1, body: 'b25l' })), 200)
@@ -634,9 +526,49 @@ test.group('Boards and vaults', (group) => {
     assert.equal(await statusOf(anon('blob/get', { ...blob, idx: 1 })), 404)
   })
 
+  test('storage is limited per network a day (refusals are free) and when the disk is full', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const { passes } = await getPasses(client, await person('Ada'), 4)
+    const upload = (pass: Pass) => ({
+      id: newId(),
+      token: newToken(),
+      pass,
+      body: 'a'.repeat(1500),
+      days: 1,
+    })
+    const put = (pass: Pass) => anon('blob/put', upload(pass))
+    // Room for two of these uploads, not three.
+    const size = Buffer.byteLength(JSON.stringify(upload(passes[0])))
+    cleanup(overrideConfig('chatter.storage.dailyBytesPerNetwork', Math.floor(size * 2.5)))
+
+    assert.equal(await statusOf(put(passes[0])), 200)
+    // The same pass again is refused, and stores nothing.
+    assert.notInclude([200, 429], await statusOf(put(passes[0])))
+    assert.equal(await statusOf(put(passes[1])), 200)
+    const over = await put(passes[2])
+    assert.equal(over.status, 429)
+    assert.deepEqual(over.body, { error: 'storage_quota' })
+
+    // The disk check comes first, so it answers even past the day's quota.
+    cleanup(overrideConfig('chatter.storage.minFreeBytes', Number.MAX_SAFE_INTEGER))
+    StorageGuard.recheck()
+    cleanup(() => StorageGuard.recheck())
+    const refused = await anon('blob/put', {
+      id: newId(),
+      token: newToken(),
+      pass: passes[3],
+      body: 'c2VhbGVk',
+      days: 1,
+    })
+    assert.equal(refused.status, 507)
+    assert.deepEqual(refused.body, { error: 'storage_full' })
+  })
+
   test('expired data is deleted', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { passes } = await getPasses(client, ada, 2)
+    const { passes } = await getPasses(client, await person('Ada'), 2)
     const old = await newMailbox(passes[0])
     const kept = await newMailbox(passes[1])
     for (const { id, send } of [old, kept]) {
@@ -662,8 +594,7 @@ test.group('Front door', (group) => {
 
   test('decoys use as many browsers as a real account does', async ({ client, assert }) => {
     assert.equal(await E2eeService.decoyDeviceCount(), 1)
-    const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
-    const device = await TestDevice.create(client, grace)
+    const device = await TestDevice.create(client, await person('Grace'))
     const row = await db.from('e2ee_devices').where('public_id', device.deviceId).first()
     for (const n of [2, 3]) {
       await db
@@ -673,13 +604,19 @@ test.group('Front door', (group) => {
     assert.equal(await E2eeService.decoyDeviceCount(), 3)
   })
 
-  test('looks the same with and without an account', async ({ client, assert, cleanup }) => {
+  test('looks the same with and without an account, and invites reach only their owner', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
     const { mails } = mail.fake()
     cleanup(() => mail.restore())
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
+    const ada = await person('Ada')
+    const grace = await person('Grace')
+    const linus = await person('Linus')
     const device = await TestDevice.create(client, grace)
-    const { passes } = await getPasses(client, ada, 5)
+    const other = await TestDevice.create(client, linus)
+    const { passes } = await getPasses(client, ada, 6)
 
     const shape = (value: unknown) =>
       JSON.stringify(value, (_, v) => (typeof v === 'string' ? v.length : v)).replaceAll(
@@ -718,66 +655,49 @@ test.group('Front door', (group) => {
     assert.lengthOf(left.invitations, 0)
     await new Promise((resolve) => setTimeout(resolve, 100))
     mails.assertQueuedCount(1)
+
+    // An invitation can't be slipped to someone else's browser.
+    await invite(passes[5], 'grace@example.com', other.deviceId)
+    const slipped = await bodyOf(other.call(client, 'get', '/door/invitations'))
+    assert.lengthOf(slipped.invitations, 0)
   })
 
-  test("an invitation can't be slipped to someone else's browser", async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
-    const linus = await User.create({ email: 'linus@example.com', fullName: 'Linus' })
-    await TestDevice.create(client, grace)
-    const other = await TestDevice.create(client, linus)
-    const { passes } = await getPasses(client, ada, 1)
-    await anon('door/invite', {
-      pass: passes[0],
-      address: 'grace@example.com',
-      ref: newId(),
-      envelopes: [{ deviceId: other.deviceId, body: 'sealed' }],
-    })
-    const waiting = await bodyOf(other.call(client, 'get', '/door/invitations'))
-    assert.lengthOf(waiting.invitations, 0)
-  })
-
-  test('turning cards off stops every card handed out before (L-G)', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
-    const device = await TestDevice.create(client, grace)
-    const { card: old } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
-    // One from before cards had versions: just the padded id.
-    const legacy = encryption.encrypt(String(grace.id).padStart(12, '0'), {
-      purpose: 'contact-card',
-    })
-    const { passes } = await getPasses(client, ada, 4)
-    const reaches = async (card: string, pass: Pass) => {
-      const found = await anon('door/lookup', { pass, card })
-      assert.equal(found.status, 200)
-      return found.body.bundles[0].deviceId === device.deviceId
-    }
-    assert.isTrue(await reaches(legacy, passes[0]))
-
-    const off = await call(client, grace, null, 'post', '/door/cards/off')
-    assert.deepEqual(off.body(), { cardVersion: 1 })
-    const { card: fresh } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
-    assert.isFalse(await reaches(old, passes[1]))
-    assert.isFalse(await reaches(legacy, passes[2]))
-    assert.isTrue(await reaches(fresh, passes[3]))
-    const waiting = await bodyOf(device.call(client, 'get', '/door/invitations'))
-    assert.equal(waiting.cardVersion, 1)
-  })
-
-  test('contact cards reach their owner and never look alike', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
+  test('contact cards reach their owner, never look alike, and can be turned off (L-G)', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await person('Ada')
+    const grace = await person('Grace')
     const device = await TestDevice.create(client, grace)
     const { card: first } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
     const { card: second } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
     const { card: adas } = await bodyOf(call(client, ada, null, 'get', '/door/card'))
     assert.notEqual(first, second)
     assert.equal(first.length, adas.length)
+    // One from before cards had versions: just the padded id.
+    const legacy = encryption.encrypt(String(grace.id).padStart(12, '0'), {
+      purpose: 'contact-card',
+    })
 
-    const { passes } = await getPasses(client, ada, 2)
-    const found = await anon('door/lookup', { pass: passes[0], card: second })
-    assert.equal(found.body.bundles[0].deviceId, device.deviceId)
-    const forged = await anon('door/lookup', { pass: passes[1], card: `${second.slice(0, -2)}xx` })
+    const { passes } = await getPasses(client, ada, 6)
+    const reaches = async (card: string, pass: Pass) => {
+      const found = await anon('door/lookup', { pass, card })
+      assert.equal(found.status, 200)
+      return found.body.bundles[0].deviceId === device.deviceId
+    }
+    assert.isTrue(await reaches(second, passes[0]))
+    assert.isTrue(await reaches(legacy, passes[1]))
+    const forged = await anon('door/lookup', { pass: passes[2], card: `${second.slice(0, -2)}xx` })
     assert.equal(forged.status, 422)
+
+    // Turning cards off stops every card handed out before.
+    const off = await call(client, grace, null, 'post', '/door/cards/off')
+    assert.deepEqual(off.body(), { cardVersion: 1 })
+    const { card: fresh } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
+    assert.isFalse(await reaches(first, passes[3]))
+    assert.isFalse(await reaches(legacy, passes[4]))
+    assert.isTrue(await reaches(fresh, passes[5]))
+    const waiting = await bodyOf(device.call(client, 'get', '/door/invitations'))
+    assert.equal(waiting.cardVersion, 1)
   })
 })

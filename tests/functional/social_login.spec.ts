@@ -3,48 +3,31 @@ import type { ApiClient } from '@japa/api-client'
 import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
 
 /**
- * Routing around OAuth. The account-linking rules are covered by the
- * SocialAuthService unit tests; a full round trip needs real provider
- * credentials.
+ * Routing around OAuth. Full round trips with mocked providers are in
+ * social_oauth.spec.ts; the account-linking rules in the SocialAuthService
+ * unit tests.
  */
 test.group('Social login', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('unconfigured or unknown providers respond 404', async ({ client, cleanup }) => {
-    cleanup(overrideConfig('chatter.auth.providers', ['google']))
-
-    for (const provider of ['facebook', 'github']) {
-      const response = await client.get(`/auth/${provider}/redirect`).redirects(0)
-      response.assertStatus(404)
-    }
-  })
-
-  test('a configured provider redirects to its sign-in page', async ({
+  test('a configured provider redirects to its sign-in page; others respond 404', async ({
     client,
     assert,
     cleanup,
   }) => {
     cleanup(overrideConfig('chatter.auth.providers', ['google']))
 
-    const response = await client.get('/auth/google/redirect').redirects(0)
+    for (const provider of ['facebook', 'github']) {
+      const response = await client.get(`/auth/${provider}/redirect`).redirects(0)
+      response.assertStatus(404)
+    }
 
+    const response = await client.get('/auth/google/redirect').redirects(0)
     response.assertStatus(302)
     const location = new URL(response.header('location') ?? '')
     assert.equal(location.host, 'accounts.google.com')
     assert.include(location.searchParams.get('redirect_uri')!, '/auth/google/callback')
-  })
-
-  test('canceling at the provider returns to the entry page', async ({ client, cleanup }) => {
-    cleanup(overrideConfig('chatter.auth.providers', ['google']))
-
-    const response = await client
-      .get('/auth/google/callback')
-      .qs({ error: 'access_denied' })
-      .redirects(0)
-
-    assertRedirect(response, '/login')
-    response.assertFlashMessage('error')
   })
 
   /**
@@ -64,43 +47,44 @@ test.group('Social login', (group) => {
     return request
   }
 
-  test('a provider error sent to /login shows that provider failed', async ({
-    client,
-    cleanup,
-  }) => {
-    cleanup(overrideConfig('chatter.auth.providers', ['google', 'microsoft']))
-
-    const response = await errorOnLogin(client, 'microsoft', { error: 'server_error' })
-
-    assertRedirect(response, '/login')
-    response.assertFlashMessage('error', 'Microsoft sign-in failed. Please try again.')
-  })
-
-  test('canceling with the error sent to /login says it was canceled', async ({
-    client,
-    cleanup,
-  }) => {
-    cleanup(overrideConfig('chatter.auth.providers', ['microsoft']))
-
-    const response = await errorOnLogin(client, 'microsoft', { error: 'access_denied' })
-
-    assertRedirect(response, '/login')
-    response.assertFlashMessage('error', 'Microsoft sign-in was canceled.')
-  })
-
-  test('an error on /login without a matching state is just cleared', async ({
+  test('canceled or failed sign-ins return to /login and say why', async ({
     client,
     assert,
     cleanup,
   }) => {
-    cleanup(overrideConfig('chatter.auth.providers', ['microsoft']))
+    cleanup(overrideConfig('chatter.auth.providers', ['google', 'microsoft']))
 
-    const response = await client
+    const canceled = await client
+      .get('/auth/google/callback')
+      .qs({ error: 'access_denied' })
+      .redirects(0)
+    assertRedirect(canceled, '/login')
+    canceled.assertFlashMessage('error')
+
+    // No state cookie: the sign-in "expired". Redirects forward the query by
+    // default (config/app.ts), so the provider's code and state must stay behind.
+    const stale = await client
+      .get('/auth/google/callback')
+      .qs({ code: 'mock-authorization-code', state: 'stale' })
+      .redirects(0)
+    assert.equal(stale.header('location'), '/login')
+    assert.exists(stale.flashMessages().error)
+
+    // Microsoft reports some errors on /login, with the state it was sent.
+    const failed = await errorOnLogin(client, 'microsoft', { error: 'server_error' })
+    assertRedirect(failed, '/login')
+    failed.assertFlashMessage('error', 'Microsoft sign-in failed. Please try again.')
+
+    const declined = await errorOnLogin(client, 'microsoft', { error: 'access_denied' })
+    assertRedirect(declined, '/login')
+    declined.assertFlashMessage('error', 'Microsoft sign-in was canceled.')
+
+    // Without a matching state, the error is just cleared.
+    const forged = await client
       .get('/login')
       .qs({ error: 'server_error', state: 'forged' })
       .redirects(0)
-
-    assertRedirect(response, '/login')
-    assert.notExists(response.flashMessages().error)
+    assertRedirect(forged, '/login')
+    assert.notExists(forged.flashMessages().error)
   })
 })

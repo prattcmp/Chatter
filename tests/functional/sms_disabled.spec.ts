@@ -49,7 +49,10 @@ test.group('SMS disabled', (group) => {
     assert.equal(smsDriver({ enabled: undefined, hasKey: false, nodeEnv: 'development' }), 'log')
   })
 
-  test('settings that text a code go back to Security', async ({ client }) => {
+  test('no page offers texting, and settings that text a code go back to Security', async ({
+    client,
+    assert,
+  }) => {
     const ada = await person()
     const session = recentlyConfirmed()
     for (const [method, path] of [
@@ -68,11 +71,9 @@ test.group('SMS disabled', (group) => {
         .redirects(0)
       assertRedirect(response, '/settings/security')
     }
-  })
 
-  test('no page offers texting', async ({ client, assert }) => {
-    const ada = await person({ phone: PHONE })
-
+    ada.phone = PHONE
+    await ada.save()
     const login = await client.get('/login').accept('json')
     assert.isFalse(login.body().canText)
 
@@ -85,14 +86,15 @@ test.group('SMS disabled', (group) => {
     const phoneOnly = await User.create({ phone: '+14155550199', fullName: 'Grace' })
     const confirm = await client.get('/settings/security/confirm').loginAs(phoneOnly).accept('json')
     assert.isFalse(confirm.body().canText)
+    assert.lengthOf(sent, 0)
   })
 
-  test('text-only two-factor signs in with a recovery code, and nothing is texted', async ({
+  test('text-only 2FA signs in and turns off with recovery codes, texting nothing', async ({
     client,
     assert,
   }) => {
     const ada = await person()
-    const recoveryCodes = await TwoFactorService.enableSms(ada, PHONE)
+    const recoveryCodes = (await TwoFactorService.enableSms(ada, PHONE))!
 
     const page = await client.get('/login/verify').withSession(pendingFor(ada)).accept('json')
     assert.isFalse(page.body().canText)
@@ -108,27 +110,19 @@ test.group('SMS disabled', (group) => {
     const done = await client
       .post('/login/verify')
       .withSession(pendingFor(ada))
-      .form({ code: recoveryCodes![0] })
+      .form({ code: recoveryCodes[0] })
       .withCsrfToken()
       .redirects(0)
     assertRedirect(done, '/chats')
-    assert.lengthOf(sent, 0)
-  })
 
-  test('text-message two-factor can still be turned off with a recovery code', async ({
-    client,
-    assert,
-  }) => {
-    const ada = await person()
-    const recoveryCodes = await TwoFactorService.enableSms(ada, PHONE)
-    const response = await client
+    const off = await client
       .post('/settings/security/two-factor/sms/disable')
       .loginAs(ada)
       .withSession(recentlyConfirmed())
       .withCsrfToken()
-      .form({ smsCode: recoveryCodes![0] })
+      .form({ smsCode: recoveryCodes[1] })
       .redirects(0)
-    assertRedirect(response, '/settings/security')
+    assertRedirect(off, '/settings/security')
     await ada.refresh()
     assert.isFalse(ada.hasSmsTwoFactor)
     assert.lengthOf(sent, 0)
