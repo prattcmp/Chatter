@@ -35,6 +35,7 @@ import {
   type ChatPageProps,
   type Chip,
   chipFor,
+  handOver,
   pendingDraft,
   recipientOf,
   retentionLabel,
@@ -122,7 +123,17 @@ function startDraft(next: Chip[], chooseName = false) {
     toast.info("People you only know from this chat can't be added to another one.")
   }
   pendingDraft.value = { chips: known, chooseName }
-  showChat(null)
+  moveTo(null)
+}
+
+/**
+ * Opens another chat (null: a new one), taking along what's in the message
+ * box, such as something shared from another app: this page is replaced.
+ */
+function moveTo(target: string | null) {
+  const contents = target === props.chatId ? null : composer.value?.takeContents()
+  if (contents) handOver(target, contents)
+  showChat(target)
 }
 
 function onChips(next: Chip[]) {
@@ -133,7 +144,7 @@ function onChips(next: Chip[]) {
       : null
   if (existing) {
     pendingDraft.value = null
-    if (existing !== props.chatId) showChat(existing)
+    if (existing !== props.chatId) moveTo(existing)
   } else if (props.chatId) startDraft(next)
   else draftChips.value = next
 }
@@ -714,6 +725,7 @@ useTitle(title)
     <Composer
       v-if="!isRequest"
       ref="composer"
+      :chat-id="chatId"
       :disabled="!chips.length"
       :sending="creating"
       :notice="failure"

@@ -4,7 +4,7 @@ import { router } from '~/router'
 import type { CountryCode } from 'libphonenumber-js/min'
 import type { ChatClient, Recipient } from '@shared/chat/client'
 import type { Retention } from '@shared/chat/protocol'
-import type { IncomingShare } from '~/lib/native'
+import type { VideoFile } from '~/lib/videos'
 
 export type ChatPageProps = {
   chatEnabled: boolean
@@ -27,8 +27,23 @@ export const sidebarCollapsed = ref(false)
 /** Carried from an open chat to a new draft. */
 export const pendingDraft = shallowRef<{ chips: Chip[]; chooseName: boolean } | null>(null)
 
-/** Shared from another app and given a chat: the composer puts it in its box. */
-export const shareDraft = shallowRef<IncomingShare | null>(null)
+/** What a message box holds: text, and a photo or a video (a share is one of these). */
+export type ComposerContents = { text: string; image: File | null; video?: VideoFile | null }
+
+/**
+ * Shared from another app, or left in the box of the chat being left, and
+ * given a chat (`chatId`, null for a new one): that chat's composer puts it
+ * in its box. Only that one takes it. The composer on screen when the chat
+ * is picked is about to be replaced, and would take it away with it.
+ */
+export const shareDraft = shallowRef<{ chatId: string | null; contents: ComposerContents } | null>(
+  null
+)
+
+/** Puts `contents` in the box of `chatId` (null: a new chat) once that chat is open. */
+export function handOver(chatId: string | null, contents: ComposerContents) {
+  shareDraft.value = { chatId, contents }
+}
 
 /* -------------------------------- Open chat ------------------------------- */
 

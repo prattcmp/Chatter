@@ -353,4 +353,65 @@ test.group('Browser: iOS app lock', (group) => {
     await page.getByTestId('share-banner').waitFor({ state: 'detached' })
     assert.equal(await page.locator('[name="message"]').inputValue(), '')
   }).timeout(60_000)
+
+  test('a share made while locked waits in the chat picked for it, once unlocked', async ({
+    browser,
+    assert,
+  }) => {
+    await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
+    const page = await openApp(browser)
+    await setUp(page)
+    // A chat to pick: Ada writes to Grace.
+    await page.locator('[name="recipient"]').fill('grace@example.com')
+    await page.locator('[name="recipient"]').press('Enter')
+    await fill(page, 'message', 'Hello Grace')
+    await page.locator('[name="message"]').press('Enter')
+    await page.waitForURL(/\/chats#/)
+    await page.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
+    await setPin(page, '1234')
+
+    // Shared from Safari while the app was closed: it opens locked, on a new chat.
+    await page.evaluate(() =>
+      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/a' }))
+    )
+    await relaunch(page)
+    await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
+    await enterPin(page, '1234')
+    await unlocked(page)
+
+    // Picking Grace's chat leaves the new chat's box, which mustn't take the link with it.
+    await page.getByTestId('chat-link').click()
+    await page.waitForURL(/\/chats#/)
+    await page.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
+    await page.waitForFunction(
+      () =>
+        (globalThis as any).document.querySelector('[name="message"]').value ===
+        'https://example.com/a'
+    )
+    assert.equal(await page.getByTestId('share-banner').count(), 0)
+
+    // Or picked by typing them into a new chat: that opens their chat, and
+    // what's in the box goes along.
+    await fill(page, 'message', '')
+    await page.evaluate(() =>
+      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/b' }))
+    )
+    await page.goto('/chats')
+    await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
+    await page.getByRole('button', { name: 'New chat' }).click()
+    await page.waitForFunction(
+      () =>
+        (globalThis as any).document.querySelector('[name="message"]').value ===
+        'https://example.com/b'
+    )
+    await page.locator('[name="recipient"]').fill('grace@example.com')
+    await page.locator('[name="recipient"]').press('Enter')
+    await page.waitForURL(/\/chats#/)
+    await page.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
+    await page.waitForFunction(
+      () =>
+        (globalThis as any).document.querySelector('[name="message"]').value ===
+        'https://example.com/b'
+    )
+  }).timeout(90_000)
 })
