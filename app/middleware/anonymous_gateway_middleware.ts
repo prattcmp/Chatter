@@ -44,6 +44,7 @@ const handlers: Handlers = {
   'mailbox/read': (input) => MailboxService.read(input.boxes),
   'mailbox/ack': (input) => MailboxService.ack(input.boxes, input.ids),
   'mailbox/remove': (input) => MailboxService.remove(input.boxes),
+  'mailbox/rekey': (input) => MailboxService.rekey(input),
   'mailbox/notify': (input) => MailboxService.setNotifications(input.boxes, input.token),
   'board/create': (input) => MailboxService.createBoard(input),
   'board/post': (input) => MailboxService.post(input),
