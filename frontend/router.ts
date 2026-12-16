@@ -55,6 +55,7 @@ const SERVER_PAGES: [path: string, name: string][] = [
   ['/settings/security/two-factor', 'settings/two_factor'],
   ['/settings/security/two-factor/sms', 'settings/two_factor_sms'],
   ['/settings/security/recovery-key', 'settings/recovery_key'],
+  ['/settings/account/delete', 'settings/delete_account'],
 ]
 
 /**

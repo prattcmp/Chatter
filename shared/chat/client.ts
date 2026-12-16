@@ -78,6 +78,7 @@ import {
   nextBoardSecret,
   roleOf,
   rotatorOf,
+  successorOf,
   chatIdentity,
   chatKeys,
   checkInvitation,
@@ -3341,5 +3342,61 @@ export class ChatClient {
       const epoch = latestEpoch(this.record(chatId))
       await this.postToBoard(chatId, boxEntry(chatId, selfId, secrets, listed, true, epoch), epoch)
     }
+  }
+
+  /* ---------------------------- Deleting the account ------------------------- */
+
+  /**
+   * Everything the account's chats need before it's deleted. Each group we
+   * own goes to whoever was added to it first and is still in (see
+   * successorOf), or is deleted if there's nobody; then we leave every
+   * group. In chats of two, all our browsers' mailboxes come off the board,
+   * so nobody keeps writing to them. Last, the vault goes.
+   *
+   * Safe to run again after a failure: what's done stays done. Chats we
+   * were invited to but never wrote in are left alone, since nobody there
+   * knows we have an account.
+   */
+  async leaveEverything(onProgress?: (progress: { done: number; total: number }) => void) {
+    await this.vault.sync()
+    const chatIds = this.vault.list<ChatRecord>('chat/').map((r) => r.chatId)
+    const total = chatIds.length + 1
+    onProgress?.({ done: 0, total })
+    for (const [index, chatId] of chatIds.entries()) {
+      await this.leaveChat(chatId)
+      onProgress?.({ done: index + 1, total })
+    }
+    await this.options.anonymous('vault/remove', this.vault.id)
+    onProgress?.({ done: total, total })
+  }
+
+  private async leaveChat(chatId: string) {
+    const record = this.record(chatId)
+    const { selfId } = record
+    // Never answered, or never written in: nobody knows we're here.
+    if (record.request || (record.joinKey && !record.pins[selfId])) return
+    if (isGroup(record.charter)) {
+      if (record.over) return
+      const local = await this.readBoard(chatId)
+      const group = local.group ?? initialGroup(record.charter)
+      if (group.owner === selfId) {
+        const joined = (id: string) => Boolean(this.record(chatId).pins[id])
+        const successor = successorOf(record.charter, group, joined)
+        if (!successor) return this.deleteGroup(chatId)
+        await this.makeOwner(chatId, successor)
+      }
+      if (!this.record(chatId).over) await this.leaveGroup(chatId)
+      return
+    }
+    // A chat of two: only browsers that have a mailbox here can list ours.
+    const local = await this.existing(chatId)
+    if (!local?.announced || local.retired) return
+    const { members } = await this.readBoard(chatId)
+    const { secrets } = this.identity(chatId)
+    for (const box of members.find((m) => m.memberId === selfId)?.boxes ?? []) {
+      const listed = { id: box.id, send: box.send }
+      await this.postToBoard(chatId, boxEntry(chatId, selfId, secrets, listed, true))
+    }
+    await this.retire(chatId)
   }
 }

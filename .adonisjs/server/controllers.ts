@@ -4,6 +4,7 @@
  */
 
 export const controllers = {
+  Account: () => import('#controllers/account_controller'),
   AccountSetup: () => import('#controllers/account_setup_controller'),
   AppSignIn: () => import('#controllers/app_sign_in_controller'),
   AppState: () => import('#controllers/app_state_controller'),

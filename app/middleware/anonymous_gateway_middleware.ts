@@ -51,6 +51,7 @@ const handlers: Handlers = {
   'board/read': (input) => MailboxService.entries(input),
   'vault/create': (input) => VaultService.create(input),
   'vault/read': (input) => VaultService.changes(input),
+  'vault/remove': (input) => VaultService.remove(input),
   'vault/write': (input) => VaultService.write(input),
   'vault/blob/put': (input) => VaultService.putBlob(input),
   'vault/blob/get': (input) => VaultService.getBlob(input),

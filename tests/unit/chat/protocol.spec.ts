@@ -49,6 +49,7 @@ import {
   controlEntry,
   initialGroup,
   isGroup,
+  successorOf,
   MAX_PHOTO_BYTES,
   boardKeys,
   nextBoardSecret,
@@ -548,6 +549,26 @@ test.group('Group chats', () => {
     assert.isFalse(act('grace', 'unadmin', 'linus'))
     assert.isTrue(act('ada', 'unadmin', 'linus'))
     assert.deepEqual(group.admins, [all.grace.memberId])
+  }).timeout(10_000)
+
+  test('an owner who goes leaves the group to whoever was added first and is still in', ({
+    assert,
+  }) => {
+    const { group, all, act, charter, members } = newGroup()
+    const joined = (id: string) => Boolean(members.find((m) => m.memberId === id)?.identity)
+    // Grace, Linus and Mallory were invited in that order.
+    assert.equal(successorOf(charter, group, joined), all.grace.memberId)
+    act('grace', 'leave')
+    assert.equal(successorOf(charter, group, joined), all.linus.memberId)
+    // Never someone who hasn't joined.
+    const nobodyJoined = () => false
+    assert.isNull(successorOf(charter, group, nobodyJoined))
+    // After a handover the creator was there first.
+    act('ada', 'owner', 'mallory')
+    assert.equal(successorOf(charter, group, joined), all.ada.memberId)
+    act('ada', 'leave')
+    act('linus', 'leave')
+    assert.isNull(successorOf(charter, group, joined))
   }).timeout(10_000)
 
   test('admins remove members, but not the owner or other admins', ({ assert }) => {
