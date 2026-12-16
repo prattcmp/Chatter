@@ -96,6 +96,7 @@ export const anonymousValidators = {
   'board/read': vine.create({ id: id(), token: token(), after: counter() }),
   'vault/create': vine.create({ pass: pass(), id: id(), token: token() }),
   'vault/read': vine.create({ id: id(), token: token(), after: counter() }),
+  'vault/remove': vine.create({ id: id(), token: token() }),
   'vault/write': vine.create({
     id: id(),
     token: token(),

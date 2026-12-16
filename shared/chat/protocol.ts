@@ -794,6 +794,22 @@ export function canRemove(group: GroupState, actor: string, target: string) {
   return role === 'admin' && theirs === 'member'
 }
 
+/**
+ * Who gets a group when its owner deletes their account: whoever was added
+ * to it first and is still in it, having joined. Everyone is added when the
+ * group starts, in the order the charter (signed by the creator) lists them,
+ * so the creator comes first, then the people they invited in that order.
+ * Null if there's nobody: then the group is deleted instead.
+ */
+export function successorOf(
+  charter: Charter,
+  group: GroupState,
+  joined: (memberId: string) => boolean
+): string | null {
+  const order = [charter.creator.memberId, ...charter.invited.map((m) => m.memberId)]
+  return order.find((id) => id !== group.owner && isIn(group, id) && joined(id)) ?? null
+}
+
 const controlMessage = (chatId: string, entry: Omit<ControlEntry, 'sig'>) =>
   lp(
     label('control'),

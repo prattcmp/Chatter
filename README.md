@@ -117,6 +117,12 @@ change the photo; they can remove people, though only the owner removes admins.
 Anyone but the owner can leave. A group starts with notifications off, and each
 phone asks once whether to turn them on.
 
+**Deleting your account** (Settings → Security) first hands each group you own
+to whoever was added to it first and is still in it (or deletes the group if
+nobody is), leaves every chat and deletes your encrypted vault. Then the server
+deletes the account. The server can't do the chat part, because it doesn't know
+which chats are yours; it needs your chats unlocked in that browser.
+
 **Profile pictures** are set in Settings → Messages and shown in chats where you
 use your account name, from your next message in each. They and group photos
 travel inside messages, about 6 KB each, so viewing one fetches nothing.
@@ -212,8 +218,9 @@ the recovery key then brings the chats back.
 - **Group roles are enforced by everyone's app,** not the server. A modified app
   can show its own user anything, but nobody else's app accepts a change the
   rules don't allow. Someone removed still holds the chat's keys and can see
-  later role changes, but gets no new messages. An owner whose account is
-  deleted leaves the group with no owner, so hand it over first.
+  later role changes, but gets no new messages. An owner who deletes their
+  account from a browser where their chats are locked leaves the group with no
+  owner, since nobody else can tell the account is gone.
 - **Deleting a group** empties it in every member's app as they next connect.
   Its board stays on the server, unreadable, until it expires.
 - **Resetting encryption** without a way to unlock loses your chats.
