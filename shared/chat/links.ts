@@ -130,3 +130,45 @@ export function checkPreview(value: any, body: string): LinkPreview | null {
   }
   return preview
 }
+
+/**
+ * A preview the sender's device may still be fetching: a message sent
+ * before its preview is ready waits for it (see `previewQueue`).
+ */
+export type PendingPreview = LinkPreview | Promise<LinkPreview | null>
+
+/** How long a sent message waits for its preview before going without it. */
+export const PREVIEW_WAIT_MS = 5000
+
+/**
+ * The preview once it's ready, or undefined if there's none, the fetch
+ * fails, or it takes longer than `ms`. Never throws: the text still goes.
+ */
+export async function settlePreview(
+  pending: PendingPreview | undefined,
+  ms = PREVIEW_WAIT_MS
+): Promise<LinkPreview | undefined> {
+  if (!pending) return undefined
+  if (!(pending instanceof Promise)) return pending
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
+  try {
+    return (await Promise.race([pending.catch(() => null), late])) ?? undefined
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Lines up a chat's outgoing texts: each one's preview is settled only
+ * after those sent before it, so a text waiting for its preview holds back
+ * the ones typed after it rather than arriving after them.
+ */
+export function previewQueue(ms = PREVIEW_WAIT_MS) {
+  let last: Promise<unknown> = Promise.resolve()
+  return (pending: PendingPreview | undefined): Promise<LinkPreview | undefined> => {
+    const ready = last.then(() => settlePreview(pending, ms))
+    last = ready
+    return ready
+  }
+}
