@@ -77,6 +77,7 @@ export const anonymousValidators = {
     ids: vine.array(counter()).maxLength(500),
   }),
   'mailbox/remove': vine.create({ boxes: readBoxes() }),
+  'mailbox/rekey': vine.create({ id: id(), read: token(), send: token(), keepOld: vine.boolean() }),
   'mailbox/notify': vine.create({
     boxes: vine
       .array(vine.object({ id: id(), read: token(), ringKey: token() }))

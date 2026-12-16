@@ -68,6 +68,11 @@ export const MAX_INVITED = 20
 export const MAX_NAME_LENGTH = 50
 /** Most mailboxes (browsers) one member may list. */
 export const MAX_BOXES_PER_MEMBER = 10
+/**
+ * Most boards one group can move through. Each needs someone gone, and a
+ * group has at most MAX_INVITED people besides its creator, who can leave too.
+ */
+export const MAX_BOARDS = MAX_INVITED + 1
 
 const MINUTE = 60
 const HOUR = 60 * MINUTE
@@ -102,8 +107,19 @@ export const newChatSecret = () => randomBytes(32)
 
 export function chatKeys(secret: Uint8Array): ChatKeys {
   if (secret.length !== 32) throw new ProtocolError('Invalid chat secret')
+  return { chatId: toB64(derive(secret, 'chat-id', 16)), ...boardKeys(secret) }
+}
+
+export type BoardKeys = Omit<ChatKeys, 'chatId'>
+
+/**
+ * Where a board is and how to read it. A chat's first board comes from its
+ * secret; a group gets a new board (with its own secret) whenever someone
+ * leaves or is removed, so they can't read on (see the 'moved' control act).
+ */
+export function boardKeys(secret: Uint8Array): BoardKeys {
+  if (secret.length !== 32) throw new ProtocolError('Invalid board secret')
   return {
-    chatId: toB64(derive(secret, 'chat-id', 16)),
     boardId: toB64(derive(secret, 'board-id', 16)),
     boardToken: toB64(derive(secret, 'board-token', 32)),
     boardKey: derive(secret, 'board-key', 32),
@@ -111,8 +127,22 @@ export function chatKeys(secret: Uint8Array): ChatKeys {
 }
 
 /**
+ * The secret of the board a group moves to with control entry `n`, made by
+ * the member moving it. From their chat identity, so each of their browsers
+ * makes the same one (trying again can't split the group over two boards),
+ * and nobody else can work it out.
+ */
+export function nextBoardSecret(self: IdentitySecrets, chatId: string, n: number) {
+  const root = concat(self.sigSecret, self.dhSecret, self.pqSeed)
+  const secret = hkdf(root, new Uint8Array(32), lp(label('next-board'), utf8(chatId), u32(n)), 32)
+  root.fill(0)
+  return secret
+}
+
+/**
  * For notifying the phone behind a mailbox. Every member can work it out;
  * the server only gets it if the mailbox's owner turns notifications on.
+ * `secret` is the secret of the board the mailbox was last listed on.
  */
 export const ringKey = (secret: Uint8Array, boxId: string) =>
   toB64(derive(secret, `ring/${boxId}`, 32))
@@ -510,6 +540,12 @@ export type BoxEntry = {
   memberId: string
   box: Box
   removed: boolean
+  /**
+   * Which of the group's boards it's for (0, or left out: the first). A
+   * group's mailboxes get new send tokens on each new board, and an entry
+   * only counts on its own board, so an old one can't be posted again there.
+   */
+  epoch?: number
   sig: HybridSig
 }
 
@@ -548,13 +584,23 @@ export type ControlEntry = {
   memberId: string
   n: number
   act: ControlAct
-  /** Whom it's about. Empty for 'leave' and 'end'. */
+  /**
+   * Whom it's about. Empty for 'leave' and 'end'; for 'moved', the id of
+   * the new board, so everyone can tell they were given the same one.
+   */
   target: string
   sig: HybridSig
 }
 
-export type ControlAct = 'owner' | 'admin' | 'unadmin' | 'remove' | 'leave' | 'end'
-const CONTROL_ACTS: ControlAct[] = ['owner', 'admin', 'unadmin', 'remove', 'leave', 'end']
+/**
+ * 'moved' closes this board after someone left or was removed: the group
+ * goes on on a new board, whose secret only the members still in it get
+ * (a 'board' message). Nothing after it on this board counts.
+ */
+export type ControlAct = 'owner' | 'admin' | 'unadmin' | 'remove' | 'leave' | 'end' | 'moved'
+const CONTROL_ACTS: ControlAct[] = ['owner', 'admin', 'unadmin', 'remove', 'leave', 'end', 'moved']
+
+const isBoardId = (value: string) => /^[A-Za-z0-9_-]{22}$/.test(value)
 
 export type BoardEntry = JoinEntry | BoxEntry | VouchEntry | PeekEntry | ControlEntry
 
@@ -568,7 +614,9 @@ const boxMessage = (chatId: string, entry: Omit<BoxEntry, 'sig'>) =>
     utf8(entry.memberId),
     utf8(entry.box.id),
     utf8(entry.box.send),
-    new Uint8Array([entry.removed ? 1 : 0])
+    new Uint8Array([entry.removed ? 1 : 0]),
+    // The first board's entries are signed as before boards changed.
+    ...(entry.epoch ? [u32(entry.epoch)] : [])
   )
 
 export function joinEntry(
@@ -639,9 +687,10 @@ export function boxEntry(
   memberId: string,
   self: IdentitySecrets,
   box: Box,
-  removed = false
+  removed = false,
+  epoch = 0
 ): BoxEntry {
-  const unsigned = { type: 'box' as const, memberId, box, removed }
+  const unsigned = { type: 'box' as const, memberId, box, removed, ...(epoch && { epoch }) }
   return { ...unsigned, sig: signWithIdentity(self, boxMessage(chatId, unsigned)) }
 }
 
@@ -652,7 +701,8 @@ export type Member = {
   identity: PublicIdentity | null
   /** The account that vouched for them, if they write under its name. Never changes. */
   account?: PublicIdentity
-  boxes: Box[]
+  /** Each with the board it was last listed on (left out: the first). */
+  boxes: (Box & { epoch?: number })[]
   /** Removed for good: a replayed "add" can't bring one back. */
   removed: string[]
   /** Each listed mailbox's peek key, by mailbox id. */
@@ -672,14 +722,16 @@ export function membersOf(charter: Charter): Member[] {
 }
 
 /**
- * Applies one board entry. Anyone in the chat can write to its board, so an
- * entry that doesn't prove itself changes nothing. Returns whether it did.
+ * Applies one board entry, read from the group's board number `epoch`.
+ * Anyone in the chat can write to its board, so an entry that doesn't prove
+ * itself changes nothing. Returns whether it did.
  */
 export function applyEntry(
   chatId: string,
   charter: Charter,
   members: Member[],
-  entry: BoardEntry
+  entry: BoardEntry,
+  epoch = 0
 ): boolean {
   const member = members.find((m) => m.memberId === entry?.memberId)
   if (!member) return false
@@ -716,11 +768,22 @@ export function applyEntry(
     }
     if (entry.type !== 'box' || !member.identity) return false
     const { box, removed } = entry
+    // Only on the board it was made for: no carrying an old one to a new board.
+    if ((entry.epoch ?? 0) !== epoch) return false
     if (member.removed.includes(box.id)) return false
-    const known = member.boxes.some((b) => b.id === box.id)
-    if (!removed && (known || member.boxes.length >= MAX_BOXES_PER_MEMBER)) return false
+    const known = member.boxes.find((b) => b.id === box.id)
+    // Listed on an earlier board: this is its new send token.
+    const moving = known && (known.epoch ?? 0) < epoch
+    if (!removed && known && !moving) return false
+    if (!removed && !known && member.boxes.length >= MAX_BOXES_PER_MEMBER) return false
     const message = boxMessage(chatId, entry)
     if (!verifyWithIdentity(decodeIdentity(member.identity), message, entry.sig)) return false
+    if (moving && !removed) {
+      member.boxes = member.boxes.map((b) =>
+        b.id === box.id ? { id: box.id, send: box.send, ...(epoch && { epoch }) } : b
+      )
+      return true
+    }
     if (removed) {
       member.boxes = member.boxes.filter((b) => b.id !== box.id)
       member.removed.push(box.id)
@@ -730,7 +793,7 @@ export function applyEntry(
         )
       }
     } else {
-      member.boxes.push({ id: box.id, send: box.send })
+      member.boxes.push({ id: box.id, send: box.send, ...(epoch && { epoch }) })
     }
     return true
   } catch {
@@ -751,6 +814,10 @@ export const isGroup = (charter: Pick<Charter, 'invited'>) => charter.invited.le
  *
  * `n` counts the entries applied. `gone` is everyone who left or was
  * removed, for good. `ended`: the owner deleted the group.
+ *
+ * `rotateBy`: someone left or was removed since the board last moved, and
+ * this member (who removed them, or the owner when someone left) should
+ * move it. `moves`: each move so far; the k-th took the group to board k.
  */
 export type GroupState = {
   n: number
@@ -758,6 +825,17 @@ export type GroupState = {
   admins: string[]
   gone: Record<string, 'left' | 'removed'>
   ended: boolean
+  rotateBy?: string | null
+  moves?: { n: number; by: string; boardId: string }[]
+}
+
+/**
+ * Who should move the board now, if it's due: whoever `rotateBy` names
+ * while they're still in, otherwise the owner.
+ */
+export function rotatorOf(group: GroupState): string | null {
+  if (!group.rotateBy || group.ended) return null
+  return isIn(group, group.rotateBy) ? group.rotateBy : group.owner
 }
 
 export const initialGroup = (charter: Charter): GroupState => ({
@@ -848,6 +926,13 @@ export function controlAllowed(
       return role !== 'owner' && !target
     case 'end':
       return role === 'owner' && !target
+    case 'moved':
+      // Whoever should, or the owner if they can't be waited for.
+      return (
+        Boolean(group.rotateBy) &&
+        (actor === group.rotateBy || role === 'owner') &&
+        isBoardId(target)
+      )
   }
 }
 
@@ -869,7 +954,13 @@ export function applyControl(
     if (!actor?.identity) return false
     if (!CONTROL_ACTS.includes(entry.act) || typeof entry.target !== 'string') return false
     if (entry.n !== group.n + 1) return false
-    if (entry.target && !members.some((m) => m.memberId === entry.target)) return false
+    if (
+      entry.act !== 'moved' &&
+      entry.target &&
+      !members.some((m) => m.memberId === entry.target)
+    ) {
+      return false
+    }
     const joined = (id: string) => Boolean(members.find((m) => m.memberId === id)?.identity)
     if (!controlAllowed(group, actor.memberId, entry.act, entry.target, joined)) return false
     const message = controlMessage(chatId, entry)
@@ -891,13 +982,20 @@ export function applyControl(
       case 'remove':
         group.admins = without(target)
         group.gone = { ...group.gone, [target]: 'removed' }
+        group.rotateBy = actor.memberId
         break
       case 'leave':
         group.admins = without(actor.memberId)
         group.gone = { ...group.gone, [actor.memberId]: 'left' }
+        group.rotateBy = group.owner
         break
       case 'end':
         group.ended = true
+        group.rotateBy = null
+        break
+      case 'moved':
+        group.moves = [...(group.moves ?? []), { n: entry.n, by: actor.memberId, boardId: target }]
+        group.rotateBy = null
         break
     }
     group.n = entry.n
@@ -959,8 +1057,10 @@ export type ChatPayload = {
    * 'image' and 'video' have their caption in `body`.
    * 'group' sets the group's name (in `body`, empty to clear it) or photo
    * (`photo`), as `set` says; 'avatar' sets the sender's profile picture.
+   * 'board' gives the members still in a group the secret of the board it
+   * moved to (`board`), only from whoever moved it.
    */
-  type: 'text' | 'image' | 'video' | 'name' | 'sync' | 'delete' | 'group' | 'avatar'
+  type: 'text' | 'image' | 'video' | 'name' | 'sync' | 'delete' | 'group' | 'avatar' | 'board'
   chatId: string
   /** Unique per message, and the same however often it's sent. */
   ref: string
@@ -988,6 +1088,8 @@ export type ChatPayload = {
   set?: 'name' | 'photo'
   /** For 'group' setting the photo, and 'avatar'. Null removes it. */
   photo?: Photo | null
+  /** For 'board': the 'moved' entry it goes with (`n`), and the new board's secret. */
+  board?: { n: number; secret: string }
 }
 
 /**
@@ -1034,6 +1136,11 @@ export type Invitation = {
   joinKey: JoinKey
   /** The sender's browser, so the reader can answer before reading the board. */
   box: BoxEntry
+  /**
+   * The secrets of the boards the group moved to since it started, in
+   * order, so the reader can follow who runs it from the start.
+   */
+  boards?: string[]
   messages: ChatPayload[]
   /** The sender's verified addresses, for the reader's allowlist. Optional. */
   sender?: AddressClaim
@@ -1110,7 +1217,9 @@ export function checkPayload(value: any, chatId: string): ChatPayload {
   const ttl = isContent(value ?? {}) ? (value.ttl ?? null) : null
   const valid =
     value?.v === 1 &&
-    ['text', 'image', 'video', 'name', 'sync', 'delete', 'group', 'avatar'].includes(value.type) &&
+    ['text', 'image', 'video', 'name', 'sync', 'delete', 'group', 'avatar', 'board'].includes(
+      value.type
+    ) &&
     value.chatId === chatId &&
     isRef(value.ref) &&
     typeof value.sentAt === 'string' &&
@@ -1157,7 +1266,18 @@ export function checkPayload(value: any, chatId: string): ChatPayload {
     if (body) throw new ProtocolError('Malformed message')
     payload.photo = checkPhoto(value.photo)
   }
+  if (type === 'board') {
+    const { n, secret } = value.board ?? {}
+    const ok = !body && Number.isInteger(n) && n > 0 && n <= 0xffffffff && isBoardSecret(secret)
+    if (!ok) throw new ProtocolError('Malformed message')
+    payload.board = { n, secret }
+  }
   return payload
+}
+
+/** A board secret as sent: 32 bytes, base64url. */
+function isBoardSecret(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value)
 }
 
 /** Opens an invitation from `sender`, checking every part belongs together. */
@@ -1172,10 +1292,14 @@ export function checkInvitation(value: any, sender: PublicIdentity) {
   if (!place || joinHash(joinPublic(invitation.joinKey)) !== place.joinHash) {
     throw new ProtocolError('Invalid place in the chat')
   }
+  const boards = invitation.boards ?? []
+  if (!Array.isArray(boards) || boards.length > MAX_BOARDS || !boards.every(isBoardSecret)) {
+    throw new ProtocolError('Malformed invitation')
+  }
   const members = membersOf(invitation.charter)
   if (
     invitation.box.memberId !== invitation.charter.creator.memberId ||
-    !applyEntry(keys.chatId, invitation.charter, members, invitation.box)
+    !applyEntry(keys.chatId, invitation.charter, members, invitation.box, boards.length)
   ) {
     throw new ProtocolError('Invalid sender mailbox')
   }
