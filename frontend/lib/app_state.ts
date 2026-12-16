@@ -5,7 +5,7 @@
  * offline and still know whose chats to show; signing out deletes it.
  */
 import { reactive, readonly } from 'vue'
-import { api, OfflineError } from '~/lib/http'
+import { OfflineError, request } from '~/lib/http'
 
 export type User = {
   id: number
@@ -75,13 +75,19 @@ function apply(value: ServerState) {
   state.loaded = true
 }
 
+/** Whether this device has a saved copy with someone signed in (so their chats can open offline). */
+export function hasSavedUser() {
+  return !!saved()?.user
+}
+
 /**
  * Asks the server. Offline, falls back to the saved copy (and says so in
  * `offline`); with nothing saved, the app shows that it can't connect.
+ * `timeoutMs` shortens how long to wait (see request()).
  */
-export async function refreshAppState() {
+export async function refreshAppState(options: { timeoutMs?: number } = {}) {
   try {
-    const value = await api<ServerState>('GET', '/app-state')
+    const { body: value } = await request<ServerState>('GET', '/app-state', undefined, options)
     apply(value)
     state.offline = false
     save(value)
@@ -94,10 +100,13 @@ export async function refreshAppState() {
   return appState
 }
 
-/** Loads the state once (the router's first navigation waits for it). */
+/**
+ * Loads the state once (the router's first navigation waits for it, no
+ * longer than `timeoutMs`).
+ */
 let first: Promise<unknown> | null = null
-export function ensureAppState() {
-  first ??= refreshAppState().catch((error) => {
+export function ensureAppState(options: { timeoutMs?: number } = {}) {
+  first ??= refreshAppState(options).catch((error) => {
     first = null
     throw error
   })

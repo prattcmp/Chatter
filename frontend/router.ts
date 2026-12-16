@@ -13,13 +13,16 @@ import {
   type RouteLocationNormalized,
   type RouteRecordRaw,
 } from 'vue-router'
-import { ApiError, OfflineError, request } from '~/lib/http'
+import { STARTUP_WAIT_MS, retryDelay, timeBudget } from '@shared/startup'
+import { ApiError, OfflineError, REQUEST_TIMEOUT_MS, request } from '~/lib/http'
 import {
   PAGE_CACHE_PREFIX,
   appState,
   ensureAppState,
   forgetAppState,
   forgetSavedAppState,
+  hasSavedUser,
+  refreshAppState,
 } from '~/lib/app_state'
 import { showFlash } from '~/lib/flash'
 
@@ -183,6 +186,47 @@ window.addEventListener('online', () => {
 })
 
 /**
+ * Until the first page is shown, what's left of the time it may wait for
+ * the server, for the app state and the page's data together. Nothing is on
+ * screen until then (see shared/startup.ts), so a connection that's there
+ * but barely works (no `offline` event, requests that hang) must not keep
+ * it blank: with a copy to open, the page opens from it after
+ * STARTUP_WAIT_MS; without one, the offline page shows after one request's
+ * timeout rather than two.
+ */
+let startupLeft: (() => number) | null = null
+let firstPage = true
+
+function startupTimeout(to: RouteLocationNormalized) {
+  if (!firstPage) return undefined
+  startupLeft ??= timeBudget(
+    to.meta.offline && hasSavedUser() && remembered(to.path) ? STARTUP_WAIT_MS : REQUEST_TIMEOUT_MS
+  )
+  return startupLeft()
+}
+
+/**
+ * The first page opened from its copy because the server was slow or
+ * unreachable: keep trying it in the background (no `online` event comes
+ * when the connection was "on" all along), then load the page for real.
+ */
+async function reconnectAfterSlowStart() {
+  const account = appState.user?.id
+  for (let attempt = 0; ; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, retryDelay(attempt)))
+    await refreshAppState().catch(() => undefined)
+    if (!appState.offline) break
+  }
+  if (!pageFromCache.value) return
+  // The chats work from this device either way, and loading them again would
+  // remount the open chat and lose what's being typed: only if the account
+  // changed (signed out elsewhere, say). Other pages load again so their forms work.
+  const onChats = router.currentRoute.value.path === '/chats'
+  if (!onChats || appState.user?.id !== account) retryPage()
+  else void saveOfflinePages()
+}
+
+/**
  * Single-use password challenges stay out of the stored copy: they're only
  * good online, and localStorage is readable by anything running on the page.
  */
@@ -240,9 +284,14 @@ export const router = createRouter({
   routes,
 })
 
-router.beforeEach(async () => {
+router.beforeEach(async (to) => {
   // Who is signed in decides where sign-in redirects go. Offline, the saved copy.
-  await ensureAppState().catch(() => undefined)
+  loading.value = true
+  try {
+    await ensureAppState({ timeoutMs: startupTimeout(to) }).catch(() => undefined)
+  } finally {
+    loading.value = false
+  }
 })
 
 router.beforeResolve(async (to, from) => {
@@ -264,7 +313,10 @@ router.beforeResolve(async (to, from) => {
   const path = to.fullPath.replace(/#.*$/, '')
   loading.value = true
   try {
-    const reply = await request('GET', path, undefined, { page: from.fullPath })
+    const reply = await request('GET', path, undefined, {
+      page: from.fullPath,
+      timeoutMs: startupTimeout(to),
+    })
     if (reply.next) {
       withoutFlash(reply.body)
       return reply.next
@@ -306,6 +358,10 @@ let signOutAfterNavigation = false
 router.afterEach((to, _from, failure) => {
   if (loadedPage && !failure) pageVersion.value++
   if (!failure) pageFromCache.value = fromCache
+  if (firstPage && !failure) {
+    firstPage = false
+    if (fromCache) void reconnectAfterSlowStart()
+  }
   loadedPage = false
   forgetOthers(to)
   if (signOutAfterNavigation) {
