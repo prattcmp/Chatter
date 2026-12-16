@@ -25,6 +25,13 @@
 }
 
 /*
+ * While an on-screen keyboard is up (<html data-keyboard="open">, set by
+ * frontend/lib/keyboard.ts). The keyboard covers the home indicator, so
+ * padding for it can go.
+ */
+@custom-variant keyboard-open (&:where([data-keyboard='open'] *));
+
+/*
  * Raw palette, as light-dark(light, dark) pairs. light-dark() picks a side from
  * the element's color-scheme, which data-theme sets below, so one list covers
  * the light, dark and system themes. Re-theme the app by editing these values.

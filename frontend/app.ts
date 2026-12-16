@@ -12,6 +12,7 @@ import { bundled } from '~/lib/http'
 import { loadSessionJar } from '~/lib/session_jar'
 import { setUpNativeApp } from '~/lib/native'
 import { registerServiceWorker } from '~/lib/offline'
+import { watchKeyboard } from '~/lib/keyboard'
 import { applySavedTextSize } from '~/lib/text_size'
 import { applySavedAppearance } from '~/lib/appearance'
 
@@ -28,6 +29,9 @@ async function start() {
   createApp(AppShell).use(router).mount('#app')
   await router.isReady()
 }
+
+// Lets the message bar drop its home-indicator padding while typing.
+watchKeyboard()
 
 const started = start()
 

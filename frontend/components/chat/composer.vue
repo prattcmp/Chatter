@@ -9,12 +9,14 @@ import { type LinkPreview, firstLink, linkHref } from '@shared/chat/links'
 import type { Retention } from '@shared/chat/protocol'
 import LinkCard from '~/components/chat/link_card.vue'
 import RetentionSelect from '~/components/chat/retention_select.vue'
-import { retentionLabel, shareDraft, shortRetention } from '~/lib/chat'
+import { type ComposerContents, retentionLabel, shareDraft, shortRetention } from '~/lib/chat'
 import { canPreviewLinks, fetchLinkPreview } from '~/lib/native'
 import { type VideoFile, formatBytes, formatDuration } from '~/lib/videos'
 import { iconButton } from '~/styles'
 
 const props = defineProps<{
+  /** The chat this box writes to; null for a new chat. */
+  chatId: string | null
   disabled?: boolean
   placeholder?: string
   sending?: boolean
@@ -171,12 +173,17 @@ async function restore(value: string, retention: Retention) {
   resize()
 }
 
-/** Something shared from another app (iOS), waiting to be sent here. */
+/**
+ * Something shared from another app (iOS), or brought from the chat just
+ * left, waiting to be sent here. Only if it's for this chat: when a chat is
+ * picked, the box on screen is the one being left, and goes with it.
+ */
 watch(
   shareDraft,
-  async (share) => {
-    if (!share) return
+  async (handover) => {
+    if (!handover || handover.chatId !== props.chatId) return
     shareDraft.value = null
+    const share = handover.contents
     if (share.image) attach(share.image)
     else if (share.video) attach(share.video)
     // Added to whatever was already typed, rather than replacing it.
@@ -188,13 +195,27 @@ watch(
   { immediate: true }
 )
 
-defineExpose({ focus: () => textarea.value?.focus(), restore })
+/** Empties the box and gives back what was in it, if anything, to carry to another chat. */
+function takeContents(): ComposerContents | null {
+  const contents = {
+    text: text.value.trim(),
+    image: image.value?.file ?? null,
+    video: video.value?.file ?? null,
+  }
+  if (!contents.text && !contents.image && !contents.video) return null
+  clearImage()
+  text.value = ''
+  return contents
+}
+
+defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
 </script>
 
 <template>
-  <!-- Its background runs under the home indicator; the field stays above it. -->
+  <!-- Its background runs under the home indicator; the field stays above it.
+       With the keyboard up the home indicator is hidden, so only the small gap stays. -->
   <form
-    class="border-t border-line bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+    class="border-t border-line bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] keyboard-open:pb-3"
     @submit.prevent="send"
   >
     <div v-if="image" class="mx-auto mb-2 flex max-w-[760px]" data-testid="composer-image">

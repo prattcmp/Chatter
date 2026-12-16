@@ -19,10 +19,10 @@ import { useChatStream } from '~/composables/use_chat_stream'
 import { enablePushNotifications, incomingShare } from '~/lib/native'
 import {
   type ChatPageProps,
+  handOver,
   initialsOf,
   openChatId,
   pendingDraft,
-  shareDraft,
   showChat,
   sidebarCollapsed,
   titleOf,
@@ -80,13 +80,13 @@ const chats = computed(() =>
 
 function openChat(id: string) {
   drawerOpen.value = false
-  handOverShare()
+  handOverShare(id)
   showChat(id)
 }
 
 async function newChat() {
   drawerOpen.value = false
-  handOverShare()
+  handOverShare(null)
   pendingDraft.value = null
   if (openChatId.value) return showChat(null)
   // Already in a new chat: go to the "To:" box, which clearing the draft may
@@ -111,9 +111,10 @@ watch(
   { immediate: true }
 )
 
-function handOverShare() {
+/** Gives the share to the chat picked for it (null: a new chat), for when it's open. */
+function handOverShare(chatId: string | null) {
   if (!incomingShare.value) return
-  shareDraft.value = incomingShare.value
+  handOver(chatId, incomingShare.value)
   incomingShare.value = null
 }
 
