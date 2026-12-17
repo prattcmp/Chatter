@@ -368,10 +368,13 @@ async function setNotify(on: boolean) {
 const previewChoice = ref<{ choice: PreviewChoice; defaults: Preview } | null>(null)
 const showPreview = ref(false)
 const savingPreview = ref(false)
+/** Counts loads and saves, so a load that finishes after a newer one or a save is dropped. */
+let previewLoads = 0
 
 watch(
   [version, chat, notify],
   async () => {
+    const load = ++previewLoads
     const client = chat.value
     if (!props.chatId || !client || notify.value !== 'on') {
       previewChoice.value = null
@@ -381,17 +384,25 @@ watch(
       client.chatPreview(props.chatId),
       client.previewSettings(),
     ])
-    previewChoice.value = { choice, defaults }
+    if (load === previewLoads) previewChoice.value = { choice, defaults }
   },
   { immediate: true }
 )
 
+/**
+ * Shows the new choice at once: the panel builds the next change from it,
+ * so a second change made before the reload would otherwise undo the first.
+ */
 async function savePreview(choice: PreviewChoice) {
   const chatId = props.chatId!
+  const before = previewChoice.value
+  previewLoads++
+  if (before) previewChoice.value = { ...before, choice }
   savingPreview.value = true
   try {
     await run((client) => client.setChatPreview(chatId, choice))
   } catch {
+    if (previewChoice.value?.choice === choice) previewChoice.value = before
     toast.error("Couldn't save that. Please try again.")
   } finally {
     savingPreview.value = false
