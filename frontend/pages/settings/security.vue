@@ -346,4 +346,15 @@ function savePassword() {
       </div>
     </Form>
   </Section>
+
+  <Section
+    title="Delete account"
+    description="Deletes your account, messages and settings for good. Groups you own go to whoever was added first."
+  >
+    <div>
+      <Link href="/settings/account/delete" :class="button({ variant: 'secondary' })">
+        Delete account…
+      </Link>
+    </div>
+  </Section>
 </template>

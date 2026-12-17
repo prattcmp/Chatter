@@ -3,8 +3,8 @@ import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
-import type { Photo } from '#shared/chat/protocol'
-import { randomBytes, toB64 } from '#shared/e2ee/bytes'
+import { type Photo, boardKeys, chatKeys } from '#shared/chat/protocol'
+import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { TestBrowser } from '#tests/chat_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 
@@ -218,5 +218,113 @@ test.group('Group chats', (g) => {
       )
       assert.deepEqual(browser.transcript(id), [])
     }
+  }).timeout(90_000)
+})
+
+/** A browser's own mailbox in a chat: its id and current send token. */
+const boxOf = async (browser: TestBrowser, chatId: string) =>
+  (await browser.store.get<{ box: { id: string; send: string } }>(`local/${chatId}`))!.box
+
+test.group('Group chats: new keys when someone goes', (g) => {
+  g.each.setup(resetDatabase)
+  g.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  g.each.setup(() => {
+    mail.fake()
+    return () => mail.restore()
+  })
+
+  test('removing someone moves the group to a board, and send tokens, they never get', async ({
+    client,
+    assert,
+  }) => {
+    const { ada, grace, linus, id, idOf } = await group(client)
+    const graceBefore = await boxOf(grace, id)
+    const linusSecret = linus.chat.record(id).secret
+
+    await ada.chat.removeMember(id, idOf(linus))
+    assert.lengthOf(ada.chat.record(id).boards ?? [], 1)
+    // Written before Grace has the new board: it still reaches her.
+    await ada.chat.send(id, 'Moved on')
+
+    await grace.chat.catchUp()
+    assert.deepEqual(grace.chat.record(id).boards, ada.chat.record(id).boards)
+    assert.include(grace.transcript(id), 'Ada Full: Moved on')
+    await grace.chat.send(id, 'Just us now')
+    await ada.chat.catchUp()
+    assert.include(ada.transcript(id), 'Grace Full: Just us now')
+
+    // Linus gets neither the new board nor anything on it.
+    await linus.chat.catchUp()
+    assert.isUndefined(linus.chat.record(id).boards)
+    assert.notInclude(linus.transcript(id), 'Grace Full: Just us now')
+    const old = chatKeys(fromB64(linusSecret))
+    const next = boardKeys(fromB64(ada.chat.record(id).boards![0]))
+    await assert.rejects(() =>
+      linus.anonymous('board/read', { id: next.boardId, token: old.boardToken, after: 0 })
+    )
+
+    // Grace's mailbox has a new send token, and the one Linus saw stopped
+    // working once Ada and Grace had both moved.
+    await grace.chat.catchUp()
+    const graceAfter = await boxOf(grace, id)
+    assert.equal(graceAfter.id, graceBefore.id)
+    assert.notEqual(graceAfter.send, graceBefore.send)
+    await assert.rejects(() => linus.anonymous('mailbox/bundle', graceBefore))
+    await ada.anonymous('mailbox/bundle', graceAfter)
+  }).timeout(90_000)
+
+  test('when someone leaves, the owner moves the group', async ({ client, assert }) => {
+    const { ada, grace, linus, id } = await group(client)
+    await linus.chat.leaveGroup(id)
+    await ada.chat.catchUp()
+    assert.lengthOf(ada.chat.record(id).boards ?? [], 1)
+    await grace.chat.catchUp()
+    assert.deepEqual(grace.chat.record(id).boards, ada.chat.record(id).boards)
+
+    await grace.chat.send(id, 'Bye Linus')
+    await ada.chat.catchUp()
+    assert.include(ada.transcript(id), 'Grace Full: Bye Linus')
+    await linus.chat.catchUp()
+    assert.isUndefined(linus.chat.record(id).boards)
+  }).timeout(90_000)
+
+  test("another of a member's browsers follows the group to its new board", async ({
+    client,
+    assert,
+  }) => {
+    const { ada, grace, linus, id, idOf } = await group(client)
+    const tablet = await TestBrowser.open(client, grace.device.user, grace)
+    await tablet.chat.catchUp()
+    await ada.chat.removeMember(id, idOf(linus))
+
+    await tablet.chat.catchUp()
+    assert.lengthOf(tablet.chat.record(id).boards ?? [], 1)
+    await ada.chat.send(id, 'Hello both of you')
+    await tablet.chat.catchUp()
+    await grace.chat.catchUp()
+    assert.include(tablet.transcript(id), 'Ada Full: Hello both of you')
+    assert.include(grace.transcript(id), 'Ada Full: Hello both of you')
+
+    await tablet.chat.send(id, 'From the tablet')
+    await ada.chat.catchUp()
+    assert.include(ada.transcript(id), 'Grace Full: From the tablet')
+  }).timeout(120_000)
+
+  test('someone removed before joining is invited no more', async ({ client, assert }) => {
+    const ada = await browserOf(client, 'Ada')
+    const grace = await browserOf(client, 'Grace')
+    await person('Linus')
+    const id = await ada.chat.start([to('Grace'), to('Linus')], null, 'Hi both')
+    await grace.chat.catchUp()
+    await grace.chat.send(id, 'Grace here')
+    await ada.chat.catchUp()
+
+    const linusId = ada.chat.record(id).invited.find((i) => i.address === 'linus@example.com')!
+    await ada.chat.removeMember(id, linusId.memberId)
+    const before = ada.requests.length
+    await ada.chat.send(id, 'Only Grace')
+    assert.isFalse(ada.requests.slice(before).some((r) => r.operation === 'door/invite'))
+    await grace.chat.catchUp()
+    assert.include(grace.transcript(id), 'Ada Full: Only Grace')
   }).timeout(90_000)
 })

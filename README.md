@@ -117,6 +117,12 @@ change the photo; they can remove people, though only the owner removes admins.
 Anyone but the owner can leave. A group starts with notifications off, and each
 phone asks once whether to turn them on.
 
+**Deleting your account** (Settings → Security) first hands each group you own
+to whoever was added to it first and is still in it (or deletes the group if
+nobody is), leaves every chat and deletes your encrypted vault. Then the server
+deletes the account. The server can't do the chat part, because it doesn't know
+which chats are yours; it needs your chats unlocked in that browser.
+
 **Profile pictures** are set in Settings → Messages and shown in chats where you
 use your account name, from your next message in each. They and group photos
 travel inside messages, about 6 KB each, so viewing one fetches nothing.
@@ -175,6 +181,13 @@ uses the audited noble libraries plus WebCrypto.
   know who's in the chat), so every member's app applies them in order and
   refuses what the rules don't allow, along with deletes of others' messages
   and photo changes from people who aren't owner or admin.
+- **New keys when someone goes:** after a removal (by whoever removed them) or
+  a leave (by the owner), the group moves to a new board. Its secret comes from
+  the mover's chat identity and goes only to the members still in, inside their
+  end-to-end encrypted messages, and the old board is closed with a signed entry
+  naming the new one. Every mailbox then gets a new send token, listed only on
+  the new board, so push ring keys change too. The old token keeps working until
+  everyone still in has moved (30 days at most), so nothing sent meanwhile is lost.
 
 ### Keys on new browsers
 
@@ -211,9 +224,11 @@ the recovery key then brings the chats back.
 - **In a group,** you get only the creator's messages until you reply.
 - **Group roles are enforced by everyone's app,** not the server. A modified app
   can show its own user anything, but nobody else's app accepts a change the
-  rules don't allow. Someone removed still holds the chat's keys and can see
-  later role changes, but gets no new messages. An owner whose account is
-  deleted leaves the group with no owner, so hand it over first.
+  rules don't allow. Someone who leaves or is removed keeps what they already
+  had, and the old board up to their departure, but not the new board, the new
+  send tokens or anything after. An owner who deletes their account from a
+  browser where their chats are locked leaves the group with no owner, since
+  nobody else can tell the account is gone.
 - **Deleting a group** empties it in every member's app as they next connect.
   Its board stays on the server, unreadable, until it expires.
 - **Resetting encryption** without a way to unlock loses your chats.

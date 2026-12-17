@@ -67,6 +67,7 @@ import {
   MAX_VIDEO_SECONDS,
   applyControl,
   applyEntry,
+  boardKeys,
   boxEntry,
   canModerate,
   controlAllowed,
@@ -74,7 +75,10 @@ import {
   initialGroup,
   isGroup,
   isIn,
+  nextBoardSecret,
   roleOf,
+  rotatorOf,
+  successorOf,
   chatIdentity,
   chatKeys,
   checkInvitation,
@@ -138,6 +142,11 @@ export type KeyWarning = { kind: 'changed' | 'unconfirmed'; pins: string[]; acco
 export type ChatRecord = {
   chatId: string
   secret: string
+  /**
+   * The secrets of the boards a group moved to, in order (the first board's
+   * comes from `secret`). Each move leaves out whoever left or was removed.
+   */
+  boards?: string[]
   charter: Charter
   selfId: string
   /** Our place, if we were invited. */
@@ -299,7 +308,18 @@ type LocalChat = {
   unsaved: ChatMessage[]
   /** Browsers waiting for messages of ours they missed. */
   syncs: { box: string; body: string }[]
+  /** How far this browser has read the board it's on (`epoch`). */
   after: number
+  /** Which of a group's boards this browser reads (0: the first). */
+  epoch?: number
+  /** That board has moved on ('moved'): nothing more on it counts. */
+  closed?: boolean
+  /** The board our mailbox was last listed on, with its current send token. */
+  boxEpoch?: number
+  /** A send token about to replace ours, kept so that trying again uses the same one. */
+  nextSend?: string
+  /** When our mailbox got its newest send token, while the old one still works too. */
+  rekeyedAt?: number
   members: Member[]
   /** Our vouch is on the board (or we've posted it). */
   vouched?: boolean
@@ -513,6 +533,28 @@ const isHidden = (record: ChatRecord) => record.over === 'ended' || record.over 
 
 /** How often a group change is tried again when someone else's took its place first. */
 const CONTROL_TRIES = 3
+
+/** Every board's secret, oldest first: the first from the chat's secret, then each move's. */
+const boardSecrets = (record: ChatRecord) => [
+  fromB64(record.secret),
+  ...(record.boards ?? []).map((secret) => fromB64(secret)),
+]
+
+/** The newest board we have the secret of (0: the first). */
+const latestEpoch = (record: ChatRecord) => record.boards?.length ?? 0
+
+/** Whether `next` is `known` with more boards after it (a later invitation, say). */
+const extendsBoards = (next: string[] | undefined, known: string[] | undefined): next is string[] =>
+  Boolean(
+    next && next.length > (known?.length ?? 0) && (known ?? []).every((s, i) => next[i] === s)
+  )
+
+/**
+ * How long a mailbox's old send token keeps working after a move, at most,
+ * for members who haven't picked up the new board yet: as long as unread
+ * messages last. It goes sooner once everyone still in has moved.
+ */
+const OLD_SEND_MS = 30 * 24 * 60 * 60 * 1000
 
 export class ChatClient {
   readonly vault: Vault
@@ -1025,12 +1067,15 @@ export class ChatClient {
 
   /* ---------------------------------- Board --------------------------------- */
 
-  private keys(chatId: string) {
-    return chatKeys(fromB64(this.record(chatId).secret))
+  /** Board number `epoch` of this chat; unset, the newest we have the secret of. */
+  private keys(chatId: string, epoch?: number) {
+    const record = this.record(chatId)
+    return boardKeys(boardSecrets(record)[epoch ?? latestEpoch(record)])
   }
 
-  private async postToBoard(chatId: string, entry: BoardEntry) {
-    const { boardId, boardToken, boardKey } = this.keys(chatId)
+  /** Posts to board number `epoch`; unset, the newest we know of. */
+  private async postToBoard(chatId: string, entry: BoardEntry, epoch?: number) {
+    const { boardId, boardToken, boardKey } = this.keys(chatId, epoch)
     const post = { id: boardId, token: boardToken, ref: newRef() }
     const body = await sealItem(boardKey, boardId, entry)
     try {
@@ -1042,31 +1087,54 @@ export class ChatClient {
     }
   }
 
-  /** Learns who joined, and which mailboxes they have now. */
+  /**
+   * Learns who joined, and which mailboxes they have now. A group that
+   * moved boards is followed from board to board, as far as we have their
+   * secrets; on each, nothing after its 'moved' counts.
+   */
   private async readBoard(chatId: string) {
-    const { boardId, boardToken, boardKey } = this.keys(chatId)
     const { charter } = this.record(chatId)
     const local = await this.local(chatId)
-    const { entries } = await this.options.anonymous<{ entries: { id: number; body: string }[] }>(
-      'board/read',
-      { id: boardId, token: boardToken, after: local.after }
-    )
-    if (!entries.length) return local
-    for (const { id, body } of entries) {
-      local.after = Math.max(local.after, id)
-      let entry: BoardEntry
-      try {
-        entry = await openItem<BoardEntry>(boardKey, boardId, body)
-      } catch {
-        continue
+    let read = false
+    for (;;) {
+      const epoch = local.epoch ?? 0
+      if (!local.closed) {
+        const { boardId, boardToken, boardKey } = this.keys(chatId, epoch)
+        const { entries } = await this.options.anonymous<{
+          entries: { id: number; body: string }[]
+        }>('board/read', { id: boardId, token: boardToken, after: local.after })
+        read ||= entries.length > 0
+        for (const { id, body } of entries) {
+          local.after = Math.max(local.after, id)
+          let entry: BoardEntry
+          try {
+            entry = await openItem<BoardEntry>(boardKey, boardId, body)
+          } catch {
+            continue
+          }
+          const pin = this.record(chatId).pins[entry?.memberId]
+          // Our other browsers saw someone else in this place first.
+          if (entry?.type === 'join' && pin && pin !== fingerprint(entry.identity)) continue
+          if (entry?.type === 'control') {
+            local.group ??= initialGroup(charter)
+            const applied = applyControl(chatId, charter, local.members, local.group, entry)
+            if (applied && entry.act === 'moved') {
+              local.closed = true
+              break
+            }
+          } else applyEntry(chatId, charter, local.members, entry, epoch)
+        }
       }
-      const pin = this.record(chatId).pins[entry?.memberId]
-      // Our other browsers saw someone else in this place first.
-      if (entry?.type === 'join' && pin && pin !== fingerprint(entry.identity)) continue
-      if (entry?.type === 'control') {
-        local.group ??= initialGroup(charter)
-        applyControl(chatId, charter, local.members, local.group, entry)
-      } else applyEntry(chatId, charter, local.members, entry)
+      // On to the next board, if this one moved and we were given its secret.
+      const next = boardSecrets(this.record(chatId))[epoch + 1]
+      const move = local.group?.moves?.[epoch]
+      if (!local.closed || !next || !move || boardKeys(next).boardId !== move.boardId) break
+      Object.assign(local, { epoch: epoch + 1, after: 0, closed: false })
+      read = true
+    }
+    if (!read) {
+      await this.keepUp(chatId)
+      return local
     }
     await this.saveLocal(chatId, local)
     if (local.group) await this.settleControl(chatId, local.group)
@@ -1088,7 +1156,172 @@ export class ChatClient {
       local.vouched = true
       await this.saveLocal(chatId, local)
     }
+    await this.keepUp(chatId)
     return local
+  }
+
+  /* ------------------------------ Moving boards ----------------------------- */
+
+  /** Chats this client is moving to a new board right now, so it doesn't start twice. */
+  private readonly keepingUp = new Set<string>()
+
+  /**
+   * After reading a group's board: moves it to a new one if someone left or
+   * was removed and it's ours to do, hands out the secret of a board we
+   * moved it to, gives our mailbox a new send token on a new board, and
+   * retires the old token once everyone still in has moved.
+   */
+  private async keepUp(chatId: string) {
+    const record = this.record(chatId)
+    if (!isGroup(record.charter) || record.over || this.keepingUp.has(chatId)) return
+    this.keepingUp.add(chatId)
+    try {
+      const local = await this.local(chatId)
+      const group = local.group
+      const epoch = local.epoch ?? 0
+      const move = group?.moves?.[epoch]
+      if (local.closed && move?.by === record.selfId && latestEpoch(record) === epoch) {
+        // We moved it but never handed the secret out (closed, say): again.
+        const secret = nextBoardSecret(this.identity(chatId).secrets, chatId, move.n)
+        if (boardKeys(secret).boardId === move.boardId) await this.handOverBoard(chatId, secret)
+      } else if (group && !local.closed && rotatorOf(group) === record.selfId) {
+        await this.moveBoard(chatId)
+      }
+      await this.moveBox(chatId)
+      await this.retireOldSend(chatId)
+    } finally {
+      this.keepingUp.delete(chatId)
+    }
+  }
+
+  /**
+   * Moves the group to a new board: makes it, closes the current one with a
+   * 'moved' entry naming it, and gives its secret to everyone still in. If
+   * someone else's change took the entry's place first, tries on top of it.
+   */
+  private async moveBoard(chatId: string) {
+    for (let attempt = 0; attempt < CONTROL_TRIES; attempt++) {
+      const record = this.record(chatId)
+      const local = await this.local(chatId)
+      const group = local.group
+      const epoch = local.epoch ?? 0
+      if (!group || record.over || local.closed || rotatorOf(group) !== record.selfId) return
+      const { secrets } = this.identity(chatId)
+      const n = group.n + 1
+      const secret = nextBoardSecret(secrets, chatId, n)
+      const { boardId, boardToken } = boardKeys(secret)
+      await this.spend((pass) =>
+        this.options.anonymous('board/create', { id: boardId, token: boardToken, pass })
+      )
+      const entry = controlEntry(chatId, record.selfId, secrets, n, 'moved', boardId)
+      await this.postToBoard(chatId, entry, epoch)
+      const after = await this.readBoard(chatId)
+      const move = after.group?.moves?.[epoch]
+      if (move?.by === record.selfId && move.boardId === boardId) {
+        await this.handOverBoard(chatId, secret)
+        return
+      }
+      if (move) return // the owner moved it instead
+    }
+  }
+
+  /**
+   * Keeps the secret of the board we moved the group to, gives it to
+   * everyone still in (each of their browsers), and follows it there.
+   */
+  private async handOverBoard(chatId: string, secret: Uint8Array) {
+    const local = await this.local(chatId)
+    const epoch = local.epoch ?? 0
+    const move = local.group?.moves?.[epoch]
+    if (!move) return
+    await this.updateRecord(chatId, (current) =>
+      latestEpoch(current) === epoch
+        ? { ...current, boards: [...(current.boards ?? []), toB64(secret)] }
+        : current
+    )
+    await this.deliver(chatId, this.boardPayload(chatId, move.n, toB64(secret)))
+    await this.readBoard(chatId)
+  }
+
+  /**
+   * A board secret from whoever moved the group (`sender`). Kept only if
+   * it's for the move after the newest board we have, by them, and its
+   * board is the one their signed 'moved' entry names.
+   */
+  private async adoptBoard(chatId: string, sender: string, payload: ChatPayload) {
+    const { n, secret } = payload.board!
+    let local: LocalChat
+    try {
+      local = await this.readBoard(chatId)
+    } catch {
+      return
+    }
+    const epoch = latestEpoch(this.record(chatId))
+    const move = local.group?.moves?.[epoch]
+    if (!move || move.n !== n || move.by !== sender) return
+    if (boardKeys(fromB64(secret)).boardId !== move.boardId) return
+    await this.updateRecord(chatId, (current) =>
+      latestEpoch(current) === epoch
+        ? { ...current, boards: [...(current.boards ?? []), secret] }
+        : current
+    )
+    await this.readBoard(chatId)
+  }
+
+  /**
+   * On a new board, our mailbox gets a new send token, so whoever left or
+   * was removed (who knew the old one) can't write to it or take its keys.
+   * The old one keeps working until the others have the new one (see
+   * `retireOldSend`). Safe to run again after a failure.
+   */
+  private async moveBox(chatId: string) {
+    const record = this.record(chatId)
+    let local = await this.local(chatId)
+    const epoch = local.epoch ?? 0
+    if (!local.announced || local.retired || record.over) return
+    if ((local.boxEpoch ?? 0) >= epoch) return
+    const send = local.nextSend ?? toB64(randomBytes(32))
+    if (!local.nextSend) await this.saveLocal(chatId, (local = { ...local, nextSend: send }))
+    const { id, read } = local.box
+    await this.options.anonymous('mailbox/rekey', { id, read, send, keepOld: true })
+    const { secrets } = this.identity(chatId)
+    await this.postToBoard(
+      chatId,
+      boxEntry(chatId, record.selfId, secrets, { id, send }, false, epoch),
+      epoch
+    )
+    const current = { ...(await this.local(chatId)) }
+    delete current.nextSend
+    await this.saveLocal(chatId, {
+      ...current,
+      box: { ...current.box, send },
+      boxEpoch: epoch,
+      rekeyedAt: this.now(),
+    })
+    // Notifications: the ring key comes from the new board now.
+    const token = this.notified.get(chatId)
+    if (token) await this.sendNotifications([chatId], token)
+  }
+
+  /**
+   * Stops our mailbox's old send token from working once everyone still in
+   * the group lists a mailbox on our board (so they read our new token
+   * there), or after OLD_SEND_MS for anyone who never comes back.
+   */
+  private async retireOldSend(chatId: string) {
+    const local = await this.local(chatId)
+    if (!local.rekeyedAt || local.retired) return
+    const control = this.control(chatId)
+    const epoch = local.boxEpoch ?? 0
+    const moved = local.members
+      .filter((m) => m.identity && m.boxes.length && isIn(control, m.memberId))
+      .every((m) => m.boxes.some((b) => (b.epoch ?? 0) >= epoch))
+    if (!moved && this.now() - local.rekeyedAt < OLD_SEND_MS) return
+    const { id, read, send } = local.box
+    await this.options.anonymous('mailbox/rekey', { id, read, send, keepOld: false })
+    const current = { ...(await this.local(chatId)) }
+    delete current.rekeyedAt
+    await this.saveLocal(chatId, current)
   }
 
   /**
@@ -1177,7 +1410,11 @@ export class ChatClient {
       await this.saveLocal(chatId, { ...(await this.local(chatId)), vouched: true })
     }
     const { id, send } = local.box
-    await this.postToBoard(chatId, boxEntry(chatId, record.selfId, identity.secrets, { id, send }))
+    // Listed on the newest board, where the group is now.
+    const epoch = latestEpoch(record)
+    const entry = boxEntry(chatId, record.selfId, identity.secrets, { id, send }, false, epoch)
+    await this.postToBoard(chatId, entry, epoch)
+    await this.saveLocal(chatId, { ...(await this.local(chatId)), boxEpoch: epoch })
     await this.postPeek(chatId)
     await this.readBoard(chatId)
     const known = this.messages(chatId)
@@ -1255,14 +1492,20 @@ export class ChatClient {
       )
     }
     for (let attempt = 0; attempt < CONTROL_TRIES; attempt++) {
-      const local = await this.readBoard(chatId)
+      let local = await this.readBoard(chatId)
+      // The group moved boards: its new secret may be waiting in our mailbox.
+      if (local.closed) {
+        await this.receive()
+        local = await this.readBoard(chatId)
+      }
+      if (local.closed) throw new Error('This group is moving to new keys. Try again in a moment.')
       const group = local.group ?? initialGroup(record.charter)
       const joined = (id: string) => Boolean(local.members.find((m) => m.memberId === id)?.identity)
       if (!controlAllowed(group, selfId, act, target, joined)) {
         throw new Error("That can't be done in this group now.")
       }
       const entry = controlEntry(chatId, selfId, secrets, group.n + 1, act, target)
-      await this.postToBoard(chatId, entry)
+      await this.postToBoard(chatId, entry, local.epoch ?? 0)
       const after = await this.readBoard(chatId)
       if ((after.group?.n ?? 0) >= entry.n && this.applied(after.group!, act, selfId, target)) {
         return
@@ -1286,6 +1529,8 @@ export class ChatClient {
         return group.gone[actor] === 'left'
       case 'end':
         return group.ended
+      case 'moved':
+        return group.moves?.at(-1)?.by === actor
     }
   }
 
@@ -1810,8 +2055,10 @@ export class ChatClient {
     const local = await this.local(chatId)
     const messages: Outgoing['messages'] = []
     const peers = { ...local.peers }
-    const { selfId, secret, over } = this.record(chatId)
+    const record = this.record(chatId)
+    const { selfId, over } = record
     if (over) return
+    const secrets = boardSecrets(record)
     const { gone } = this.control(chatId)
     const sender = { memberId: selfId, secrets: this.identity(chatId).secrets }
     for (const member of local.members) {
@@ -1827,22 +2074,25 @@ export class ChatClient {
           bundle = await this.bundleOf(box, member.identity)
           if (!bundle) continue
         }
-        const { record, envelope } = await sealFor(
+        const { record: sealed, envelope } = await sealFor(
           this.device(chatId, local),
           peers[box.id] ?? null,
           bundle,
           utf8(JSON.stringify(payload)),
           { pinned: member.identity }
         )
-        peers[box.id] = record
+        peers[box.id] = sealed
         const ref = newRef()
-        const ring = rings ? ringFor(ringKey(fromB64(secret), box.id), ref) : toB64(randomBytes(32))
+        // Its ring key comes from the board it was last listed on.
+        const boardSecret = secrets[box.epoch ?? 0] ?? secrets.at(-1)!
+        const ring = rings ? ringFor(ringKey(boardSecret, box.id), ref) : toB64(randomBytes(32))
         // Only the mailbox's own phone can open a preview (see sealPeek).
         const peekKey = rings ? member.peeks?.[box.id]?.key : undefined
         const peek = peekKey
           ? await sealPeek(peekKey, box.id, ref, sender, peekOf(payload))
           : randomPeek()
-        messages.push({ ...box, ref, body: JSON.stringify(envelope), ring, peek })
+        const { id, send } = box
+        messages.push({ id, send, ref, body: JSON.stringify(envelope), ring, peek })
       }
     }
     if (!messages.length) return
@@ -1860,7 +2110,7 @@ export class ChatClient {
       const { bundle, oneTime } = await this.options.anonymous<{
         bundle: string
         oneTime: { batch: string; key: string } | null
-      }>('mailbox/bundle', box)
+      }>('mailbox/bundle', { id: box.id, send: box.send })
       const parsed = JSON.parse(bundle) as DeviceBundle
       if (oneTime) {
         Object.assign(parsed, JSON.parse(oneTime.key), { batches: [JSON.parse(oneTime.batch)] })
@@ -2022,14 +2272,16 @@ export class ChatClient {
     const record = this.record(chatId)
     const places = this.vault.get<{ memberId: string; joinKey: JoinKey }[]>(`places/${chatId}`)
     if (!places) return // someone else's chat
-    const missing = record.invited.filter((i) => !record.pins[i.memberId])
+    const missing = this.uninvited(chatId)
     const due = await this.recheckDue(chatId)
     const recheck = due !== null && due <= this.now()
     if (!missing.length || (!message && !recheck)) return
 
     const local = await this.local(chatId)
     const { id, send } = local.box
-    const box = boxEntry(chatId, record.selfId, this.identity(chatId).secrets, { id, send })
+    const epoch = latestEpoch(record)
+    const secrets = this.identity(chatId).secrets
+    const box = boxEntry(chatId, record.selfId, secrets, { id, send }, false, epoch)
     // As many of our latest messages as fit; the rest follow when they join.
     let size = 0
     const own = this.messages(chatId).filter((m) => m.memberId === record.selfId)
@@ -2082,6 +2334,7 @@ export class ChatClient {
         memberId,
         joinKey,
         box,
+        ...(record.boards?.length && { boards: record.boards }),
         messages,
         ...(proof && {
           sender: makeClaim(
@@ -2142,10 +2395,17 @@ export class ChatClient {
    * When to look again for people in this chat who haven't joined, or null
    * if nobody's missing or we stopped (30 days after we last wrote).
    */
-  private async recheckDue(chatId: string) {
+  /** Invited, not joined yet, and not removed: who still gets invitations. */
+  private uninvited(chatId: string) {
     const record = this.record(chatId)
+    const { gone } = this.control(chatId)
+    return record.invited.filter((i) => !record.pins[i.memberId] && !gone[i.memberId])
+  }
+
+  private async recheckDue(chatId: string) {
     if (!this.vault.get(`places/${chatId}`)) return null // someone else's chat
-    if (!record.invited.some((i) => !record.pins[i.memberId])) return null
+    const record = this.record(chatId)
+    if (record.over || !this.uninvited(chatId).length) return null
     const ours = this.messages(chatId).findLast((m) => m.memberId === record.selfId)
     // Started for a video still on its way: nothing to invite anyone to yet.
     if (!ours) return null
@@ -2192,7 +2452,7 @@ export class ChatClient {
         continue
       }
       const { invitation, keys, messages, members } = opened
-      const { charter, memberId, joinKey, secret } = invitation
+      const { charter, memberId, joinKey, secret, boards } = invitation
       const existing = this.vault.get<ChatRecord>(`chat/${keys.chatId}`)
       if (existing?.request === 'declined') continue
       const hashes = claimedHashes(
@@ -2228,9 +2488,10 @@ export class ChatClient {
       await this.vault.update<ChatRecord>(
         `chat/${keys.chatId}`,
         (current) =>
-          current ?? {
+          (current && extendsBoards(boards, current.boards) ? { ...current, boards } : current) ?? {
             chatId: keys.chatId,
             secret,
+            ...(boards?.length && { boards }),
             charter,
             selfId: memberId,
             joinKey,
@@ -2277,6 +2538,8 @@ export class ChatClient {
     const { memberId, payload } = message
     // Older browsers still announce name changes. Not kept: see `rename`.
     if (payload.type === 'name') return
+    // A group's new board: kept with the chat, not shown as a message.
+    if (payload.type === 'board') return this.adoptBoard(chatId, memberId, payload)
     const moderated = payload.type === 'delete' && payload.of && payload.of !== memberId
     if (moderated || payload.type === 'group') {
       // Not allowed to: as if it never came.
@@ -2551,9 +2814,30 @@ export class ChatClient {
       .filter((m) => m.memberId === selfId && !has.has(m.payload.ref) && !isGone(m.payload))
       .slice(-MAX_SYNC)
     for (const { payload } of missing) await this.deliver(chatId, payload, box)
-    for (const payload of this.restatements(chatId)) {
+    for (const payload of [...this.restatements(chatId), ...this.boardsWeMoved(chatId)]) {
       if (!has.has(payload.ref)) await this.deliver(chatId, payload, box)
     }
+  }
+
+  /**
+   * The secrets of the boards we moved the group to, again, for a browser
+   * that may have missed them (a new one, or one that was away): only the
+   * member who moved a board can hand out its secret.
+   */
+  private boardsWeMoved(chatId: string): ChatPayload[] {
+    const record = this.record(chatId)
+    const moves = this.control(chatId).moves ?? []
+    return moves.flatMap((move, i) => {
+      const secret = record.boards?.[i]
+      if (move.by !== record.selfId || !secret) return []
+      return [this.boardPayload(chatId, move.n, secret)]
+    })
+  }
+
+  /** The same ref however often it's sent, so it's only handed over once per browser. */
+  private boardPayload(chatId: string, n: number, secret: string): ChatPayload {
+    const ref = toB64(sha256Hash(utf8(`Chatter/board/${chatId}/${n}`))).slice(0, 22)
+    return { ...this.payload(chatId, 'board', ''), ref, board: { n, secret } }
   }
 
   /**
@@ -2896,9 +3180,10 @@ export class ChatClient {
       const text = local.preview?.text ?? settings.text
       if (!name && !text) continue
       const names = new Map(this.people(chatId).map((p) => [p.memberId, p.name]))
-      // Who can sign a preview here: everyone else who has joined.
+      // Who can sign a preview here: everyone else who has joined and is still in.
+      const { gone } = this.control(chatId)
       const members = local.members
-        .filter((m) => m.identity && m.memberId !== this.record(chatId).selfId)
+        .filter((m) => m.identity && m.memberId !== this.record(chatId).selfId && !gone[m.memberId])
         .map((m) => ({
           id: m.memberId,
           key: m.identity!.sig,
@@ -3009,9 +3294,18 @@ export class ChatClient {
    */
   async chatForRing(ref: string, ring: string) {
     for (const { id, chatId } of await this.boxes()) {
-      if (ringFor(ringKey(fromB64(this.record(chatId).secret), id), ref) === ring) return chatId
+      // Any of its boards: someone may not have moved to the newest yet.
+      const secrets = boardSecrets(this.record(chatId))
+      if (secrets.some((secret) => ringFor(ringKey(secret, id), ref) === ring)) return chatId
     }
     return null
+  }
+
+  /** Our mailbox's ring key here: from the board it was last listed on. */
+  private async ringKeyOf(chatId: string) {
+    const { box, boxEpoch } = await this.local(chatId)
+    const secrets = boardSecrets(this.record(chatId))
+    return ringKey(secrets[boxEpoch ?? 0] ?? secrets[0], box.id)
   }
 
   private async sendNotifications(chatIds: string[], token: string | null) {
@@ -3019,7 +3313,7 @@ export class ChatClient {
     for (const chatId of chatIds) {
       const { box } = await this.local(chatId)
       const { id, read } = box
-      boxes.push({ id, read, ringKey: ringKey(fromB64(this.record(chatId).secret), id) })
+      boxes.push({ id, read, ringKey: await this.ringKeyOf(chatId) })
     }
     await this.options.anonymous('mailbox/notify', { boxes, token })
     for (const chatId of chatIds) {
@@ -3045,7 +3339,64 @@ export class ChatClient {
       const { selfId } = this.record(chatId)
       const { secrets } = this.identity(chatId)
       const listed = { id: box.id, send: box.send }
+      const epoch = latestEpoch(this.record(chatId))
+      await this.postToBoard(chatId, boxEntry(chatId, selfId, secrets, listed, true, epoch), epoch)
+    }
+  }
+
+  /* ---------------------------- Deleting the account ------------------------- */
+
+  /**
+   * Everything the account's chats need before it's deleted. Each group we
+   * own goes to whoever was added to it first and is still in (see
+   * successorOf), or is deleted if there's nobody; then we leave every
+   * group. In chats of two, all our browsers' mailboxes come off the board,
+   * so nobody keeps writing to them. Last, the vault goes.
+   *
+   * Safe to run again after a failure: what's done stays done. Chats we
+   * were invited to but never wrote in are left alone, since nobody there
+   * knows we have an account.
+   */
+  async leaveEverything(onProgress?: (progress: { done: number; total: number }) => void) {
+    await this.vault.sync()
+    const chatIds = this.vault.list<ChatRecord>('chat/').map((r) => r.chatId)
+    const total = chatIds.length + 1
+    onProgress?.({ done: 0, total })
+    for (const [index, chatId] of chatIds.entries()) {
+      await this.leaveChat(chatId)
+      onProgress?.({ done: index + 1, total })
+    }
+    await this.options.anonymous('vault/remove', this.vault.id)
+    onProgress?.({ done: total, total })
+  }
+
+  private async leaveChat(chatId: string) {
+    const record = this.record(chatId)
+    const { selfId } = record
+    // Never answered, or never written in: nobody knows we're here.
+    if (record.request || (record.joinKey && !record.pins[selfId])) return
+    if (isGroup(record.charter)) {
+      if (record.over) return
+      const local = await this.readBoard(chatId)
+      const group = local.group ?? initialGroup(record.charter)
+      if (group.owner === selfId) {
+        const joined = (id: string) => Boolean(this.record(chatId).pins[id])
+        const successor = successorOf(record.charter, group, joined)
+        if (!successor) return this.deleteGroup(chatId)
+        await this.makeOwner(chatId, successor)
+      }
+      if (!this.record(chatId).over) await this.leaveGroup(chatId)
+      return
+    }
+    // A chat of two: only browsers that have a mailbox here can list ours.
+    const local = await this.existing(chatId)
+    if (!local?.announced || local.retired) return
+    const { members } = await this.readBoard(chatId)
+    const { secrets } = this.identity(chatId)
+    for (const box of members.find((m) => m.memberId === selfId)?.boxes ?? []) {
+      const listed = { id: box.id, send: box.send }
       await this.postToBoard(chatId, boxEntry(chatId, selfId, secrets, listed, true))
     }
+    await this.retire(chatId)
   }
 }

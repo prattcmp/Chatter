@@ -49,7 +49,11 @@ import {
   controlEntry,
   initialGroup,
   isGroup,
+  successorOf,
   MAX_PHOTO_BYTES,
+  boardKeys,
+  nextBoardSecret,
+  rotatorOf,
 } from '#shared/chat/protocol'
 import { AUDIO_BITS, planVideo } from '#shared/chat/video_plan'
 
@@ -538,6 +542,26 @@ test.group('Group chats', () => {
     assert.deepEqual(group.admins, [all.grace.memberId])
   }).timeout(20_000)
 
+  test('an owner who goes leaves the group to whoever was added first and is still in', ({
+    assert,
+  }) => {
+    const { group, all, act, charter, members } = newGroup()
+    const joined = (id: string) => Boolean(members.find((m) => m.memberId === id)?.identity)
+    // Grace, Linus and Mallory were invited in that order.
+    assert.equal(successorOf(charter, group, joined), all.grace.memberId)
+    act('grace', 'leave')
+    assert.equal(successorOf(charter, group, joined), all.linus.memberId)
+    // Never someone who hasn't joined.
+    const nobodyJoined = () => false
+    assert.isNull(successorOf(charter, group, nobodyJoined))
+    // After a handover the creator was there first.
+    act('ada', 'owner', 'mallory')
+    assert.equal(successorOf(charter, group, joined), all.ada.memberId)
+    act('ada', 'leave')
+    act('linus', 'leave')
+    assert.isNull(successorOf(charter, group, joined))
+  }).timeout(10_000)
+
   test('admins remove members, but not the owner or other admins; all but the owner can leave', ({
     assert,
   }) => {
@@ -654,5 +678,115 @@ test.group('Group chats', () => {
     const of = newRef()
     assert.equal(check({ type: 'delete', body: ref, of }).of, of)
     assert.throws(() => check({ type: 'delete', body: ref, of: 'someone' }))
+
+    const secret = toB64(newChatSecret())
+    assert.deepEqual(check({ type: 'board', body: '', board: { n: 3, secret } }).board, {
+      n: 3,
+      secret,
+    })
+    assert.throws(() => check({ type: 'board', body: '', board: { n: 0, secret } }))
+    assert.throws(() => check({ type: 'board', body: '', board: { n: 3, secret: 'short' } }))
+    assert.throws(() => check({ type: 'board', body: 'x', board: { n: 3, secret } }))
   })
+})
+
+test.group('Group chats: moving boards', () => {
+  /** Ada's group with Grace and Linus, both joined, and a way for anyone to make a change. */
+  function newGroup() {
+    const { chatId, charter, invitees, self } = newChat(2)
+    const members = membersOf(charter)
+    const all: Record<string, { memberId: string; secrets: typeof self.secrets }> = {
+      ada: { memberId: charter.creator.memberId, secrets: self.secrets },
+    }
+    for (const [index, name] of ['grace', 'linus'].entries()) {
+      const identity = generateIdentity()
+      const { memberId, joinKey } = invitees[index]
+      applyEntry(chatId, charter, members, joinEntry(chatId, memberId, identity.public, joinKey))
+      all[name] = { memberId, secrets: identity.secrets }
+    }
+    const group = initialGroup(charter)
+    const act = (who: string, what: ControlAct, target = '') =>
+      applyControl(
+        chatId,
+        charter,
+        members,
+        group,
+        controlEntry(chatId, all[who].memberId, all[who].secrets, group.n + 1, what, target)
+      )
+    const id = (who: string) => all[who].memberId
+    const boardId = () => boardKeys(newChatSecret()).boardId
+    return { chatId, charter, members, group, all, act, id, boardId }
+  }
+
+  test('removing someone asks the remover to move the board; leaving asks the owner', ({
+    assert,
+  }) => {
+    const { group, act, id, boardId } = newGroup()
+    // Nothing to move yet.
+    assert.isFalse(act('ada', 'moved', boardId()))
+    assert.isTrue(act('ada', 'admin', id('grace')))
+    assert.isTrue(act('grace', 'remove', id('linus')))
+    assert.equal(group.rotateBy, id('grace'))
+    assert.equal(rotatorOf(group), id('grace'))
+    // Only a board id names where it went.
+    assert.isFalse(act('grace', 'moved', 'somewhere'))
+    const first = boardId()
+    assert.isTrue(act('grace', 'moved', first))
+    assert.deepEqual(group.moves, [{ n: group.n, by: id('grace'), boardId: first }])
+    assert.isNull(group.rotateBy)
+    // Once moved, not again until someone else goes.
+    assert.isFalse(act('ada', 'moved', boardId()))
+
+    const { group: other, act: otherAct, id: otherId } = newGroup()
+    assert.isTrue(otherAct('linus', 'leave'))
+    assert.equal(other.rotateBy, otherId('ada'))
+    assert.isFalse(otherAct('grace', 'moved', boardId()))
+    assert.isTrue(otherAct('ada', 'moved', boardId()))
+  }).timeout(10_000)
+
+  test("the owner can move it when whoever should can't", ({ assert }) => {
+    const { group, act, id, boardId } = newGroup()
+    act('ada', 'admin', id('grace'))
+    act('grace', 'remove', id('linus'))
+    // Grace is still in, but the owner needn't wait for her.
+    assert.isTrue(act('ada', 'moved', boardId()))
+    assert.equal(group.moves?.[0].by, id('ada'))
+
+    // And if whoever should has gone themselves, it falls to the owner.
+    const second = newGroup()
+    second.act('ada', 'admin', second.id('grace'))
+    second.act('grace', 'remove', second.id('linus'))
+    second.act('ada', 'remove', second.id('grace'))
+    assert.equal(rotatorOf(second.group), second.id('ada'))
+  }).timeout(10_000)
+
+  test('each member makes the same next board every time, and nobody else can', ({ assert }) => {
+    const { chatId, all } = newGroup()
+    const once = nextBoardSecret(all.ada.secrets, chatId, 4)
+    assert.deepEqual(nextBoardSecret(all.ada.secrets, chatId, 4), once)
+    assert.notDeepEqual(nextBoardSecret(all.ada.secrets, chatId, 5), once)
+    assert.notDeepEqual(nextBoardSecret(all.grace.secrets, chatId, 4), once)
+    assert.notEqual(boardKeys(once).boardId, chatKeys(once).chatId)
+  }).timeout(10_000)
+
+  test('a mailbox entry counts only on its own board, and a later one gives a new token', ({
+    assert,
+  }) => {
+    const { chatId, charter, members, all } = newGroup()
+    const box = newBox()
+    const grace = all.grace
+    const entry = (epoch: number, send = box.send) =>
+      boxEntry(chatId, grace.memberId, grace.secrets, { id: box.id, send }, false, epoch)
+    assert.isTrue(applyEntry(chatId, charter, members, entry(0)))
+    // Not carried to another board, nor listed twice on one.
+    assert.isFalse(applyEntry(chatId, charter, members, entry(0), 1))
+    assert.isFalse(applyEntry(chatId, charter, members, entry(0)))
+    const send = newRef()
+    assert.isTrue(applyEntry(chatId, charter, members, entry(1, send), 1))
+    const listed = members.find((m) => m.memberId === grace.memberId)!.boxes
+    assert.deepEqual(listed, [{ id: box.id, send, epoch: 1 }])
+    // An entry claiming a different board than the one it's signed for fails.
+    const forged = { ...entry(1, newRef()), epoch: 2 }
+    assert.isFalse(applyEntry(chatId, charter, members, forged, 2))
+  }).timeout(10_000)
 })

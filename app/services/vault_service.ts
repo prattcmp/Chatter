@@ -87,6 +87,18 @@ export default class VaultService {
     })
   }
 
+  /**
+   * Deletes a vault with everything in it (its items and images cascade),
+   * when its account is deleted. Only with its token; a wrong one looks
+   * like a vault that doesn't exist.
+   */
+  static async remove(input: { id: string; token: string }) {
+    await transact(async (trx) => {
+      await this.owned(trx, input)
+      await trx.from('vaults').where('id', input.id).delete()
+    })
+  }
+
   private static async owned(trx: { from: typeof db.from }, input: { id: string; token: string }) {
     const vault = await trx.from('vaults').where('id', input.id).first()
     if (!vault || !tokenMatches(input.token, vault.token_hash)) throw notFound()

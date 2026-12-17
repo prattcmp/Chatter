@@ -263,6 +263,10 @@ router
           .post('settings/messages/requests', [controllers.Messages, 'updateRequests'])
           .as('messages.update_requests')
 
+        // Settings → Security → Delete account. The browser leaves its chats first.
+        router.get('settings/account/delete', [controllers.Account, 'show']).as('account.delete')
+        router.delete('settings/account', [controllers.Account, 'destroy']).as('account.destroy')
+
         // "Confirm it's you", required before any security change below.
         router
           .get('settings/security/confirm', [controllers.Security, 'confirm'])

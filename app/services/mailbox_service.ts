@@ -115,7 +115,33 @@ export default class MailboxService {
 
   private static async forSending({ id, send }: SendBox) {
     const box = await db.from('mailboxes').where('id', id).first()
-    return box && tokenMatches(send, box.send_hash) ? box : null
+    if (!box) return null
+    const old = box.old_send_hash && tokenMatches(send, box.old_send_hash)
+    return tokenMatches(send, box.send_hash) || old ? box : null
+  }
+
+  /**
+   * A new send token, for when someone who knew the old one left a group
+   * (the group moved to a new board). Only the owner (read token) can do it.
+   * `keepOld` keeps the old one working too, until the others have the new
+   * one; asking again without it retires the old one. Safe to retry.
+   */
+  static async rekey(input: ReadBox & { send: string; keepOld: boolean }) {
+    const [box] = await this.readable([input])
+    if (!box) throw notFound()
+    if (tokenMatches(input.send, box.send_hash)) {
+      if (!input.keepOld && box.old_send_hash) {
+        await db.from('mailboxes').where('id', box.id).update({ old_send_hash: null })
+      }
+      return
+    }
+    await db
+      .from('mailboxes')
+      .where('id', box.id)
+      .update({
+        send_hash: hashToken(input.send),
+        old_send_hash: input.keepOld ? box.send_hash : null,
+      })
   }
 
   /** The boxes whose read token is right. Others are left out, not refused. */
