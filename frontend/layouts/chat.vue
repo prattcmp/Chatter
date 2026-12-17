@@ -16,7 +16,8 @@ import { useE2ee } from '~/composables/use_e2ee'
 import { useChat } from '~/composables/use_chat'
 import { statusOf, useVideoJobs } from '~/composables/use_video_jobs'
 import { useChatStream } from '~/composables/use_chat_stream'
-import { enablePushNotifications, incomingShare } from '~/lib/native'
+import { useSwipeToOpen } from '~/composables/use_swipe_to_open'
+import { enablePushNotifications, incomingShare, isIosApp } from '~/lib/native'
 import {
   type ChatPageProps,
   chatPhoto,
@@ -59,8 +60,14 @@ try {
   // Storage can be unavailable (private mode); default to expanded.
 }
 
+/** The phone layout, where the list is a drawer over the chat. */
+const isPhone = () => window.matchMedia('(max-width: 720px)').matches
+
+/** The drawer's width on a phone (w-[280px] below). */
+const DRAWER_WIDTH = 280
+
 function toggleSidebar() {
-  if (window.matchMedia('(max-width: 720px)').matches) {
+  if (isPhone()) {
     drawerOpen.value = !drawerOpen.value
     return
   }
@@ -71,6 +78,24 @@ function toggleSidebar() {
     // Not remembered; fine.
   }
 }
+
+/**
+ * In the iOS app, a left-to-right swipe across the chat also opens the list,
+ * and on a phone the drawer follows the finger. Not in browsers: there the
+ * same swipe from the edge goes back a page.
+ */
+const chatArea = ref<HTMLElement | null>(null)
+const { offset: swipeOffset } = useSwipeToOpen({
+  target: chatArea,
+  enabled: () => isIosApp() && (isPhone() ? !drawerOpen.value : collapsed.value),
+  width: () => DRAWER_WIDTH,
+  open: toggleSidebar,
+})
+
+/** Where the drawer is while it's being swiped open (phone only), else null. */
+const drawerDrag = computed(() =>
+  swipeOffset.value !== null && isPhone() ? swipeOffset.value : null
+)
 
 const chats = computed(() =>
   list.value.map(({ record, lastAt, unread }) => {
@@ -195,8 +220,9 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
   <div class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top))] w-full overflow-hidden">
     <!-- Mobile: tap outside the drawer to close it. -->
     <div
-      v-if="drawerOpen"
+      v-if="drawerOpen || drawerDrag !== null"
       class="fixed inset-0 z-20 bg-black/30 min-[721px]:hidden"
+      :style="drawerDrag !== null ? { opacity: drawerDrag / DRAWER_WIDTH } : undefined"
       aria-hidden="true"
       @click="drawerOpen = false"
     />
@@ -211,6 +237,11 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
         'max-[720px]:pt-[env(safe-area-inset-top)] max-[720px]:pb-[env(safe-area-inset-bottom)]',
         drawerOpen ? 'max-[720px]:translate-x-0' : 'max-[720px]:-translate-x-full',
       ]"
+      :style="
+        drawerDrag !== null
+          ? { translate: `${drawerDrag - DRAWER_WIDTH}px 0`, transitionDuration: '0s' }
+          : undefined
+      "
       aria-label="Chats"
       data-testid="sidebar"
     >
@@ -322,7 +353,7 @@ if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
       </nav>
     </aside>
 
-    <section class="flex min-w-0 flex-1 flex-col bg-paper">
+    <section ref="chatArea" class="flex min-w-0 flex-1 flex-col bg-paper">
       <!--
         Shown when the sidebar is hidden (desktop) and always on mobile, in the
         room the chat header leaves on its left (pl-16 in pages/chats/show.vue),
