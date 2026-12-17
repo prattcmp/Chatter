@@ -53,15 +53,32 @@ test.group('Recovery key / replace', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('replaces the old recovery key with the new one', async ({ client, assert }) => {
+  test('needs a recent confirmation and a recovery key, then replaces the old one', async ({
+    client,
+    assert,
+  }) => {
     const ada = await person('ada@example.com')
     await TestDevice.create(client, ada)
     const [old] = await recoveries(ada)
 
+    const unconfirmed = await replace(client, ada, await recoveryMethod(ada), stale())
+    unconfirmed.assertStatus(403)
+    assert.equal(unconfirmed.body().error, 'confirm')
+    const unchanged = await recoveries(ada)
+    assert.deepEqual(
+      unchanged.map((m) => m.id),
+      [old.id]
+    )
+
+    const wrongKind = await replace(client, ada, await recoveryMethod(ada, 'password'), fresh())
+    wrongKind.assertStatus(422)
+    assert.lengthOf(await E2eeUnlockMethod.query().where('userId', ada.id), 1)
+    const [kept] = await recoveries(ada)
+    assert.equal(kept.id, old.id)
+
     const method = await recoveryMethod(ada)
     const response = await replace(client, ada, method, fresh())
     response.assertStatus(200)
-
     const now = await recoveries(ada)
     assert.lengthOf(now, 1)
     assert.notEqual(now[0].id, old.id)
@@ -73,50 +90,19 @@ test.group('Recovery key / replace', (group) => {
     )
   })
 
-  test('needs a recent confirmation, and changes nothing without one', async ({
+  test('needs encryption set up first; the settings page asks to confirm it is you', async ({
     client,
-    assert,
   }) => {
-    const ada = await person('ada@example.com')
-    await TestDevice.create(client, ada)
-    const [old] = await recoveries(ada)
-
-    const response = await replace(client, ada, await recoveryMethod(ada), stale())
-    response.assertStatus(403)
-    assert.equal(response.body().error, 'confirm')
-    const now = await recoveries(ada)
-    assert.deepEqual(
-      now.map((m) => m.id),
-      [old.id]
-    )
-  })
-
-  test('only accepts a recovery key', async ({ client, assert }) => {
-    const ada = await person('ada@example.com')
-    await TestDevice.create(client, ada)
-    const [old] = await recoveries(ada)
-
-    const response = await replace(client, ada, await recoveryMethod(ada, 'password'), fresh())
-    response.assertStatus(422)
-    assert.lengthOf(await E2eeUnlockMethod.query().where('userId', ada.id), 1)
-    const [kept] = await recoveries(ada)
-    assert.equal(kept.id, old.id)
-  })
-
-  test('needs encryption to be set up first', async ({ client }) => {
     const ada = await person('ada@example.com')
     const response = await replace(client, ada, await recoveryMethod(ada), fresh())
     response.assertStatus(409)
-  })
 
-  test('the settings page asks to confirm it is you first', async ({ client }) => {
-    const ada = await person('ada@example.com')
-    const response = await client
+    const page = await client
       .get('/settings/security/recovery-key')
       .loginAs(ada)
       .withSession(stale())
       .redirects(0)
-    response.assertStatus(302)
-    response.assertHeader('location', '/settings/security/confirm')
+    page.assertStatus(302)
+    page.assertHeader('location', '/settings/security/confirm')
   })
 })

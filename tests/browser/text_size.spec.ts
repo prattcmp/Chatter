@@ -1,8 +1,9 @@
 import { test } from '@japa/runner'
 import type { Page } from 'playwright'
 import User from '#models/user'
+import DefaultUserService from '#services/default_user_service'
 import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
-import { fill, follow, submit } from './helpers.js'
+import { fill, follow, form, submit } from './helpers.js'
 
 const KEY = 'app_text_size'
 
@@ -72,14 +73,43 @@ async function openAppearance(page: Page) {
 /**
  * Text size from the header: A− and A+ change every font size (not the
  * layout), it's kept on this device across reloads, and Reset goes back.
+ * Runs with AUTH_ENABLED=false (the default user); Settings turns auth on.
+ * Assertions are about URLs, data and styles, not UI text.
  */
 test.group('Browser: text size', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', false))
 
-  test('makes text larger or smaller, keeps it and resets', async ({ visit, assert }) => {
+  test('first run asks for a name; text grows and shrinks within limits, is kept, resets', async ({
+    visit,
+    assert,
+  }) => {
     const page = await visit('/')
+    await page.waitForURL('**/start')
+
+    // Inputs on touch screens stay at least 16px, even at the smallest size.
+    await page.evaluate((key) => localStorage.setItem(key, '80'), KEY)
+    await page.reload()
+    await page.waitForURL('**/start')
+    // pointer-coarse only applies on touch screens, so read the rule directly.
+    const input = page.locator('[name="fullName"]')
+    assert.equal(
+      await input.evaluate((element) => {
+        element.classList.remove('pointer-coarse:text-touch')
+        element.classList.add('text-touch')
+        return getComputedStyle(element).fontSize
+      }),
+      '16px'
+    )
+    await page.evaluate((key) => localStorage.removeItem(key), KEY)
+    await page.reload()
+
+    // AUTH_ENABLED=false: the first run asks for a name, then opens chat.
     await openChats(page)
+    const user = await DefaultUserService.find()
+    assert.equal(user?.fullName, 'Ada Lovelace')
+    // There is only the default user, so logging out isn't offered.
+    assert.equal(await form(page, '/logout').count(), 0)
 
     // Normal: the body text is 15px, and nothing is saved.
     assert.equal(await fontSize(page, 'body'), 15)
@@ -124,38 +154,15 @@ test.group('Browser: text size', (group) => {
     assert.equal(await fontSize(page, 'body'), 15)
     assert.isTrue(await control(page, 'reset').isDisabled())
     assert.isNull(await saved(page))
-  })
 
-  test('stops at the largest size', async ({ visit, assert }) => {
-    const page = await visit('/')
-    await openChats(page)
-    await page.getByTestId('text-size').click()
+    // Larger, up to the largest, where A+ stops.
     for (let i = 0; i < 5; i++) await control(page, 'larger').click()
     assert.equal(await shown(page), '150%')
     assert.isTrue(await control(page, 'larger').isDisabled())
     assert.equal(await fontSize(page, 'body'), 22.5)
   })
 
-  test('inputs on touch screens stay at least 16px', async ({ visit, assert }) => {
-    const page = await visit('/')
-    await page.waitForURL('**/start')
-    await page.evaluate((key) => localStorage.setItem(key, '80'), KEY)
-    await page.reload()
-    await page.waitForURL('**/start')
-
-    // pointer-coarse only applies on touch screens, so read the rule directly.
-    const input = page.locator('[name="fullName"]')
-    assert.equal(
-      await input.evaluate((element) => {
-        element.classList.remove('pointer-coarse:text-touch')
-        element.classList.add('text-touch')
-        return getComputedStyle(element).fontSize
-      }),
-      '16px'
-    )
-  })
-
-  test('Settings → Appearance changes the same text size and theme as the header', async ({
+  test('Settings → Appearance: text size and theme match the header; choices are kept', async ({
     visit,
     assert,
   }) => {
@@ -193,17 +200,10 @@ test.group('Browser: text size', (group) => {
     await page.waitForURL('**/settings/appearance')
     assert.isTrue(await page.getByTestId('theme-light').isChecked())
     assert.equal(await dataTheme(), 'light')
-  })
 
-  test('Settings → Appearance: motion, contrast, font, spacing, clock and options are kept', async ({
-    visit,
-    assert,
-  }) => {
-    await addAda()
-    const page = await openAppearance(await visit('/login'))
+    // Motion, contrast, font, spacing, clock and options. Defaults: follow
+    // the device, Lato, comfortable, the language's clock.
     const html = page.locator('html')
-
-    // Defaults: follow the device, Lato, comfortable, the language's clock.
     assert.equal(await html.getAttribute('data-motion'), 'system')
     assert.equal(await html.getAttribute('data-contrast'), 'system')
     assert.equal(await html.getAttribute('data-font'), 'lato')

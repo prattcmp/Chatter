@@ -89,30 +89,24 @@ test.group('Password-wrapped encryption keys', (group) => {
   // Each new password is an Argon2id derivation at the real parameters.
   group.each.timeout(20_000)
 
-  test('the key state includes the login public key, never anything secret', async ({
+  test('the key state shows only the login public key; a change carries the master key', async ({
     client,
     assert,
   }) => {
-    const { user } = await setUp(client)
-    const response = await call(client, user, null, 'get', '/e2ee/identity')
-    const { publicKey } = await passwordKeys(user.email!, OLD)
-    assert.deepEqual(response.body().loginKey, publicKey)
+    const { user, amk } = await setUp(client)
+    const old = await passwordKeys(user.email!, OLD)
+    const state = await call(client, user, null, 'get', '/e2ee/identity')
+    assert.deepEqual(state.body().loginKey, old.publicKey)
     assert.includeMembers(
-      response.body().unlockMethods.map((m: any) => m.kind),
+      state.body().unlockMethods.map((m: any) => m.kind),
       ['recovery', 'password']
     )
     // Only the public key: the password-derived unlock value never left the "browser".
-    const { unlock } = await passwordKeys(user.email!, OLD)
-    assert.notInclude(JSON.stringify(response.body()), toB64(unlock))
-  })
+    assert.notInclude(JSON.stringify(state.body()), toB64(old.unlock))
 
-  test('a password change carries the re-wrapped master key over', async ({ client, assert }) => {
-    const { user, amk } = await setUp(client)
     const [method] = await passwordMethods(user)
-    const old = await passwordKeys(user.email!, OLD)
     const fresh = await passwordKeys(user.email!, NEW)
     const id = String(user.id)
-
     // What the Security page does: unwrap with the old password, wrap with the new.
     const unwrapped = await unwrapAmk(
       id,
@@ -146,15 +140,35 @@ test.group('Password-wrapped encryption keys', (group) => {
     assert.deepEqual(reopened, amk)
   })
 
-  test('without a re-wrapped key, the stale password method is deleted', async ({
+  test('a refused change keeps the password method; one without a re-wrapped key drops it', async ({
     client,
     assert,
   }) => {
     const { user } = await setUp(client)
-    const { session, body } = await changePasswordRequest(user.email!, OLD, NEW)
 
-    await postChange(client, user, session, body)
+    // Only a password-kind method can ride along with a change.
+    const unlockMethod = {
+      kind: 'passkey',
+      credentialId: 'abc',
+      salt: toB64(randomBytes(16)),
+      kdfParams: {},
+      wrappedAmk: { iv: toB64(randomBytes(12)), ct: toB64(randomBytes(48)) },
+    }
+    const passkey = await changePasswordRequest(user.email!, OLD, NEW, { unlockMethod })
+    await postChange(client, user, passkey.session, passkey.body)
+    assert.isTrue(await passwordIs(user, OLD))
+    assert.lengthOf(
+      await E2eeUnlockMethod.query().where('userId', user.id).where('kind', 'passkey'),
+      0
+    )
 
+    const wrong = await changePasswordRequest(user.email!, 'wrong-password', NEW)
+    await postChange(client, user, wrong.session, wrong.body)
+    assert.isTrue(await passwordIs(user, OLD))
+    assert.lengthOf(await passwordMethods(user), 1)
+
+    const plain = await changePasswordRequest(user.email!, OLD, NEW)
+    await postChange(client, user, plain.session, plain.body)
     assert.isTrue(await passwordIs(user, NEW))
     assert.lengthOf(await passwordMethods(user), 0)
     // The recovery key still works.
@@ -162,37 +176,6 @@ test.group('Password-wrapped encryption keys', (group) => {
       .where('userId', user.id)
       .where('kind', 'recovery')
     assert.lengthOf(recovery, 1)
-  })
-
-  test('only a password-kind method can ride along with a change', async ({ client, assert }) => {
-    const { user } = await setUp(client)
-    const salt = randomBytes(16)
-    const unlockMethod = {
-      kind: 'passkey',
-      credentialId: 'abc',
-      salt: toB64(salt),
-      kdfParams: {},
-      wrappedAmk: { iv: toB64(randomBytes(12)), ct: toB64(randomBytes(48)) },
-    }
-    const { session, body } = await changePasswordRequest(user.email!, OLD, NEW, { unlockMethod })
-
-    await postChange(client, user, session, body)
-
-    assert.isTrue(await passwordIs(user, OLD))
-    assert.lengthOf(
-      await E2eeUnlockMethod.query().where('userId', user.id).where('kind', 'passkey'),
-      0
-    )
-  })
-
-  test('a failed change leaves the password method alone', async ({ client, assert }) => {
-    const { user } = await setUp(client)
-    const { session, body } = await changePasswordRequest(user.email!, 'wrong-password', NEW)
-
-    await postChange(client, user, session, body)
-
-    assert.isTrue(await passwordIs(user, OLD))
-    assert.lengthOf(await passwordMethods(user), 1)
   })
 })
 
@@ -245,8 +228,28 @@ test.group('Creating the password with encryption', (group) => {
 
   const passwordless = () => User.create({ email: 'grace@example.com', fullName: 'Grace' })
 
-  test('creates a password that signs in and unlocks', async ({ client, assert }) => {
+  test('the challenge needs a recent confirmation; the password signs in and unlocks', async ({
+    client,
+    assert,
+  }) => {
     const user = await passwordless()
+    const stale = await client
+      .post('/e2ee/password-challenge')
+      .loginAs(user)
+      .header('accept', 'application/json')
+      .withCsrfToken()
+    stale.assertStatus(403)
+    assert.equal(stale.body().error, 'confirm')
+
+    const fresh = await client
+      .post('/e2ee/password-challenge')
+      .loginAs(user)
+      .withSession(recentlyConfirmed())
+      .header('accept', 'application/json')
+      .withCsrfToken()
+    fresh.assertStatus(200)
+    assert.match(fresh.body().nonce, /^[A-Za-z0-9_-]{43}$/)
+
     const { session, newKey, proof, keys } = await newPasswordProof(user.email!, TEST_PASSWORD)
 
     const response = await putIdentity(client, user, recentlyConfirmed(session), {
@@ -271,92 +274,61 @@ test.group('Creating the password with encryption', (group) => {
     assert.exists(signIn.session('auth_web'))
   })
 
-  test('the challenge endpoint needs a recent confirmation', async ({ client, assert }) => {
+  test('a new password needs a confirmation, a password wrap, fresh proof, no password', async ({
+    client,
+    assert,
+  }) => {
     const user = await passwordless()
+    const refused = async (status: number, session: object, body: object) => {
+      const response = await putIdentity(client, user, session, body)
+      response.assertStatus(status)
+      await user.refresh()
+      assert.isFalse(user.hasPassword)
+    }
 
-    const stale = await client
-      .post('/e2ee/password-challenge')
-      .loginAs(user)
-      .header('accept', 'application/json')
-      .withCsrfToken()
-    stale.assertStatus(403)
-    assert.equal(stale.body().error, 'confirm')
-
-    const fresh = await client
-      .post('/e2ee/password-challenge')
-      .loginAs(user)
-      .withSession(recentlyConfirmed())
-      .header('accept', 'application/json')
-      .withCsrfToken()
-    fresh.assertStatus(200)
-    assert.match(fresh.body().nonce, /^[A-Za-z0-9_-]{43}$/)
-  })
-
-  test('creating a password needs a recent confirmation', async ({ client, assert }) => {
-    const user = await passwordless()
-    const { session, newKey, proof, keys } = await newPasswordProof(user.email!, TEST_PASSWORD)
-
-    const response = await putIdentity(client, user, session, {
-      ...(await identityBody(user, keys.unlock)),
-      login: { newKey, proof },
+    // Without a recent confirmation.
+    const unconfirmed = await newPasswordProof(user.email!, TEST_PASSWORD)
+    await refused(403, unconfirmed.session, {
+      ...(await identityBody(user, unconfirmed.keys.unlock)),
+      login: { newKey: unconfirmed.newKey, proof: unconfirmed.proof },
     })
-    response.assertStatus(403)
-    await user.refresh()
-    assert.isFalse(user.hasPassword)
-  })
 
-  test('the new password must also unlock the keys', async ({ client, assert }) => {
-    const user = await passwordless()
-    const { session, newKey, proof } = await newPasswordProof(user.email!, TEST_PASSWORD)
-
-    const response = await putIdentity(client, user, recentlyConfirmed(session), {
+    // The new password must also unlock the keys.
+    const unwrapped = await newPasswordProof(user.email!, TEST_PASSWORD)
+    await refused(422, recentlyConfirmed(unwrapped.session), {
       ...(await identityBody(user, null)),
-      login: { newKey, proof },
+      login: { newKey: unwrapped.newKey, proof: unwrapped.proof },
     })
-    response.assertStatus(422)
-    await user.refresh()
-    assert.isFalse(user.hasPassword)
-  })
-
-  test('a key without proof for this nonce is refused', async ({ client, assert }) => {
-    const user = await passwordless()
-    const mine = await newPasswordProof(user.email!, TEST_PASSWORD)
-    const stale = await newPasswordProof(user.email!, TEST_PASSWORD)
 
     // Same password and key, but the proof signs another nonce than this session's.
-    const response = await putIdentity(client, user, recentlyConfirmed(mine.session), {
+    const mine = await newPasswordProof(user.email!, TEST_PASSWORD)
+    const stale = await newPasswordProof(user.email!, TEST_PASSWORD)
+    await refused(422, recentlyConfirmed(mine.session), {
       ...(await identityBody(user, mine.keys.unlock)),
       login: { newKey: mine.newKey, proof: stale.proof },
     })
-    response.assertStatus(422)
-    await user.refresh()
-    assert.isFalse(user.hasPassword)
-  })
 
-  test("an account that has a password can't replace it this way", async ({ client, assert }) => {
-    const user = await givePassword(await passwordless(), OLD)
-    const { session, newKey, proof, keys } = await newPasswordProof(user.email!, NEW)
-
-    const response = await putIdentity(client, user, recentlyConfirmed(session), {
-      ...(await identityBody(user, keys.unlock)),
-      login: { newKey, proof },
-    })
-    response.assertStatus(409)
-    assert.isTrue(await passwordIs(user, OLD))
-  })
-
-  test('new passphrase-kind methods are no longer accepted', async ({ client }) => {
-    const user = await passwordless()
+    // New passphrase-kind methods are no longer accepted.
     const body = await identityBody(user, null)
-    const salt = randomBytes(16)
     body.unlockMethods.push({
       kind: 'passphrase',
-      salt: toB64(salt),
+      salt: toB64(randomBytes(16)),
       kdfParams: { iterations: 600_000 },
       wrappedAmk: { iv: toB64(randomBytes(12)), ct: toB64(randomBytes(48)) },
     })
+    await refused(422, recentlyConfirmed(), body)
 
-    const response = await putIdentity(client, user, recentlyConfirmed(), body)
-    response.assertStatus(422)
+    // An account that has a password can't replace it this way.
+    const ada = await givePassword(
+      await User.create({ email: 'ada@example.com', fullName: 'Ada' }),
+      OLD
+    )
+    const replacing = await newPasswordProof(ada.email!, NEW)
+    const response = await putIdentity(client, ada, recentlyConfirmed(replacing.session), {
+      ...(await identityBody(ada, replacing.keys.unlock)),
+      login: { newKey: replacing.newKey, proof: replacing.proof },
+    })
+    response.assertStatus(409)
+    assert.isTrue(await passwordIs(ada, OLD))
   })
 })

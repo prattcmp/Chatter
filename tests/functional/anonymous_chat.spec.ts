@@ -243,7 +243,7 @@ test.group('Anonymous chat', (group) => {
     assert.isTrue(await looksAt(31 * DAY + 31_000))
   })
 
-  test('nextRetry says when there is something to send, and when there is not', async ({
+  test('nextRetry says when there is something to send, also with no passes left', async ({
     client,
     assert,
   }) => {
@@ -253,6 +253,15 @@ test.group('Anonymous chat', (group) => {
     // Grace hasn't written back, so she may not have joined: look again in 30s.
     const next = await ada.chat.nextRetry()
     assert.closeTo(next! - Date.now(), 30_000, 5_000)
+
+    // An invitation the server hands back again isn't opened twice.
+    const [invitation] = await db.from('chat_invitations').whereNot('body', '')
+    assert.deepEqual(await grace.chat.receiveInvitations(), [id])
+    await db
+      .from('chat_invitations')
+      .where('id', invitation.id)
+      .update({ recipient_device_id: invitation.recipient_device_id, body: invitation.body })
+    assert.deepEqual(await grace.chat.receiveInvitations(), [])
 
     // Saved, but the connection drops before it goes out.
     const real = ada.anonymous
@@ -273,46 +282,42 @@ test.group('Anonymous chat', (group) => {
     await grace.chat.send(id, 'Hello')
     await ada.chat.catchUp()
     assert.isNull(await ada.chat.nextRetry()) // she's joined, nothing waits
-  })
 
-  test('running out of passes skips a look, without failing the send', async ({
-    client,
-    assert,
-  }) => {
-    const ada = await browserOf(client, 'Ada')
-    await ada.chat.start([to('Grace')], null, 'Join me')
+    // Running out of passes skips a look, without failing the send.
+    await ada.chat.start([to('Linus')], null, 'Join me')
     await ada.store.put('passes', [])
     await db.from('pass_allowances').where('user_id', ada.device.user.id).update({ issued: 10_000 })
     ada.offset = 31_000
     await ada.chat.sendPending()
     // Tried again at the next slot, not at once.
-    const next = await ada.chat.nextRetry()
-    assert.isAbove(next!, Date.now() + 31_000)
-  })
+    const later = await ada.chat.nextRetry()
+    assert.isAbove(later!, Date.now() + 31_000)
+  }).timeout(60_000)
 
-  test("an invitation the server hands back again isn't opened twice", async ({
+  test('a busy board takes passes (L-E), and mailboxes get new signed prekeys every month', async ({
     client,
     assert,
   }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const id = await ada.chat.start([to('Grace')], null, 'Hello')
-    const [sent] = await db.from('chat_invitations').whereNot('body', '')
-    assert.deepEqual(await grace.chat.receiveInvitations(), [id])
-
-    await db
-      .from('chat_invitations')
-      .where('id', sent.id)
-      .update({ recipient_device_id: sent.recipient_device_id, body: sent.body })
-    assert.deepEqual(await grace.chat.receiveInvitations(), [])
-  })
-
-  test('mailboxes get new signed prekeys every month', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace')], null, 'Hello')
+    // A busy board asks for a pass, and the client pays it (L-E).
+    const { boardId } = chatKeys(fromB64(ada.chat.record(id).secret))
+    await db.table('chat_board_entries').multiInsert(
+      Array.from({ length: FREE_BOARD_ENTRIES }, () => ({
+        board_id: boardId,
+        ref: newRef(),
+        body: 'x',
+      }))
+    )
+    // Grace joins by replying, past the free entries.
     await grace.chat.catchUp()
     await grace.chat.send(id, 'Hi')
+    const posts = grace.requests.filter((r) => r.operation === 'board/post')
+    assert.isTrue(posts.some((r) => r.body.pass))
+    await ada.chat.catchUp()
+    assert.isTrue(ada.chat.people(id)[0].joined)
+
     const local = async () => (await grace.store.get<any>(`local/${id}`))!
     const { box: mine } = await local()
     const box = mine.id
@@ -368,45 +373,10 @@ test.group('Anonymous chat', (group) => {
     assert.notInclude(known, 'grace@example.com')
   }).timeout(60_000)
 
-  test('a busy board asks for a pass, and the client pays it (L-E)', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace')], null, 'Hello')
-    const { boardId } = chatKeys(fromB64(ada.chat.record(id).secret))
-    await db.table('chat_board_entries').multiInsert(
-      Array.from({ length: FREE_BOARD_ENTRIES }, () => ({
-        board_id: boardId,
-        ref: newRef(),
-        body: 'x',
-      }))
-    )
-
-    // Grace joins by replying, past the free entries.
-    await grace.chat.catchUp()
-    await grace.chat.send(id, 'Hi')
-    const posts = grace.requests.filter((r) => r.operation === 'board/post')
-    assert.isTrue(posts.some((r) => r.body.pass))
-    await ada.chat.catchUp()
-    assert.isTrue(ada.chat.people(id)[0].joined)
-  }).timeout(60_000)
-
-  test('turning cards off drops the ones every browser kept (L-G)', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const phone = await TestBrowser.open(client, ada.device.user, ada)
-    await ada.chat.catchUp()
-    await phone.chat.catchUp()
-    const kept = await phone.store.get<string[]>('cards')
-    assert.isNotEmpty(kept)
-
-    await ada.chat.turnOffCards()
-    await phone.chat.catchUp()
-    assert.equal(await phone.store.get<number>('cardVersion'), 1)
-    const fresh = (await phone.store.get<string[]>('cards'))!
-    assert.isNotEmpty(fresh)
-    assert.notIncludeMembers(fresh, kept!)
-  }).timeout(60_000)
-
-  test('a second browser gets the chats, and both keep up', async ({ client, assert }) => {
+  test('a second browser gets the chats and keeps up, also after cards are turned off (L-G)', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const id = await ada.chat.start([to('Grace')], 'Ace', 'One')
@@ -421,6 +391,18 @@ test.group('Anonymous chat', (group) => {
     await grace.chat.catchUp()
     assert.deepEqual(grace.transcript(id), ['Ace: One', 'me: Two', 'Ace: Three'])
 
+    // Turning cards off drops the ones every browser kept (L-G).
+    await ada.chat.catchUp()
+    await phone.chat.catchUp()
+    const kept = await phone.store.get<string[]>('cards')
+    assert.isNotEmpty(kept)
+    await ada.chat.turnOffCards()
+    await phone.chat.catchUp()
+    assert.equal(await phone.store.get<number>('cardVersion'), 1)
+    const fresh = (await phone.store.get<string[]>('cards'))!
+    assert.isNotEmpty(fresh)
+    assert.notIncludeMembers(fresh, kept!)
+
     // A browser that signed out gets nothing more.
     const before = ada.requests.length
     await ada.chat.leaveBrowser()
@@ -430,7 +412,10 @@ test.group('Anonymous chat', (group) => {
     assert.include(phone.transcript(id), 'Grace Full: Four')
   }).timeout(60_000)
 
-  test('a message written offline goes out once, later', async ({ client, assert }) => {
+  test('a message written offline goes out once, later, and nonsense never blocks a mailbox', async ({
+    client,
+    assert,
+  }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const id = await ada.chat.start([to('Grace')], null, 'One')
@@ -463,15 +448,8 @@ test.group('Anonymous chat', (group) => {
     assert.notInclude(used, 'vault/read')
     await grace.chat.catchUp()
     assert.deepEqual(grace.transcript(id), ['Ada Full: One', 'me: Two', 'Ada Full: Three'])
-  })
 
-  test("nonsense in a mailbox doesn't block it", async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const id = await ada.chat.start([to('Grace')], null, 'One')
-    await grace.chat.catchUp()
-    await grace.chat.send(id, 'Two')
-    await ada.chat.catchUp()
+    // Nonsense in a mailbox doesn't block it.
     const { box } = (await ada.store.get<any>(`local/${id}`))!
     for (const body of ['null', '{', '[]', '{"v":1}', '{"v":1,"header":"AAAA","body":"AAAA"}']) {
       await grace.anonymous('mailbox/send', {
@@ -482,7 +460,7 @@ test.group('Anonymous chat', (group) => {
     await ada.chat.catchUp()
     assert.include(ada.transcript(id), 'Grace Full: Still here')
     assert.lengthOf(await db.from('mailbox_messages').where('mailbox_id', box.id), 0)
-  })
+  }).timeout(60_000)
 
   test('two tabs of one browser take turns safely', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')

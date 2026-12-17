@@ -17,43 +17,41 @@ const FAST = { m: 256, t: 1, p: 1 }
 const EMAIL = 'ada@example.com'
 
 test.group('Password-derived keys', () => {
-  test('the app uses Argon2id at 64 MiB, 3 passes', ({ assert }) => {
+  test('derivation is Argon2id, deterministic, salted by the email, separate from unlock', async ({
+    assert,
+  }) => {
+    // The app uses Argon2id at 64 MiB, 3 passes.
     assert.deepEqual(LOGIN_KDF, { m: 65536, t: 3, p: 1 })
-  })
 
-  test('derivation is deterministic and salted by the email', async ({ assert }) => {
     const a = await derivePasswordKeys('correct horse', EMAIL, FAST)
     const b = await derivePasswordKeys('correct horse', ' ADA@example.com ', FAST)
     const other = await derivePasswordKeys('correct horse', 'grace@example.com', FAST)
     const wrong = await derivePasswordKeys('correct horsf', EMAIL, FAST)
-
     assert.isTrue(sameLoginKey(a.publicKey, b.publicKey))
     assert.deepEqual(a.unlock, b.unlock)
     assert.isFalse(sameLoginKey(a.publicKey, other.publicKey))
     assert.isFalse(sameLoginKey(a.publicKey, wrong.publicKey))
-  })
 
-  test('passwords are Unicode-normalized', async ({ assert }) => {
-    // "é" precomposed vs. "e" + combining accent.
-    const a = await derivePasswordKeys('café-password', EMAIL, FAST)
-    const b = await derivePasswordKeys('café-password', EMAIL, FAST)
-    assert.isTrue(sameLoginKey(a.publicKey, b.publicKey))
-  })
+    // Passwords are Unicode-normalized: "é" precomposed vs. "e" + combining accent.
+    const nfc = await derivePasswordKeys('café-password', EMAIL, FAST)
+    const nfd = await derivePasswordKeys('café-password', EMAIL, FAST)
+    assert.isTrue(sameLoginKey(nfc.publicKey, nfd.publicKey))
 
-  test('the unlock value is separate from the login key', async ({ assert }) => {
-    const keys = await derivePasswordKeys('correct horse', EMAIL, FAST)
-    assert.lengthOf(keys.unlock, 32)
-    assert.notDeepEqual(keys.unlock, keys.signer.edSecret)
-    assert.notDeepEqual(keys.unlock, keys.signer.pqSeed)
+    // The unlock value is separate from the login key.
+    assert.lengthOf(a.unlock, 32)
+    assert.notDeepEqual(a.unlock, a.signer.edSecret)
+    assert.notDeepEqual(a.unlock, a.signer.pqSeed)
     // Nothing public equals or contains it.
-    const published = JSON.stringify(keys.publicKey)
-    assert.notInclude(published, toB64(keys.unlock))
+    assert.notInclude(JSON.stringify(a.publicKey), toB64(a.unlock))
     // And it isn't some other public derivation of the same secrets.
-    assert.notDeepEqual(keys.unlock, hkdf(keys.signer.edSecret, new Uint8Array(32), 'x', 32))
+    assert.notDeepEqual(a.unlock, hkdf(a.signer.edSecret, new Uint8Array(32), 'x', 32))
   })
 
-  test('a signature verifies only for its purpose, email and nonce', async ({ assert }) => {
+  test('a signature verifies only for its purpose, email and nonce, with both halves', async ({
+    assert,
+  }) => {
     const keys = await derivePasswordKeys('correct horse', EMAIL, FAST)
+    const other = await derivePasswordKeys('another one', EMAIL, FAST)
     const key = decodeLoginKey(keys.publicKey)!
     const nonce = randomBytes(32)
     const sig = signChallenge(keys.signer, 'login', EMAIL, nonce)
@@ -63,27 +61,18 @@ test.group('Password-derived keys', () => {
     assert.isFalse(verifyChallenge(key, 'confirm', EMAIL, nonce, sig))
     assert.isFalse(verifyChallenge(key, 'login', 'grace@example.com', nonce, sig))
     assert.isFalse(verifyChallenge(key, 'login', EMAIL, randomBytes(32), sig))
-  })
 
-  test('both halves of the hybrid signature must verify', async ({ assert }) => {
-    const keys = await derivePasswordKeys('correct horse', EMAIL, FAST)
-    const other = await derivePasswordKeys('another one', EMAIL, FAST)
-    const key = decodeLoginKey(keys.publicKey)!
-    const nonce = randomBytes(32)
-    const good = signChallenge(keys.signer, 'login', EMAIL, nonce)
+    // Both halves of the hybrid signature must verify.
     const bad = signChallenge(other.signer, 'login', EMAIL, nonce)
-
-    assert.isFalse(verifyChallenge(key, 'login', EMAIL, nonce, { ed: good.ed, pq: bad.pq }))
-    assert.isFalse(verifyChallenge(key, 'login', EMAIL, nonce, { ed: bad.ed, pq: good.pq }))
-    assert.isFalse(verifyChallenge(key, 'login', EMAIL, nonce, { ed: good.ed, pq: '' }))
+    assert.isFalse(verifyChallenge(key, 'login', EMAIL, nonce, { ed: sig.ed, pq: bad.pq }))
+    assert.isFalse(verifyChallenge(key, 'login', EMAIL, nonce, { ed: bad.ed, pq: sig.pq }))
+    assert.isFalse(verifyChallenge(key, 'login', EMAIL, nonce, { ed: sig.ed, pq: '' }))
     assert.isFalse(verifyChallenge(key, 'login', EMAIL, nonce, undefined))
-
     // A key with one half swapped for another user's is useless too.
     const mixed = decodeLoginKey({ ed: keys.publicKey.ed, pq: other.publicKey.pq })!
-    assert.isFalse(verifyChallenge(mixed, 'login', EMAIL, nonce, good))
-  })
+    assert.isFalse(verifyChallenge(mixed, 'login', EMAIL, nonce, sig))
 
-  test('malformed login keys and nonces are refused', ({ assert }) => {
+    // Malformed login keys and nonces are refused.
     assert.isNull(decodeLoginKey({ ed: 'abc', pq: 'def' }))
     assert.isNull(decodeLoginKey(null))
     assert.throws(() => challengeMessage('login', EMAIL, new Uint8Array(16)))
@@ -92,7 +81,7 @@ test.group('Password-derived keys', () => {
 })
 
 test.group('New password strength', () => {
-  test('turns away passwords that are quick to guess offline', ({ assert }) => {
+  test('turns away passwords that are quick to guess offline, takes strong ones', ({ assert }) => {
     const id = 'ada.lovelace@example.com'
     for (const weak of [
       'short1!',
@@ -109,9 +98,8 @@ test.group('New password strength', () => {
       assert.isString(passwordProblem(weak, id), weak)
     }
     assert.isString(passwordProblem('call 555-1234 now!', 'tel:+15555551234'))
-  })
 
-  test('takes long passphrases and mixed shorter ones', ({ assert }) => {
+    // Long passphrases and mixed shorter ones.
     for (const fine of [
       'correct horse battery staple',
       'Tr0ub4dor&3',

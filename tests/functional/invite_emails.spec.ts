@@ -32,7 +32,10 @@ test.group('Invite emails / limits', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('at most 1 per hour, 3 per day and 5 per week', async ({ assert, cleanup }) => {
+  test('at most 1 per hour, 3 per day and 5 per week; addresses kept only as a keyed hash', async ({
+    assert,
+    cleanup,
+  }) => {
     const invites = fakeMail(cleanup)
     const start = DateTime.utc(2026, 12, 1, 9)
     const at = (minutes: number) =>
@@ -47,11 +50,15 @@ test.group('Invite emails / limits', (group) => {
     assert.equal(await at(48 * 60 + 1), 'sent') // fifth this week
     assert.equal(await at(72 * 60 + 1), 'limited') // sixth this week
     assert.equal(await at(7 * 24 * 60 + 1), 'sent') // the first one dropped out of the week
-
     assert.lengthOf(invites(), 6)
+
+    const rows = await db.from('invite_emails')
+    assert.lengthOf(rows, 5) // one per email sent this week; the first was pruned
+    for (const row of rows) assert.match(row.email_key, /^[0-9a-f]{64}$/)
+    assert.notInclude(JSON.stringify(rows), 'nobody')
   })
 
-  test('the limits are per address, from all senders combined', async ({
+  test('the limits are per address from all senders, and allow later messages again', async ({
     client,
     assert,
     cleanup,
@@ -69,7 +76,14 @@ test.group('Invite emails / limits', (group) => {
     assert.lengthOf(invites(), 1)
     // We don't know who it was.
     assert.equal(invites()[0].senderName, 'Someone')
-  })
+
+    // An hour passes (moving the record back is the same as waiting).
+    await db
+      .from('invite_emails')
+      .update({ sent_at: sqlTime(DateTime.utc().minus({ minutes: 61 })) })
+    await ada.chat.send(id, 'four')
+    assert.isTrue(await settle(() => invites().length === 2))
+  }).timeout(60_000)
 
   test('one network can only make us email so many new addresses a day', async ({
     client,
@@ -87,54 +101,13 @@ test.group('Invite emails / limits', (group) => {
     await new Promise((resolve) => setTimeout(resolve, 200))
     assert.lengthOf(invites(), 2)
   })
-
-  test('later messages can email again once the limits allow', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const invites = fakeMail(cleanup)
-    const ada = await TestBrowser.open(client, await person('ada@example.com', 'Ada Lovelace'))
-    const id = await ada.chat.start([nobody], null, 'first')
-    assert.isTrue(await settle(() => invites().length === 1))
-
-    // An hour passes (moving the record back is the same as waiting).
-    await db
-      .from('invite_emails')
-      .update({ sent_at: sqlTime(DateTime.utc().minus({ minutes: 61 })) })
-    await ada.chat.send(id, 'second')
-    assert.isTrue(await settle(() => invites().length === 2))
-  })
-
-  test('addresses are stored only as a keyed hash', async ({ assert, cleanup }) => {
-    fakeMail(cleanup)
-    await InviteMailService.send('nobody@example.com', 'Ada')
-    const rows = await db.from('invite_emails')
-    assert.lengthOf(rows, 1)
-    assert.match(rows[0].email_key, /^[0-9a-f]{64}$/)
-    assert.notInclude(JSON.stringify(rows), 'nobody')
-  })
 })
 
 test.group('Invite emails / opting out', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('the email links to a page that stops them, without the address in it', async ({
-    assert,
-    cleanup,
-  }) => {
-    const invites = fakeMail(cleanup)
-    await InviteMailService.send('nobody@example.com', 'Ada')
-    const [invite] = invites()
-    const key = InviteMailService.emailKey('nobody@example.com')
-    assert.equal(invite.optOut.stopUrl, InviteMailService.stopUrl('nobody@example.com'))
-    assert.include(invite.optOut.stopUrl, `/invites/stop/${key}`)
-    assert.notInclude(invite.optOut.stopUrl, 'nobody')
-    assert.equal(invite.optOut.oneClickUrl, `${invite.optOut.stopUrl}/one-click`)
-  })
-
-  test('opening the link changes nothing; the button stops the emails', async ({
+  test('opening the link changes nothing; the button (with CSRF) stops and resumes them', async ({
     client,
     assert,
     cleanup,
@@ -146,29 +119,32 @@ test.group('Invite emails / opting out', (group) => {
     page.assertStatus(200)
     assert.isFalse(page.body().stopped)
     assert.isFalse(await InviteMailService.isStopped(key))
+    // Without a CSRF token Shield bounces it back (a redirect with an error).
+    await client.post(`/invites/stop/${key}`).redirects(0)
+    assert.isFalse(await InviteMailService.isStopped(key))
 
     const stop = await client.post(`/invites/stop/${key}`).withCsrfToken().redirects(0)
     stop.assertStatus(302)
     assert.isTrue(await InviteMailService.isStopped(key))
-
     assert.equal(await InviteMailService.send('nobody@example.com', 'Ada'), 'opted_out')
-    assert.lengthOf(invites(), 0)
     // However the address is written.
     assert.equal(await InviteMailService.send(' Nobody@Example.com', 'Bob'), 'opted_out')
-  })
-
-  test('they can be turned back on', async ({ client, assert, cleanup }) => {
-    const invites = fakeMail(cleanup)
-    const key = InviteMailService.emailKey('nobody@example.com')
-    await InviteMailService.stop(key)
+    assert.lengthOf(invites(), 0)
 
     const resume = await client.post(`/invites/stop/${key}/resume`).withCsrfToken().redirects(0)
     resume.assertStatus(302)
     assert.equal(await InviteMailService.send('nobody@example.com', 'Ada'), 'sent')
     assert.lengthOf(invites(), 1)
+
+    // The email links to that page, without the address in it.
+    const { optOut } = invites()[0]
+    assert.equal(optOut.stopUrl, InviteMailService.stopUrl('nobody@example.com'))
+    assert.include(optOut.stopUrl, `/invites/stop/${key}`)
+    assert.notInclude(optOut.stopUrl, 'nobody')
+    assert.equal(optOut.oneClickUrl, `${optOut.stopUrl}/one-click`)
   })
 
-  test("mail apps' one-click unsubscribe works without a session or CSRF token", async ({
+  test("mail apps' one-click unsubscribe needs no session or CSRF; non-keys are not found", async ({
     client,
     assert,
   }) => {
@@ -178,17 +154,8 @@ test.group('Invite emails / opting out', (group) => {
       .form({ 'List-Unsubscribe': 'One-Click' })
     response.assertStatus(204)
     assert.isTrue(await InviteMailService.isStopped(key))
-  })
 
-  test('the page form still needs a CSRF token', async ({ client, assert }) => {
-    const key = InviteMailService.emailKey('nobody@example.com')
-    // Shield bounces it back (a redirect with an error), and nothing changes.
-    await client.post(`/invites/stop/${key}`).redirects(0)
-    assert.isFalse(await InviteMailService.isStopped(key))
-  })
-
-  test('anything but a key is not found', async ({ client }) => {
-    const response = await client.get('/invites/stop/nobody@example.com')
-    response.assertStatus(404)
+    const missing = await client.get('/invites/stop/nobody@example.com')
+    missing.assertStatus(404)
   })
 })

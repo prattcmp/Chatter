@@ -11,84 +11,60 @@ test.group('Name step (auth enabled)', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('signed-out visitors are sent to sign in', async ({ client }) => {
-    const response = await client.get('/start').redirects(0)
-    assertRedirect(response, '/login')
-  })
+  test('signed-out visitors sign in first; named accounts skip the step and keep the name', async ({
+    client,
+    assert,
+  }) => {
+    assertRedirect(await client.get('/start').redirects(0), '/login')
 
-  test('accounts with a name skip the name step', async ({ client }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    assertRedirect(await client.get('/start').loginAs(user).redirects(0), '/chats')
+    const allowed = await client.get('/chats').loginAs(user).redirects(0)
+    allowed.assertStatus(200)
 
-    const response = await client.get('/start').loginAs(user).redirects(0)
-    assertRedirect(response, '/chats')
+    // The name cannot be changed here once it is set.
+    const rename = await client
+      .post('/start')
+      .loginAs(user)
+      .form({ fullName: 'Someone else' })
+      .withCsrfToken()
+      .redirects(0)
+    assertRedirect(rename, '/chats')
+    await user.refresh()
+    assert.equal(user.fullName, 'Ada')
   })
 
-  test('accounts without a name see the step', async ({ client }) => {
+  test('an unnamed account confirms its name, prefilled from a provider, before the app', async ({
+    client,
+    assert,
+  }) => {
     const user = await User.create({ email: 'ada@example.com' })
 
-    const response = await client.get('/start').loginAs(user).accept('json')
+    // The app is off-limits until the name is confirmed.
+    assertRedirect(await client.get('/chats').loginAs(user).redirects(0), '/start')
 
-    response.assertBodyContains({ fullName: '' })
-  })
+    const blank = await client.get('/start').loginAs(user).accept('json')
+    blank.assertBodyContains({ fullName: '' })
 
-  test("a social provider's name prefills the field", async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com' })
-
-    const response = await client
+    // A social provider's name prefills the field.
+    const prefilled = await client
       .get('/start')
       .loginAs(user)
       .withSession({ 'auth.suggested_name': 'Ada Lovelace' })
       .accept('json')
+    prefilled.assertBodyContains({ fullName: 'Ada Lovelace' })
 
-    response.assertBodyContains({ fullName: 'Ada Lovelace' })
-  })
-
-  test('saving the name continues to the optional setup step', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com' })
-
-    const response = await client
+    // Saving the name continues to the optional setup step.
+    const saved = await client
       .post('/start')
       .loginAs(user)
       .withSession({ 'auth.suggested_name': 'Ada' })
       .form({ fullName: 'Ada Lovelace' })
       .withCsrfToken()
       .redirects(0)
-
-    assertRedirect(response, '/account/setup')
-    response.assertSessionMissing('auth.suggested_name')
+    assertRedirect(saved, '/account/setup')
+    saved.assertSessionMissing('auth.suggested_name')
     await user.refresh()
     assert.equal(user.fullName, 'Ada Lovelace')
-  })
-
-  test('the name cannot be changed here once it is set', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-
-    const response = await client
-      .post('/start')
-      .loginAs(user)
-      .form({ fullName: 'Someone else' })
-      .withCsrfToken()
-      .redirects(0)
-
-    assertRedirect(response, '/chats')
-    await user.refresh()
-    assert.equal(user.fullName, 'Ada')
-  })
-
-  test('the app is off-limits until the name is confirmed', async ({ client }) => {
-    const unnamed = await User.create({ email: 'ada@example.com' })
-    const blocked = await client.get('/chats').loginAs(unnamed).redirects(0)
-    assertRedirect(blocked, '/start')
-
-    const named = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
-    const allowed = await client.get('/chats').loginAs(named).redirects(0)
-    allowed.assertStatus(200)
-  })
-
-  test('an account without a name can still log out', async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com' })
-
-    const response = await client.post('/logout').loginAs(user).withCsrfToken().redirects(0)
-    assertRedirect(response, '/login')
   })
 })

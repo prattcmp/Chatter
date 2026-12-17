@@ -40,15 +40,18 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
   group.each.setup(() => overrideConfig('chatter.auth.providers', ['google']))
+  let providers: ReturnType<typeof mockOAuthProviders>
+  group.each.setup(() => {
+    providers = mockOAuthProviders()
+    return () => providers.restore()
+  })
+  const ada = { sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true }
 
   test('the WebView redeems the result with its verifier and is signed in', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const providers = mockOAuthProviders()
-    cleanup(providers.restore)
-    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
+    providers.google(ada)
 
     const token = await signInSheet(client, assert)
     // As the bundled app sends it: from its own origin, cookies in the jar.
@@ -76,107 +79,73 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     assert.lengthOf(await AppSignIn.all(), 0)
   })
 
-  test('a browser that only claims to be the app gets no "stay signed in" token (L-C)', async ({
+  test('browsers, even ones claiming to be the app, get no "stay signed in" token (L-C)', async ({
     client,
     assert,
     cleanup,
   }) => {
-    const providers = mockOAuthProviders()
-    cleanup(providers.restore)
-    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
+    providers.google(ada)
+    providers.google({ sub: 'g-2', name: 'Bob', email: 'bob@example.com', email_verified: true })
+    providers.google(ada)
 
+    // The app's user agent, but not its origin.
     const token = await signInSheet(client, assert)
-    const response = await client
+    const claimed = await client
       .post('/auth/app-handoff')
       .header('user-agent', APP_UA)
       .json({ token, verifier: VERIFIER })
       .withCsrfToken()
       .redirects(0)
-
-    assertRedirect(response, '/start')
+    assertRedirect(claimed, '/start')
     const user = await User.findByOrFail('email', 'ada@example.com')
-    assert.equal(response.session('auth_web'), user.id)
-    assert.equal(response.session('auth.suggested_name'), 'Ada')
-    assert.notOk(response.cookie('remember_web')?.value)
-  })
+    assert.equal(claimed.session('auth_web'), user.id)
+    assert.equal(claimed.session('auth.suggested_name'), 'Ada')
+    assert.notOk(claimed.cookie('remember_web')?.value)
 
-  test('older app builds keep "stay signed in" while the legacy setting is on', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
+    // Browsers sign in directly.
+    const bob = await User.create({ email: 'bob@example.com', fullName: 'Bob' })
+    const { response: direct } = await completeOAuth(client, 'google')
+    assertRedirect(direct, '/chats')
+    assert.equal(direct.session('auth_web'), bob.id)
+    assert.notOk(direct.cookie('remember_web')?.value)
+
+    // Older app builds keep it while the legacy setting is on.
     cleanup(overrideConfig('chatter.ios.legacyRememberMe', true))
-    const providers = mockOAuthProviders()
-    cleanup(providers.restore)
-    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
-
-    const token = await signInSheet(client, assert)
-    const response = await client
+    const legacyToken = await signInSheet(client, assert)
+    const legacy = await client
       .post('/auth/app-handoff')
       .header('user-agent', APP_UA)
-      .json({ token, verifier: VERIFIER })
+      .json({ token: legacyToken, verifier: VERIFIER })
       .withCsrfToken()
       .redirects(0)
-    assertRedirect(response, '/start')
-    assert.ok(response.cookie('remember_web')?.value)
+    assertRedirect(legacy, '/start')
+    assert.ok(legacy.cookie('remember_web')?.value)
   })
 
-  test('a wrong verifier fails and uses the token up', async ({ client, assert, cleanup }) => {
-    const providers = mockOAuthProviders()
-    cleanup(providers.restore)
-    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
+  test('a wrong verifier fails and uses the token up; an expired result is refused', async ({
+    client,
+    assert,
+  }) => {
+    providers.google(ada)
+    providers.google(ada)
+    const handoff = (token: string, verifier: string) =>
+      client.post('/auth/app-handoff').json({ token, verifier }).withCsrfToken().redirects(0)
 
     const token = await signInSheet(client, assert)
-    const wrong = await client
-      .post('/auth/app-handoff')
-      .json({ token, verifier: 'someone-else' })
-      .withCsrfToken()
-      .redirects(0)
+    const wrong = await handoff(token, 'someone-else')
     assertRedirect(wrong, '/login')
     assert.notExists(wrong.session('auth_web'))
-
-    const retry = await client
-      .post('/auth/app-handoff')
-      .json({ token, verifier: VERIFIER })
-      .withCsrfToken()
-      .redirects(0)
+    const retry = await handoff(token, VERIFIER)
     assertRedirect(retry, '/login')
     assert.notExists(retry.session('auth_web'))
-  })
 
-  test('an expired result is refused', async ({ client, assert, cleanup }) => {
-    const providers = mockOAuthProviders()
-    cleanup(providers.restore)
-    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
-
-    const token = await signInSheet(client, assert)
+    const expiring = await signInSheet(client, assert)
     const record = await AppSignIn.firstOrFail()
     record.expiresAt = record.expiresAt.minus({ minutes: 5 })
     await record.save()
-
-    const response = await client
-      .post('/auth/app-handoff')
-      .json({ token, verifier: VERIFIER })
-      .withCsrfToken()
-      .redirects(0)
-    assertRedirect(response, '/login')
-    assert.notExists(response.session('auth_web'))
-  })
-
-  test('browsers sign in directly, with no "stay signed in" token', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const providers = mockOAuthProviders()
-    cleanup(providers.restore)
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    providers.google({ sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true })
-
-    const { response } = await completeOAuth(client, 'google')
-    assertRedirect(response, '/chats')
-    assert.equal(response.session('auth_web'), user.id)
-    assert.notOk(response.cookie('remember_web')?.value)
+    const expired = await handoff(expiring, VERIFIER)
+    assertRedirect(expired, '/login')
+    assert.notExists(expired.session('auth_web'))
   })
 })
 
@@ -184,21 +153,22 @@ test.group('iOS app: staying signed in', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('a "stay signed in" token restores a lapsed session', async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada', sessionVersion: 3 })
-    const token = await User.rememberMeTokens.create(user, '90 days')
-
-    const response = await client
-      .get('/chats')
-      .withEncryptedCookie('remember_web', token.value!.release())
-      .redirects(0)
-    response.assertStatus(200)
-  })
-
-  test('signing out other sessions revokes their tokens and notifications', async ({
+  test('a token restores a lapsed session; signing others out revokes tokens and pushes', async ({
     client,
     assert,
   }) => {
+    const grace = await User.create({
+      email: 'grace@example.com',
+      fullName: 'Grace',
+      sessionVersion: 3,
+    })
+    const graceToken = await User.rememberMeTokens.create(grace, '90 days')
+    const restored = await client
+      .get('/chats')
+      .withEncryptedCookie('remember_web', graceToken.value!.release())
+      .redirects(0)
+    restored.assertStatus(200)
+
     const user = await givePassword(
       await User.create({ email: 'ada@example.com', fullName: 'Ada' }),
       'old-password'
@@ -217,11 +187,11 @@ test.group('iOS app: staying signed in', (group) => {
 
     assert.lengthOf(await User.rememberMeTokens.all(user), 0)
     assert.lengthOf(await PushRegistration.all(), 0)
-    const restored = await client
+    const revoked = await client
       .get('/chats')
       .withEncryptedCookie('remember_web', token.value!.release())
       .redirects(0)
-    assertRedirect(restored, '/login')
+    assertRedirect(revoked, '/login')
   })
 })
 
@@ -229,78 +199,61 @@ test.group('iOS app: notifications', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('registers this device, and signing out unregisters it', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const apnsToken = 'AB'.repeat(32)
+  test('registers this device, moves it to whoever signs in next; signing out unregisters', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const bob = await User.create({ email: 'bob@example.com', fullName: 'Bob' })
+    const register = (user: User, token: string) =>
+      client.post('/push/registration').loginAs(user).json({ token }).withCsrfToken()
 
-    const register = await client
-      .post('/push/registration')
-      .loginAs(user)
-      .json({ token: apnsToken })
-      .withCsrfToken()
-    register.assertStatus(204)
+    const notHex = await register(ada, '<script>').accept('json')
+    notHex.assertStatus(422)
+
+    const apnsToken = 'AB'.repeat(32)
+    const registered = await register(ada, apnsToken)
+    registered.assertStatus(204)
     const registration = await PushRegistration.firstOrFail()
     assert.equal(registration.apnsToken, apnsToken.toLowerCase())
-    assert.equal(registration.userId, user.id)
-    const cookie = register.cookie('push_registration')!
+    assert.equal(registration.userId, ada.id)
+
+    const moved = await register(bob, apnsToken)
+    moved.assertStatus(204)
+    const registrations = await PushRegistration.all()
+    assert.lengthOf(registrations, 1)
+    assert.equal(registrations[0].userId, bob.id)
 
     await client
       .post('/logout')
-      .loginAs(user)
-      .withEncryptedCookie('push_registration', cookie.value)
+      .loginAs(bob)
+      .withEncryptedCookie('push_registration', moved.cookie('push_registration')!.value)
       .withCsrfToken()
       .redirects(0)
     assert.lengthOf(await PushRegistration.all(), 0)
   })
-
-  test('a token moves to whoever signs in on that phone next', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const bob = await User.create({ email: 'bob@example.com', fullName: 'Bob' })
-    const apnsToken = 'cd'.repeat(32)
-    await PushRegistration.create({ userId: ada.id, apnsToken })
-
-    const response = await client
-      .post('/push/registration')
-      .loginAs(bob)
-      .json({ token: apnsToken })
-      .withCsrfToken()
-    response.assertStatus(204)
-    const registrations = await PushRegistration.all()
-    assert.lengthOf(registrations, 1)
-    assert.equal(registrations[0].userId, bob.id)
-  })
-
-  test('rejects tokens that are not hex', async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const response = await client
-      .post('/push/registration')
-      .loginAs(user)
-      .json({ token: '<script>' })
-      .accept('json')
-      .withCsrfToken()
-    response.assertStatus(422)
-  })
 })
 
 test.group('iOS app: apple-app-site-association', () => {
-  test('lists the app for passkeys and links once configured', async ({
+  test('is not found until the app is configured, then lists it for passkeys and links', async ({
     client,
     assert,
     cleanup,
   }) => {
+    const unset = overrideConfig('chatter.ios.teamId', undefined)
+    try {
+      const missing = await client.get('/.well-known/apple-app-site-association')
+      missing.assertStatus(404)
+    } finally {
+      unset()
+    }
+
     cleanup(overrideConfig('chatter.ios.teamId', 'TEAM123456'))
     cleanup(overrideConfig('chatter.ios.bundleId', 'com.example.chatter'))
-
     const response = await client.get('/.well-known/apple-app-site-association')
     response.assertStatus(200)
     assert.include(response.header('content-type'), 'application/json')
     assert.deepEqual(response.body().webcredentials, { apps: ['TEAM123456.com.example.chatter'] })
     assert.deepEqual(response.body().applinks.details[0].appIDs, ['TEAM123456.com.example.chatter'])
-  })
-
-  test('is not found until the app is configured', async ({ client, cleanup }) => {
-    cleanup(overrideConfig('chatter.ios.teamId', undefined))
-    const response = await client.get('/.well-known/apple-app-site-association')
-    response.assertStatus(404)
   })
 })

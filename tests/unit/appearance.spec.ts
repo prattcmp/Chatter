@@ -7,9 +7,12 @@ import {
   hourCycleFor,
   normalizeAppearance,
 } from '#shared/appearance'
+import { TEXT_SIZE, normalizeTextSize, stepTextSize, textScale } from '#shared/text_size'
 
 test.group('Appearance settings', () => {
-  test('every setting has a default first and a key of its own', ({ assert }) => {
+  test('every setting has a default first, a key of its own, and keeps each value', ({
+    assert,
+  }) => {
     assert.deepEqual(APPEARANCE_NAMES, [
       'motion',
       'contrast',
@@ -35,9 +38,7 @@ test.group('Appearance settings', () => {
     ])
     // None clashes with the theme's or the text size's.
     assert.notIncludeMembers(keys, ['app_theme', 'app_text_size'])
-  })
 
-  test('each value of each setting is kept as it is', ({ assert }) => {
     for (const name of APPEARANCE_NAMES) {
       for (const value of APPEARANCE[name]) assert.equal(normalizeAppearance(name, value), value)
     }
@@ -73,5 +74,49 @@ test.group('Appearance settings', () => {
       })
     assert.equal(show('24'), '15:05')
     assert.match(show('12'), /^3:05\sPM$/)
+  })
+})
+
+test.group('Text size', () => {
+  test('{0} is kept as {1}')
+    .with([
+      [100, 100],
+      [120, 120],
+      [80, 80],
+      [150, 150],
+      [123, 120],
+      [125, 130],
+      [10, 80],
+      [400, 150],
+      [-5, 80],
+      ['130', 130],
+      [' 90 ', 90],
+      // Nothing saved, or a damaged value, is normal.
+      ...[null, undefined, '', '  ', 'large', 'NaN', Number.NaN, Infinity, {}, [120]].map(
+        (value): [unknown, number] => [value, TEXT_SIZE.normal]
+      ),
+    ] as [unknown, number][])
+    .run(({ assert }, [value, size]) => assert.equal(normalizeTextSize(value), size))
+
+  test('A+ and A− move one step and stop at the ends; the CSS scale is a fraction', ({
+    assert,
+  }) => {
+    assert.equal(stepTextSize(100, 1), 110)
+    assert.equal(stepTextSize(100, -1), 90)
+    assert.equal(stepTextSize(TEXT_SIZE.max, 1), TEXT_SIZE.max)
+    assert.equal(stepTextSize(TEXT_SIZE.min, -1), TEXT_SIZE.min)
+
+    // Every step from smallest to largest, and back.
+    const sizes: number[] = [TEXT_SIZE.min]
+    while (sizes.at(-1)! < TEXT_SIZE.max) sizes.push(stepTextSize(sizes.at(-1)!, 1))
+    assert.deepEqual(sizes, [80, 90, 100, 110, 120, 130, 140, 150])
+    let size: number = TEXT_SIZE.max
+    for (let i = 0; i < 20; i++) size = stepTextSize(size, -1)
+    assert.equal(size, TEXT_SIZE.min)
+
+    assert.equal(textScale(100), '1')
+    assert.equal(textScale(120), '1.2')
+    assert.equal(textScale(80), '0.8')
+    assert.equal(textScale(999), '1.5')
   })
 })

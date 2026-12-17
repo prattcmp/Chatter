@@ -32,76 +32,60 @@ test.group('Two-factor sign-in', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('password sign-in stops at the code step without logging in', async ({ client, assert }) => {
+  test('password and magic-link sign-ins stop at the code step without logging in', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
     const user = await givePassword(
       await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     )
     await enableTwoFactor(user)
     const { session, signature } = await passwordProof(user.email!, 'secret-password', 'login')
 
-    const response = await client
+    const password = await client
       .post('/login/password')
       .withSession({ 'auth.email': 'ada@example.com', ...session })
       .json({ signature })
       .withCsrfToken()
       .redirects(0)
+    assertRedirect(password, '/login/verify')
+    assert.notExists(password.session('auth_web'))
+    assert.exists(password.session('auth.pending'))
 
-    assertRedirect(response, '/login/verify')
-    assert.notExists(response.session('auth_web'))
-    assert.exists(response.session('auth.pending'))
-  })
-
-  test('magic-link sign-in stops at the code step', async ({ client, assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    await enableTwoFactor(user)
     await MagicLinkService.send(user.email!, 'login', user)
-
-    const response = await redeemMagicLink(client, links.lastPath())
-
-    assertRedirect(response, '/login/verify')
-    assert.notExists(response.session('auth_web'))
+    const magic = await redeemMagicLink(client, links.lastPath())
+    assertRedirect(magic, '/login/verify')
+    assert.notExists(magic.session('auth_web'))
   })
 
-  test('a valid code completes the sign-in', async ({ client, assert }) => {
+  test('an app code or a recovery code completes the sign-in; an expired one starts over', async ({
+    client,
+    assert,
+  }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { secret } = await enableTwoFactor(user)
+    const { secret, recoveryCodes } = await enableTwoFactor(user)
+    const verify = (code: string) =>
+      client
+        .post('/login/verify')
+        .withSession(pendingFor(user))
+        .form({ code })
+        .withCsrfToken()
+        .redirects(0)
 
-    const response = await client
-      .post('/login/verify')
-      .withSession(pendingFor(user))
-      .form({ code: totpCode(secret, 1) })
-      .withCsrfToken()
-      .redirects(0)
+    const app = await verify(totpCode(secret, 1))
+    assertRedirect(app, '/chats')
+    assert.exists(app.session('auth_web'))
+    app.assertSessionMissing('auth.pending')
 
-    assertRedirect(response, '/chats')
-    assert.exists(response.session('auth_web'))
-    response.assertSessionMissing('auth.pending')
-  })
-
-  test('a recovery code completes the sign-in', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { recoveryCodes } = await enableTwoFactor(user)
-
-    const response = await client
-      .post('/login/verify')
-      .withSession(pendingFor(user))
-      .form({ code: recoveryCodes[0] })
-      .withCsrfToken()
-      .redirects(0)
-
-    assertRedirect(response, '/chats')
-    assert.exists(response.session('auth_web'))
-  })
-
-  test('an expired or missing pending sign-in starts over', async ({ client }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    await enableTwoFactor(user)
+    const recovery = await verify(recoveryCodes[0])
+    assertRedirect(recovery, '/chats')
+    assert.exists(recovery.session('auth_web'))
 
     const expired = await client.get('/login/verify').withSession(pendingFor(user, -1)).redirects(0)
     assertRedirect(expired, '/login')
-
     const missing = await client.get('/login/verify').redirects(0)
     assertRedirect(missing, '/login')
   })
@@ -133,15 +117,14 @@ test.group('Security settings', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('shows the account status', async ({ client }) => {
+  test('shows the status; turning on 2FA and regenerating recovery codes need a code', async ({
+    client,
+    assert,
+  }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
-    const response = await client.get('/settings/security').loginAs(user).accept('json')
-    response.assertBodyContains({ hasPassword: false, hasTwoFactor: false })
-  })
-
-  test('turning on 2FA needs a code for the secret being set up', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const status = await client.get('/settings/security').loginAs(user).accept('json')
+    status.assertBodyContains({ hasPassword: false, hasTwoFactor: false })
 
     // Starting setup stores the secret in the session; the page shows it as a QR code.
     const setup = await client
@@ -152,44 +135,59 @@ test.group('Security settings', (group) => {
     assert.properties(setup.body(), ['qrSvg', 'manualKey'])
     const secret = setup.session('two_factor.pending_secret') as string
 
-    const response = await client
+    const enabled = await client
       .post('/settings/security/two-factor')
       .loginAs(user)
       .withSession(recentlyConfirmed({ 'two_factor.pending_secret': secret }))
       .form({ code: totpCode(secret) })
       .withCsrfToken()
       .accept('json')
-
-    assertNext(response, '/settings/security/recovery-codes')
-    const codes = response.body().recoveryCodes as string[]
-    assert.lengthOf(codes, 8)
+    assertNext(enabled, '/settings/security/recovery-codes')
+    const oldCodes = enabled.body().recoveryCodes as string[]
+    assert.lengthOf(oldCodes, 8)
     await user.refresh()
     assert.isTrue(user.hasTwoFactor)
+
+    const regenerate = (code: string) =>
+      client
+        .post('/settings/security/two-factor/recovery-codes')
+        .loginAs(user)
+        // Turning 2FA on signed out other sessions; continue as one signed in since.
+        .withSession(recentlyConfirmed({ 'auth.session_version': user.sessionVersion }))
+        .header('referrer', '/settings/security')
+        .form({ code })
+        .withCsrfToken()
+        .accept('json')
+
+    // A wrong code changes nothing.
+    await regenerate('000000').redirects(0)
+    const regenerated = await regenerate(totpCode(secret, 1))
+    assertNext(regenerated, '/settings/security/recovery-codes')
+    const newCodes = regenerated.body().recoveryCodes as string[]
+    assert.lengthOf(newCodes, 8)
+    await user.refresh()
+    assert.isFalse(await TwoFactorService.verify(user, oldCodes[0]))
+    assert.isTrue(await TwoFactorService.verify(user, newCodes[0]))
   })
 
   test('turning off 2FA needs a valid code', async ({ client, assert }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const { secret } = await enableTwoFactor(user)
+    const disable = (code: string) =>
+      client
+        .post('/settings/security/two-factor/disable')
+        .loginAs(user)
+        .withSession(recentlyConfirmed())
+        .header('referrer', '/settings/security')
+        .form({ code })
+        .withCsrfToken()
+        .redirects(0)
 
-    await client
-      .post('/settings/security/two-factor/disable')
-      .loginAs(user)
-      .withSession(recentlyConfirmed())
-      .header('referrer', '/settings/security')
-      .form({ code: '000000' })
-      .withCsrfToken()
-      .redirects(0)
+    await disable('000000')
     await user.refresh()
     assert.isTrue(user.hasTwoFactor)
 
-    const response = await client
-      .post('/settings/security/two-factor/disable')
-      .loginAs(user)
-      .withSession(recentlyConfirmed())
-      .form({ code: totpCode(secret, 1) })
-      .withCsrfToken()
-      .redirects(0)
-    assertRedirect(response, '/settings/security')
+    assertRedirect(await disable(totpCode(secret, 1)), '/settings/security')
     await user.refresh()
     assert.isFalse(user.hasTwoFactor)
   })
@@ -220,41 +218,5 @@ test.group('Security settings', (group) => {
 
     await change('old-password')
     assert.isTrue(await passwordIs(user, 'new-password'))
-  })
-})
-
-test.group('Regenerating recovery codes', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-
-  test('needs a valid code, and replaces the old codes', async ({ client, assert }) => {
-    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { secret, recoveryCodes: oldCodes } = await enableTwoFactor(user)
-
-    // A wrong code changes nothing.
-    await client
-      .post('/settings/security/two-factor/recovery-codes')
-      .loginAs(user)
-      .withSession(recentlyConfirmed())
-      .header('referrer', '/settings/security')
-      .form({ code: '000000' })
-      .withCsrfToken()
-      .redirects(0)
-
-    const response = await client
-      .post('/settings/security/two-factor/recovery-codes')
-      .loginAs(user)
-      .withSession(recentlyConfirmed())
-      .form({ code: totpCode(secret, 1) })
-      .withCsrfToken()
-      .accept('json')
-
-    assertNext(response, '/settings/security/recovery-codes')
-    const newCodes = response.body().recoveryCodes as string[]
-    assert.lengthOf(newCodes, 8)
-
-    await user.refresh()
-    assert.isFalse(await TwoFactorService.verify(user, oldCodes[0]))
-    assert.isTrue(await TwoFactorService.verify(user, newCodes[0]))
   })
 })

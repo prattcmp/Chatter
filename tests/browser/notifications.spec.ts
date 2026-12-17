@@ -121,7 +121,7 @@ test.group('Browser: chat notifications', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('the app notifies by default, and the chat menu turns it off and on', async ({
+  test('the app notifies by default, previews can hide, the chat menu turns it off and on', async ({
     browser,
     assert,
     cleanup,
@@ -140,12 +140,47 @@ test.group('Browser: chat notifications', (group) => {
     await grace.getByTestId('chat-link').click()
     await write(grace, 'Hi Ada')
     assert.isTrue(await settle(() => push.notified.includes(PHONE)))
+    await ada.getByTestId('message').filter({ hasText: 'Hi Ada' }).waitFor()
+    const url = ada.url()
     // Browsers can't get notifications, and have room for the buttons in a row.
     assert.isFalse(await grace.getByTestId('notify-toggle').isVisible())
     assert.isFalse(await grace.getByTestId('chat-actions').isVisible())
     assert.isTrue(await grace.getByTestId('open-name').isVisible())
 
+    // Previews show the name and message unless hidden, for all chats or one.
+    /** What the notification extension would read from the Keychain. */
+    const saved = async (expected: { name: boolean; text: boolean } | null) => {
+      for (let i = 0; i < 200; i++) {
+        const json = await ada.evaluate(() => sessionStorage.getItem('fake-previews'))
+        const chats = json ? (JSON.parse(json) as { name: boolean; text: boolean }[]) : []
+        const shown = chats.length ? { name: chats[0].name, text: chats[0].text } : null
+        if (JSON.stringify(shown) === JSON.stringify(expected)) return true
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      return false
+    }
+    assert.isTrue(await saved({ name: true, text: true }), 'both by default')
+
+    // For every chat, in Settings.
+    await ada.goto('/settings/messages')
+    await ada.getByTestId('preview-text').uncheck()
+    assert.isTrue(await saved({ name: true, text: false }))
+
+    // And for this one, in its menu.
+    await ada.goto(url)
+    await ada.getByTestId('chat-actions').click()
+    await ada.getByRole('menuitem', { name: 'Notification previews' }).click()
+    const panel = ada.getByTestId('preview-panel')
+    await panel.getByTestId('preview-text').selectOption('show')
+    assert.isTrue(await saved({ name: true, text: true }))
+    await panel.getByTestId('preview-name').selectOption('hide')
+    await panel.getByTestId('preview-text').selectOption('hide')
+    // Nothing to show here: its key isn't kept at all.
+    assert.isTrue(await saved(null))
+
     // At phone width the buttons are in one menu.
+    await ada.goto(url)
+    await ada.getByTestId('message').filter({ hasText: 'Hi Ada' }).waitFor()
     const menu = ada.getByTestId('chat-actions')
     assert.isFalse(await ada.getByTestId('open-name').isVisible())
     await menu.click()
@@ -165,50 +200,5 @@ test.group('Browser: chat notifications', (group) => {
     await menu.click()
     await ada.getByRole('menuitem', { name: 'Verify encryption' }).click()
     assert.isFalse(await ada.getByRole('menu').isVisible())
-  })
-
-  test('previews show the name and message unless hidden, for all chats or one', async ({
-    browser,
-    assert,
-  }) => {
-    const grace = await person(browser, 'grace@example.com', 'Grace Hopper')
-    const ada = await person(browser, 'ada@example.com', 'Ada Lovelace', true)
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
-    await write(ada, 'Hello Grace')
-    await grace.getByTestId('chat-link').click()
-    await write(grace, 'Hi Ada')
-    await ada.getByTestId('message').filter({ hasText: 'Hi Ada' }).waitFor()
-
-    /** What the notification extension would read from the Keychain. */
-    const saved = async (expected: { name: boolean; text: boolean } | null) => {
-      for (let i = 0; i < 200; i++) {
-        const json = await ada.evaluate(() => sessionStorage.getItem('fake-previews'))
-        const chats = json ? (JSON.parse(json) as { name: boolean; text: boolean }[]) : []
-        const shown = chats.length ? { name: chats[0].name, text: chats[0].text } : null
-        if (JSON.stringify(shown) === JSON.stringify(expected)) return true
-        await new Promise((resolve) => setTimeout(resolve, 25))
-      }
-      return false
-    }
-    assert.isTrue(await saved({ name: true, text: true }), 'both by default')
-    const url = ada.url()
-
-    // For every chat, in Settings.
-    await ada.goto('/settings/messages')
-    await ada.getByTestId('preview-text').uncheck()
-    assert.isTrue(await saved({ name: true, text: false }))
-
-    // And for this one, in its menu.
-    await ada.goto(url)
-    await ada.getByTestId('chat-actions').click()
-    await ada.getByRole('menuitem', { name: 'Notification previews' }).click()
-    const panel = ada.getByTestId('preview-panel')
-    await panel.getByTestId('preview-text').selectOption('show')
-    assert.isTrue(await saved({ name: true, text: true }))
-    await panel.getByTestId('preview-name').selectOption('hide')
-    await panel.getByTestId('preview-text').selectOption('hide')
-    // Nothing to show here: its key isn't kept at all.
-    assert.isTrue(await saved(null))
   })
 })

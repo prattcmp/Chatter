@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
-import { fakeMagicLinks, givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
+import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
 import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
 
 /**
@@ -17,8 +17,10 @@ test.group('Browser: auth enabled', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('signs up with a magic link, creates a password with encryption, signs in with it', async ({
+  test('signs up by link, creates a password with encryption, signs in with it or a link', async ({
     visit,
+    browser,
+    browserContext,
     cleanup,
     assert,
   }) => {
@@ -76,25 +78,29 @@ test.group('Browser: auth enabled', (group) => {
       sent.some((line) => line.includes('/login/password') && line.includes('signature'))
     )
     assert.isFalse(sent.some((line) => line.includes('secret-password')))
-  })
 
-  test('"email me a link instead" signs in without a password', async ({ visit, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada' }))
+    // Sessions live on the server, so logging out ends them for real: a copy
+    // of the session cookie (malware, a shared computer) stops working too.
+    const thief = await browser.newContext()
+    await thief.addCookies(await browserContext.cookies())
+    const thiefPage = await thief.newPage()
+    await thiefPage.goto(page.url())
+    await thiefPage.waitForURL('**/chats')
+    await logOut(page)
+    await page.waitForURL('**/login')
+    await thiefPage.goto(new URL('/chats', page.url()).toString())
+    await thiefPage.waitForURL('**/login')
+    await thief.close()
 
-    const page = await visit('/login')
+    // "Email me a link instead" from the password step signs in without it,
+    // straight to the app (a returning user skips the name step).
     await fill(page, 'email', 'ada@example.com')
     await submit(page, '/login')
-    // Every email lands on "check your inbox", which offers the password instead.
     await page.waitForURL('**/auth/check-email')
     await follow(page, '/login/password')
     await page.waitForURL('**/login/password')
-
     await submit(page, '/login/link')
     await page.waitForURL('**/auth/check-email')
-
-    // A returning user goes straight to the app, without the name step.
     await confirmMagicLink(page, links.lastUrl())
     await page.waitForURL('**/chats')
   })

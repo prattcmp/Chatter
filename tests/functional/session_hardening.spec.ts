@@ -42,24 +42,21 @@ test.group('Session hardening', (group) => {
     assert.lengthOf(await AuthToken.all(), 0)
   })
 
-  test('pages carry a strict Content-Security-Policy', async ({ client, assert }) => {
-    const response = await client.get('/login')
-
-    const csp = response.header('content-security-policy') ?? ''
+  test('pages carry a strict CSP, and every response turns off unused features', async ({
+    client,
+    assert,
+  }) => {
+    const page = await client.get('/login')
+    const csp = page.header('content-security-policy') ?? ''
     assert.include(csp, "default-src 'self'")
     assert.include(csp, "object-src 'none'")
     // Nobody can frame the app (clickjacking).
     assert.include(csp, "frame-ancestors 'none'")
     // Scripts only from this origin or with this response's nonce.
     assert.match(csp, /script-src 'self' 'nonce-[^']+'/)
-  })
 
-  test('every response turns off unused browser features and keeps its referrer', async ({
-    client,
-    assert,
-  }) => {
     for (const response of [
-      await client.get('/login'),
+      page,
       await client.get('/login').header('accept', 'application/json'),
       await client.post('/m/nothing-here').json({}),
     ]) {

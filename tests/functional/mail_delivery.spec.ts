@@ -7,11 +7,14 @@ import { decodeQuotedPrintable, startSmtpServer } from '#tests/smtp'
  * Magic-link and invite emails over a real SMTP connection to a local server: template
  * rendering, MIME encoding and the SMTP conversation all run for real.
  */
-test.group('Mail delivery (local SMTP server)', () => {
-  test('a magic-link email reaches the SMTP server with its link', async ({ assert, cleanup }) => {
-    const smtp = await startSmtpServer()
-    cleanup(smtp.close)
+test.group('Mail delivery (local SMTP server)', (group) => {
+  let smtp: Awaited<ReturnType<typeof startSmtpServer>>
+  group.each.setup(async () => {
+    smtp = await startSmtpServer()
+    return () => smtp.close()
+  })
 
+  test('a magic-link email reaches the SMTP server with its link', async ({ assert }) => {
     const url = 'http://localhost:3334/auth/magic/example-token'
     await smtp.mailer.send(new MagicLinkNotification('ada@example.com', url, 'signup', '15m'))
 
@@ -33,13 +36,7 @@ test.group('Mail delivery (local SMTP server)', () => {
     assert.include(body, 'Content-Type: text/plain')
   })
 
-  test('an invite email carries a link and a one-click header to stop them', async ({
-    assert,
-    cleanup,
-  }) => {
-    const smtp = await startSmtpServer()
-    cleanup(smtp.close)
-
+  test('an invite email carries a link and a one-click header to stop them', async ({ assert }) => {
     const stopUrl = 'http://localhost:3334/invites/stop/' + 'a'.repeat(64)
     const oneClickUrl = `${stopUrl}/one-click`
     await smtp.mailer.send(

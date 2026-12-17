@@ -28,36 +28,38 @@ function allyUser(overrides: Partial<AllyUserContract<any>> = {}): AllyUserContr
 test.group('SocialAuthService.resolveUser', (group) => {
   group.each.setup(resetDatabase)
 
-  test('returns the linked user for a known provider identity', async ({ assert }) => {
-    const user = await User.create({ email: 'ada@example.com' })
+  test('finds the linked identity, or links an account whose email the provider verified', async ({
+    assert,
+  }) => {
+    const ada = await User.create({ email: 'ada@example.com' })
     await SocialAccount.create({
-      userId: user.id,
+      userId: ada.id,
       provider: 'google',
       providerUserId: 'provider-123',
     })
+    const bob = await User.create({ email: 'bob@example.com' })
 
     // Even an unverified email logs in once the identity is linked.
-    const { user: resolved } = await SocialAuthService.resolveUser(
+    const { user: linked } = await SocialAuthService.resolveUser(
       'google',
       allyUser({ email: 'changed@example.com', emailVerificationState: 'unverified' })
     )
+    assert.equal(linked.id, ada.id)
 
-    assert.equal(resolved.id, user.id)
-  })
-
-  test('links an existing account when the provider verified the email', async ({ assert }) => {
-    const user = await User.create({ email: 'ada@example.com' })
-
-    const { user: resolved } = await SocialAuthService.resolveUser('google', allyUser())
-
-    assert.equal(resolved.id, user.id)
+    const { user: resolved } = await SocialAuthService.resolveUser(
+      'google',
+      allyUser({ id: 'provider-456', email: 'bob@example.com' })
+    )
+    assert.equal(resolved.id, bob.id)
     assert.isNotNull(resolved.emailVerifiedAt)
-    const account = await SocialAccount.findByOrFail('userId', user.id)
+    const account = await SocialAccount.findByOrFail('userId', bob.id)
     assert.equal(account.provider, 'google')
-    assert.equal(account.providerUserId, 'provider-123')
+    assert.equal(account.providerUserId, 'provider-456')
   })
 
-  test('an unverified email links nothing until its owner confirms it', async ({ assert }) => {
+  test('an unverified email links or creates nothing until its owner confirms it', async ({
+    assert,
+  }) => {
     await User.create({ email: 'ada@example.com' })
 
     // Pre-hijacking guard: the provider didn't prove the email, so nothing is linked yet.
@@ -70,9 +72,7 @@ test.group('SocialAuthService.resolveUser', (group) => {
       SocialEmailUnconfirmed
     )
     assert.lengthOf(await SocialAccount.all(), 0)
-  })
 
-  test('an unverified email creates no account either', async ({ assert }) => {
     let error: unknown
     try {
       await SocialAuthService.resolveUser(
@@ -82,7 +82,6 @@ test.group('SocialAuthService.resolveUser', (group) => {
     } catch (caught) {
       error = caught
     }
-
     // The caller emails a link carrying this identity; it's linked once used.
     assert.instanceOf(error, SocialEmailUnconfirmed)
     const unconfirmed = error as SocialEmailUnconfirmed
@@ -92,10 +91,17 @@ test.group('SocialAuthService.resolveUser', (group) => {
       providerUserId: 'provider-123',
       suggestedName: 'Ada Lovelace',
     })
-    assert.lengthOf(await User.all(), 0)
+    assert.lengthOf(await User.all(), 1)
+    assert.lengthOf(await SocialAccount.all(), 0)
   })
 
-  test('a verified email creates a new user', async ({ assert }) => {
+  test('refuses without an email; a verified one creates a new user', async ({ assert }) => {
+    await assert.rejects(
+      () => SocialAuthService.resolveUser('facebook', allyUser({ email: null })),
+      SocialLoginRefused
+    )
+    assert.lengthOf(await User.all(), 0)
+
     const { user: resolved, suggestedName } = await SocialAuthService.resolveUser(
       'google',
       allyUser({ email: 'New@Example.com' })
@@ -111,13 +117,5 @@ test.group('SocialAuthService.resolveUser', (group) => {
     assert.isNotNull(resolved.emailVerifiedAt)
     assert.isFalse(resolved.hasPassword)
     assert.lengthOf(await SocialAccount.query().where('userId', resolved.id), 1)
-  })
-
-  test('refuses when the provider shares no email', async ({ assert }) => {
-    await assert.rejects(
-      () => SocialAuthService.resolveUser('facebook', allyUser({ email: null })),
-      SocialLoginRefused
-    )
-    assert.lengthOf(await User.all(), 0)
   })
 })

@@ -81,7 +81,7 @@ async function readText(promise: Promise<{ plaintext: Uint8Array }>) {
 }
 
 test.group('E2EE / keys', () => {
-  test('a device bundle verifies, and any tampering is rejected', ({ assert }) => {
+  test('bundles and identities verify, and any tampering is rejected', ({ assert }) => {
     const { bundle } = device()
     assert.doesNotThrow(() => verifyBundle(bundle))
 
@@ -102,28 +102,27 @@ test.group('E2EE / keys', () => {
     assert.throws(() => verifyBundle({ ...bundle, opk: { ...bundle.opk!, index: 1 } }), /batch/)
     // A pinned identity must match.
     assert.throws(() => verifyBundle(bundle, otherIdentity.public))
-  })
 
-  test('identities bind all three keys; neither signature half can be dropped', ({ assert }) => {
-    const { public: identity } = generateIdentity()
-    const other = generateIdentity().public
+    // Identities bind all three keys; neither signature half can be dropped.
+    const identity = bundle.identity
+    const stranger = otherIdentity.public
     assert.doesNotThrow(() => verifyIdentity(identity))
-    // Swapping just the ML-DSA key (or just the Ed25519 key) is caught.
-    assert.throws(() => verifyIdentity({ ...identity, pq: other.pq }))
-    assert.throws(() => verifyIdentity({ ...identity, sig: other.sig }))
-    // Both halves of the hybrid signature must verify.
+    assert.throws(() => verifyIdentity({ ...identity, pq: stranger.pq }))
+    assert.throws(() => verifyIdentity({ ...identity, sig: stranger.sig }))
     assert.throws(() =>
-      verifyIdentity({ ...identity, binding: { ...identity.binding, ed: other.binding.ed } })
+      verifyIdentity({ ...identity, binding: { ...identity.binding, ed: stranger.binding.ed } })
     )
     assert.throws(() =>
-      verifyIdentity({ ...identity, binding: { ...identity.binding, pq: other.binding.pq } })
+      verifyIdentity({ ...identity, binding: { ...identity.binding, pq: stranger.binding.pq } })
     )
     assert.throws(() =>
       verifyIdentity({ ...identity, binding: { ed: identity.binding.ed, pq: '' } })
     )
   })
 
-  test('decoys look like real browsers, in every epoch', ({ assert }) => {
+  test('decoys look like real browsers in every epoch, several under one identity', ({
+    assert,
+  }) => {
     const identity = generateIdentity()
     const { registration } = generateDevice(identity, EPOCHS)
     const { deviceId, cert, spk, pqLastResort, oneTime } = registration
@@ -145,19 +144,16 @@ test.group('E2EE / keys', () => {
       assert.equal(shape(fake), shape(real))
     }
     assert.isNull(epochKeys(oneTime!, first, first + EPOCHS))
-  }).timeout(10_000)
 
-  test('a decoy can have several browsers under one identity', ({ assert }) => {
     const decoys = generateDecoys(3)
     assert.lengthOf(decoys, 3)
     assert.lengthOf(new Set(decoys.map((d) => d.bundle.deviceId)), 3)
     assert.lengthOf(new Set(decoys.map((d) => JSON.stringify(d.bundle.identity))), 1)
-    const epoch = epochAt()
     for (const { bundle, upload } of decoys) {
       verifyEpochUpload(verifyIdentity(bundle.identity), bundle.deviceId, upload)
-      verifyBundle({ ...bundle, ...epochKeys(upload, epoch)! })
+      verifyBundle({ ...bundle, ...epochKeys(upload, first)! })
     }
-  }).timeout(20_000)
+  }).timeout(30_000)
 
   test("an invitation can't be opened once its keys are dropped", async ({ assert }) => {
     const identity = generateIdentity()
@@ -179,7 +175,9 @@ test.group('E2EE / keys', () => {
 })
 
 test.group('E2EE / PQXDH', () => {
-  test('both sides derive the same secret, with and without one-time prekeys', ({ assert }) => {
+  test('both sides derive the same secret, with or without one-time prekeys (if known)', ({
+    assert,
+  }) => {
     for (const withOneTime of [true, false]) {
       const alice = device()
       const bob = device()
@@ -190,6 +188,11 @@ test.group('E2EE / PQXDH', () => {
       assert.deepEqual(a.sid, b.sid)
       assert.deepEqual(a.ad, b.ad)
       assert.equal(a.init.pqOneTime, withOneTime)
+      if (withOneTime) {
+        // The responder rejects unknown prekeys.
+        delete bob.secrets.opks[a.init.opkId!]
+        assert.throws(() => respond(bob, a.init), /one-time prekey/)
+      }
     }
   })
 
@@ -221,19 +224,10 @@ test.group('E2EE / PQXDH', () => {
     // Sent to Bob, it can't be replayed to another device.
     assert.throws(() => respond(device(bob.identity), init))
   })
-
-  test('the responder rejects unknown prekeys', ({ assert }) => {
-    const alice = device()
-    const bob = device()
-    const { init } = initiate(alice, verifyBundle(bob.bundle))
-    assert.doesNotThrow(() => respond(bob, init))
-    delete bob.secrets.opks[init.opkId!]
-    assert.throws(() => respond(bob, init), /one-time prekey/)
-  })
 })
 
 test.group('E2EE / hybrid ratchet', () => {
-  test('round-trips in both directions over many turns', async ({ assert }) => {
+  test('round-trips in both directions over many turns, and across storage', async ({ assert }) => {
     let { aState, bState } = pair()
     for (let turn = 0; turn < 5; turn++) {
       const toBob = await ratchetEncrypt(aState, text(`a${turn}`))
@@ -248,9 +242,17 @@ test.group('E2EE / hybrid ratchet', () => {
       aState = atAlice.state
       assert.equal(fromUtf8(atAlice.plaintext), `b${turn}`)
     }
+
+    const stored = await ratchetEncrypt(aState, text('stored'))
+    aState = fromStorable(toStorable(stored.state))
+    bState = fromStorable(toStorable(bState))
+    const got = await ratchetDecrypt(bState, stored.message)
+    assert.equal(fromUtf8(got.plaintext), 'stored')
+    const again = await ratchetEncrypt(aState, text('again'))
+    assert.equal(await readText(ratchetDecrypt(got.state, again.message)), 'again')
   })
 
-  test('every reply carries a fresh ML-KEM ciphertext mixed into the root key', async ({
+  test("replies mix fresh ML-KEM data into the root key, on a chain's first message only", async ({
     assert,
   }) => {
     let { aState, bState } = pair()
@@ -260,6 +262,7 @@ test.group('E2EE / hybrid ratchet', () => {
     ;({ state: bState } = await ratchetDecrypt(bState, first.message))
 
     const reply = await ratchetEncrypt(bState, text('hey'))
+    bState = reply.state
     const header = decodeHeader(fromB64(reply.message.header))
     assert.isNotNull(header.kemCt)
 
@@ -272,9 +275,31 @@ test.group('E2EE / hybrid ratchet', () => {
     const ok = await ratchetDecrypt(aState, reply.message)
     assert.equal(fromUtf8(ok.plaintext), 'hey')
     assert.notDeepEqual(ok.state.rk, aState.rk)
+    aState = ok.state
+
+    // Alice's next chain encapsulates to Bob's key on its first message alone.
+    const sizes = []
+    for (let i = 0; i < 5; i++) {
+      const out = await ratchetEncrypt(aState, text(`burst ${i}`))
+      aState = out.state
+      const burst = decodeHeader(fromB64(out.message.header))
+      sizes.push(fromB64(out.message.header).length)
+      if (i === 0) {
+        assert.isNotNull(burst.kemEk)
+        assert.isNotNull(burst.kemCt)
+      } else {
+        assert.isNull(burst.kemEk)
+        assert.isNull(burst.kemCt)
+      }
+      const opened = await ratchetDecrypt(bState, out.message)
+      bState = opened.state
+      assert.equal(fromUtf8(opened.plaintext), `burst ${i}`)
+    }
+    assert.isAbove(sizes[0], 3000)
+    for (const size of sizes.slice(1)) assert.isBelow(size, 200)
   })
 
-  test('handles out-of-order delivery, holding messages until their chain starts', async ({
+  test("a chain's messages wait for its ML-KEM data: out of order, or stripped", async ({
     assert,
   }) => {
     let { aState, bState } = pair()
@@ -294,56 +319,23 @@ test.group('E2EE / hybrid ratchet', () => {
       bState = out.state
       assert.equal(fromUtf8(out.plaintext), `m${i}`)
     }
-  })
 
-  test('only the first message of a chain carries ML-KEM data', async ({ assert }) => {
-    let { aState, bState } = pair()
-    // Bob replies once so Alice's next chain also encapsulates to his key.
-    const first = await ratchetEncrypt(aState, text('hi'))
-    aState = first.state
-    ;({ state: bState } = await ratchetDecrypt(bState, first.message))
-    const reply = await ratchetEncrypt(bState, text('hey'))
-    ;({ state: aState } = await ratchetDecrypt(aState, reply.message))
-
-    const sizes = []
-    for (let i = 0; i < 5; i++) {
-      const out = await ratchetEncrypt(aState, text(`burst ${i}`))
-      aState = out.state
-      const header = decodeHeader(fromB64(out.message.header))
-      sizes.push(fromB64(out.message.header).length)
-      if (i === 0) {
-        assert.isNotNull(header.kemEk)
-        assert.isNotNull(header.kemCt)
-      } else {
-        assert.isNull(header.kemEk)
-        assert.isNull(header.kemCt)
-      }
-      // Every message still decrypts.
-      const opened = await ratchetDecrypt(bState, out.message)
-      bState = opened.state
-      assert.equal(fromUtf8(opened.plaintext), `burst ${i}`)
-    }
-    assert.isAbove(sizes[0], 3000)
-    for (const size of sizes.slice(1)) assert.isBelow(size, 200)
-  })
-
-  test("stripping a chain's ML-KEM data doesn't get past the receiver", async ({ assert }) => {
-    const { aState, bState } = pair()
-    const out = await ratchetEncrypt(aState, text('first'))
-    const header = decodeHeader(fromB64(out.message.header))
+    // Stripping a chain's ML-KEM data doesn't get past the receiver: treated as
+    // "chain not started" (nothing changes), never decrypted.
+    const fresh = pair()
+    const start = await ratchetEncrypt(fresh.aState, text('first'))
+    const header = decodeHeader(fromB64(start.message.header))
     const stripped = {
       header: toB64(encodeHeader({ ...header, kemEk: null, kemCt: null })),
-      body: out.message.body,
+      body: start.message.body,
     }
-    // Treated as "chain not started" (nothing changes), never decrypted.
-    await assert.rejects(() => ratchetDecrypt(bState, stripped), ChainStartMissingError)
-    // And the genuine message still opens afterward.
-    const opened = await ratchetDecrypt(bState, out.message)
+    await assert.rejects(() => ratchetDecrypt(fresh.bState, stripped), ChainStartMissingError)
+    const opened = await ratchetDecrypt(fresh.bState, start.message)
     assert.equal(fromUtf8(opened.plaintext), 'first')
 
     // Claiming chain data on a later message (n > 0) of the same chain is
     // also rejected: the header is authenticated.
-    const second = await ratchetEncrypt(out.state, text('second'))
+    const second = await ratchetEncrypt(start.state, text('second'))
     const h2 = decodeHeader(fromB64(second.message.header))
     const padded = {
       header: toB64(encodeHeader({ ...h2, kemEk: header.kemEk })),
@@ -377,29 +369,28 @@ test.group('E2EE / hybrid ratchet', () => {
       /skipped/
     )
   })
-
-  test('state survives storage round-trips', async ({ assert }) => {
-    let { aState, bState } = pair()
-    const out = await ratchetEncrypt(aState, text('stored'))
-    aState = fromStorable(toStorable(out.state))
-    bState = fromStorable(toStorable(bState))
-    const got = await ratchetDecrypt(bState, out.message)
-    assert.equal(fromUtf8(got.plaintext), 'stored')
-    const again = await ratchetEncrypt(aState, text('again'))
-    assert.equal(await readText(ratchetDecrypt(got.state, again.message)), 'again')
-  })
 })
 
 test.group('E2EE / sessions', () => {
-  test('first contact via bundle, then both sides talk without bundles', async ({ assert }) => {
+  test('first contact opens once, from the expected sender; then no bundles', async ({
+    assert,
+  }) => {
     const alice = device()
     const bob = device()
 
     const s1 = await sealFor(alice, null, bob.bundle, text('hello'))
     assert.exists(s1.envelope.init)
+    await assert.rejects(
+      () => openFrom(bob, null, s1.envelope, { expectedIdentity: generateIdentity().public }),
+      /identity/
+    )
     const r1 = await openFrom(bob, null, s1.envelope, { expectedIdentity: alice.identity.public })
     assert.equal(fromUtf8(r1.plaintext), 'hello')
     assert.deepEqual(r1.consumed, { opkId: bob.bundle.opk!.id, pqOpkId: bob.bundle.pqOpk!.id })
+    // Sent again, it can't start its session again, even once the session itself
+    // is gone from the record (only a few are kept).
+    const forgotten = { ...r1.record, sessions: [] }
+    await assert.rejects(() => openFrom(bob, forgotten, s1.envelope), /already opened/)
 
     const s2 = await sealFor(bob, r1.record, null, text('hi alice'))
     assert.notExists(s2.envelope.init)
@@ -409,16 +400,6 @@ test.group('E2EE / sessions', () => {
     // Once Bob answered, Alice stops attaching the PQXDH init.
     const s3 = await sealFor(alice, r2.record, null, text('great'))
     assert.notExists(s3.envelope.init)
-  })
-
-  test("an old first message sent again can't start its session again", async ({ assert }) => {
-    const alice = device()
-    const bob = device()
-    const first = await sealFor(alice, null, bob.bundle, text('hello'))
-    const opened = await openFrom(bob, null, first.envelope)
-    // Even once the session itself is gone from the record (only a few are kept).
-    const forgotten = { ...opened.record, sessions: [] }
-    await assert.rejects(() => openFrom(bob, forgotten, first.envelope), /already opened/)
   })
 
   test('signed prekeys are replaced, and old ones open late first messages for a while', async ({
@@ -455,16 +436,6 @@ test.group('E2EE / sessions', () => {
     await assert.rejects(
       () => openFrom({ ...bob, secrets: again.secrets }, null, later.envelope),
       /signed prekey/
-    )
-  })
-
-  test('rejects a sender whose identity differs from the expected one', async ({ assert }) => {
-    const alice = device()
-    const bob = device()
-    const sealed = await sealFor(alice, null, bob.bundle, text('x'))
-    await assert.rejects(
-      () => openFrom(bob, null, sealed.envelope, { expectedIdentity: generateIdentity().public }),
-      /identity/
     )
   })
 

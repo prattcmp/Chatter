@@ -127,19 +127,6 @@ test.group('Phone lockout', (group) => {
     assert.lengthOf(sent, 6)
   })
 
-  test('addresses in one IPv6 network count as one visitor', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const sent = fakeSms(cleanup)
-    await ask(client, { ip: '2001:db8:1:1::1' })
-    await ask(client, { ip: '2001:db8:1:1:ffff::2' })
-    assert.lengthOf(sent, 1)
-    await ask(client, { ip: '2001:db8:1:2::1' })
-    assert.lengthOf(sent, 2)
-  })
-
   test("one connection can't use up a number's day, even over IPv4 and IPv6", async ({
     client,
     assert,
@@ -167,28 +154,52 @@ test.group('Phone lockout', (group) => {
     assertRedirect(await ask(client, { ip: '198.51.100.1' }), '/login/code')
   }).timeout(30_000)
 
-  test('a number gets at most 30 texts a day from strangers', async ({
+  test('limits are the same whether or not the number has an account, up to 30 a day', async ({
     client,
     assert,
     cleanup,
   }) => {
     const sent = fakeSms(cleanup)
+    await User.create({ email: 'ada@example.com', phone: PHONE })
+    const answers = async (phone: string) => {
+      const seen = []
+      for (let i = 0; i < 6; i++) {
+        const response = await ask(client, { ip: `198.51.100.${i}`, phone })
+        seen.push([response.status(), response.header('location'), refusal(response)])
+      }
+      return seen
+    }
+    const [known, unknown] = [await answers(PHONE), await answers('+14155550199')]
+    const rounded = (seen: any[]) => JSON.stringify(seen).replace(/59 minutes|1 hour/g, 'an hour')
+    assert.equal(rounded(known), rounded(unknown))
+
+    // A third number, so the texts above don't count: strangers get at most 30 a day.
+    const daily = '+14155550188'
+    const before = sent.length
     for (let i = 0; i < 32; i++) {
-      await ask(client, { ip: `198.51.100.${i}` })
+      await ask(client, { ip: `198.51.100.${i}`, phone: daily })
       if (i % 4 === 3) await pass(HOUR + 1)
     }
-    assert.lengthOf(sent, 30)
-    assert.match(refusal(await ask(client, { ip: '203.0.113.9' })), /Try again in 1\d hours\.$/)
-    assertRedirect(await ask(client, { known: PHONE }), '/login/code')
+    assert.equal(sent.length - before, 30)
+    const refused = await ask(client, { ip: '203.0.113.9', phone: daily })
+    assert.match(refusal(refused), /Try again in 1\d hours\.$/)
+    assertRedirect(await ask(client, { known: daily, phone: daily }), '/login/code')
   })
 
-  test('only the number a device proved is known, and it stays after signing out', async ({
+  test('one IPv6 network is one visitor; only a proven number is known, past sign-out', async ({
     client,
     assert,
     cleanup,
   }) => {
     const sent = fakeSms(cleanup)
-    for (let i = 0; i < 4; i++) await ask(client, { ip: `198.51.100.${i}` })
+    // Addresses in one IPv6 network count as one visitor.
+    await ask(client, { ip: '2001:db8:1:1::1' })
+    await ask(client, { ip: '2001:db8:1:1:ffff::2' })
+    assert.lengthOf(sent, 1)
+    await ask(client, { ip: '2001:db8:1:2::1' })
+    assert.lengthOf(sent, 2)
+    // That and two more use up strangers' 4 texts for the hour.
+    for (let i = 0; i < 2; i++) await ask(client, { ip: `198.51.100.${i}` })
 
     // Another number's cookie, or one we didn't encrypt.
     assert.match(refusal(await ask(client, { known: '+14155550199' })), /Try again in/)
@@ -210,26 +221,6 @@ test.group('Phone lockout', (group) => {
     const user = await User.findByOrFail('phone', PHONE)
     const out = await client.post('/logout').loginAs(user).withCsrfToken().redirects(0)
     assert.equal(out.cookie('known_phone')?.value, PHONE)
-  })
-
-  test('limits are the same whether or not the number has an account', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    fakeSms(cleanup)
-    await User.create({ email: 'ada@example.com', phone: PHONE })
-    const answers = async (phone: string) => {
-      const seen = []
-      for (let i = 0; i < 6; i++) {
-        const response = await ask(client, { ip: `198.51.100.${i}`, phone })
-        seen.push([response.status(), response.header('location'), refusal(response)])
-      }
-      return seen
-    }
-    const [known, unknown] = [await answers(PHONE), await answers('+14155550199')]
-    const rounded = (seen: any[]) => JSON.stringify(seen).replace(/59 minutes|1 hour/g, 'an hour')
-    assert.equal(rounded(known), rounded(unknown))
   })
 
   test("a stranger's guesses don't reach Bird while the owner's code is out", async ({

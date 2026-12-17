@@ -14,7 +14,8 @@ test.group('DefaultUserService', (group) => {
     assert.isFalse(DefaultUserService.isActive())
   })
 
-  test('creates a passwordless default user once', async ({ assert }) => {
+  test('creates a passwordless default user once, findable only after that', async ({ assert }) => {
+    assert.isNull(await DefaultUserService.find())
     const first = await DefaultUserService.create('Ada')
     // A double submit must not create a second user or rename the first.
     const second = await DefaultUserService.create('Someone else')
@@ -24,11 +25,6 @@ test.group('DefaultUserService', (group) => {
     assert.equal(second.fullName, 'Ada')
     assert.isFalse(first.hasPassword)
     assert.lengthOf(await User.all(), 1)
-  })
-
-  test('finds the default user only after it exists', async ({ assert }) => {
-    assert.isNull(await DefaultUserService.find())
-    await DefaultUserService.create('Ada')
     const found = await DefaultUserService.find()
     assert.equal(found?.fullName, 'Ada')
   })

@@ -10,12 +10,16 @@ import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
 const tokenFrom = (url: string) => new URL(url).pathname.split('/').at(-1)!
 
 test.group('MagicLinkService', (group) => {
+  let links: ReturnType<typeof fakeMagicLinks>
   group.each.setup(resetDatabase)
+  group.each.setup(() => {
+    links = fakeMagicLinks()
+    return () => links.restore()
+  })
 
-  test('emails a link and stores only a hash of the token', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
+  test('emails a link, stores only a hash of the token, and remembers login users', async ({
+    assert,
+  }) => {
     await MagicLinkService.send('ada@example.com', 'signup')
 
     const [notification] = links.sent()
@@ -26,24 +30,16 @@ test.group('MagicLinkService', (group) => {
     const record = await AuthToken.findByOrFail('email', 'ada@example.com')
     assert.notEqual(record.tokenHash, token)
     assert.equal(record.tokenHash, MagicLinkService.hash(token))
-  })
+    assert.isNull(record.userId)
 
-  test('remembers the user for login links', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    const user = await User.create({ email: 'ada@example.com' })
-
+    const user = await User.create({ email: 'grace@example.com' })
     await MagicLinkService.send(user.email!, 'login', user)
-
-    assert.equal(links.sent()[0].purpose, 'login')
-    const record = await AuthToken.findByOrFail('email', user.email)
-    assert.equal(record.userId, user.id)
+    assert.equal(links.sent()[1].purpose, 'login')
+    const login = await AuthToken.findByOrFail('email', user.email)
+    assert.equal(login.userId, user.id)
   })
 
-  test('a token can be redeemed exactly once', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
+  test('a token is redeemed exactly once, which lifts the cooldown', async ({ assert }) => {
     await MagicLinkService.send('ada@example.com', 'signup')
     const token = tokenFrom(links.lastUrl())
 
@@ -51,14 +47,13 @@ test.group('MagicLinkService', (group) => {
     assert.equal(first?.email, 'ada@example.com')
     // Used tokens are deleted, not kept around.
     assert.isNull(await AuthToken.findBy('token_hash', MagicLinkService.hash(token)))
-
     assert.isNull(await MagicLinkService.consume(token))
+
+    assert.equal(await MagicLinkService.resendAvailableIn('ada@example.com'), 0)
+    assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
   })
 
-  test('a token used twice at the same moment signs in once (L-A)', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
+  test('a token used twice at the same moment signs in once (L-A)', async ({ assert }) => {
     await MagicLinkService.send('ada@example.com', 'signup')
     const token = tokenFrom(links.lastUrl())
 
@@ -71,45 +66,17 @@ test.group('MagicLinkService', (group) => {
     )
   })
 
-  test('an expired token is rejected', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
+  test('an expired token is rejected and pruned', async ({ assert }) => {
     await MagicLinkService.send('ada@example.com', 'signup')
     const token = tokenFrom(links.lastUrl())
+    await MagicLinkService.send('grace@example.com', 'signup')
 
     // Move the expiration into the past instead of waiting 15 minutes.
-    const record = await AuthToken.findByOrFail('email', 'ada@example.com')
-    record.expiresAt = DateTime.now().minus({ minutes: 1 })
-    await record.save()
-
-    assert.isNull(await MagicLinkService.consume(token))
-  })
-
-  test('requesting a new link invalidates the previous one', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
-    await MagicLinkService.send('ada@example.com', 'signup')
-    const oldToken = tokenFrom(links.lastUrl())
-    await MagicLinkService.clearCooldown('ada@example.com')
-    await MagicLinkService.send('ada@example.com', 'signup')
-    const newToken = tokenFrom(links.lastUrl())
-
-    assert.isNull(await MagicLinkService.consume(oldToken))
-    assert.isNotNull(await MagicLinkService.consume(newToken))
-  })
-
-  test('expired tokens are pruned', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
-    await MagicLinkService.send('ada@example.com', 'signup')
-    await MagicLinkService.send('grace@example.com', 'signup')
     const expired = await AuthToken.findByOrFail('email', 'ada@example.com')
     expired.expiresAt = DateTime.now().minus({ minutes: 1 })
     await expired.save()
 
+    assert.isNull(await MagicLinkService.consume(token))
     assert.equal(await MagicLinkService.pruneExpired(), 1)
     const remaining = await AuthToken.all()
     assert.deepEqual(
@@ -118,18 +85,17 @@ test.group('MagicLinkService', (group) => {
     )
   })
 
-  test('sends at most one link per email per cooldown', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
+  test('one link per email per cooldown; the next one replaces it', async ({ assert, cleanup }) => {
+    cleanup(overrideConfig('chatter.auth.magicLinkCooldown', '1m'))
 
     assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
-    const firstToken = tokenFrom(links.lastUrl())
+    const oldToken = tokenFrom(links.lastUrl())
 
     // Asking again right away sends nothing, and the first link keeps working.
     assert.isFalse(await MagicLinkService.send('ada@example.com', 'signup'))
     assert.isFalse(await MagicLinkService.send('ADA@example.com ', 'signup'))
     assert.lengthOf(links.sent(), 1)
-    assert.isNotNull(await MagicLinkService.find(firstToken))
+    assert.isNotNull(await MagicLinkService.find(oldToken))
 
     const wait = await MagicLinkService.resendAvailableIn('ada@example.com')
     assert.isAbove(wait, 0)
@@ -138,29 +104,13 @@ test.group('MagicLinkService', (group) => {
     // Other addresses have their own cooldown.
     assert.isTrue(await MagicLinkService.send('grace@example.com', 'signup'))
     assert.equal(await MagicLinkService.resendAvailableIn('nobody@example.com'), 0)
-  })
 
-  test('a link can be sent again once the cooldown is over', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    cleanup(overrideConfig('chatter.auth.magicLinkCooldown', '1m'))
-
-    assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
-    assert.isFalse(await MagicLinkService.send('ada@example.com', 'signup'))
-    // A minute passes: the limit's row expires.
+    // A minute passes: the limit's row expires, and a new link replaces the old one.
     await db.from('rate_limits').decrement('expire', 61_000)
     assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
-    assert.lengthOf(links.sent(), 2)
-  })
-
-  test('using a link lifts the cooldown, so a new one can be sent', async ({ assert, cleanup }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-
-    await MagicLinkService.send('ada@example.com', 'signup')
-    assert.isNotNull(await MagicLinkService.consume(tokenFrom(links.lastUrl())))
-
-    assert.equal(await MagicLinkService.resendAvailableIn('ada@example.com'), 0)
-    assert.isTrue(await MagicLinkService.send('ada@example.com', 'signup'))
+    const newToken = tokenFrom(links.lastUrl())
+    assert.lengthOf(links.sent(), 3)
+    assert.isNull(await MagicLinkService.consume(oldToken))
+    assert.isNotNull(await MagicLinkService.consume(newToken))
   })
 })

@@ -57,41 +57,40 @@ test.group('Live services (opt-in)', () => {
     assert.include(response.original.accepted.map(String), to)
   }).skip(!has('LIVE_SMTP_HOST', 'LIVE_MAIL_TO'), 'Set LIVE_SMTP_* and LIVE_MAIL_TO to run')
 
-  test('Google accepts the client ID and callback URL', async () => {
-    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
-    url.search = new URLSearchParams({
-      client_id: env('LIVE_GOOGLE_CLIENT_ID')!,
-      redirect_uri: callbackUrl('google'),
-      response_type: 'code',
-      scope: 'openid email profile',
-      state: 'live-test',
-    }).toString()
-    await assertProviderAccepts(url.toString(), /invalid_client|redirect_uri_mismatch|error=/i)
-  }).skip(!has('LIVE_GOOGLE_CLIENT_ID'), 'Set LIVE_GOOGLE_CLIENT_ID to run')
-
-  test('Microsoft accepts the client ID and callback URL', async () => {
-    const tenant = env('LIVE_MICROSOFT_TENANT') ?? 'common'
-    const url = new URL(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`)
-    url.search = new URLSearchParams({
-      client_id: env('LIVE_MICROSOFT_CLIENT_ID')!,
-      redirect_uri: callbackUrl('microsoft'),
-      response_type: 'code',
-      response_mode: 'query',
-      scope: 'openid profile email User.Read',
-      state: 'live-test',
-    }).toString()
-    await assertProviderAccepts(url.toString(), /AADSTS\d+|error=/i)
-  }).skip(!has('LIVE_MICROSOFT_CLIENT_ID'), 'Set LIVE_MICROSOFT_CLIENT_ID to run')
-
-  test('Facebook accepts the app ID and callback URL', async () => {
-    const url = new URL('https://www.facebook.com/v10.0/dialog/oauth')
-    url.search = new URLSearchParams({
-      client_id: env('LIVE_FACEBOOK_CLIENT_ID')!,
-      redirect_uri: callbackUrl('facebook'),
-      response_type: 'code',
-      scope: 'email,public_profile',
-      state: 'live-test',
-    }).toString()
-    await assertProviderAccepts(url.toString(), /Invalid App ID|URL Blocked|error_code=/i)
-  }).skip(!has('LIVE_FACEBOOK_CLIENT_ID'), 'Set LIVE_FACEBOOK_CLIENT_ID to run')
+  const tenant = env('LIVE_MICROSOFT_TENANT') ?? 'common'
+  for (const { name, key, authorize, params, errors } of [
+    {
+      name: 'Google',
+      key: 'LIVE_GOOGLE_CLIENT_ID',
+      authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+      params: { scope: 'openid email profile' },
+      errors: /invalid_client|redirect_uri_mismatch|error=/i,
+    },
+    {
+      name: 'Microsoft',
+      key: 'LIVE_MICROSOFT_CLIENT_ID',
+      authorize: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`,
+      params: { response_mode: 'query', scope: 'openid profile email User.Read' },
+      errors: /AADSTS\d+|error=/i,
+    },
+    {
+      name: 'Facebook',
+      key: 'LIVE_FACEBOOK_CLIENT_ID',
+      authorize: 'https://www.facebook.com/v10.0/dialog/oauth',
+      params: { scope: 'email,public_profile' },
+      errors: /Invalid App ID|URL Blocked|error_code=/i,
+    },
+  ]) {
+    test(`${name} accepts the client ID and callback URL`, async () => {
+      const url = new URL(authorize)
+      url.search = new URLSearchParams({
+        client_id: env(key)!,
+        redirect_uri: callbackUrl(name.toLowerCase()),
+        response_type: 'code',
+        state: 'live-test',
+        ...(params as Record<string, string>),
+      }).toString()
+      await assertProviderAccepts(url.toString(), errors)
+    }).skip(!has(key), `Set ${key} to run`)
+  }
 })

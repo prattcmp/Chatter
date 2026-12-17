@@ -61,7 +61,10 @@ test.group('Images', (group) => {
     return () => mail.restore()
   })
 
-  test('are fetched by themselves and kept in the vault', async ({ client, assert }) => {
+  test('are fetched by themselves, kept in the vault, and deleted everywhere', async ({
+    client,
+    assert,
+  }) => {
     const { ada, grace, chatId, image } = await sendPhoto(client)
 
     const received = imageOf(grace, chatId)
@@ -89,10 +92,33 @@ test.group('Images', (group) => {
     const ownLoaded = await adaAgain.chat.loadImage(chatId, own.memberId, own.payload.ref)
     assert.deepEqual(ownLoaded?.bytes, image.bytes)
     assert.equal(fetches(adaAgain), 0)
-  })
 
-  test('ask fetches nothing until shown, and declining erases it', async ({ client, assert }) => {
-    const { grace, chatId, image } = await sendPhoto(client, 'ask')
+    // Deleting it erases it everywhere, vault copies included.
+    const mine = imageOf(ada, chatId)
+    await ada.chat.deleteMessage(chatId, mine.memberId, mine.payload.ref)
+    await grace.chat.catchUp()
+    assert.isNull(imageOf(grace, chatId).payload.image ?? null)
+    assert.lengthOf(await db.from('vault_blobs'), 0)
+    const vaults = await db.from('vaults')
+    for (const vault of vaults) assert.isBelow(vault.bytes, 100_000)
+  }).timeout(60_000)
+
+  test('block erases images unfetched; ask fetches only when shown, and declining erases', async ({
+    client,
+    assert,
+  }) => {
+    const { ada, grace, chatId, image } = await sendPhoto(client, 'ask')
+    const linus = await browserOf(client, 'Linus')
+    await linus.chat.setImages('block')
+    const other = await ada.chat.start([to('Linus')], null, 'Look')
+    await ada.chat.sendImage(other, photo(), 'Sunset')
+    await linus.chat.catchUp()
+    const blocked = imageOf(linus, other)
+    assert.equal(blocked.imageState, 'blocked')
+    assert.isNull(blocked.payload.image ?? null)
+    assert.equal(fetches(linus), 0)
+    assert.deepEqual(linus.transcript(other), ['Ada Full: Look'])
+
     let received = imageOf(grace, chatId)
     assert.equal(received.imageState, 'ask')
     assert.equal(fetches(grace), 0)
@@ -108,18 +134,9 @@ test.group('Images', (group) => {
     assert.equal(received.imageState, 'declined')
     assert.isNull(received.payload.image ?? null)
     assert.isNull(await grace.chat.loadImage(chatId, received.memberId, received.payload.ref))
-    // Only Ada's own copy is left.
-    assert.lengthOf(await db.from('vault_blobs'), 1)
-  })
-
-  test('block erases images without fetching them', async ({ client, assert }) => {
-    const { grace, chatId } = await sendPhoto(client, 'block')
-    const received = imageOf(grace, chatId)
-    assert.equal(received.imageState, 'blocked')
-    assert.isNull(received.payload.image ?? null)
-    assert.equal(fetches(grace), 0)
-    assert.deepEqual(grace.transcript(chatId), ['Ada Full: Look'])
-  })
+    // Only Ada's own copies (one per chat) are left.
+    assert.lengthOf(await db.from('vault_blobs'), 2)
+  }).timeout(60_000)
 
   test('images in a chat request wait until it is accepted', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -136,35 +153,10 @@ test.group('Images', (group) => {
     assert.equal(imageOf(grace, chatId).imageState, 'saved')
   })
 
-  test('deleting an image erases it everywhere, vault copies included', async ({
+  test('a chat can start with an image; tampered, too large or unsent ones go nowhere', async ({
     client,
     assert,
   }) => {
-    const { ada, grace, chatId } = await sendPhoto(client)
-    const sent = imageOf(ada, chatId)
-    await ada.chat.deleteMessage(chatId, sent.memberId, sent.payload.ref)
-    await grace.chat.catchUp()
-
-    assert.isNull(imageOf(grace, chatId).payload.image ?? null)
-    assert.lengthOf(await db.from('vault_blobs'), 0)
-    const vaults = await db.from('vaults')
-    for (const vault of vaults) assert.isBelow(vault.bytes, 100_000)
-  })
-
-  test('a tampered image is never shown', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const grace = await browserOf(client, 'Grace')
-    const chatId = await ada.chat.start([to('Grace')], null, 'Look')
-    await ada.chat.sendImage(chatId, photo())
-    await db.from('blobs').update({ body: Buffer.from(randomBytes(1000)).toString('base64url') })
-    await grace.chat.catchUp()
-
-    const received = imageOf(grace, chatId)
-    assert.equal(received.imageState, 'lost')
-    assert.isNull(await grace.chat.loadImage(chatId, received.memberId, received.payload.ref))
-  })
-
-  test('a chat can start with an image', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
     const grace = await browserOf(client, 'Grace')
     const image = photo()
@@ -179,21 +171,26 @@ test.group('Images', (group) => {
     // Kept on the server no longer than the message itself.
     const [blob] = await db.from('blobs')
     assert.equal(blob.expires_on, DateTime.utc().plus({ days: 1 }).toISODate())
-  })
 
-  test('a chat whose first image fails to upload is never created', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    ada.offline = true
-    await assert.rejects(() => ada.chat.start([to('Grace')], null, 'Hi', { image: photo() }))
-    assert.lengthOf(ada.chat.list(), 0)
-  })
+    // A tampered image is never shown.
+    await ada.chat.sendImage(chatId, photo())
+    await db.from('blobs').update({ body: Buffer.from(randomBytes(1000)).toString('base64url') })
+    await grace.chat.catchUp()
+    const tampered = grace.chat
+      .messages(chatId)
+      .filter((m) => m.payload.type === 'image')
+      .at(-1)!
+    assert.equal(tampered.imageState, 'lost')
+    assert.isNull(await grace.chat.loadImage(chatId, tampered.memberId, tampered.payload.ref))
 
-  test('refuses images that are too large', async ({ client, assert }) => {
-    const ada = await browserOf(client, 'Ada')
-    const chatId = await ada.chat.start([to('Grace')], null, 'Hi')
     await assert.rejects(
       () => ada.chat.sendImage(chatId, photo(6 * 1024 * 1024 + 1)),
       'That image is too large.'
     )
-  })
+
+    // A chat whose first image fails to upload is never created.
+    ada.offline = true
+    await assert.rejects(() => ada.chat.start([to('Linus')], null, 'Hi', { image: photo() }))
+    assert.lengthOf(ada.chat.list(), 1)
+  }).timeout(60_000)
 })
