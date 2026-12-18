@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * Settings → Security, in the iOS app: the saved password and the PIN lock.
- * Both stay on this iPhone; the server never hears about them.
+ * Settings → Security, in the iOS app: the Face ID lock, the saved password
+ * and the PIN lock. All stay on this iPhone; the server never hears about them.
  */
 import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
@@ -11,6 +11,8 @@ import { useE2ee } from '~/composables/use_e2ee'
 import type { useSavedPassword } from '~/composables/use_saved_password'
 import { WrongPinError } from '~/lib/e2ee/keystore'
 import { isPin } from '~/lib/secure_store'
+import { type AppLockStatus, appLock, biometryName } from '~/lib/app_lock'
+import { useAppState } from '~/lib/app_state'
 import { button, field, link } from '~/styles'
 
 const props = defineProps<{
@@ -20,16 +22,19 @@ const props = defineProps<{
 }>()
 
 const { client, status, open } = useE2ee()
+const appState = useAppState()
 const busy = ref(false)
-const failure = ref<{ form: 'password' | 'pin'; message: string } | null>(null)
+const failure = ref<{ form: 'lock' | 'password' | 'pin'; message: string } | null>(null)
 
 const hasPin = ref(false)
+const lock = ref<AppLockStatus | null>(null)
 onMounted(async () => {
+  lock.value = await appLock.status()
   await open(props.user).catch(() => undefined)
   hasPin.value = client.value?.hasPin ?? false
 })
 
-async function attempt(form: 'password' | 'pin', work: () => Promise<unknown>) {
+async function attempt(form: 'lock' | 'password' | 'pin', work: () => Promise<unknown>) {
   if (busy.value) return
   busy.value = true
   failure.value = null
@@ -43,6 +48,25 @@ async function attempt(form: 'password' | 'pin', work: () => Promise<unknown>) {
     busy.value = false
   }
 }
+
+/* --------------------------------- Face ID -------------------------------- */
+
+const lockName = computed(() => biometryName(lock.value?.biometry ?? 'none'))
+
+const turnOnLock = () =>
+  attempt('lock', async () => {
+    // Asks for Face ID once, so it's known to work before it's needed.
+    if (!(await appLock.turnOn())) return
+    lock.value = await appLock.status()
+    toast.success(`${lockName.value} lock is on`)
+  })
+
+const turnOffLock = () =>
+  attempt('lock', async () => {
+    await appLock.turnOff()
+    lock.value = await appLock.status()
+    toast.success(`${lockName.value} lock is off`)
+  })
 
 /* ------------------------------ Saved password ----------------------------- */
 
@@ -99,6 +123,42 @@ const pinInput = {
 </script>
 
 <template>
+  <Section
+    v-if="lock?.available"
+    :title="`${lockName} lock`"
+    :description="
+      appState.remembered
+        ? `Ask for ${lockName} when the app opens and after 5 minutes away, before showing your chats. It doesn't sign you in: logging out turns it off.`
+        : `${lockName} can lock the app only while you stay signed in. Log out, then sign in again with Keep me signed in ticked.`
+    "
+  >
+    <div v-if="appState.remembered" class="flex flex-wrap gap-2.5">
+      <button
+        v-if="lock?.on"
+        type="button"
+        :class="button({ variant: 'secondary' })"
+        :disabled="busy"
+        data-testid="app-lock-off"
+        @click="turnOffLock"
+      >
+        Turn off
+      </button>
+      <button
+        v-else
+        type="button"
+        :class="button({ variant: 'secondary' })"
+        :disabled="busy"
+        data-testid="app-lock-on"
+        @click="turnOnLock"
+      >
+        Turn on {{ lockName }} lock
+      </button>
+    </div>
+    <span v-if="failure?.form === 'lock'" :class="field.error" role="alert">
+      {{ failure.message }}
+    </span>
+  </Section>
+
   <Section
     v-if="hasPassword && (saved.offered.value || isSaved)"
     title="Saved password"

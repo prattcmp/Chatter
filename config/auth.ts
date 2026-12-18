@@ -14,8 +14,9 @@ const authConfig = defineConfig({
      */
     web: sessionGuard({
       /**
-       * Persistent login, used only by the iOS app (see
-       * SessionVersionService.login): browsers keep the 2-hour session.
+       * Persistent login for "Keep me signed in" (see
+       * SessionVersionService.login): on by default in the iOS app, off by
+       * default in browsers, which otherwise keep the 2-hour session.
        */
       useRememberMeTokens: true,
       rememberMeTokensAge: '90 days',
