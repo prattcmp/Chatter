@@ -6,6 +6,7 @@
  */
 import { reactive, readonly } from 'vue'
 import { OfflineError, request } from '~/lib/http'
+import { appLock } from '~/lib/app_lock'
 
 export type User = {
   id: number
@@ -21,6 +22,8 @@ export type User = {
 type ServerState = {
   authEnabled: boolean
   user: User | null
+  /** Whether this session stays signed in ("Keep me signed in" on /login). */
+  remembered?: boolean
   smsEnabled: boolean
   legal: { terms: boolean; privacy: boolean }
 }
@@ -37,6 +40,7 @@ export const PAGE_CACHE_PREFIX = 'chatter.page:'
 const state = reactive({
   authEnabled: true,
   user: null as User | null,
+  remembered: false,
   smsEnabled: false,
   legal: { terms: false, privacy: false },
   /** Whether the state above came from the server or the saved copy. */
@@ -70,6 +74,7 @@ function save(value: ServerState) {
 function apply(value: ServerState) {
   state.authEnabled = value.authEnabled
   state.user = value.user
+  state.remembered = !!value.remembered
   state.smsEnabled = value.smsEnabled
   state.legal = value.legal
   state.loaded = true
@@ -91,6 +96,9 @@ export async function refreshAppState(options: { timeoutMs?: number } = {}) {
     apply(value)
     state.offline = false
     save(value)
+    // The Face ID lock is only for a session that stays signed in: never
+    // left on once signed out, here or from elsewhere (see lib/app_lock.ts).
+    if (!value.user || !value.remembered) appLock.turnOff()
   } catch (error) {
     if (!(error instanceof OfflineError)) throw error
     state.offline = true
@@ -131,5 +139,6 @@ export function forgetSavedAppState() {
 /** Forget the account on this device, on screen too. */
 export function forgetAppState() {
   state.user = null
+  state.remembered = false
   forgetSavedAppState()
 }

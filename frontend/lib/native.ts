@@ -37,8 +37,10 @@ export const usesSignInSheet = () => available('WebAuthSession')
  * "Continue with <provider>" in the app. The flow runs in the sign-in sheet;
  * the result is then redeemed with a verifier that never left this page,
  * so a leaked callback URL is useless on its own (see AppSignInService).
+ * `remember` is the "Keep me signed in" box, applied when redeeming: the
+ * sheet has a session of its own.
  */
-export async function signInWithProvider(provider: string) {
+export async function signInWithProvider(provider: string, remember = true) {
   const verifier = toB64(randomBytes(32))
   const digest = await crypto.subtle.digest('SHA-256', utf8(verifier))
   const challenge = toB64(new Uint8Array(digest))
@@ -59,7 +61,9 @@ export async function signInWithProvider(provider: string) {
 
   const token = new URL(result.url).searchParams.get('token')
   // Signs in this app's own session (kept in the Keychain jar, lib/http.ts).
-  if (token) await send('POST', '/auth/app-handoff', { token, verifier })
+  if (token) {
+    await send('POST', '/auth/app-handoff', { token, verifier, remember: remember ? '1' : '0' })
+  }
 }
 
 /* ---------------------------------- Theme --------------------------------- */

@@ -8,7 +8,7 @@ import { apiUrl } from '~/lib/http'
 import AuthLayout from '~/layouts/auth.vue'
 import { Form } from '~/components/navigation'
 import ProviderLogo from '~/components/provider_logo.vue'
-import { signInWithProvider, usesSignInSheet } from '~/lib/native'
+import { isNativeApp, signInWithProvider, usesSignInSheet } from '~/lib/native'
 
 import { auth, button, field, link } from '~/styles'
 
@@ -23,13 +23,25 @@ const props = defineProps<{
 
 const method = ref(props.method)
 
+/**
+ * "Keep me signed in": stays signed in past the 2-hour session, until
+ * logging out (or 90 days unused). On by default in the iOS app, whose
+ * Face ID lock needs it; off in browsers, which may be shared.
+ */
+const remember = ref(isNativeApp())
+const rememberValue = computed(() => (remember.value ? '1' : '0'))
+
 // The operator's own Terms and Privacy Policy, when they've added them.
 const legal = computed(() => useAppState().legal)
+
+function providerUrl(provider: string) {
+  return apiUrl(`/auth/${provider}/redirect?remember=${rememberValue.value}`)
+}
 
 function onProviderClick(event: MouseEvent, provider: string) {
   if (!usesSignInSheet()) return
   event.preventDefault()
-  signInWithProvider(provider)
+  signInWithProvider(provider, remember.value)
 }
 </script>
 
@@ -63,6 +75,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
         <span v-if="errors.phone" :class="field.error">{{ errors.phone }}</span>
       </div>
 
+      <input type="hidden" name="remember" :value="rememberValue" />
       <button type="submit" :class="['mt-1', button({ block: true })]" :disabled="processing">
         {{ processing ? 'Sending a code…' : 'Text me a code' }}
       </button>
@@ -88,11 +101,23 @@ function onProviderClick(event: MouseEvent, provider: string) {
         <span v-if="errors.email" :class="field.error">{{ errors.email }}</span>
       </div>
 
+      <input type="hidden" name="remember" :value="rememberValue" />
       <button type="submit" :class="['mt-1', button({ block: true })]" :disabled="processing">
         {{ processing ? 'One moment…' : 'Continue' }}
       </button>
     </div>
   </Form>
+
+  <!-- Outside the forms: it applies to the phone, email and social sign-in alike. -->
+  <label class="mt-4 flex items-center gap-2.5 text-sm text-ink-2">
+    <input
+      v-model="remember"
+      type="checkbox"
+      class="size-4 accent-[var(--brand)]"
+      data-testid="remember-me"
+    />
+    Keep me signed in
+  </label>
 
   <p v-if="legal.terms || legal.privacy" :class="auth.footer">
     By continuing you agree to the
@@ -123,7 +148,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
       <a
         v-for="provider in providers"
         :key="provider.name"
-        :href="apiUrl(`/auth/${provider.name}/redirect`)"
+        :href="providerUrl(provider.name)"
         :class="button({ variant: 'secondary', block: true })"
         @click="onProviderClick($event, provider.name)"
       >

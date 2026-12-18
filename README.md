@@ -88,6 +88,10 @@ The two modes never share data. Without SMTP, magic links print in the terminal.
   link an account until the address is confirmed by link.
 - **Security changes ask you to confirm it's you** unless you signed in within
   10 minutes. Changing the password or 2FA signs out other sessions.
+- **Sessions last 2 hours** unless "Keep me signed in" is ticked on /login (on
+  by default in the iOS app, off in browsers). Then a "stay signed in" token,
+  stored only as a hash, keeps you signed in until you log out or go 90 days
+  without opening Chatter.
 - **Sign-in never reveals whether an account exists**, and link requests are
   rate-limited per email and per IP.
 - **Passwords never leave the browser.** Argon2id (64 MiB, 3 passes, salted with
@@ -207,11 +211,16 @@ After changing the frontend, rebuild the iOS app with `pnpm mobile:sync` (the we
 
 ### On the iPhone
 
-Settings → Security offers two options kept in that iPhone's Keychain, which the
-server never hears about: a **saved password** released by Face ID, Touch ID or
-the passcode, and a **PIN lock** (4 to 6 digits) asked on opening and after 5
-minutes away. Ten wrong PINs delete the local key; the password, a passkey or
+Settings → Security offers options kept on that iPhone, which the server never
+hears about: a **Face ID lock** (Touch ID or the passcode where there's no Face
+ID) asked on opening and after 5 minutes away, a **saved password** released by
+Face ID, Touch ID or the passcode, and a **PIN lock** (4 to 6 digits) asked at
+the same times. Ten wrong PINs delete the local key; the password, a passkey or
 the recovery key then brings the chats back.
+
+The Face ID lock never signs you in. It's offered only while you stay signed in
+("Keep me signed in"), and turns itself off when you log out or the app finds
+itself signed out, so signing in again always takes your usual sign-in.
 
 ### Limits to know about
 

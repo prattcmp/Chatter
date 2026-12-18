@@ -5,7 +5,7 @@ import type { SocialProvider } from '#config/chatter'
 import SignInService from '#services/sign_in_service'
 import { SUGGESTED_NAME_KEY } from '#controllers/start_controller'
 import MagicLinkService from '#services/magic_link_service'
-import { INTENDED_KEY } from '#services/session_version_service'
+import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
 import { AUTH_EMAIL_KEY } from '#controllers/auth_entry_controller'
 import AppSignInService, { type AppSignInResult } from '#services/app_sign_in_service'
 import SocialAuthService, {
@@ -30,8 +30,11 @@ export default class SocialController {
     return params.provider
   }
 
+  /** ?remember=1|0: the "Keep me signed in" box on /login. */
   async redirect(ctx: HttpContext) {
-    return ctx.ally.use(this.provider(ctx)).redirect()
+    const provider = this.provider(ctx)
+    SessionVersionService.chooseRemember(ctx.session, ctx.request.qs().remember)
+    return ctx.ally.use(provider).redirect()
   }
 
   /**

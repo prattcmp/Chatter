@@ -12,6 +12,7 @@ import NavLink from '~/components/nav_link.vue'
 import { iconButton } from '~/styles'
 import { forgetThisDevice } from '~/composables/use_e2ee'
 import { forgetUnlock } from '~/lib/password'
+import { appLock } from '~/lib/app_lock'
 
 const appState = useAppState()
 const open = ref(false)
@@ -78,7 +79,8 @@ function beforeLogout() {
   forgetUnlock()
   // The saved account goes too, so the app can't open as them offline.
   forgetSavedAppState()
-  forgetThisDevice(appState.user ?? undefined)
+  // Face ID only ever locks a signed-in app (see lib/app_lock.ts).
+  Promise.all([appLock.turnOff(), forgetThisDevice(appState.user ?? undefined)])
     .catch(() => undefined)
     .finally(() => {
       keysForgotten = true

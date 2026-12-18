@@ -1,7 +1,7 @@
 import config from '@adonisjs/core/services/config'
 import KnownPhone from '#services/known_phone'
 import MagicLinkService from '#services/magic_link_service'
-import { INTENDED_KEY } from '#services/session_version_service'
+import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
 import SmsService from '#services/sms_service'
 import SignInService from '#services/sign_in_service'
 import TwoFactorService from '#services/two_factor_service'
@@ -80,6 +80,7 @@ export default class AuthEntryController {
   async store({ request, response, session }: HttpContext) {
     // Remember the email for the next step, so it stays out of the URL.
     const { email } = await request.validateUsing(emailValidator)
+    SessionVersionService.chooseRemember(session, request.input('remember'))
     session.put(AUTH_EMAIL_KEY, email)
     session.forget(AUTH_PHONE_KEY)
 
@@ -132,6 +133,7 @@ export default class AuthEntryController {
       return response.redirect().toPath('/login?method=email')
     }
 
+    SessionVersionService.chooseRemember(session, request.input('remember'))
     session.put(AUTH_PHONE_KEY, phone)
     session.forget(AUTH_EMAIL_KEY)
     return response.redirect().toRoute('auth_entry.check_phone')
