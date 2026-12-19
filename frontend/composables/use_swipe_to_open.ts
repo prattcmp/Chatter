@@ -16,7 +16,8 @@ const FLICK_SPEED = 0.3
  * What a swipe never starts on: fields and media controls take their own
  * drags, and a dialog (an open image or video, a panel) sits above the chat.
  */
-const IGNORED = 'input, textarea, select, [contenteditable], video, [role="dialog"], [data-no-swipe]'
+const IGNORED =
+  'input, textarea, select, [contenteditable], video, [role="dialog"], [data-no-swipe]'
 
 /** Whether something between the touch and `root` scrolls sideways (it gets the swipe). */
 function scrollsSideways(from: Element, root: Element) {
