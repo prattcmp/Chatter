@@ -15,6 +15,9 @@ import { randomBytes, toB64, utf8 } from '@shared/e2ee/bytes'
 
 export const isNativeApp = () => Capacitor.isNativePlatform()
 
+/** The iOS app in particular (in a browser, iOS or not, this is false). */
+export const isIosApp = () => Capacitor.getPlatform() === 'ios'
+
 const available = (plugin: string) => isNativeApp() && Capacitor.isPluginAvailable(plugin)
 
 /* ------------------------------ Social sign-in ----------------------------- */
