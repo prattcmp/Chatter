@@ -3,6 +3,7 @@ import BackgroundTasks
 import Capacitor
 import CryptoKit
 import LinkPresentation
+import LocalAuthentication
 import Photos
 import SwiftUI
 import WebKit
@@ -22,11 +23,20 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
     private static let relockAfter: Duration = .seconds(5 * 60)
 
     private let secureStore = SecureStorePlugin()
+    private let appLock = AppLockPlugin()
     private var privacyCover: UIView?
     private var leftAt: ContinuousClock.Instant?
+    /// The Face ID lock's screen, over the page while it's locked.
+    private var lockScreen: AppLockView?
+    /// Ask for Face ID as soon as the app is active (it just opened or came back).
+    private var unlockWhenActive = false
+    /// Face ID is showing: its sheet makes the app inactive and active again.
+    private var unlocking = false
 
     override func capacitorDidLoad() {
+        appLock.controller = self
         bridge?.registerPluginInstance(secureStore)
+        bridge?.registerPluginInstance(appLock)
         bridge?.registerPluginInstance(WebAuthSessionPlugin())
         bridge?.registerPluginInstance(AppearancePlugin())
         bridge?.registerPluginInstance(PhotosPlugin())
@@ -47,6 +57,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         webView?.scrollView.backgroundColor = background
 
         if let cover = addLaunchCover() { removeWhenRendered(cover) }
+        if AppLockPlugin.isOn { showLockScreen() }
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(willResignActive), name: UIApplication.willResignActiveNotification, object: nil)
@@ -57,9 +68,10 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
 
     // MARK: - PIN lock
 
-    /// With a PIN on, the app switcher shows the launch screen, not the chats.
+    /// With a PIN or Face ID on, the app switcher shows the launch screen, not the chats.
     @objc private func willResignActive() {
-        if secureStore.isUnlocked, privacyCover == nil { privacyCover = addLaunchCover() }
+        guard !unlocking else { return }
+        if secureStore.isUnlocked || AppLockPlugin.isOn, privacyCover == nil { privacyCover = addLaunchCover() }
     }
 
     @objc private func didEnterBackground() {
@@ -99,7 +111,9 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
     }
 
     /// Away too long: forget the key, and reload so the page forgets it too.
+    /// With Face ID on, it's asked for again first.
     @objc private func willEnterForeground() {
+        if AppLockPlugin.isOn, let leftAt, .now - leftAt >= Self.relockAfter { showLockScreen() }
         guard let leftAt, secureStore.isUnlocked, .now - leftAt >= Self.relockAfter, let webView else { return }
         secureStore.lockNow()
         let cover = privacyCover ?? addLaunchCover()
@@ -115,6 +129,61 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
     @objc private func didBecomeActive() {
         privacyCover?.removeFromSuperview()
         privacyCover = nil
+        if unlockWhenActive {
+            unlockWhenActive = false
+            unlock()
+        }
+    }
+
+    // MARK: - Face ID lock
+
+    /// Covers the page until Face ID (or the passcode) unlocks it. Only ever
+    /// over a signed-in app: the page turns the lock off when it's signed
+    /// out (frontend/lib/app_lock.ts), so this never stands in for signing in.
+    func showLockScreen() {
+        guard let webView else { return }
+        unlockWhenActive = true
+        guard lockScreen == nil else { return }
+        // Nothing typed may reach the page underneath.
+        webView.endEditing(true)
+        let lock = AppLockView(biometry: AppLockPlugin.biometry) { [weak self] in self?.unlock() }
+        lock.frame = webView.bounds
+        lock.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.addSubview(lock)
+        // VoiceOver reads only the lock screen.
+        webView.scrollView.accessibilityElementsHidden = true
+        lockScreen = lock
+        UIAccessibility.post(notification: .screenChanged, argument: lock)
+    }
+
+    func hideLockScreen() {
+        unlockWhenActive = false
+        guard let lock = lockScreen else { return }
+        lockScreen = nil
+        webView?.scrollView.accessibilityElementsHidden = false
+        UIView.animate(withDuration: 0.2, animations: { lock.alpha = 0 }) { _ in lock.removeFromSuperview() }
+    }
+
+    /// Face ID first; after failed tries, iOS offers the passcode.
+    private func unlock() {
+        guard lockScreen != nil, !unlocking else { return }
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            // No passcode on this iPhone any more: nothing could unlock it.
+            if (error as? LAError)?.code == .passcodeNotSet {
+                AppLockPlugin.isOn = false
+                hideLockScreen()
+            }
+            return
+        }
+        unlocking = true
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Chatter") { success, _ in
+            DispatchQueue.main.async {
+                self.unlocking = false
+                if success { self.hideLockScreen() }
+            }
+        }
     }
 
     // MARK: - Launch screen
@@ -143,6 +212,8 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         cover.frame = webView.bounds
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.addSubview(cover)
+        // The Face ID lock stays on top, so its button can be reached.
+        if let lockScreen { webView.bringSubviewToFront(lockScreen) }
         return cover
     }
 
@@ -173,6 +244,137 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
             }
         }
     }
+}
+
+/// The Face ID lock (frontend/lib/app_lock.ts): with it on, the app asks for
+/// Face ID, Touch ID or the passcode when it opens and after `relockAfter`
+/// in the background, before showing the page. It's an extra step on a
+/// session that stays signed in, never a way to sign in: the page turns it
+/// off whenever it finds itself signed out, and on logging out.
+///
+/// Whether it's on is kept in UserDefaults, so it goes with the app if it's
+/// deleted; the session it guards (the Keychain jar) is cleared then too.
+@objc(AppLockPlugin)
+final class AppLockPlugin: CAPPlugin, CAPBridgedPlugin {
+    static let key = "chatterAppLock"
+
+    let identifier = "AppLockPlugin"
+    let jsName = "AppLock"
+    let pluginMethods: [CAPPluginMethod] = ["status", "turnOn", "turnOff"].map {
+        CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
+    }
+
+    weak var controller: ChatterBridgeViewController?
+
+    static var isOn: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+
+    /// What the iPhone checks with first (the passcode is the fallback).
+    static var biometry: LABiometryType {
+        let context = LAContext()
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return context.biometryType
+    }
+
+    @objc func status(_ call: CAPPluginCall) {
+        ownPage(call) {
+            let names: [LABiometryType: String] = [.faceID: "faceID", .touchID: "touchID", .opticID: "opticID"]
+            call.resolve([
+                "available": LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil),
+                "biometry": names[Self.biometry] ?? "none",
+                "on": Self.isOn,
+            ])
+        }
+    }
+
+    /// Asks for Face ID once, so it's known to work before the app relies on it.
+    @objc func turnOn(_ call: CAPPluginCall) {
+        ownPage(call) {
+            LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Lock Chatter") { success, _ in
+                DispatchQueue.main.async {
+                    if success { Self.isOn = true }
+                    call.resolve(["on": success])
+                }
+            }
+        }
+    }
+
+    @objc func turnOff(_ call: CAPPluginCall) {
+        ownPage(call) {
+            Self.isOn = false
+            self.controller?.hideLockScreen()
+            call.resolve()
+        }
+    }
+
+    /// Only the app's own pages may change it.
+    private func ownPage(_ call: CAPPluginCall, _ work: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            guard let site = self.bridge?.config.serverURL, let page = self.bridge?.webView?.url,
+                page.scheme == site.scheme, page.host == site.host, page.port == site.port
+            else {
+                call.reject("Only available on the app's own site")
+                return
+            }
+            work()
+        }
+    }
+}
+
+/// What shows while the Face ID lock is on: the logo and an unlock button.
+final class AppLockView: UIView {
+    private let onUnlock: () -> Void
+
+    init(biometry: LABiometryType, onUnlock: @escaping () -> Void) {
+        self.onUnlock = onUnlock
+        super.init(frame: .zero)
+        backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
+        accessibilityViewIsModal = true
+
+        let logo = UIImageView(image: UIImage(named: "LaunchLogo"))
+        logo.contentMode = .scaleAspectFit
+        logo.isAccessibilityElement = false
+
+        let title = UILabel()
+        title.text = "Chatter is locked"
+        title.font = .preferredFont(forTextStyle: .headline)
+        title.adjustsFontForContentSizeCategory = true
+        title.textColor = .label
+
+        let name: String
+        let symbol: String
+        switch biometry {
+        case .faceID: (name, symbol) = ("Face ID", "faceid")
+        case .touchID: (name, symbol) = ("Touch ID", "touchid")
+        case .opticID: (name, symbol) = ("Optic ID", "opticid")
+        default: (name, symbol) = ("Passcode", "lock")
+        }
+        var config = UIButton.Configuration.filled()
+        config.title = "Unlock with \(name)"
+        config.image = UIImage(systemName: symbol)
+        config.imagePadding = 8
+        config.cornerStyle = .large
+        let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.onUnlock() })
+
+        let stack = UIStackView(arrangedSubviews: [logo, title, button])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 20
+        stack.setCustomSpacing(32, after: title)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: layoutMarginsGuide.leadingAnchor),
+            logo.heightAnchor.constraint(lessThanOrEqualToConstant: 96),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 }
 
 extension CAPPlugin {

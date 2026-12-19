@@ -15,6 +15,15 @@ const CONFIRMED_AT_KEY = 'auth.confirmed_at'
 /** Session key: where to return after confirming or signing in. */
 export const INTENDED_KEY = 'auth.intended'
 
+/**
+ * Session key: the "Keep me signed in" choice made on /login, read when the
+ * sign-in finishes (after a password, link, texted code or 2FA step).
+ */
+const REMEMBER_CHOICE_KEY = 'auth.remember'
+
+/** Session key: whether this sign-in got a "stay signed in" token. */
+const REMEMBERED_KEY = 'auth.remembered'
+
 /** How long a confirmation unlocks security changes. */
 const CONFIRMATION_MINUTES = 10
 
@@ -26,6 +35,8 @@ export const SIGN_IN_KEYS = [
   VERSION_KEY,
   CONFIRMED_AT_KEY,
   INTENDED_KEY,
+  REMEMBER_CHOICE_KEY,
+  REMEMBERED_KEY,
   ...CHALLENGE_KEYS,
 ]
 
@@ -39,13 +50,44 @@ export const SIGN_IN_KEYS = [
  */
 export default class SessionVersionService {
   /**
+   * Records the "Keep me signed in" box from /login (or the app's social
+   * sign-in), for the login that finishes this sign-in. Nothing sent (an
+   * older page or app build) leaves the default (see wantsRemember).
+   */
+  static chooseRemember(session: HttpContext['session'], input: unknown) {
+    if (input === undefined || input === null || input === '') return
+    session.put(REMEMBER_CHOICE_KEY, input === true || input === '1' || input === 'true')
+  }
+
+  /**
+   * Whether this sign-in should get a "stay signed in" token: what was chosen
+   * on /login, or with no choice, only the iOS app (see mayRememberDevice).
+   */
+  static wantsRemember(ctx: HttpContext) {
+    const choice = ctx.session.get(REMEMBER_CHOICE_KEY)
+    return typeof choice === 'boolean' ? choice : mayRememberDevice(ctx.request)
+  }
+
+  /**
+   * Whether the current session has a "stay signed in" token. Sessions from
+   * before this was recorded: the iOS app's always did, browsers' never.
+   */
+  static isRemembered(ctx: HttpContext) {
+    const remembered = ctx.session.get(REMEMBERED_KEY)
+    return typeof remembered === 'boolean' ? remembered : mayRememberDevice(ctx.request)
+  }
+
+  /**
    * Logs `user` in and records the session version. Use for every login.
-   * The iOS app also gets a "stay signed in" token, so a phone isn't signed
-   * out whenever the 2-hour session lapses; browsers never do, even ones
-   * that claim to be the app (see mayRememberDevice).
+   * With "Keep me signed in" (on by default in the iOS app, off in
+   * browsers), it also gets a "stay signed in" token, so it isn't signed
+   * out whenever the 2-hour session lapses (see wantsRemember).
    */
   static async login(ctx: HttpContext, user: User) {
-    await ctx.auth.use('web').login(user, mayRememberDevice(ctx.request))
+    const remember = this.wantsRemember(ctx)
+    await ctx.auth.use('web').login(user, remember)
+    ctx.session.forget(REMEMBER_CHOICE_KEY)
+    ctx.session.put(REMEMBERED_KEY, remember)
     ctx.session.put(VERSION_KEY, user.sessionVersion ?? 0)
     // Signing in counts as proving it's you, so security changes right after are allowed.
     this.markConfirmed(ctx)
@@ -93,8 +135,8 @@ export default class SessionVersionService {
     // Other devices stop getting notifications too.
     await PushService.revokeOthers(ctx, user)
     ctx.session.put(VERSION_KEY, user.sessionVersion)
-    // This device keeps its own: the app gets a fresh token.
-    if (mayRememberDevice(ctx.request)) await ctx.auth.use('web').login(user, true)
+    // This device keeps its own: a remembered session gets a fresh token.
+    if (this.isRemembered(ctx)) await ctx.auth.use('web').login(user, true)
   }
 
   /**
@@ -104,6 +146,7 @@ export default class SessionVersionService {
    */
   static restoredFromRememberToken(ctx: HttpContext, user: User) {
     ctx.session.put(VERSION_KEY, user.sessionVersion ?? 0)
+    ctx.session.put(REMEMBERED_KEY, true)
   }
 
   /**

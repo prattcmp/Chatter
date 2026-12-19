@@ -17,14 +17,16 @@ export function isNativeApp(request: HttpContext['request'] | undefined) {
 }
 
 /**
- * Whether a request may be given a long-lived "stay signed in" token: only
- * the iOS app's bundled frontend, which calls from its own origin and keeps
- * its cookies in the Keychain, sending them in `X-Chatter-Session`.
+ * Whether a sign-in gets a long-lived "stay signed in" token when nobody
+ * chose (an older page or app build without the "Keep me signed in" box,
+ * see SessionVersionService.wantsRemember): only the iOS app's bundled
+ * frontend, which calls from its own origin and keeps its cookies in the
+ * Keychain, sending them in `X-Chatter-Session`.
  *
  * A web page can't send that origin, and can't add the header to a request
  * here without CORS letting it (config/cors.ts allows only the app's origin),
  * so a browser that only claims the app's user agent gets an ordinary
- * 2-hour session.
+ * 2-hour session unless its user ticks "Keep me signed in".
  *
  * Older app builds load the website itself instead and only have the user
  * agent to show. `chatter.ios.legacyRememberMe` (IOS_LEGACY_REMEMBER_ME)
