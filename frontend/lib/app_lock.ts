@@ -46,7 +46,11 @@ export function biometryName(biometry: Biometry) {
 export const appLock = {
   status: async (): Promise<AppLockStatus> =>
     hasAppLock() ? AppLock.status().catch(() => OFF) : OFF,
-  turnOn: async () => (hasAppLock() ? (await AppLock.turnOn()).on : false),
+  turnOn: async () => {
+    if (!hasAppLock()) return false
+    const { on } = await AppLock.turnOn()
+    return on
+  },
   /** Never fails: signing out must not wait on it. */
   turnOff: async () => {
     if (hasAppLock()) await AppLock.turnOff().catch(() => undefined)

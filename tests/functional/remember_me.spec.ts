@@ -67,7 +67,8 @@ test.group('Keep me signed in', (group) => {
     assert.lengthOf(await User.rememberMeTokens.all(ada), 1)
 
     // Not ticked, or no choice at all: the ordinary 2-hour session.
-    for (const session of [{ 'auth.remember': false }, {}]) {
+    const choices: Record<string, boolean>[] = [{ 'auth.remember': false }, {}]
+    for (const session of choices) {
       await client.post('/login').form({ email: ada.email! }).withCsrfToken().redirects(0)
       const plain = await redeemMagicLink(client, links.lastPath()).withSession(session)
       assertRedirect(plain, '/chats')
