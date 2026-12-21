@@ -67,8 +67,7 @@ function pretendToBeTheApp(token: string) {
         if (plugin === 'SecureStore') {
           if (name === 'saveSession') sessionStorage.setItem('fake-session', options.jar ?? '')
           if (name === 'removeSession') sessionStorage.removeItem('fake-session')
-          if (name === 'saveNotificationChats')
-            sessionStorage.setItem('fake-chats', options.chats!)
+          if (name === 'saveNotificationChats') sessionStorage.setItem('fake-chats', options.chats!)
           if (name === 'removeNotificationChats') sessionStorage.removeItem('fake-chats')
           return { jar: sessionStorage.getItem('fake-session') }
         }

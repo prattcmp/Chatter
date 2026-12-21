@@ -243,8 +243,9 @@ test.group('Chat notifications', (group) => {
     assert.deepEqual(await phone.chat.notificationChats(), [])
 
     // Kept on this phone only: nothing went to the server for any of it.
+    // (Encrypted bodies are base64, so only a whole value or key would be ours.)
     const settingsSent = phone.requests.filter((r) =>
-      /follow|10m|7d/.test(JSON.stringify(r.body ?? ''))
+      /follow-ups|"(10m|7d)"/.test(JSON.stringify(r.body ?? ''))
     )
     assert.lengthOf(settingsSent, 0)
   }).timeout(60_000)

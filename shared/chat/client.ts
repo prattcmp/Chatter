@@ -3154,7 +3154,8 @@ export class ChatClient {
     for (const { chatId } of this.vault.list<ChatRecord>('chat/')) {
       chats.set(threadOf(chatId), chatId)
     }
-    const notifying = new Set((await this.notificationChats()).map((c) => c.thread))
+    const notifyingChats = await this.notificationChats()
+    const notifying = new Set(notifyingChats.map((c) => c.thread))
     const stale: string[] = []
     for (const { id, thread, ref } of shown) {
       if (!thread || !ref) continue

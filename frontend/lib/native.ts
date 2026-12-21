@@ -299,7 +299,7 @@ export async function syncFollowUps(
   }
   const { pending, series } = await FollowUps.list()
   const ids = await stale(pending)
-  const threads = await stale(series.map(({ thread, ref }) => ({ id: thread, thread, ref })))
+  const threads = await stale(series.map((one) => ({ id: one.thread, ...one })))
   if (ids.length || threads.length) await FollowUps.cancel({ ids, threads })
 }
 
