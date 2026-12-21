@@ -8,7 +8,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
 import { useTitle } from '~/composables/use_title'
-import { Bell, BellOff, Eye, EyeOff, ShieldCheck, Timer, UserPen, Users } from '@lucide/vue'
+import { Bell, BellOff, ShieldCheck, Timer, UserPen, Users } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { type Photo, type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
 import { isE164 } from '@shared/phone'
@@ -22,12 +22,11 @@ import ChatActions, { type ChatAction } from '~/components/chat/chat_actions.vue
 import NamePanel from '~/components/chat/name_panel.vue'
 import GroupPanel from '~/components/chat/group_panel.vue'
 import RetentionPanel from '~/components/chat/retention_panel.vue'
-import PreviewPanel from '~/components/chat/preview_panel.vue'
 import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import KeyWarningBar from '~/components/chat/key_warning_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
-import type { ChatClient, OutgoingImage, Preview, PreviewChoice } from '@shared/chat/client'
+import { type ChatClient, type OutgoingImage, threadOf } from '@shared/chat/client'
 import { type LinkPreview, type PendingPreview, previewQueue } from '@shared/chat/links'
 import { useChat } from '~/composables/use_chat'
 import { ApiError } from '~/lib/http'
@@ -45,7 +44,7 @@ import {
   showChat,
   sidebarCollapsed,
 } from '~/lib/chat'
-import { canNotify, enablePushNotifications } from '~/lib/native'
+import { canNotify, enablePushNotifications, showingChat } from '~/lib/native'
 import { button, link } from '~/styles'
 
 const props = defineProps<{
@@ -364,61 +363,15 @@ async function setNotify(on: boolean) {
   }
 }
 
-/** What this chat's notifications show here, and the phone's setting it falls back on. */
-const previewChoice = ref<{ choice: PreviewChoice; defaults: Preview } | null>(null)
-const showPreview = ref(false)
-const savingPreview = ref(false)
-/** Counts loads and saves, so a load that finishes after a newer one or a save is dropped. */
-let previewLoads = 0
-
-watch(
-  [version, chat, notify],
-  async () => {
-    const load = ++previewLoads
-    const client = chat.value
-    if (!props.chatId || !client || notify.value !== 'on') {
-      previewChoice.value = null
-      return
-    }
-    const [choice, defaults] = await Promise.all([
-      client.chatPreview(props.chatId),
-      client.previewSettings(),
-    ])
-    if (load === previewLoads) previewChoice.value = { choice, defaults }
-  },
-  { immediate: true }
-)
-
-/**
- * Shows the new choice at once: the panel builds the next change from it,
- * so a second change made before the reload would otherwise undo the first.
- */
-async function savePreview(choice: PreviewChoice) {
-  const chatId = props.chatId!
-  const before = previewChoice.value
-  previewLoads++
-  if (before) previewChoice.value = { ...before, choice }
-  savingPreview.value = true
-  try {
-    await run((client) => client.setChatPreview(chatId, choice))
-  } catch {
-    if (previewChoice.value?.choice === choice) previewChoice.value = before
-    toast.error("Couldn't save that. Please try again.")
-  } finally {
-    savingPreview.value = false
-  }
-}
-
 /* --------------------------------- Header --------------------------------- */
 
 /** One panel at a time. */
-function toggle(panel: 'group' | 'name' | 'retention' | 'verify' | 'preview') {
+function toggle(panel: 'group' | 'name' | 'retention' | 'verify') {
   const panels = {
     group: showGroup,
     name: showName,
     retention: showRetention,
     verify: showVerify,
-    preview: showPreview,
   }
   const wasOpen = panels[panel].value
   for (const shown of Object.values(panels)) shown.value = false
@@ -451,16 +404,6 @@ const actions = computed(() => {
       testId: 'notify-toggle',
     })
   }
-  if (previewChoice.value) {
-    const { choice, defaults } = previewChoice.value
-    const shows = (choice.name ?? defaults.name) || (choice.text ?? defaults.text)
-    list.push({
-      key: 'preview',
-      label: 'Notification previews',
-      icon: shows ? Eye : EyeOff,
-      testId: 'open-preview',
-    })
-  }
   if (props.chatId) {
     list.push({ key: 'verify', label: 'Verify encryption', icon: ShieldCheck })
   }
@@ -469,7 +412,7 @@ const actions = computed(() => {
 
 function onAction(key: string) {
   if (key === 'notify') setNotify(notify.value !== 'on')
-  else toggle(key as 'group' | 'name' | 'retention' | 'verify' | 'preview')
+  else toggle(key as 'group' | 'name' | 'retention' | 'verify')
 }
 
 /* -------------------------------- Messages -------------------------------- */
@@ -603,6 +546,22 @@ watch(
   },
   { immediate: true }
 )
+
+// On screen, this chat's new messages are read as they come in: the phone
+// sets up no reminders about them (see FollowUps.swift).
+const shownThread = computed(() =>
+  props.chatId && !isRequest.value ? threadOf(props.chatId) : null
+)
+let stopShowing = () => {}
+watch(
+  shownThread,
+  (thread) => {
+    stopShowing()
+    stopShowing = thread ? showingChat(thread) : () => {}
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => stopShowing())
 
 const creating = ref(false)
 /** Keeps what's sent here in order while a text waits for its link preview. */
@@ -818,14 +777,6 @@ useTitle(title)
       @save="saveRetention"
       @close="showRetention = false"
     />
-    <PreviewPanel
-      v-if="showPreview && previewChoice"
-      :choice="previewChoice.choice"
-      :defaults="previewChoice.defaults"
-      :busy="savingPreview"
-      @save="savePreview"
-      @close="showPreview = false"
-    />
     <VerifyPanel
       v-if="showVerify && chatId"
       :chat-id="chatId"
@@ -837,9 +788,7 @@ useTitle(title)
       v-if="chatId && warned.length && !isRequest"
       :people="warned"
       :busy="trusting"
-      @verify="
-        ((showVerify = true), (showName = false), (showRetention = false), (showPreview = false))
-      "
+      @verify="((showVerify = true), (showName = false), (showRetention = false))"
       @accept="trustKeys"
     />
 

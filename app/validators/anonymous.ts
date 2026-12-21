@@ -1,7 +1,7 @@
 import vine from '@vinejs/vine'
 import { b64 } from '#validators/e2ee'
 import { apnsToken } from '#validators/push'
-import { MAX_VIDEO_PARTS, PEEK_B64_LENGTH } from '#shared/chat/protocol'
+import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
 
 /** 16 random bytes. */
 const id = () => b64(22).minLength(22)
@@ -64,8 +64,8 @@ export const anonymousValidators = {
           ref: id(),
           body: body(),
           ring: token().optional(),
-          // A sealed notification preview, only passed on to APNs (see sealPeek).
-          peek: b64(PEEK_B64_LENGTH).minLength(PEEK_B64_LENGTH).optional(),
+          // Older apps also send a sealed `peek` preview. It isn't listed
+          // here, so it's dropped: notifications never carry message content.
         })
       )
       .minLength(1)

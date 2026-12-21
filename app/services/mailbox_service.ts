@@ -196,13 +196,9 @@ export default class MailboxService {
    * one that notifies their phone. On the rest (copies for the sender's own
    * browsers, name changes) it's random. Without the mailbox's ring key,
    * which we only have while notifications are on, both look the same.
-   *
-   * `peek` is the same: a sealed preview for the phone, or random bytes.
-   * It's never stored, only passed on with the notification.
+   * The notification says nothing about the message (see PushService).
    */
-  static async send(
-    messages: (SendBox & { ref: string; body: string; ring?: string; peek?: string })[]
-  ) {
+  static async send(messages: (SendBox & { ref: string; body: string; ring?: string })[]) {
     const gone: string[] = []
     const full: string[] = []
     for (const message of messages) {
@@ -235,7 +231,7 @@ export default class MailboxService {
         .ignore()
       this.arrivals.emit(box.id)
       if (message.ring && !retry) {
-        PushService.notifyMailbox(box.id, message.ref, message.ring, message.peek)
+        PushService.notifyMailbox(box.id, message.ref, message.ring)
       }
     }
     return { gone, full }

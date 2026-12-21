@@ -12,6 +12,8 @@ import { API_ORIGIN, api, apiUrl } from '~/lib/http'
 import { router } from '~/router'
 import { send } from '~/components/navigation'
 import { randomBytes, toB64, utf8 } from '@shared/e2ee/bytes'
+import type { ShownNotification } from '@shared/chat/client'
+import type { FollowUpId } from '@shared/chat/follow_ups'
 
 export const isNativeApp = () => Capacitor.isNativePlatform()
 
@@ -161,10 +163,10 @@ let registering: Promise<string | null> | null = null
 
 /**
  * Asks to send notifications and registers this device. Call once the keys
- * are unlocked, so the prompt appears when it makes sense. The server never
- * has the content: the phone fills in who wrote and what from a preview only
- * it can open (NotificationService.swift). Returns the token, or null if
- * notifications aren't allowed.
+ * are unlocked, so the prompt appears when it makes sense. Notifications
+ * never carry the content, not even sealed: they say "New message", and
+ * only the phone knows which chat (NotificationService.swift). Returns the
+ * token, or null if notifications aren't allowed.
  */
 export async function enablePushNotifications() {
   if (!canNotify()) return null
@@ -224,15 +226,16 @@ export function forgetPushToken() {
   pushToken.value = null
 }
 
-type ShownNotification = { id: string; thread?: string; message?: string }
-
 /**
  * Takes notifications out of Notification Center: the ones `stale` picks
- * (by id), or all of them. The extension tags the ones it filled in with
- * their chat (`thread`) and message, so ones about messages that were read
- * or have disappeared can go too.
+ * (by id), or all of them. The extension tags each with its chat
+ * (`thread`), and each keeps the mailbox ref it came with, so ones about
+ * messages that were read or have disappeared can go too. That includes
+ * reminders about unread messages that have already been shown.
  */
-export async function clearNotifications(stale: (shown: ShownNotification[]) => string[] | 'all') {
+export async function clearNotifications(
+  stale: (shown: ShownNotification[]) => Promise<string[]> | string[] | 'all'
+) {
   if (!canNotify()) return
   const { PushNotifications } = await import('@capacitor/push-notifications')
   const { notifications } = await PushNotifications.getDeliveredNotifications()
@@ -240,15 +243,92 @@ export async function clearNotifications(stale: (shown: ShownNotification[]) => 
   const shown = notifications.map(({ id, data }) => ({
     id,
     thread: typeof data?.thread === 'string' ? data.thread : undefined,
-    message: typeof data?.message === 'string' ? data.message : undefined,
+    ref: typeof data?.ref === 'string' ? data.ref : undefined,
   }))
-  const picked = stale(shown)
+  const picked = await stale(shown)
   if (picked === 'all') return PushNotifications.removeAllDeliveredNotifications()
   const ids = new Set(picked)
   if (!ids.size) return
   await PushNotifications.removeDeliveredNotifications({
     notifications: notifications.filter((n) => ids.has(n.id)),
   })
+}
+
+/* -------------------------- Unread message reminders ----------------------- */
+
+/**
+ * The app's own plugin (mobile/ios/App/App/CapacitorView.swift): reminders
+ * about unread messages, which the notification extension schedules on the
+ * phone (FollowUps.swift, and shared/chat/follow_ups.ts for what they are).
+ */
+const FollowUps = registerPlugin<{
+  /** Which reminders this phone gets. Ones turned off are taken back. */
+  configure(options: { on: FollowUpId[] }): Promise<void>
+  /** Reminders still to come, and each chat's series (by its oldest unread message). */
+  list(): Promise<{ pending: ShownNotification[]; series: { thread: string; ref: string }[] }>
+  /** Takes back these reminders, and these chats' series, which the next message starts again. */
+  cancel(options: { ids: string[]; threads: string[] }): Promise<void>
+  /** The chat on screen, whose messages are read as they come: no reminders for them. */
+  showing(options: { thread: string | null }): Promise<void>
+  /** Clears everything, on signing out. */
+  reset(): Promise<void>
+  addListener(
+    event: 'tap',
+    listener: (data: { ref?: string; ring?: string }) => void
+  ): Promise<{ remove(): Promise<void> }>
+}>('FollowUps')
+
+/** Whether this phone can remind about unread messages (app versions with the plugin). */
+export const canFollowUp = () => available('FollowUps')
+
+let configuredFollowUps: string | null = null
+
+/**
+ * Tells the phone which reminders are on, and takes back the ones (and the
+ * series) about messages `stale` picks: read, deleted or gone.
+ */
+export async function syncFollowUps(
+  on: FollowUpId[],
+  stale: (shown: ShownNotification[]) => Promise<string[]>
+) {
+  if (!canFollowUp()) return
+  const key = on.join(' ')
+  if (key !== configuredFollowUps) {
+    await FollowUps.configure({ on })
+    configuredFollowUps = key
+  }
+  const { pending, series } = await FollowUps.list()
+  const ids = await stale(pending)
+  const threads = await stale(series.map(({ thread, ref }) => ({ id: thread, thread, ref })))
+  if (ids.length || threads.length) await FollowUps.cancel({ ids, threads })
+}
+
+/** Signing out: no reminders about this account's chats. */
+export async function resetFollowUps() {
+  configuredFollowUps = null
+  if (canFollowUp()) await FollowUps.reset()
+}
+
+let shownThread: string | null = null
+
+function reportShownChat() {
+  if (!canFollowUp()) return
+  const thread = document.visibilityState === 'visible' ? shownThread : null
+  FollowUps.showing({ thread }).catch((error) => console.warn('Reminders not updated', error))
+}
+
+/**
+ * Says which chat is on screen (by its notification `thread`) until the
+ * returned function is called. Only while the app itself is on screen.
+ */
+export function showingChat(thread: string) {
+  shownThread = thread
+  reportShownChat()
+  return () => {
+    if (shownThread !== thread) return
+    shownThread = null
+    reportShownChat()
+  }
 }
 
 /* ---------------------------------- Sharing ------------------------------- */
@@ -419,6 +499,14 @@ export async function setUpNativeApp() {
     await PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) =>
       openNotification(notification.data)
     )
+  }
+
+  if (canFollowUp()) {
+    // A tapped reminder opens its chat, like the notification it's about.
+    await FollowUps.addListener('tap', (data) => openNotification(data))
+    document.addEventListener('visibilitychange', reportShownChat)
+    // Whatever an earlier page load said is on screen no longer is.
+    reportShownChat()
   }
 
   if (available('OneTimeCode')) await listenForCodes()

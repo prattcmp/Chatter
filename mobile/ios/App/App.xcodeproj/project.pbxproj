@@ -25,8 +25,10 @@
 		5A4E5E000000000000000007 /* ShareInboxPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000006 /* ShareInboxPlugin.swift */; };
 		5A4E5E00000000000000000B /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E5E00000000000000000A /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A4E5E000000000000000102 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000101 /* NotificationService.swift */; };
-		5A4E5E000000000000000104 /* NotificationPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000103 /* NotificationPreviews.swift */; };
-		5A4E5E000000000000000105 /* NotificationPreviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000103 /* NotificationPreviews.swift */; };
+		5A4E5E000000000000000104 /* NotificationChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000103 /* NotificationChats.swift */; };
+		5A4E5E000000000000000105 /* NotificationChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000103 /* NotificationChats.swift */; };
+		5A4E5E000000000000000204 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
+		5A4E5E000000000000000205 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
 		5A4E5E000000000000000109 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000108 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -51,7 +53,8 @@
 		5A4E5E000000000000000009 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		5A4E5E00000000000000000A /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A4E5E000000000000000101 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
-		5A4E5E000000000000000103 /* NotificationPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPreviews.swift; sourceTree = "<group>"; };
+		5A4E5E000000000000000103 /* NotificationChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationChats.swift; sourceTree = "<group>"; };
+		5A4E5E000000000000000203 /* FollowUps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowUps.swift; sourceTree = "<group>"; };
 		5A4E5E000000000000000106 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A4E5E000000000000000107 /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 		5A4E5E000000000000000108 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -180,7 +183,8 @@
 			isa = PBXGroup;
 			children = (
 				5A4E5E000000000000000003 /* ShareInbox.swift */,
-				5A4E5E000000000000000103 /* NotificationPreviews.swift */,
+				5A4E5E000000000000000103 /* NotificationChats.swift */,
+				5A4E5E000000000000000203 /* FollowUps.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -334,7 +338,8 @@
 				9575E84B302683D7004C1ED7 /* SecureStorePlugin.swift in Sources */,
 				5A4E5E000000000000000007 /* ShareInboxPlugin.swift in Sources */,
 				5A4E5E000000000000000004 /* ShareInbox.swift in Sources */,
-				5A4E5E000000000000000104 /* NotificationPreviews.swift in Sources */,
+				5A4E5E000000000000000104 /* NotificationChats.swift in Sources */,
+				5A4E5E000000000000000204 /* FollowUps.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -352,7 +357,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A4E5E000000000000000102 /* NotificationService.swift in Sources */,
-				5A4E5E000000000000000105 /* NotificationPreviews.swift in Sources */,
+				5A4E5E000000000000000105 /* NotificationChats.swift in Sources */,
+				5A4E5E000000000000000205 /* FollowUps.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

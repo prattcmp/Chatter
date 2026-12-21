@@ -8,8 +8,9 @@ import { useAppState } from '~/lib/app_state'
 import { Form, Link } from '~/components/navigation'
 import { X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import type { ImageSetting, MessageRequests, Preview } from '@shared/chat/client'
-import { canNotify } from '~/lib/native'
+import type { ImageSetting, MessageRequests } from '@shared/chat/client'
+import { FOLLOW_UPS, type FollowUpId, type FollowUpSettings } from '@shared/chat/follow_ups'
+import { canFollowUp } from '~/lib/native'
 import type { Photo, Retention } from '@shared/chat/protocol'
 import { photoUrl, preparePhoto } from '~/lib/images'
 import AppLayout from '~/layouts/app.vue'
@@ -198,38 +199,39 @@ async function save(value: Retention = null) {
   }
 }
 
-/* ------------------------------ Notifications ----------------------------- */
+/* ---------------------- Reminders about unread messages -------------------- */
 
-/** Only in the iOS app. Kept on this phone, not in the vault: each phone chooses. */
-const notifiable = canNotify()
-const PREVIEW_OPTIONS: { part: keyof Preview; label: string }[] = [
-  { part: 'name', label: "Show the sender's name" },
-  { part: 'text', label: 'Show the message' },
-]
-const preview = ref<Preview | null>(null)
-const savingPreview = ref(false)
+/**
+ * Only in the iOS app (versions that can remind). Kept on this phone, not
+ * in the vault: each phone chooses, and nothing about it reaches the server.
+ */
+const remindable = canFollowUp()
+const followUps = ref<FollowUpSettings | null>(null)
+const savingFollowUps = ref(false)
 
 watch(
   [chat, version],
   async () => {
-    if (notifiable && !savingPreview.value)
-      preview.value = (await chat.value?.previewSettings()) ?? null
+    if (remindable && !savingFollowUps.value)
+      followUps.value = (await chat.value?.followUpSettings()) ?? null
   },
   { immediate: true }
 )
 
-async function savePreview(part: keyof Preview, shown: boolean) {
-  if (!preview.value) return
-  const next = { ...preview.value, [part]: shown }
-  preview.value = next
-  savingPreview.value = true
+async function saveFollowUp(id: FollowUpId, on: boolean) {
+  if (!followUps.value) return
+  const before = followUps.value
+  const next = { ...before, [id]: on }
+  followUps.value = next
+  savingFollowUps.value = true
   try {
-    await run((c) => c.setPreviewSettings(next))
+    await run((c) => c.setFollowUpSettings(next))
     toast.success('Saved.')
   } catch {
+    followUps.value = before
     toast.error("Couldn't save that. Please try again.")
   } finally {
-    savingPreview.value = false
+    savingFollowUps.value = false
   }
 }
 </script>
@@ -331,9 +333,9 @@ async function savePreview(part: keyof Preview, shown: boolean) {
   </Section>
 
   <Section
-    v-if="notifiable"
-    title="Notifications"
-    description="What notifications show on this iPhone. They're decrypted on the iPhone: Apple and our server never see who wrote or what. Each chat can choose differently in its menu."
+    v-if="remindable"
+    title="Reminders for unread messages"
+    description="Another notification when a message in a chat that notifies this iPhone is still unread after a while. This iPhone keeps track of what you've read; Apple and our server never learn it."
   >
     <p v-if="needsUnlock" class="text-sm text-muted">
       <Link route="chats" :class="link">Unlock your chats</Link> to change this.
@@ -344,26 +346,27 @@ async function savePreview(part: keyof Preview, shown: boolean) {
         Try again
       </button>
     </div>
-    <p v-else-if="!chat || !preview" class="text-sm text-muted">Loading…</p>
-    <fieldset v-else class="flex max-w-lg flex-col gap-3" :disabled="savingPreview">
-      <legend class="sr-only">Notification previews</legend>
+    <p v-else-if="!chat || !followUps" class="text-sm text-muted">Loading…</p>
+    <fieldset v-else class="flex max-w-lg flex-col gap-3" :disabled="savingFollowUps">
+      <legend class="sr-only">Remind me after</legend>
       <label
-        v-for="option in PREVIEW_OPTIONS"
-        :key="option.part"
+        v-for="option in FOLLOW_UPS"
+        :key="option.id"
         class="flex cursor-pointer items-center gap-3"
       >
         <input
           type="checkbox"
           class="accent-brand"
-          :checked="preview[option.part]"
-          :data-testid="`preview-${option.part}`"
-          @change="savePreview(option.part, ($event.target as HTMLInputElement).checked)"
+          :checked="followUps[option.id]"
+          :data-testid="`follow-up-${option.id}`"
+          @change="saveFollowUp(option.id, ($event.target as HTMLInputElement).checked)"
         />
-        <span class="text-sm font-medium">{{ option.label }}</span>
+        <span class="text-sm font-medium">After {{ option.label }}</span>
       </label>
       <span :class="field.hint">
-        With both off, notifications just say "New message", and the keys that open previews aren't
-        kept on this iPhone at all.
+        After 10 minutes, you're reminded about each message. The later reminders count from the
+        oldest message in the chat that you haven't read, so a chat with several unread messages
+        reminds you once each time.
       </span>
     </fieldset>
   </Section>

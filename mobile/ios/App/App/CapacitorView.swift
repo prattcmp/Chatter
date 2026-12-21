@@ -6,6 +6,7 @@ import LinkPresentation
 import LocalAuthentication
 import Photos
 import SwiftUI
+import UserNotifications
 import WebKit
 
 public struct CapacitorView: UIViewControllerRepresentable {
@@ -44,6 +45,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ShareInboxPlugin())
         bridge?.registerPluginInstance(LinkPreviewPlugin())
         bridge?.registerPluginInstance(OneTimeCodePlugin())
+        bridge?.registerPluginInstance(FollowUpsPlugin())
         BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
@@ -717,6 +719,88 @@ final class PasskeyPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControlle
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
         bridge?.webView?.window ?? ASPresentationAnchor()
+    }
+}
+
+/// Reminders about unread messages (FollowUps.swift): which are on, taking
+/// back the ones whose message was read, and opening a tapped one's chat.
+///
+/// Reminders are local notifications, which Capacitor hands to a local
+/// notification handler, not to @capacitor/push-notifications: this plugin
+/// is that handler. Like notifications, they don't show while the app is open.
+@objc(FollowUpsPlugin)
+final class FollowUpsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtocol {
+    let identifier = "FollowUpsPlugin"
+    let jsName = "FollowUps"
+    let pluginMethods: [CAPPluginMethod] = ["configure", "list", "cancel", "showing", "reset"].map {
+        CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
+    }
+
+    override func load() {
+        bridge?.notificationRouter.localNotificationHandler = self
+    }
+
+    func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions { [] }
+
+    func didReceive(response: UNNotificationResponse) {
+        let request = response.notification.request
+        guard request.identifier.hasPrefix(FollowUps.prefix) else { return }
+        var data: [String: Any] = [:]
+        for key in ["ref", "ring"] {
+            if let value = request.content.userInfo[key] as? String { data[key] = value }
+        }
+        // Kept until the page listens: a tap can be what opened the app.
+        notifyListeners("tap", data: data, retainUntilConsumed: true)
+    }
+
+    @objc func configure(_ call: CAPPluginCall) {
+        let on = (call.getArray("on", String.self) ?? []).compactMap(FollowUps.Interval.init(rawValue:))
+        ownSite(call) { FollowUps.configure(on) { call.resolve() } }
+    }
+
+    @objc func list(_ call: CAPPluginCall) {
+        ownSite(call) {
+            FollowUps.pending { requests in
+                let pending: [[String: String]] = requests.compactMap { request in
+                    let info = request.content.userInfo
+                    guard let thread = info["thread"] as? String, let ref = info["ref"] as? String else { return nil }
+                    return ["id": request.identifier, "thread": thread, "ref": ref]
+                }
+                let series = FollowUps.loadSeries().map { ["thread": $0.key, "ref": $0.value.ref] }
+                call.resolve(["pending": pending, "series": series])
+            }
+        }
+    }
+
+    @objc func cancel(_ call: CAPPluginCall) {
+        let ids = call.getArray("ids", String.self) ?? []
+        let threads = call.getArray("threads", String.self) ?? []
+        ownSite(call) { FollowUps.cancel(ids: ids, threads: threads) { call.resolve() } }
+    }
+
+    @objc func showing(_ call: CAPPluginCall) {
+        let thread = call.getString("thread")
+        ownSite(call) {
+            FollowUps.showing = thread
+            call.resolve()
+        }
+    }
+
+    @objc func reset(_ call: CAPPluginCall) {
+        ownSite(call) { FollowUps.reset { call.resolve() } }
+    }
+
+    /// Only for the app's own page, as with SecureStorePlugin.
+    private func ownSite(_ call: CAPPluginCall, _ work: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            guard let site = self.bridge?.config.serverURL, let page = self.bridge?.webView?.url,
+                page.scheme == site.scheme, page.host == site.host, page.port == site.port
+            else {
+                call.reject("Only available on the app's own site")
+                return
+            }
+            work()
+        }
     }
 }
 

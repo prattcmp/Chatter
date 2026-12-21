@@ -6,8 +6,8 @@ import mail from '@adonisjs/mail/services/main'
 import PushRegistration from '#models/push_registration'
 import User from '#models/user'
 import PushService, { NEW_MESSAGE } from '#services/push_service'
-import { PEEK_B64_LENGTH, openPeek } from '#shared/chat/protocol'
-import { fromB64 } from '#shared/e2ee/bytes'
+import { newRef, ringFor } from '#shared/chat/protocol'
+import { DEFAULT_FOLLOW_UPS } from '#shared/chat/follow_ups'
 import { TestBrowser } from '#tests/chat_helpers'
 import { settle } from '#tests/e2ee_helpers'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
@@ -86,7 +86,7 @@ test.group('Chat notifications', (group) => {
     assert.lengthOf(push.notified, 1)
   })
 
-  test('a notification leads to its chat on that phone only, which alone opens its preview (M-B)', async ({
+  test('a notification says nothing about the message, and leads to its chat on that phone only (M-B)', async ({
     client,
     assert,
     cleanup,
@@ -112,46 +112,25 @@ test.group('Chat notifications', (group) => {
 
     await grace.chat.send(id, 'Lunch at "noon"?')
     assert.isTrue(await settle(() => push.sent.length === 1))
-    const { ref, ring, aps, peek } = push.sent[0].payload
-    // "New message" unless the phone's notification extension fills it in.
-    assert.deepEqual(aps, { ...NEW_MESSAGE.aps, 'mutable-content': 1 })
+    const { payload } = push.sent[0]
+    // Nothing about the message, not even sealed: "New message", and which chat
+    // only for the phone that can work it out.
+    assert.deepEqual(Object.keys(payload).sort(), ['aps', 'ref', 'ring'])
+    assert.deepEqual(payload.aps, { ...NEW_MESSAGE.aps, 'mutable-content': 1 })
+    assert.notInclude(JSON.stringify(payload), 'noon')
+    const { ref, ring } = payload
     assert.equal(await phone.chat.chatForRing(ref!, ring!), id)
     assert.isNull(await laptop.chat.chatForRing(ref!, ring!))
     assert.isNull(await phone.chat.chatForRing(ref!, 'x'.repeat(43)))
-    assert.lengthOf(peek!, PEEK_B64_LENGTH)
 
-    // What the extension gets, and what it does with it.
-    const [keys] = await phone.chat.previewKeys()
-    assert.deepEqual(
-      { name: keys.name, text: keys.text },
-      { name: true, text: true },
-      'both shown by default'
-    )
-    const graceId = keys.members.find((m) => m.name === 'Grace')!.id
-    const identityOf = (memberId: string) => {
-      const member = keys.members.find((m) => m.id === memberId)
-      return member && fromB64(member.key)
-    }
-    const opened = await openPeek(keys.secret, keys.box, ref!, peek!, identityOf)
-    assert.equal(opened.m, graceId)
-    assert.equal(opened.t, 'Lunch at "noon"?')
-    const message = phone.chat.messages(id).find((m) => m.payload.ref === opened.r)
-    assert.isUndefined(message, "the app hasn't fetched it yet")
-    await phone.chat.catchUp()
-    assert.equal(
-      phone.chat.messages(id).find((m) => m.payload.ref === opened.r)?.payload.body,
-      'Lunch at "noon"?'
-    )
-
-    // Ada's laptop (her own copy has no preview) can't open it either.
-    const [laptopKeys] = await laptop.chat.previewKeys()
-    await assert.rejects(() => openPeek(laptopKeys.secret, keys.box, ref!, peek!, identityOf))
-
-    // The server passed it on without keeping it.
-    const tables = ['mailbox_messages', 'mailbox_pushes', 'board_entries']
-    for (const table of tables) {
-      assert.notInclude(JSON.stringify(await db.from(table).catch(() => [])), peek!.slice(0, 40))
-    }
+    // What the notification extension gets, and what it does with it
+    // (NotificationChats.swift): the chat whose ring key turns ref into ring.
+    const [chat] = await phone.chat.notificationChats()
+    assert.deepEqual(Object.keys(chat).sort(), ['rings', 'thread'])
+    assert.isTrue(chat.rings.some((key) => ringFor(key, ref!) === ring))
+    const [laptopChat] = await laptop.chat.notificationChats()
+    assert.equal(laptopChat.thread, chat.thread, 'the same tag on every browser')
+    assert.isFalse(laptopChat.rings.some((key) => ringFor(key, ref!) === ring))
 
     // A second message gets values that have nothing in common with the first. Each
     // mailbox gets its copy in its own request, so one request doesn't show which
@@ -164,114 +143,111 @@ test.group('Chat notifications', (group) => {
     const sends = grace.requests.slice(before).filter((r) => r.operation === 'mailbox/send')
     assert.isAtLeast(sends.length, 2)
     assert.isTrue(sends.every((r) => r.body.messages.length === 1))
+
+    // An older app still sends a sealed preview: it's dropped, never passed on.
+    const { box } = (await phone.store.get<{ box: { id: string; send: string } }>(`local/${id}`))!
+    const oldRef = newRef()
+    await grace.anonymous('mailbox/send', {
+      messages: [
+        {
+          id: box.id,
+          send: box.send,
+          ref: oldRef,
+          body: 'An older app',
+          ring: ringFor(chat.rings[0], oldRef),
+          peek: 'A'.repeat(598),
+        },
+      ],
+    })
+    assert.isTrue(await settle(() => push.sent.length === 3))
+    assert.deepEqual(Object.keys(push.sent[2].payload).sort(), ['aps', 'ref', 'ring'])
   }).timeout(60_000)
 
-  test('every message carries a unique ring and same-size peek; shown ones go once read', async ({
+  test('every message carries a unique ring; notifications and reminders go once read', async ({
     client,
     assert,
+    cleanup,
   }) => {
     const { phone, laptop, grace, id } = await conversation(client)
+    const push = PushService.fake()
+    cleanup(push.restore)
+    await phone.chat.setNotifications(id, PHONE)
     await grace.chat.send(id, 'Read me')
-    await grace.chat.send(id, 'Not yet read')
+    await grace.chat.send(id, 'Me too')
+    assert.isTrue(await settle(() => push.sent.length === 2))
     const sent = [phone, laptop, grace].flatMap((b) =>
       b.requests.filter((r) => r.operation === 'mailbox/send').flatMap((r) => r.body.messages)
     )
     assert.isAbove(sent.length, 3)
     for (const message of sent) assert.match(message.ring, /^[\w-]{43}$/)
     assert.equal(new Set(sent.map((m) => m.ring)).size, sent.length)
-    // Previews too: real or random, they're all the same size.
-    for (const message of sent) assert.lengthOf(message.peek, PEEK_B64_LENGTH)
-    assert.equal(new Set(sent.map((m) => m.peek)).size, sent.length)
+    for (const message of sent) assert.notProperty(message, 'peek')
 
-    // Shown notifications go once read, deleted or expired.
-    await phone.chat.catchUp()
-    const [first, second] = phone.chat.messages(id).slice(-2)
-    const [{ thread }] = await phone.chat.previewKeys()
+    // By the mailbox ref each came with (the 10-minute reminder for each, or
+    // the chat's series, keep the ref of the message they're about).
+    const [{ thread }] = await phone.chat.notificationChats()
+    const [first, second] = push.sent.map((s) => s.payload.ref!)
     const shown = [
-      { id: 'a', thread, message: first.payload.ref },
-      { id: 'b', thread, message: second.payload.ref },
-      { id: 'c', thread, message: 'not-fetched-yet' },
-      { id: 'd', thread: 'a chat that is gone', message: 'x' },
+      { id: 'a', thread, ref: first },
+      { id: 'b', thread, ref: second },
+      { id: 'c', thread, ref: newRef() },
+      { id: 'd', thread: 'a chat that is gone', ref: first },
       { id: 'e' },
     ]
-    assert.deepEqual(phone.chat.staleNotifications(shown), ['d'])
+    // Not fetched yet: nobody can have read them here.
+    assert.deepEqual(await phone.chat.staleNotifications(shown), ['d'])
+    await phone.chat.catchUp()
+    assert.deepEqual(await phone.chat.staleNotifications(shown), ['d'])
     await phone.chat.markRead(id)
-    assert.deepEqual(phone.chat.staleNotifications(shown), ['a', 'b', 'd'])
+    assert.deepEqual(await phone.chat.staleNotifications(shown), ['a', 'b', 'd'])
+
+    // A new one isn't read until it's read.
+    await grace.chat.send(id, 'And another')
+    assert.isTrue(await settle(() => push.sent.length === 3))
+    await phone.chat.catchUp()
+    const later = { id: 'f', thread, ref: push.sent[2].payload.ref! }
+    assert.deepEqual(await phone.chat.staleNotifications([later]), [])
+    // Deleted for everyone before it was read: nothing left to remind about.
+    const message = phone.chat.messages(id).at(-1)!
+    assert.equal(message.payload.body, 'And another')
+    await grace.chat.deleteMessage(id, grace.chat.record(id).selfId, message.payload.ref)
+    await phone.chat.catchUp()
+    assert.deepEqual(await phone.chat.staleNotifications([later]), ['f'])
+
+    // A chat that no longer notifies this phone takes its reminders with it.
+    await grace.chat.send(id, 'Quiet now')
+    assert.isTrue(await settle(() => push.sent.length === 4))
+    const quiet = { id: 'g', thread, ref: push.sent[3].payload.ref! }
+    assert.deepEqual(await phone.chat.staleNotifications([quiet]), [])
+    await phone.chat.setNotifications(id, null)
+    assert.deepEqual(await phone.chat.staleNotifications([quiet]), ['g'])
   }).timeout(60_000)
 
-  test('previews are chosen on the phone, for all chats or one; declining tells the server nothing', async ({
+  test('which reminders come is chosen on the phone and tells the server nothing', async ({
     client,
     assert,
   }) => {
-    const { phone, grace, id } = await conversation(client)
-    const shown = async () => {
-      const chats = await phone.chat.previewKeys()
-      return chats.map(({ name, text, members }) => ({
-        name,
-        text,
-        names: members.map((m) => m.name ?? null),
-      }))
-    }
+    const { phone, laptop, id } = await conversation(client)
 
-    assert.deepEqual(await shown(), [{ name: true, text: true, names: ['Grace'] }])
-    await phone.chat.setPreviewSettings({ name: false, text: true })
-    assert.deepEqual(await shown(), [{ name: false, text: true, names: [null] }])
-    await phone.chat.setChatPreview(id, { name: true })
-    assert.deepEqual(await shown(), [{ name: true, text: true, names: ['Grace'] }])
-
-    // Hiding both leaves the chat's key off the phone altogether.
-    await phone.chat.setChatPreview(id, { name: false, text: false })
-    assert.deepEqual(await shown(), [])
-    await phone.chat.setChatPreview(id, {})
-    assert.lengthOf(await shown(), 1)
-    await phone.chat.setNotifications(id, null)
-    assert.deepEqual(await shown(), [])
+    assert.deepEqual(await phone.chat.followUpSettings(), DEFAULT_FOLLOW_UPS)
+    const chosen = { ...DEFAULT_FOLLOW_UPS, '10m': false, '7d': true }
+    await phone.chat.setFollowUpSettings(chosen)
     await phone.reload()
-    assert.equal(await phone.chat.notifications(id), 'off')
-    await phone.chat.refreshNotifications(PHONE)
-    assert.isFalse(phone.requests.some((r) => r.operation === 'mailbox/notify'))
+    assert.deepEqual(await phone.chat.followUpSettings(), chosen)
+    // Each phone chooses for itself.
+    assert.deepEqual(await laptop.chat.followUpSettings(), DEFAULT_FOLLOW_UPS)
+
+    // Only chats that notify this phone are handed to the notification extension.
+    assert.lengthOf(await phone.chat.notificationChats(), 1)
+    await phone.chat.setNotifications(id, null)
+    assert.deepEqual(await phone.chat.notificationChats(), [])
 
     // Kept on this phone only: nothing went to the server for any of it.
     const settingsSent = phone.requests.filter((r) =>
-      JSON.stringify(r.body ?? '').includes('preview')
+      /follow|10m|7d/.test(JSON.stringify(r.body ?? ''))
     )
     assert.lengthOf(settingsSent, 0)
-    void grace
   }).timeout(60_000)
-
-  test('a mailbox from before previews gets a peek key once, then previews', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const { phone, grace, id } = await conversation(client)
-    // As it was stored before previews existed.
-    const local = (await phone.store.get<Record<string, unknown>>(`local/${id}`))!
-    delete local.peek
-    await phone.store.put(`local/${id}`, local)
-    await phone.reload()
-    assert.deepEqual(await phone.chat.previewKeys(), [])
-
-    const push = PushService.fake()
-    cleanup(push.restore)
-    await phone.chat.setNotifications(id, PHONE)
-    const posts = () => phone.requests.filter((r) => r.operation === 'board/post').length
-    const before = posts()
-    await phone.chat.catchUp()
-    await phone.chat.catchUp()
-    assert.equal(posts(), before + 1, 'listed once')
-    const [keys] = await phone.chat.previewKeys()
-
-    await grace.chat.send(id, 'Can you see this?')
-    assert.isTrue(await settle(() => push.sent.length === 1))
-    const { ref, peek } = push.sent[0].payload
-    const identityOf = (memberId: string) => {
-      const member = keys.members.find((m) => m.id === memberId)
-      return member && fromB64(member.key)
-    }
-    const opened = await openPeek(keys.secret, keys.box, ref!, peek!, identityOf)
-    assert.equal(opened.t, 'Can you see this?')
-  })
 
   test('a link needs a read token and registered phone, and goes with either', async ({
     client,
