@@ -147,6 +147,16 @@ phone's push registration, so the server learns whose chat it is. Every message
 carries a `ring` token that's different each time, so the server can tell a new
 text from anything else only with the mailbox's key, which it holds only while
 notifications are on. A first message from someone new always notifies.
+Notifications carry nothing about the message, not even sealed: they say "New
+message", and only the phone can tell which chat it's in.
+
+**Reminders about unread messages** come from the iPhone itself, since the
+server never learns what was read. In Settings → Messages, each can be turned on
+or off: after 10 minutes (one for every message), and after 1 hour, 24 hours, 3
+days, 7 days and 1 month, counted from the oldest unread message in the chat. The
+first three are on by default. Reading the chat, or the message being deleted
+or disappearing, takes its reminders back. A chat read on another browser stops
+reminding once the iPhone app next opens and catches up.
 
 Chat requests go to `/m/*`, handled by `AnonymousGatewayMiddleware` before
 sessions and logging, and refused if they carry a cookie. Blind-signed,

@@ -33,23 +33,22 @@ export const NEW_MESSAGE = {
  * into `ring`. Both are new with every message, so neither Apple nor anyone
  * else can tell two notifications came from the same chat.
  *
- * `peek` is a preview only the phone can open (sealPeek): its notification
- * extension, which `mutable-content` wakes, puts the sender and the text in
- * place of "New message". Every one of these has both, so Apple can't tell
- * which previews the phone shows.
+ * Nothing about the message itself goes with it, not even sealed: no
+ * sender, no text. `mutable-content` wakes the phone's notification
+ * extension, which works out the chat the same way, groups its
+ * notifications and sets up the reminders for unread messages
+ * (NotificationService.swift).
  */
-export const mailboxMessage = (ref: string, ring: string, peek?: string) => ({
+export const mailboxMessage = (ref: string, ring: string) => ({
   aps: { ...NEW_MESSAGE.aps, 'mutable-content': 1 },
   ref,
   ring,
-  ...(peek && { peek }),
 })
 
 type Payload = {
   aps: typeof NEW_MESSAGE.aps & { 'mutable-content'?: number }
   ref?: string
   ring?: string
-  peek?: string
 }
 
 /**
@@ -186,7 +185,7 @@ export default class PushService {
   }
 
   /** Tells the phone that asked about this mailbox, if `ring` is right for message `ref`. */
-  static notifyMailbox(mailboxId: string, ref: string, ring: string, peek?: string) {
+  static notifyMailbox(mailboxId: string, ref: string, ring: string) {
     if (!this.enabled) return
     this.inBackground(async () => {
       const row = await db.from('mailbox_pushes').where('mailbox_id', mailboxId).first()
@@ -200,7 +199,7 @@ export default class PushService {
         await db.from('mailbox_pushes').where('token_key', row.token_key).delete()
         return
       }
-      await this.sendAll(registrations, mailboxMessage(ref, ring, peek))
+      await this.sendAll(registrations, mailboxMessage(ref, ring))
     })
   }
 

@@ -12,7 +12,7 @@ import UIKit
 ///   guesses are counted here, and the key is deleted after `maxTries`.
 /// - The saved password, released by Face ID, Touch ID or the passcode.
 ///
-/// It also hands the notification extension its preview keys (NotificationPreviews).
+/// It also tells the notification extension which chats notify this phone (NotificationChats).
 @objc(SecureStorePlugin)
 final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "SecureStorePlugin"
@@ -21,7 +21,7 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
         "pinKey", "createPin", "unlockPin", "changePin", "removePin",
         "passwordStatus", "savePassword", "readPassword", "removePassword",
         "readSession", "saveSession", "removeSession",
-        "savePreviews", "removePreviews",
+        "saveNotificationChats", "removeNotificationChats",
     ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
     private static let pinService = "app.chatter.pin"
@@ -64,7 +64,7 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
                 for service in [Self.pinService, Self.passwordService, Self.sessionService] {
                     SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
                 }
-                try? NotificationPreviews.clear()
+                try? NotificationChats.clear()
             }
             UserDefaults.standard.set(true, forKey: Self.installedKey)
         }
@@ -276,31 +276,28 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    // MARK: - Notification previews
+    // MARK: - Notification chats
 
-    /// What the notification extension needs to show who wrote and what
-    /// (`previewKeys` in shared/chat/client.ts), replacing what it had.
-    @objc func savePreviews(_ call: CAPPluginCall) {
+    /// What the notification extension needs to tell which chat a notification
+    /// is about (`notificationChats` in shared/chat/client.ts), replacing what it had.
+    @objc func saveNotificationChats(_ call: CAPPluginCall) {
         guard let chats = call.getString("chats") else {
             call.reject("Expected chats")
             return
         }
-        run(call, account: "previews") { _ in
-            try NotificationPreviews.save(Data(chats.utf8))
+        run(call, account: "notification-chats") { _ in
+            try NotificationChats.save(Data(chats.utf8))
             return [:]
         }
     }
 
-    @objc func removePreviews(_ call: CAPPluginCall) {
-        run(call, account: "previews") { _ in
-            try NotificationPreviews.clear()
+    @objc func removeNotificationChats(_ call: CAPPluginCall) {
+        run(call, account: "notification-chats") { _ in
+            try NotificationChats.clear()
             return [:]
         }
     }
 
-    // MARK: - Keychain
-
-    /// Runs `work` for the call's `account` (or a fixed one), only for the app's own pages.
     private func run(
         _ call: CAPPluginCall, account fixed: String? = nil, on queue: DispatchQueue? = nil,
         _ work: @escaping (String) throws -> [String: Any]

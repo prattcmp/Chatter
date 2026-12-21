@@ -3,7 +3,7 @@
  * unlocked, keeps up with new messages, and tells the page when to redraw.
  */
 import { computed, ref, shallowRef, watch as watchRefs } from 'vue'
-import { ChatClient } from '@shared/chat/client'
+import { ChatClient, type ShownNotification } from '@shared/chat/client'
 import { onForgetDevice } from '~/composables/use_e2ee'
 import { anonymous, watchMailboxes } from '~/lib/anonymous'
 import { api } from '~/lib/http'
@@ -14,9 +14,12 @@ import {
   clearNotifications,
   forgetPushToken,
   pushToken,
+  resetFollowUps,
+  syncFollowUps,
   tappedNotification,
 } from '~/lib/native'
-import { hasSecureStore, previewStore } from '~/lib/secure_store'
+import { hasSecureStore, notificationChatStore } from '~/lib/secure_store'
+import { enabledFollowUps } from '@shared/chat/follow_ups'
 
 /** For anything the live connection missed, and people who haven't joined. */
 const CATCH_UP_MS = 60_000
@@ -183,37 +186,40 @@ watchRefs([chat, pushToken, version], async ([client, token]) => {
 })
 
 /**
- * What the notification extension needs to show who wrote and what, kept
- * up to date in the Keychain, and notifications about messages that have
- * been read, deleted or have expired taken out of Notification Center.
- * Doesn't wait for the push token: the keys don't depend on it, and a
- * change made right after launch should apply to the next notification.
+ * What the notification extension needs to tell which chat a notification
+ * is about, kept up to date in the Keychain; the reminders about unread
+ * messages this phone gets; and notifications and reminders about messages
+ * that have been read, deleted or have expired taken back. Doesn't wait
+ * for the push token: none of it depends on it, and a change made right
+ * after launch should apply to the next notification.
  */
-let savedPreviews: string | null = null
-let syncingPreviews = false
-let previewsAgain = false
+let savedChats: string | null = null
+let syncingNotifications = false
+let notificationsAgain = false
 watchRefs([chat, version], async ([client]) => {
   if (!client || !canNotify() || !hasSecureStore()) return
-  if (syncingPreviews) {
-    previewsAgain = true
+  if (syncingNotifications) {
+    notificationsAgain = true
     return
   }
-  syncingPreviews = true
+  syncingNotifications = true
   try {
     do {
-      previewsAgain = false
-      const chats = await client.previewKeys()
+      notificationsAgain = false
+      const chats = await client.notificationChats()
       const json = JSON.stringify(chats)
-      if (json !== savedPreviews) {
-        await previewStore.save(chats)
-        savedPreviews = json
+      if (json !== savedChats) {
+        await notificationChatStore.save(chats)
+        savedChats = json
       }
-      await clearNotifications((shown) => client.staleNotifications(shown))
-    } while (previewsAgain && chat.value === client)
+      const stale = (shown: ShownNotification[]) => client.staleNotifications(shown)
+      await syncFollowUps(enabledFollowUps(await client.followUpSettings()), stale)
+      await clearNotifications(stale)
+    } while (notificationsAgain && chat.value === client)
   } catch (error) {
-    console.warn('Notification previews not updated', error)
+    console.warn('Notifications not updated', error)
   } finally {
-    syncingPreviews = false
+    syncingNotifications = false
   }
 })
 
@@ -320,11 +326,12 @@ function stop() {
 /** Signing out: take this browser's mailboxes away, but don't keep anyone waiting. */
 onForgetDevice(async () => {
   forgetPushToken()
-  // Whoever signs in next sees none of this account's previews.
-  savedPreviews = null
+  // Whoever signs in next gets nothing about this account's chats.
+  savedChats = null
   if (hasSecureStore()) {
-    quietly(previewStore.remove())
+    quietly(notificationChatStore.remove())
     quietly(clearNotifications(() => 'all'))
+    quietly(resetFollowUps())
   }
   if (!chat.value) return
   const leaving = quietly(run((client) => client.leaveBrowser()))

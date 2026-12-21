@@ -1,10 +1,13 @@
 import UserNotifications
 
-/// Puts the sender's name and their message in place of "New message",
-/// from the preview that came with the notification (NotificationPreviews).
+/// Works out which chat a notification is about (NotificationChats), groups
+/// it with that chat's others, and sets up the reminders about unread
+/// messages (FollowUps).
 ///
-/// Whatever goes wrong (no preview, no key for it, a bad signature), the
-/// notification stays as the server sent it. Nothing here is ever logged.
+/// The notification carries nothing about the message, and nothing here
+/// adds any: it still says "New message". Whatever goes wrong (no matching
+/// chat, the phone not unlocked since it started), it's shown as it came.
+/// Nothing here is ever logged.
 final class NotificationService: UNNotificationServiceExtension {
     private var deliver: ((UNNotificationContent) -> Void)?
     private var original: UNNotificationContent?
@@ -15,7 +18,21 @@ final class NotificationService: UNNotificationServiceExtension {
     ) {
         deliver = contentHandler
         original = request.content
-        finish(with: preview(of: request.content) ?? request.content)
+        let content = request.content
+        guard let ref = content.userInfo["ref"] as? String,
+            let ring = content.userInfo["ring"] as? String,
+            let chat = NotificationChats.chat(ref: ref, ring: ring, chats: NotificationChats.load()),
+            let shown = content.mutableCopy() as? UNMutableNotificationContent
+        else { return finish(with: content) }
+
+        // So the app can clear it once it's read, deleted or expired.
+        shown.threadIdentifier = chat.thread
+        var info = shown.userInfo
+        info["thread"] = chat.thread
+        shown.userInfo = info
+        FollowUps.messageArrived(thread: chat.thread, ref: ref, ring: ring) {
+            self.finish(with: shown)
+        }
     }
 
     /// iOS is about to give up: show it as it came.
@@ -26,27 +43,5 @@ final class NotificationService: UNNotificationServiceExtension {
     private func finish(with content: UNNotificationContent) {
         deliver?(content)
         deliver = nil
-    }
-
-    private func preview(of content: UNNotificationContent) -> UNNotificationContent? {
-        guard let ref = content.userInfo["ref"] as? String,
-            let peek = content.userInfo["peek"] as? String,
-            let opened = NotificationPreviews.open(peek: peek, ref: ref, chats: NotificationPreviews.load()),
-            let shown = content.mutableCopy() as? UNMutableNotificationContent
-        else { return nil }
-
-        let name = opened.chat.name ? opened.sender.name : nil
-        let text = opened.chat.text && !opened.text.isEmpty ? opened.text : nil
-        if let name { shown.title = name }
-        if let text { shown.body = text }
-        // So the app can clear it once it's read, deleted or expired.
-        shown.threadIdentifier = opened.chat.thread
-        var info = shown.userInfo
-        info["thread"] = opened.chat.thread
-        info["message"] = opened.message
-        // Nothing the server or Apple saw is needed any more.
-        info["peek"] = nil
-        shown.userInfo = info
-        return shown
     }
 }

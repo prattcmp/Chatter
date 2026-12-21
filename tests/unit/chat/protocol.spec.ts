@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { test } from '@japa/runner'
-import { fromB64, toB64 } from '#shared/e2ee/bytes'
+import { toB64 } from '#shared/e2ee/bytes'
 import { generateIdentity, sameIdentity } from '#shared/e2ee/keys'
 import { safetyNumber } from '#shared/e2ee/safety_number'
 import {
@@ -34,15 +34,7 @@ import {
   openPart,
   sealPart,
   videoChunks,
-  PEEK_B64_LENGTH,
-  PEEK_PLAINTEXT,
-  PEEK_TEXT_LENGTH,
-  newPeekKeys,
-  openPeek,
-  peekEntry,
-  peekOf,
-  randomPeek,
-  sealPeek,
+  ringFor,
   type ControlAct,
   type ControlEntry,
   applyControl,
@@ -357,7 +349,7 @@ test.group('Chat protocol', () => {
   })
 })
 
-test.group('Notification previews', () => {
+test.group('Notifications', () => {
   /** A chat with Ada (the creator) and Grace, and one mailbox each. */
   function twoPeople() {
     const chat = newChat(1)
@@ -375,103 +367,19 @@ test.group('Notification previews', () => {
     return { ...chat, members, apply, ada, place, grace, adaBox, graceBox }
   }
 
-  const textPayload = (body: string, type: ChatPayload['type'] = 'text') =>
-    ({ type, body, ref: newRef() }) as ChatPayload
+  test('a "peek" entry from an older app changes nothing', ({ assert }) => {
+    const { apply, members, ada, adaBox } = twoPeople()
+    const old = { type: 'peek', memberId: ada.memberId, boxId: adaBox.id, key: newRef(), n: 0 }
+    assert.isFalse(apply({ ...old, sig: { ed: '', pq: '' } } as never))
+    assert.notProperty(members[0], 'peeks')
+  })
 
-  test("a mailbox's peek key needs its owner; only its phone opens previews", async ({
-    assert,
-  }) => {
-    const { chatId, apply, members, ada, place, self, grace, adaBox, graceBox } = twoPeople()
-    const first = newPeekKeys()
-    const entry = peekEntry(chatId, ada.memberId, self.secrets, adaBox.id, first.key, 0)
-
-    // Not Grace's to list, not for a mailbox Ada doesn't have, and not changed on the way.
-    assert.isFalse(apply(peekEntry(chatId, ada.memberId, grace.secrets, adaBox.id, first.key, 0)))
-    assert.isFalse(apply(peekEntry(chatId, ada.memberId, self.secrets, graceBox.id, first.key, 0)))
-    assert.isFalse(apply({ ...entry, key: newPeekKeys().key }))
-    assert.isTrue(apply(entry))
-    assert.deepEqual(members[0].peeks, { [adaBox.id]: { key: first.key, n: 0 } })
-
-    // Replayed or older: ignored. Newer: replaces it.
-    assert.isFalse(apply(entry))
-    const second = newPeekKeys()
-    assert.isTrue(apply(peekEntry(chatId, ada.memberId, self.secrets, adaBox.id, second.key, 1)))
-    assert.isFalse(apply(entry))
-    assert.equal(members[0].peeks?.[adaBox.id].key, second.key)
-
-    // Goes with its mailbox.
-    assert.isTrue(apply(boxEntry(chatId, ada.memberId, self.secrets, adaBox, true)))
-    assert.deepEqual(members[0].peeks, {})
-    assert.isUndefined(place.peeks)
-
-    // Only the phone behind the mailbox can open a preview, from its sender.
-    const keys = newPeekKeys()
-    const identities: Record<string, Uint8Array> = {
-      [ada.memberId]: fromB64(self.public.sig),
-      [place.memberId]: fromB64(grace.public.sig),
-    }
-    const identityOf = (memberId: string) => identities[memberId]
-    const ref = newRef()
-    const content = peekOf(textPayload('Lunch at noon?'))
-    const sender = { memberId: ada.memberId, secrets: self.secrets }
-    const peek = await sealPeek(keys.key, graceBox.id, ref, sender, content)
-
-    assert.lengthOf(peek, PEEK_B64_LENGTH)
-    assert.lengthOf(randomPeek(), PEEK_B64_LENGTH)
-    const opened = await openPeek(keys.secret, graceBox.id, ref, peek, identityOf)
-    assert.deepEqual(opened, { ...content, m: ada.memberId, s: opened.s })
-
-    // Another key, message or mailbox can't open it.
-    await assert.rejects(() => openPeek(newPeekKeys().secret, graceBox.id, ref, peek, identityOf))
-    await assert.rejects(() => openPeek(keys.secret, graceBox.id, newRef(), peek, identityOf))
-    await assert.rejects(() => openPeek(keys.secret, newRef(), ref, peek, identityOf), /signed/)
-    await assert.rejects(() => openPeek(keys.secret, graceBox.id, ref, randomPeek(), identityOf))
-
-    // Grace can't make one that looks like it's from Ada, nor can someone outside the chat.
-    const forged = { memberId: ada.memberId, secrets: grace.secrets }
-    const fake = await sealPeek(keys.key, graceBox.id, ref, forged, content)
-    await assert.rejects(() => openPeek(keys.secret, graceBox.id, ref, fake, identityOf), /signed/)
-    const stranger = { memberId: newRef(), secrets: generateIdentity().secrets }
-    const outside = await sealPeek(keys.key, graceBox.id, ref, stranger, content)
-    await assert.rejects(
-      () => openPeek(keys.secret, graceBox.id, ref, outside, identityOf),
-      /signed/
-    )
-  }).timeout(10_000)
-
-  test('a preview fits any message, says what it is, and matches iOS (test vector)', async ({
-    assert,
-  }) => {
-    assert.equal(peekOf(textPayload('  Two\n\nlines  ')).t, 'Two lines')
-    assert.equal(peekOf(textPayload('', 'image')).t, 'Photo')
-    assert.equal(peekOf(textPayload('Look', 'video')).t, 'Video: Look')
-
-    const long = peekOf(textPayload('word '.repeat(100))).t
-    assert.lengthOf([...long], PEEK_TEXT_LENGTH)
-    assert.isTrue(long.endsWith('…'))
-
-    // Wide characters and escapes shorten it further, to fit the fixed size.
-    for (const body of ['🎉'.repeat(200), '"'.repeat(200), '\u0001'.repeat(200)]) {
-      const { t, r } = peekOf(textPayload(body))
-      const json = JSON.stringify({ m: newRef(), t, r, s: 'x'.repeat(86) })
-      assert.isBelow(new TextEncoder().encode(json).length, PEEK_PLAINTEXT)
-      assert.isTrue(t.endsWith('…'))
-    }
-
-    // The iOS extension reads the same format.
+  test('a ring matches what the iOS extension works out (test vector)', async ({ assert }) => {
     const vector = JSON.parse(
-      await readFile(new URL('../../fixtures/peek_vector.json', import.meta.url), 'utf8')
+      await readFile(new URL('../../fixtures/ring_vector.json', import.meta.url), 'utf8')
     )
-    const identityOf = (memberId: string) =>
-      memberId === vector.member.id ? fromB64(vector.member.key) : undefined
-    const opened = await openPeek(
-      vector.keys.secret,
-      vector.box,
-      vector.ref,
-      vector.peek,
-      identityOf
-    )
-    assert.deepEqual({ t: opened.t, r: opened.r, m: opened.m }, vector.expected)
+    assert.equal(ringFor(vector.key, vector.ref), vector.ring)
+    assert.notEqual(ringFor(vector.key, newRef()), vector.ring)
   })
 })
 

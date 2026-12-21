@@ -32,27 +32,49 @@ function pretendToBeTheApp(token: string) {
           ],
         },
         // The server's cookies live in the Keychain in the bundled app, and
-        // so do the notification extension's preview keys.
+        // so does what the notification extension needs to find a chat.
         {
           name: 'SecureStore',
           methods: [
             method('readSession'),
             method('saveSession'),
             method('removeSession'),
-            method('savePreviews'),
-            method('removePreviews'),
+            method('saveNotificationChats'),
+            method('removeNotificationChats'),
+          ],
+        },
+        // Reminders about unread messages, scheduled on the phone.
+        {
+          name: 'FollowUps',
+          methods: [
+            method('configure'),
+            method('list'),
+            method('cancel'),
+            method('showing'),
+            method('reset'),
+            method('addListener', 'callback'),
+            method('removeListener', 'callback'),
           ],
         },
         // Offered like in the app; these tests choose a password instead.
         { name: 'Passkey', methods: [method('create')] },
       ],
-      async nativePromise(plugin: string, name: string, options: { jar?: string; chats?: string }) {
+      async nativePromise(
+        plugin: string,
+        name: string,
+        options: { jar?: string; chats?: string; on?: string[]; thread?: string | null }
+      ) {
         if (plugin === 'SecureStore') {
           if (name === 'saveSession') sessionStorage.setItem('fake-session', options.jar ?? '')
           if (name === 'removeSession') sessionStorage.removeItem('fake-session')
-          if (name === 'savePreviews') sessionStorage.setItem('fake-previews', options.chats!)
-          if (name === 'removePreviews') sessionStorage.removeItem('fake-previews')
+          if (name === 'saveNotificationChats') sessionStorage.setItem('fake-chats', options.chats!)
+          if (name === 'removeNotificationChats') sessionStorage.removeItem('fake-chats')
           return { jar: sessionStorage.getItem('fake-session') }
+        }
+        if (plugin === 'FollowUps') {
+          if (name === 'configure') sessionStorage.setItem('fake-follow-ups', options.on!.join(' '))
+          if (name === 'showing') sessionStorage.setItem('fake-showing', options.thread ?? '')
+          return { pending: [], series: [] }
         }
         if (name === 'getDeliveredNotifications') return { notifications: [] }
         if (name === 'register') setTimeout(() => listeners.registration({ value: token }))
@@ -121,7 +143,7 @@ test.group('Browser: chat notifications', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('the app notifies by default, previews can hide, the chat menu turns it off and on', async ({
+  test('the app notifies by default, reminders can be chosen, the chat menu turns it off and on', async ({
     browser,
     assert,
     cleanup,
@@ -147,36 +169,36 @@ test.group('Browser: chat notifications', (group) => {
     assert.isFalse(await grace.getByTestId('chat-actions').isVisible())
     assert.isTrue(await grace.getByTestId('open-name').isVisible())
 
-    // Previews show the name and message unless hidden, for all chats or one.
-    /** What the notification extension would read from the Keychain. */
-    const saved = async (expected: { name: boolean; text: boolean } | null) => {
+    /** Waits until `key` in the fake app's storage is what `expected` says. */
+    const stored = async (key: string, expected: (value: string | null) => boolean) => {
       for (let i = 0; i < 200; i++) {
-        const json = await ada.evaluate(() => sessionStorage.getItem('fake-previews'))
-        const chats = json ? (JSON.parse(json) as { name: boolean; text: boolean }[]) : []
-        const shown = chats.length ? { name: chats[0].name, text: chats[0].text } : null
-        if (JSON.stringify(shown) === JSON.stringify(expected)) return true
+        if (expected(await ada.evaluate((k) => sessionStorage.getItem(k), key))) return true
         await new Promise((resolve) => setTimeout(resolve, 25))
       }
       return false
     }
-    assert.isTrue(await saved({ name: true, text: true }), 'both by default')
 
-    // For every chat, in Settings.
+    // What the notification extension gets: which chat, and nothing about who or what.
+    assert.isTrue(
+      await stored('fake-chats', (json) => {
+        const chats = json ? (JSON.parse(json) as Record<string, unknown>[]) : []
+        return chats.length === 1 && Object.keys(chats[0]).sort().join() === 'rings,thread'
+      })
+    )
+    // The open chat is on screen, so its new messages need no reminders.
+    assert.isTrue(await stored('fake-showing', (thread) => Boolean(thread)))
+
+    // Reminders: the first three by default, any of them on or off in Settings.
+    assert.isTrue(await stored('fake-follow-ups', (on) => on === '10m 1h 24h'))
     await ada.goto('/settings/messages')
-    await ada.getByTestId('preview-text').uncheck()
-    assert.isTrue(await saved({ name: true, text: false }))
-
-    // And for this one, in its menu.
-    await ada.goto(url)
-    await ada.getByTestId('chat-actions').click()
-    await ada.getByRole('menuitem', { name: 'Notification previews' }).click()
-    const panel = ada.getByTestId('preview-panel')
-    await panel.getByTestId('preview-text').selectOption('show')
-    assert.isTrue(await saved({ name: true, text: true }))
-    await panel.getByTestId('preview-name').selectOption('hide')
-    await panel.getByTestId('preview-text').selectOption('hide')
-    // Nothing to show here: its key isn't kept at all.
-    assert.isTrue(await saved(null))
+    assert.isTrue(await stored('fake-showing', (thread) => thread === ''))
+    await ada.getByTestId('follow-up-10m').uncheck()
+    assert.isTrue(await stored('fake-follow-ups', (on) => on === '1h 24h'))
+    await ada.getByTestId('follow-up-1mo').check()
+    assert.isTrue(await stored('fake-follow-ups', (on) => on === '1h 24h 1mo'))
+    await ada.reload()
+    assert.isFalse(await ada.getByTestId('follow-up-10m').isChecked())
+    assert.isTrue(await ada.getByTestId('follow-up-1mo').isChecked())
 
     // At phone width the buttons are in one menu.
     await ada.goto(url)
