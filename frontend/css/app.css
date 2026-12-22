@@ -62,6 +62,8 @@
   --field: light-dark(#ffffff, #0d0b1a);
   --ok: light-dark(#18794e, #3ecf8e);
   --danger: light-dark(#c0392b, #e0685c);
+  /* In between ok and danger (the /compare page's "partial"). */
+  --warn: light-dark(#a15c07, #f0b252);
 
   /*
    * Text size, from the setting next to the theme toggle (1 is normal, 1.2 is
@@ -183,6 +185,7 @@
   --color-field: var(--field);
   --color-ok: var(--ok);
   --color-danger: var(--danger);
+  --color-warn: var(--warn);
 }
 
 @theme {

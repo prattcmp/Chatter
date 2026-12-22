@@ -168,6 +168,11 @@ keys or a lasting **decoy**), that two names are the same person (identities and
 safety numbers differ per chat), or addresses they didn't type (shown as
 "Invited participant" until that person writes).
 
+**`/compare`** is a public page, open to anyone without signing in, that sets
+these protections beside Signal's and WhatsApp's, weak spots included. Its facts
+and sources are in `shared/comparison.ts`; when you check them again, update
+them there along with `CHECKED_ON`.
+
 ### Protocol
 
 Signal's design, hardened against quantum attackers. The code is in
