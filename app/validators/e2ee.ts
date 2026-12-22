@@ -72,10 +72,14 @@ export const identityValidator = vine.create({
   unlockMethods: vine.array(unlockMethod()).minLength(1).maxLength(10),
   expectedVersion: vine.number().withoutDecimals().min(0),
   /**
-   * Creates the account password at the same time (passwordless accounts
-   * only): its public login key and a signature over the 'set' nonce.
+   * Creates the account password at the same time: its public login key and
+   * a signature over the 'set' nonce. An account that already has a
+   * password replaces it only with `replace` (the user forgot it), since the
+   * keys it unlocked are being replaced anyway.
    */
-  login: vine.object({ newKey: loginKey(), proof: hybridSig() }).optional(),
+  login: vine
+    .object({ newKey: loginKey(), proof: hybridSig(), replace: vine.boolean().optional() })
+    .optional(),
 })
 
 export const unlockMethodValidator = vine.create({

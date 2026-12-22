@@ -54,19 +54,28 @@ export default class SecurityController {
    * Sets a first password, or changes it. Changing requires the current
    * password, so someone at an unlocked computer can't take over the account.
    *
+   * `forgot`: the user lost the current password. Like this whole route, it
+   * needs a recent "confirm it's you" (a texted code, an emailed link or a
+   * 2FA code), the same proof that already lets an account without a
+   * password set its first one. Without it, an account whose only password
+   * was forgotten could never set a new one.
+   *
    * The password-wrapped copy of the encryption master key belongs to the old
    * password, so it's replaced (when this browser re-wrapped it for the new
-   * one) or deleted, never left stale.
+   * one) or deleted, never left stale. A forgotten password can't re-wrap
+   * anything, so its copy is always deleted: the keys still open with a
+   * passkey or the recovery key, and the server never learns either.
    */
   async updatePassword(ctx: HttpContext) {
     const { request, auth, response, session } = ctx
     const user = auth.getUserOrFail()
-    const { currentSignature, newKey, proof, unlockMethod } =
+    const { currentSignature, forgot, newKey, proof, unlockMethod } =
       await request.validateUsing(changePasswordValidator)
 
     // Check both nonces (each is single use, whatever the outcome).
     const currentOk =
       !user.hasPassword ||
+      forgot === true ||
       (await PasswordAuthService.check(
         session,
         'change',
@@ -85,7 +94,8 @@ export default class SecurityController {
     }
 
     // Looked up first: SQLite has one connection, which the transaction holds.
-    const keepUnlock = unlockMethod && (await E2eeService.identityOf(user.id)) ? unlockMethod : null
+    const keepUnlock =
+      unlockMethod && !forgot && (await E2eeService.identityOf(user.id)) ? unlockMethod : null
     await db.transaction(async (trx) => {
       user.useTransaction(trx)
       PasswordAuthService.setKey(user, newKey)

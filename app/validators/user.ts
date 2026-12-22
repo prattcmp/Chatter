@@ -33,11 +33,13 @@ export const loginValidator = vine.create({
 /**
  * Setting or changing the password on the Security page. `currentSignature`
  * (over the 'change' nonce) is checked in the controller when the account
- * already has a password. `unlockMethod` is the account master key
+ * already has a password, unless `forgot` is set. `unlockMethod` is the account master key
  * re-wrapped for the new password, sent when this browser has keys unlocked.
  */
 export const changePasswordValidator = vine.create({
   currentSignature: hybridSig().optional(),
+  /** The user forgot the current password (see SecurityController.updatePassword). */
+  forgot: vine.boolean().optional(),
   newKey: loginKey(),
   proof: hybridSig(),
   unlockMethod: unlockMethod().optional(),

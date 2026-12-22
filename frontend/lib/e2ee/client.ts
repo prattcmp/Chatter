@@ -225,8 +225,11 @@ export class E2eeClient {
       passkey?: boolean
       /** The account password's unlock value (see shared/e2ee/password.ts). */
       passwordUnlock?: Bytes
-      /** Creates the account password too (passwordless accounts only). */
-      login?: { newKey: LoginPublicKey; proof: HybridSig }
+      /**
+       * Creates the account password too. `replace` swaps out a password the
+       * user forgot (the keys it unlocked are being replaced anyway).
+       */
+      login?: { newKey: LoginPublicKey; proof: HybridSig; replace?: boolean }
     }) => {
       const methods: Omit<UnlockMethod, 'id'>[] = []
 

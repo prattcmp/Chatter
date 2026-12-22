@@ -42,6 +42,13 @@ const props = defineProps<{
 const appState = useAppState()
 const saved = useSavedPassword(() => props.passwordId)
 const currentPassword = ref('')
+/**
+ * The current password is forgotten: set a new one without it. The route
+ * already asks to confirm it's you (a texted code, an emailed link or a 2FA
+ * code) first. Its copy of the encryption key can't be carried over, so the
+ * keys then open on new browsers with a passkey or the recovery key.
+ */
+const forgot = ref(false)
 const password = ref('')
 const passwordConfirmation = ref('')
 const { processing, errors, submit } = usePasswordForm()
@@ -55,7 +62,9 @@ function savePassword() {
       if (!challenges) throw new Error('Connect to the internet to change your password.')
       derived = await newKeyFor(password.value, props.passwordId, challenges.set)
       const data: Record<string, unknown> = { newKey: derived.newKey, proof: derived.proof }
-      if (props.hasPassword && challenges.change) {
+      if (props.hasPassword && forgot.value) {
+        data.forgot = true
+      } else if (props.hasPassword && challenges.change) {
         const current = await signFor(
           currentPassword.value,
           props.passwordId,
@@ -84,6 +93,7 @@ function savePassword() {
         // Keep the copy on this iPhone right.
         if (saved.saved.value) saved.save(password.value)
         currentPassword.value = ''
+        forgot.value = false
         password.value = ''
         passwordConfirmation.value = ''
       },
@@ -147,7 +157,15 @@ function savePassword() {
       class="flex max-w-sm flex-col gap-4"
       @submit.prevent="savePassword"
     >
-      <div v-if="hasPassword" :class="field.wrapper">
+      <p
+        v-if="hasPassword && forgot"
+        class="text-sm text-pretty text-muted"
+        data-testid="forgot-note"
+      >
+        You'll confirm it's you first. Your messages stay encrypted, but your new password won't
+        unlock them on a new browser. Use your passkey or recovery key there.
+      </p>
+      <div v-else-if="hasPassword" :class="field.wrapper">
         <label :class="field.label" for="currentPassword">Current password</label>
         <input
           id="currentPassword"
@@ -159,6 +177,14 @@ function savePassword() {
           :aria-invalid="errors.currentPassword ? 'true' : 'false'"
         />
         <span v-if="errors.currentPassword" :class="field.error">{{ errors.currentPassword }}</span>
+        <button
+          type="button"
+          :class="['self-start', link]"
+          data-testid="forgot-password"
+          @click="forgot = true"
+        >
+          Forgot your current password?
+        </button>
       </div>
 
       <div :class="field.wrapper">

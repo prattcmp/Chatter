@@ -332,3 +332,171 @@ test.group('Creating the password with encryption', (group) => {
     assert.isTrue(await passwordIs(ada, OLD))
   })
 })
+
+/**
+ * A phone (or email) account gets its password the first time it turns on
+ * encryption. If that password is forgotten, resetting encryption (or the
+ * Security page) can replace it after a "confirm it's you", since nothing
+ * the old password unlocked is kept.
+ */
+test.group('Replacing a forgotten password', (group) => {
+  group.each.setup(resetDatabase)
+  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  group.each.timeout(20_000)
+
+  /** A phone-only account whose first encryption setup created its password. */
+  async function phoneUserWithKeys(client: any) {
+    const user = await givePassword(
+      await User.create({ phone: '+14155550142', fullName: 'Chris' }),
+      OLD
+    )
+    const old = await passwordKeys(user.passwordId, OLD)
+    const first = await putIdentity(client, user, {}, await identityBody(user, old.unlock))
+    first.assertStatus(200)
+    return user
+  }
+
+  function resetBody(body: Awaited<ReturnType<typeof identityBody>>) {
+    return { ...body, expectedVersion: 1 }
+  }
+
+  test('a reset can replace the forgotten password, after a confirmation', async ({
+    client,
+    assert,
+  }) => {
+    const user = await phoneUserWithKeys(client)
+
+    // The challenge refuses an account with a password unless it's replacing it.
+    const plain = await client
+      .post('/e2ee/password-challenge')
+      .loginAs(user)
+      .withSession(recentlyConfirmed())
+      .header('accept', 'application/json')
+      .withCsrfToken()
+    plain.assertStatus(409)
+    const unconfirmed = await client
+      .post('/e2ee/password-challenge')
+      .loginAs(user)
+      .header('accept', 'application/json')
+      .json({ replace: true })
+      .withCsrfToken()
+    unconfirmed.assertStatus(403)
+    assert.equal(unconfirmed.body().error, 'confirm')
+    const replacing = await client
+      .post('/e2ee/password-challenge')
+      .loginAs(user)
+      .withSession(recentlyConfirmed())
+      .header('accept', 'application/json')
+      .json({ replace: true })
+      .withCsrfToken()
+    replacing.assertStatus(200)
+
+    // Without a recent confirmation, nothing changes.
+    const stale = await newPasswordProof(user.passwordId, NEW)
+    const refused = await putIdentity(client, user, stale.session, {
+      ...resetBody(await identityBody(user, stale.keys.unlock)),
+      login: { newKey: stale.newKey, proof: stale.proof, replace: true },
+    })
+    refused.assertStatus(403)
+    assert.isTrue(await passwordIs(user, OLD))
+
+    const fresh = await newPasswordProof(user.passwordId, NEW)
+    const response = await putIdentity(client, user, recentlyConfirmed(fresh.session), {
+      ...resetBody(await identityBody(user, fresh.keys.unlock)),
+      login: { newKey: fresh.newKey, proof: fresh.proof, replace: true },
+    })
+    response.assertStatus(200)
+    assert.deepEqual(response.body().loginKey, fresh.keys.publicKey)
+    assert.isTrue(await passwordIs(user, NEW))
+    // Other sessions are signed out, as with any password change.
+    assert.equal(user.sessionVersion, 1)
+
+    // The new password unlocks the new keys; nothing the old one wrapped is left.
+    const methods = await passwordMethods(user)
+    assert.lengthOf(methods, 1)
+    const id = String(user.id)
+    await unwrapAmk(
+      id,
+      'password',
+      fresh.keys.unlock,
+      fromB64(methods[0].salt),
+      JSON.parse(methods[0].wrappedAmk)
+    )
+    const old = await passwordKeys(user.passwordId, OLD)
+    let oldOpens = true
+    try {
+      await unwrapAmk(
+        id,
+        'password',
+        old.unlock,
+        fromB64(methods[0].salt),
+        JSON.parse(methods[0].wrappedAmk)
+      )
+    } catch {
+      oldOpens = false
+    }
+    assert.isFalse(oldOpens)
+  })
+
+  test('a replacing password must still unlock the keys it comes with', async ({
+    client,
+    assert,
+  }) => {
+    const user = await phoneUserWithKeys(client)
+    const fresh = await newPasswordProof(user.passwordId, NEW)
+    const response = await putIdentity(client, user, recentlyConfirmed(fresh.session), {
+      ...resetBody(await identityBody(user, null)),
+      login: { newKey: fresh.newKey, proof: fresh.proof, replace: true },
+    })
+    response.assertStatus(422)
+    assert.isTrue(await passwordIs(user, OLD))
+  })
+
+  test('the Security page sets a new password without the forgotten one', async ({
+    client,
+    assert,
+  }) => {
+    const user = await phoneUserWithKeys(client)
+
+    // The route itself asks to confirm it's you first.
+    const unconfirmed = await newPasswordProof(user.passwordId, NEW)
+    const redirected = await client
+      .post('/settings/security/password')
+      .loginAs(user)
+      .withSession(unconfirmed.session)
+      .header('referrer', '/settings/security')
+      .json({ newKey: unconfirmed.newKey, proof: unconfirmed.proof, forgot: true })
+      .withCsrfToken()
+      .redirects(0)
+    redirected.assertStatus(302)
+    assert.include(redirected.header('location'), '/settings/security/confirm')
+    assert.isTrue(await passwordIs(user, OLD))
+
+    // Without `forgot`, the current password is still required.
+    const missing = await changePasswordRequest(user.passwordId, null, NEW)
+    await postChange(client, user, missing.session, missing.body)
+    assert.isTrue(await passwordIs(user, OLD))
+
+    // A forgotten password can't re-wrap the keys: a method sent along is ignored.
+    const unlockMethod = {
+      kind: 'password',
+      salt: toB64(randomBytes(16)),
+      kdfParams: {},
+      wrappedAmk: { iv: toB64(randomBytes(12)), ct: toB64(randomBytes(48)) },
+    }
+    const forgot = await changePasswordRequest(user.passwordId, null, NEW, {
+      forgot: true,
+      unlockMethod,
+    })
+    const response = await postChange(client, user, forgot.session, forgot.body)
+    response.assertStatus(302)
+    assert.isTrue(await passwordIs(user, NEW))
+    assert.equal(user.sessionVersion, 1)
+    assert.lengthOf(await passwordMethods(user), 0)
+    // The keys still open with the recovery key.
+    const recovery = await E2eeUnlockMethod.query()
+      .where('userId', user.id)
+      .where('kind', 'recovery')
+    assert.lengthOf(recovery, 1)
+  })
+})
