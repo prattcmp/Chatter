@@ -51,6 +51,9 @@ function fakeIosApp() {
     readSession: (_o, k) => ({ jar: k.session ?? null }),
     saveSession: ({ jar }, k) => void (k.session = jar),
     removeSession: (_o, k) => void delete k.session,
+    // What the notification extension needs to find a chat (NotificationChats.swift).
+    saveNotificationChats: ({ chats }, k) => void (k.notificationChats = chats),
+    removeNotificationChats: (_o, k) => void delete k.notificationChats,
   }
   win.webkit = { messageHandlers: { bridge: { postMessage() {} } } }
   win.Capacitor = {
