@@ -84,6 +84,13 @@ const routes: RouteRecordRaw[] = [
     meta: { offline: OFFLINE_PAGES.includes(path) },
     props: propsFor,
   })),
+  // How Chatter's security compares with Signal's and WhatsApp's. Public and
+  // static (its data is in the bundle), so anyone can open it, signed in or not.
+  {
+    path: '/compare',
+    component: page('compare'),
+    meta: { local: true },
+  },
   // New recovery codes: only in the reply that made them (see nextPageProps).
   {
     path: '/settings/security/recovery-codes',
