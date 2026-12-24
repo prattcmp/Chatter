@@ -21,6 +21,26 @@ overrides:
   'cross-spawn@^7': ^7.1.2
   'minimatch@^11': ^11.0.13
   'nodemailer@^10': ^10.6.11
+  # Flagged by the Aikido review (Dec 2026). Same major as what we had, except
+  # where no fixed version exists in that major:
+  # - @adonisjs/bodyparser 11.1.2 moves raw-body from 3 to 4 itself.
+  # - es-module-lexer 1 has no fix; parse-imports 3.0.0 (newest) still asks
+  #   for ^1, so it's lifted to 2. Not 3: parse-imports fails on static
+  #   imports with es-module-lexer 3.
+  # - yargs 15 has no fix; qrcode 1.5.4 (newest) uses it only for its CLI,
+  #   which we don't run, so it's lifted to 16.
+  'edge.js@^6': ^6.5.3
+  '@adonisjs/http-server@^9': ^9.4.2
+  '@adonisjs/bodyparser@^11': ^11.1.2
+  'pg-connection-string@^2': ^2.14.1
+  '@poppinss/qs@^6': ^6.16.0
+  'undici@^6': ^6.29.2
+  '@noble/hashes@^1': ^1.8.2
+  # @noble/curves 2.4.0, @noble/post-quantum 0.7.1 and otpauth pin 2.4.0
+  # exactly; 2.5.1 is the same major.
+  '@noble/hashes@2.4.0': 2.5.1
+  'es-module-lexer@^1': ^2.3.2
+  'yargs@^15': ^16.2.2
 
 allowBuilds:
   '@swc/core': true
