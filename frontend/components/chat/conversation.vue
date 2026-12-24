@@ -440,7 +440,7 @@ const all = computed(
 const bubbles = computed<Bubble[]>(() => {
   const labels = new Map(people.value.map((p) => [p.memberId, p.name]))
   const avatars = new Map(
-    people.value.map((p) => [p.memberId, p.avatar ? photoUrl(p.avatar) : null])
+    people.value.map((p) => [p.memberId, (p.avatar && photoUrl(p.avatar)) ?? null])
   )
   const selfId = record.value?.selfId
   const out: Bubble[] = []

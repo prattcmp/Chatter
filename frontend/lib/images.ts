@@ -3,6 +3,7 @@
  * handed back to the person to keep.
  */
 import type { OutgoingImage } from '@shared/chat/client'
+import { imageDataUrl } from '@shared/safe_url'
 import { MAX_IMAGE_BYTES, MAX_PHOTO_BYTES, PHOTO_SIZE, type Photo } from '@shared/chat/protocol'
 import { toB64 } from '@shared/e2ee/bytes'
 import { canSaveToPhotos, saveToPhotoLibrary, toBase64 } from '~/lib/native'
@@ -112,10 +113,9 @@ export async function preparePhoto(file: Blob): Promise<Photo> {
   throw new Error("That picture couldn't be made small enough.")
 }
 
-/** Where an `<img>` can show a photo from. */
+/** Where an `<img>` can show a photo from, or undefined if it isn't a plain picture. */
 export function photoUrl(photo: Photo) {
-  const base64 = photo.data.replace(/-/g, '+').replace(/_/g, '/')
-  return `data:${photo.mime};base64,${base64}`
+  return imageDataUrl(photo.mime, photo.data)
 }
 
 /** A file name for a saved image or video, by when it was sent. */

@@ -7,6 +7,8 @@
  * neither our server nor the people reading ever contact the linked site.
  */
 
+import { safeHref } from '../safe_url.js'
+
 export type TextPart = { text: string } | { text: string; href: string }
 
 /**
@@ -49,14 +51,9 @@ const count = (text: string, char: string) => text.split(char).length - 1
 /** The address to open, or null if `text` isn't a web link we'd follow. */
 export function linkHref(text: string) {
   const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`
-  try {
-    const url = new URL(withScheme)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
-    if (!url.hostname.includes('.') || url.username || url.password) return null
-    return url.href
-  } catch {
-    return null
-  }
+  const href = safeHref(withScheme)
+  if (!href || !new URL(href).hostname.includes('.')) return null
+  return href
 }
 
 /** Splits message text into plain runs and links, in order. */
