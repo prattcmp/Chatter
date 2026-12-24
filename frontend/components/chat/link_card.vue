@@ -7,12 +7,13 @@
 import { computed } from 'vue'
 import { Link } from '@lucide/vue'
 import { type LinkPreview, linkHref } from '@shared/chat/links'
+import { imageDataUrl, safeHref } from '@shared/safe_url'
 
 const props = defineProps<{ preview: LinkPreview; compact?: boolean }>()
 
-const href = computed(() => linkHref(props.preview.url))
+const href = computed(() => safeHref(linkHref(props.preview.url)))
 const host = computed(() => (href.value ? new URL(href.value).hostname.replace(/^www\./, '') : ''))
-const thumb = computed(() => props.preview.thumb && `data:image/jpeg;base64,${props.preview.thumb}`)
+const thumb = computed(() => props.preview.thumb && imageDataUrl('image/jpeg', props.preview.thumb))
 </script>
 
 <template>

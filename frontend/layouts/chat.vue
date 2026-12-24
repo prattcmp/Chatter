@@ -115,7 +115,7 @@ const chats = computed(() =>
     return {
       id: record.chatId,
       title: chatTitle(people, request ? null : group?.name),
-      photo: photo ? photoUrl(photo) : null,
+      photo: (photo && photoUrl(photo)) ?? null,
       lastAt,
       unread,
       request,

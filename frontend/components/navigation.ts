@@ -9,6 +9,7 @@
  */
 import { defineComponent, h, ref, type PropType, type SlotsType } from 'vue'
 import { RouterLink } from 'vue-router'
+import { hasHiddenCharacters, safeAppPath } from '@shared/safe_url'
 import { client, urlFor } from '~/client'
 import { appState, refreshAppState } from '~/lib/app_state'
 import { showFlash } from '~/lib/flash'
@@ -53,7 +54,11 @@ const SIGN_IN_ORIGINS = [
  * chats rather than to another site.
  */
 export function safeNext(next: string) {
-  if (next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\')) return next
+  const path = safeAppPath(next)
+  if (path) return path
+  // Browsers drop tabs, line breaks and invisible characters from an
+  // address, so "/\t/example.com" would open as "//example.com".
+  if (hasHiddenCharacters(next)) return '/chats'
   try {
     const url = new URL(next)
     const allowed = [...SIGN_IN_ORIGINS, window.location.origin]
