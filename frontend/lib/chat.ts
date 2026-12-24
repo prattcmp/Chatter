@@ -126,8 +126,10 @@ export function chatPhoto(people: Person[], group: { photo: Photo | null } | nul
   return people.length === 1 ? people[0].avatar : null
 }
 
-export function initialsOf(name: string) {
-  if (/^[+\d]/.test(name)) return '#'
+export function initialsOf(label: string) {
+  if (/^[+\d]/.test(label)) return '#'
+  // A username's @ isn't part of it.
+  const name = label.replace(/^@/, '')
   const [first, last] = name.split(/[\s@]+/)
   const letters =
     last && !name.includes('@') ? [...first][0] + [...last][0] : [...first].slice(0, 2).join('')

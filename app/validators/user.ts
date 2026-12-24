@@ -91,3 +91,11 @@ export const smsTwoFactorOffValidator = vine.create({
 export const messageRequestsValidator = vine.create({
   messageRequests: vine.enum(['open', 'ask', 'block'] as const),
 })
+
+/**
+ * Settings → Messages: a username as typed. Its rules are checked in
+ * UsernameService, which says what's wrong in words (shared/username.ts).
+ */
+export const usernameValidator = vine.create({
+  username: vine.string().trim().maxLength(64),
+})

@@ -2839,16 +2839,18 @@ export class ChatClient {
 
   /* -------------------------------- Requests -------------------------------- */
 
-  /** Emails and phone numbers whose chats skip the request step. */
+  /** Emails, phone numbers and `@usernames` whose chats skip the request step. */
   allowlist(): string[] {
     return this.vault.get<{ addresses: string[] }>(ALLOWLIST)?.addresses ?? []
   }
 
-  /** Throws on an entry that isn't an email or a US/Canadian number. */
+  /** Throws on an entry that isn't an email, a US/Canadian number or an `@username`. */
   async setAllowlist(entries: string[]) {
     const addresses = entries.map((entry) => {
       const address = normalizeAddress(entry)
-      if (!address) throw new Error(`"${entry}" isn't an email address or phone number.`)
+      if (!address) {
+        throw new Error(`"${entry}" isn't an email address, phone number or @username.`)
+      }
       return address
     })
     await this.vault.update(ALLOWLIST, () => ({ addresses: [...new Set(addresses)] }))

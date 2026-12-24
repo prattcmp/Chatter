@@ -38,11 +38,18 @@ export default class AddressProofService {
     return this.keys().key
   }
 
-  /** Only addresses the account has shown it owns: phone numbers always are. */
+  /**
+   * Only addresses the account has shown it owns: phone numbers and
+   * usernames always are. A username someone lets go is held for 30 days
+   * (UsernameService), far longer than a proof lasts, so a proof never
+   * vouches for a name that someone else has.
+   */
   static addressesOf(user: User) {
-    return [user.emailVerifiedAt ? user.email : null, user.phone].filter((a): a is string =>
-      Boolean(a)
-    )
+    return [
+      user.emailVerifiedAt ? user.email : null,
+      user.phone,
+      user.username ? `@${user.username}` : null,
+    ].filter((a): a is string => Boolean(a))
   }
 
   static issue(user: User, key: PublicKeyB64): AddressProof {

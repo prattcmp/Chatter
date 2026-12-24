@@ -169,3 +169,14 @@ export const phoneVerifyThrottle = both(
   }),
   perAccount('phone_verify_account', (ctx) => ctx.auth?.user?.id)
 )
+
+/**
+ * Setting a username, per account. Each try can say whether a name is
+ * taken, so this keeps anyone from checking names by the thousand.
+ */
+export const usernameThrottle = limiter.define('username', (ctx) => {
+  return limiter
+    .allowRequests(10)
+    .every('10 minutes')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})

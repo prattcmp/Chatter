@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Settings → Messages. Who can send you chat requests is kept on the server,
-// so requests you turn away don't notify you. Everything else (your
+// so requests you turn away don't notify you, and so is your optional
+// username, so people can find you by it. Everything else (your
 // allowlist, images, how long your messages last) is in the encrypted vault,
 // so the server never learns it and the keys have to be unlocked here.
 import { computed, onMounted, ref, watch } from 'vue'
@@ -13,6 +14,7 @@ import { FOLLOW_UPS, type FollowUpId, type FollowUpSettings } from '@shared/chat
 import { canFollowUp } from '~/lib/native'
 import type { Photo, Retention } from '@shared/chat/protocol'
 import { photoUrl, preparePhoto } from '~/lib/images'
+import { USERNAME_MAX } from '@shared/username'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import RetentionSelect from '~/components/chat/retention_select.vue'
@@ -22,7 +24,7 @@ import { useE2ee } from '~/composables/use_e2ee'
 import { button, field, iconButton, link } from '~/styles'
 
 defineOptions({ layout: [AppLayout, SettingsLayout] })
-const props = defineProps<{ messageRequests: MessageRequests }>()
+const props = defineProps<{ messageRequests: MessageRequests; username: string | null }>()
 
 const appState = useAppState()
 const { client, status, error, open } = useE2ee()
@@ -43,6 +45,14 @@ async function retry() {
 }
 
 const needsUnlock = computed(() => ['new', 'locked', 'pin'].includes(status.value))
+
+/* -------------------------------- Username -------------------------------- */
+
+/** As typed; back to the saved one whenever the page's data changes. */
+const usernameInput = ref(props.username ?? '')
+watch(() => props.username, (saved) => (usernameInput.value = saved ?? ''))
+const typedUsername = () => usernameInput.value.trim().replace(/^@/, '').toLowerCase()
+const usernameChanged = computed(() => typedUsername() !== (props.username ?? ''))
 
 /* ----------------------------- Profile picture ---------------------------- */
 
@@ -238,6 +248,72 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
 
 <template>
   <Section
+    title="Username"
+    description="Optional. People can start a chat with you by typing @ and your username, instead of your email or phone number. Each username belongs to one person. It can't be used to sign in."
+  >
+    <div class="flex max-w-lg flex-col gap-3">
+      <Form
+        v-slot="{ processing, errors }"
+        route="messages.update_username"
+        class="flex flex-col gap-1.5"
+      >
+        <label :class="field.label" for="username">Username</label>
+        <div class="flex gap-2">
+          <div class="relative min-w-0 flex-1">
+            <span
+              class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted"
+              aria-hidden="true"
+              >@</span
+            >
+            <input
+              id="username"
+              v-model="usernameInput"
+              name="username"
+              type="text"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              :maxlength="USERNAME_MAX + 1"
+              placeholder="yourname"
+              :class="[field.input, 'w-full pl-7']"
+              :aria-invalid="errors.username ? 'true' : 'false'"
+              aria-describedby="username-hint"
+              data-testid="username-input"
+            />
+          </div>
+          <button
+            type="submit"
+            :class="button({ size: 'sm' })"
+            :disabled="processing || !usernameInput.trim() || !usernameChanged"
+            data-testid="username-save"
+          >
+            Save
+          </button>
+        </div>
+        <span v-if="errors.username" :class="field.error" role="alert" data-testid="username-error">
+          {{ errors.username }}
+        </span>
+        <span id="username-hint" :class="field.hint">
+          3 to {{ USERNAME_MAX }} letters, numbers or underscores, starting with a letter. Capitals
+          don't count, so @Ada and @ada are the same. If you change or remove it, nobody else can
+          take your old one for 30 days, and you can take it back. Chats you're already in carry
+          on either way.
+        </span>
+      </Form>
+      <Form v-if="username" v-slot="{ processing }" route="messages.remove_username">
+        <button
+          type="submit"
+          :class="button({ variant: 'ghost', size: 'sm' })"
+          :disabled="processing"
+          data-testid="username-remove"
+        >
+          Remove username
+        </button>
+      </Form>
+    </div>
+  </Section>
+
+  <Section
     title="Profile picture"
     description="Shown next to your name in chats where you use your account name, starting with your next message in each. Never in chats under another name. It's sent encrypted, like your messages."
   >
@@ -373,7 +449,7 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
 
   <Section
     title="Allowlist"
-    description="Chats from these emails and phone numbers skip the request step. It only works when they write under their account name and have verified that address with us. Your list is encrypted: we never see it."
+    description="Chats from these emails, phone numbers and usernames skip the request step. It only works when they write under their account name and have verified that address with us. Your list is encrypted: we never see it."
   >
     <p v-if="needsUnlock" class="text-sm text-muted">
       Your allowlist is encrypted.
@@ -406,7 +482,9 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
         </li>
       </ul>
       <form class="flex flex-col gap-1.5" @submit.prevent="addEntry">
-        <label :class="field.label" for="allowlistEntry">Add an email or phone number</label>
+        <label :class="field.label" for="allowlistEntry"
+          >Add an email, phone number or @username</label
+        >
         <div class="flex gap-2">
           <input
             id="allowlistEntry"
@@ -414,7 +492,7 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
             type="text"
             autocomplete="off"
             autocapitalize="off"
-            placeholder="name@example.com or +1 555 123 4567"
+            placeholder="name@example.com, +1 555 123 4567 or @name"
             :class="[field.input, 'min-w-0 flex-1']"
             :aria-invalid="entryError ? 'true' : 'false'"
           />
@@ -429,7 +507,7 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
         <span v-if="entryError" :class="field.error">{{ entryError }}</span>
         <span :class="field.hint">
           When you write to someone under your account name, their browser can check your verified
-          email or phone number against their allowlist the same way.
+          email, phone number or username against their allowlist the same way.
         </span>
       </form>
     </div>
@@ -462,8 +540,8 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
         </button>
       </div>
       <span :class="field.hint">
-        Chats you're already in carry on. People with an old card can still reach you at your email
-        or number if they know it.
+        Chats you're already in carry on. People with an old card can still reach you at your
+        email, number or username if they know it.
       </span>
     </div>
   </Section>

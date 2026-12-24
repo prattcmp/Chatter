@@ -15,7 +15,8 @@
  *              it on as their own: they can't sign for another chat.
  *
  * The hashes aren't secret from the reader. Anyone can hash a guess and
- * compare, and phone numbers are few enough to guess them all.
+ * compare, and phone numbers are few enough to guess them all. A username
+ * is hashed as `@name`, so it can never match an email or a number.
  */
 import { type Bytes, fromB64Len, lp, toB64, utf8 } from '../e2ee/bytes.js'
 import { type HybridSig, signHybrid, verifyHybrid } from '../e2ee/hybrid_sig.js'
@@ -29,6 +30,7 @@ import {
   sha256Hash,
 } from '../e2ee/primitives.js'
 import { normalizePhone } from '../phone.js'
+import { isUsernameAddress, usernameAddress } from '../username.js'
 
 const label = (purpose: string) => utf8(`Chatter-address-v1/${purpose}`)
 
@@ -45,9 +47,10 @@ export type PublicKeyB64 = { ed: string; pq: string }
 export type AddressProof = { key: PublicKeyB64; hashes: string[]; expires: string; sig: HybridSig }
 export type AddressClaim = { proof: AddressProof; sig: HybridSig }
 
-/** An email (lowercased) or a US/Canadian number (E.164), else null. */
+/** An email (lowercased), a US/Canadian number (E.164) or `@username`, else null. */
 export function normalizeAddress(input: string): string | null {
   const typed = input.trim().toLowerCase()
+  if (isUsernameAddress(typed)) return usernameAddress(typed)
   if (typed.includes('@')) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed) && typed.length <= 254 ? typed : null
   }
