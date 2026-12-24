@@ -313,7 +313,8 @@ const heading = 'text-px-22 font-normal tracking-[0.2px] text-balance'
       <p class="mt-0.5 text-px-13 text-muted">
         At a glance. Pick a line to see the details and sources below.
       </p>
-      <div class="mt-5 overflow-x-auto">
+      <!-- relative: so the rating marks' sr-only labels (absolute) scroll with the table. -->
+      <div class="relative mt-5 overflow-x-auto">
         <table class="w-full min-w-[520px] border-collapse text-left">
           <thead>
             <tr>
@@ -432,7 +433,8 @@ const heading = 'text-px-22 font-normal tracking-[0.2px] text-balance'
         <h3 class="border-b border-line bg-paper/60 px-5 py-3 text-px-14 font-bold">
           {{ group.name }}
         </h3>
-        <div class="overflow-x-auto">
+        <!-- relative: as above, or the sr-only labels widen the page on phones. -->
+        <div class="relative overflow-x-auto">
           <table class="w-full min-w-[720px] border-collapse text-left">
             <thead class="sr-only">
               <tr>
