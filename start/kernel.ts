@@ -36,6 +36,8 @@ router.use([
   () => import('@adonisjs/session/session_middleware'),
   // Redirects and flashed messages as JSON for the app (inside the session).
   () => import('#middleware/json_navigation_middleware'),
+  // Hands the app its CSRF token in a header (around Shield, which checks it).
+  () => import('#middleware/csrf_header_middleware'),
   () => import('@adonisjs/shield/shield_middleware'),
   () => import('@adonisjs/auth/initialize_auth_middleware'),
   () => import('#middleware/silent_auth_middleware'),

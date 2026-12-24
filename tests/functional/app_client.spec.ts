@@ -158,12 +158,13 @@ test.group('App client / session header', (group) => {
     const first = await client.get('/app-state').header('x-chatter-session', '{}').accept('json')
     assert.equal(first.header('set-cookie'), undefined)
     const jar = jarOf(first)
+    // Older app builds still find the token in the jar (it never reaches a browser).
     assert.property(jar, 'XSRF-TOKEN')
 
     const entered = await client
       .post('/login')
       .header('x-chatter-session', JSON.stringify(jar))
-      .header('x-xsrf-token', decodeURIComponent(jar['XSRF-TOKEN']))
+      .header('x-csrf-token', first.header('x-chatter-csrf'))
       .json({ email: 'ada@example.com' })
       .accept('json')
     assertNext(entered, '/auth/check-email')
@@ -178,6 +179,102 @@ test.group('App client / session header', (group) => {
       .accept('json')
     page.assertStatus(200)
     page.assertBodyContains({ email: 'ada@example.com' })
+  })
+
+  test('older app builds can still send the token from the jar', async ({ client, cleanup }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+
+    const first = await client.get('/app-state').header('x-chatter-session', '{}').accept('json')
+    const jar = jarOf(first)
+    const entered = await client
+      .post('/login')
+      .header('x-chatter-session', JSON.stringify(jar))
+      .header('x-xsrf-token', decodeURIComponent(jar['XSRF-TOKEN']))
+      .json({ email: 'ada@example.com' })
+      .accept('json')
+    assertNext(entered, '/auth/check-email')
+  })
+})
+
+/**
+ * The website's CSRF token comes in a response header, never in a cookie
+ * that scripts on the page can read (CsrfHeaderMiddleware).
+ */
+test.group('App client / CSRF token', (group) => {
+  group.each.setup(resetDatabase)
+  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+
+  /** What a browser sets from a response, as a Cookie header for the next request. */
+  function cookiesFrom(response: ApiResponse) {
+    return setCookies(response)
+      .map((line) => line.split(';')[0])
+      .join('; ')
+  }
+
+  function setCookies(response: ApiResponse): string[] {
+    const header = response.header('set-cookie')
+    return header === undefined ? [] : Array.isArray(header) ? header : [header]
+  }
+
+  test('comes in a header, and every cookie is HttpOnly', async ({ client, assert, cleanup }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+
+    const first = await client.get('/app-state').accept('json')
+    first.assertStatus(200)
+    const token = first.header('x-chatter-csrf')
+    assert.isString(token)
+    const cookies = setCookies(first)
+    assert.isNotEmpty(cookies)
+    for (const line of cookies) {
+      assert.notMatch(line, /^XSRF-TOKEN=/)
+      assert.match(line, /;\s*HttpOnly/i, line)
+      assert.match(line, /;\s*SameSite=Lax/i, line)
+    }
+
+    const entered = await client
+      .post('/login')
+      .header('cookie', cookiesFrom(first))
+      .header('x-csrf-token', token)
+      .json({ email: 'ada@example.com' })
+      .accept('json')
+    assertNext(entered, '/auth/check-email')
+    assert.isString(entered.header('x-chatter-csrf'))
+  })
+
+  test('a refusal says why and carries a fresh token to retry with', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+
+    const refused = await client.post('/login').json({ email: 'ada@example.com' }).accept('json')
+    refused.assertStatus(403)
+    assert.equal(refused.body().code, 'E_BAD_CSRF_TOKEN')
+    const token = refused.header('x-chatter-csrf')
+    assert.isString(token)
+
+    const retried = await client
+      .post('/login')
+      .header('cookie', cookiesFrom(refused))
+      .header('x-csrf-token', token)
+      .json({ email: 'ada@example.com' })
+      .accept('json')
+    assertNext(retried, '/auth/check-email')
+  })
+
+  test("clears a browser's leftover XSRF-TOKEN cookie", async ({ client, assert }) => {
+    const response = await client
+      .get('/app-state')
+      .header('cookie', 'XSRF-TOKEN=left-over')
+      .accept('json')
+    const cleared = setCookies(response).find((line) => line.startsWith('XSRF-TOKEN='))
+    assert.isDefined(cleared)
+    assert.match(cleared ?? '', /^XSRF-TOKEN=;/)
+    assert.match(cleared ?? '', /Max-Age=-1|Expires=Thu, 01 Jan 1970/i)
   })
 })
 
@@ -196,12 +293,13 @@ test.group('App client / iOS origin', () => {
       .options('/login')
       .header('origin', origin)
       .header('access-control-request-method', 'POST')
-      .header('access-control-request-headers', 'x-chatter-session, x-xsrf-token')
+      .header('access-control-request-headers', 'x-chatter-session, x-csrf-token')
     assert.equal(preflight.header('access-control-allow-origin'), origin)
 
     const response = await client.get('/app-state').header('origin', origin).accept('json')
     assert.equal(response.header('access-control-allow-origin'), origin)
     assert.include(response.header('access-control-expose-headers'), 'x-chatter-session')
+    assert.include(response.header('access-control-expose-headers'), 'x-chatter-csrf')
 
     const gatewayPreflight = await client
       .options('/m/vault/create')

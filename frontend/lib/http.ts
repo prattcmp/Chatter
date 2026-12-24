@@ -3,8 +3,10 @@
  * asking for JSON gets a page's data or a form's outcome (see
  * JsonNavigationMiddleware on the server).
  *
- * - On the website everything is same-origin: cookies carry the session,
- *   and Shield's XSRF-TOKEN cookie goes back as a header.
+ * - On the website everything is same-origin: cookies carry the session.
+ * - Every response carries a fresh CSRF token in `X-Chatter-Csrf`, kept in
+ *   memory and sent back as `X-CSRF-Token` (see CsrfHeaderMiddleware on the
+ *   server). It used to be a cookie, which any script on the page could read.
  * - The iOS app runs its bundled copy of this code (so it opens offline)
  *   from capacitor://localhost, where the server's cookies can't stick. It
  *   keeps them as a jar in the Keychain instead and sends it in
@@ -37,6 +39,7 @@ export function deadline(ms: number) {
 const NEXT_HEADER = 'X-Chatter-Next'
 const PAGE_HEADER = 'X-Chatter-Page'
 const SESSION_HEADER = 'X-Chatter-Session'
+const CSRF_HEADER = 'X-Chatter-Csrf'
 
 /**
  * Running as the iOS app's bundled copy, from capacitor://localhost. Older
@@ -105,24 +108,17 @@ export function setDeviceToken(token: string | null) {
   deviceToken = token
 }
 
-function cookie(name: string) {
-  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))
-  return match ? decodeURIComponent(match[1]) : null
-}
-
-/** Shield's CSRF token, from its cookie (or the iOS app's jar). */
-export async function xsrfToken() {
-  if (!bundled) return cookie('XSRF-TOKEN')
-  const jar = await loadSessionJar()
-  const value = jar['XSRF-TOKEN']
-  return value ? decodeURIComponent(value) : null
-}
+/**
+ * The latest CSRF token the server sent. Any token from this session works,
+ * so the newest is kept; before the first response there is none, and the
+ * server's refusal brings one (see request()).
+ */
+let csrfToken: string | null = null
 
 /** Headers that identify this client: CSRF token, device and, in the iOS app, the jar. */
 export async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {}
-  const token = await xsrfToken()
-  if (token) headers['X-XSRF-TOKEN'] = token
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken
   if (deviceId) headers['X-Chatter-Device'] = deviceId
   if (deviceToken) headers['X-Chatter-Device-Token'] = deviceToken
   if (bundled) headers[SESSION_HEADER] = JSON.stringify(await loadSessionJar())
@@ -137,17 +133,16 @@ export async function authHeaders(): Promise<Record<string, string>> {
 export function authHeadersNow(): Record<string, string> {
   const headers: Record<string, string> = {}
   const jar = bundled ? (peekSessionJar() ?? {}) : null
-  const token = jar
-    ? jar['XSRF-TOKEN'] && decodeURIComponent(jar['XSRF-TOKEN'])
-    : cookie('XSRF-TOKEN')
-  if (token) headers['X-XSRF-TOKEN'] = token
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken
   if (deviceId) headers['X-Chatter-Device'] = deviceId
   if (jar) headers[SESSION_HEADER] = JSON.stringify(jar)
   return headers
 }
 
-/** Keeps the cookies the server sent back, in the iOS app. */
+/** Keeps the CSRF token the server sent back and, in the iOS app, its cookies. */
 export async function keepSession(response: Response) {
+  const token = response.headers.get(CSRF_HEADER)
+  if (token) csrfToken = token
   const jar = response.headers.get(SESSION_HEADER)
   if (!bundled || jar === null) return
   try {
@@ -164,6 +159,9 @@ export type Reply<T = any> = {
   body: T
 }
 
+/** Shield's refusal of a missing or stale CSRF token (see the server's exception handler). */
+const CSRF_REFUSED = 'E_BAD_CSRF_TOKEN'
+
 /**
  * Sends a request and returns the server's reply. Throws OfflineError if
  * the server can't be reached (or doesn't answer within `timeoutMs`, by
@@ -174,6 +172,24 @@ export async function request<T = any>(
   path: string,
   body?: unknown,
   options: { page?: string; timeoutMs?: number } = {}
+): Promise<Reply<T>> {
+  try {
+    return await send<T>(method, path, body, options)
+  } catch (error) {
+    // No token yet (the first request since the page opened) or a stale one:
+    // the refusal carried a fresh token, and nothing was done, so try once more.
+    if (error instanceof ApiError && error.status === 403 && error.body?.code === CSRF_REFUSED) {
+      return send<T>(method, path, body, options)
+    }
+    throw error
+  }
+}
+
+async function send<T>(
+  method: string,
+  path: string,
+  body: unknown,
+  options: { page?: string; timeoutMs?: number }
 ): Promise<Reply<T>> {
   const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
