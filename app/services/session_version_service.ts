@@ -12,6 +12,19 @@ const VERSION_KEY = 'auth.session_version'
 /** Session key: when the user last proved it's them (login or re-confirmation). */
 const CONFIRMED_AT_KEY = 'auth.confirmed_at'
 
+/**
+ * Session key: how they last proved it: 'sign-in' (just signing in) or
+ * 'check' (the "confirm it's you" step: a password, an authenticator or
+ * texted code, or an emailed confirm link). See isExplicitlyConfirmed.
+ */
+const CONFIRMED_BY_KEY = 'auth.confirmed_by'
+
+/**
+ * Session key: when this browser redeemed an emailed confirm link. The
+ * sign-in that link finishes (after a 2FA step, if any) counts as a 'check'.
+ */
+export const CONFIRM_LINK_KEY = 'auth.confirm_link'
+
 /** Session key: where to return after confirming or signing in. */
 export const INTENDED_KEY = 'auth.intended'
 
@@ -34,6 +47,8 @@ export const SIGN_IN_KEYS = [
   'auth.pending',
   VERSION_KEY,
   CONFIRMED_AT_KEY,
+  CONFIRMED_BY_KEY,
+  CONFIRM_LINK_KEY,
   INTENDED_KEY,
   REMEMBER_CHOICE_KEY,
   REMEMBERED_KEY,
@@ -90,7 +105,9 @@ export default class SessionVersionService {
     ctx.session.put(REMEMBERED_KEY, remember)
     ctx.session.put(VERSION_KEY, user.sessionVersion ?? 0)
     // Signing in counts as proving it's you, so security changes right after are allowed.
-    this.markConfirmed(ctx)
+    // Through an emailed confirm link, it's the "confirm it's you" step itself.
+    const link = Number(ctx.session.pull(CONFIRM_LINK_KEY) ?? 0)
+    this.markConfirmed(ctx, Date.now() - link < CONFIRMATION_MINUTES * 60_000 ? 'check' : 'sign-in')
     KnownPhone.remember(ctx, user.phone)
     if (user.pushTakenAt) {
       // Another account signed in on one of their phones, which took its notifications.
@@ -104,8 +121,19 @@ export default class SessionVersionService {
   }
 
   /** Records that the user just proved it's them (password, code or email link). */
-  static markConfirmed(ctx: HttpContext) {
+  static markConfirmed(ctx: HttpContext, by: 'sign-in' | 'check' = 'check') {
     ctx.session.put(CONFIRMED_AT_KEY, Date.now())
+    ctx.session.put(CONFIRMED_BY_KEY, by)
+  }
+
+  /**
+   * Like isRecentlyConfirmed, but signing in doesn't count: only the
+   * "confirm it's you" step itself. For changes that skip the current
+   * password (replacing a forgotten one), so someone at a computer the
+   * owner just signed in on can't make them without a fresh code or link.
+   */
+  static isExplicitlyConfirmed(ctx: HttpContext) {
+    return this.isRecentlyConfirmed(ctx) && ctx.session.get(CONFIRMED_BY_KEY) === 'check'
   }
 
   /**

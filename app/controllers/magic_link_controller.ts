@@ -6,7 +6,7 @@ import SignInService from '#services/sign_in_service'
 import DefaultUserService from '#services/default_user_service'
 import { AUTH_EMAIL_KEY } from '#controllers/auth_entry_controller'
 import { SUGGESTED_NAME_KEY } from '#controllers/start_controller'
-import { INTENDED_KEY } from '#services/session_version_service'
+import { CONFIRM_LINK_KEY, INTENDED_KEY } from '#services/session_version_service'
 import type { SocialProvider } from '#config/chatter'
 import type AuthToken from '#models/auth_token'
 import type { HttpContext } from '@adonisjs/core/http'
@@ -90,6 +90,10 @@ export default class MagicLinkController {
     // The token's copy wins: it also works when the link opens in another browser.
     if (token.redirectTo) {
       session.put(INTENDED_KEY, token.redirectTo)
+    }
+    // Sent by "confirm it's you": the sign-in it finishes is that step.
+    if (token.purpose === 'confirm') {
+      session.put(CONFIRM_LINK_KEY, Date.now())
     }
 
     // Accounts without a confirmed name go to /start; returning users straight in.

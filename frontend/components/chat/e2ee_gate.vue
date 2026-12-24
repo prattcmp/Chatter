@@ -4,7 +4,9 @@
  *
  * - new account: protect the keys with a passkey or a password, then save
  *   the recovery key. A passwordless account creates its password here; it
- *   then also signs in (this is the only place a first password is made).
+ *   then also signs in. An account that already has one types it, or, if
+ *   it was forgotten, makes a new one that replaces it (a setup or reset
+ *   replaces every key the old one unlocked, so nothing is lost).
  * - existing account on a new browser: unlock with a passkey, the password
  *   or the recovery key. Right after a password sign-in this happens by
  *   itself, with the value derived at sign-in.
@@ -31,7 +33,7 @@ import {
   displayPasswordId,
   signChallenge,
 } from '@shared/e2ee/password'
-import { button, field } from '~/styles'
+import { button, field, link } from '~/styles'
 
 defineEmits<{ retry: [] }>()
 
@@ -77,12 +79,22 @@ const savedRecovery = ref(false)
 const resetting = ref(false)
 /** Accounts with a password reuse it; others create one here. */
 const hasAccountPassword = computed(() => client.value?.hasAccountPassword() ?? false)
+/** The account has a password the user doesn't remember: make a new one instead. */
+const forgotPassword = ref(false)
+/** Whether this step creates a password (a first one, or one replacing a forgotten one). */
+const createsPassword = computed(() => !hasAccountPassword.value || forgotPassword.value)
 const usePassword = ref(!passkeysAvailable())
 const newPassword = ref('')
 const newPasswordAgain = ref('')
 const currentPassword = ref('')
 
-type Choice = { passkey: boolean; passwordUnlock?: Bytes; create?: PasswordKeys }
+type Choice = {
+  passkey: boolean
+  passwordUnlock?: Bytes
+  create?: PasswordKeys
+  /** `create` replaces the account's forgotten password. */
+  replace?: boolean
+}
 let choice: Choice = { passkey: true }
 
 const passwordId = () => client.value!.user.passwordId
@@ -92,6 +104,13 @@ const signedInWithPassword = () => hasAccountPassword.value && !!pendingUnlock(p
 function cancelReset() {
   resetting.value = false
   setup.value = null
+  forgotPassword.value = false
+}
+
+function forgetAccountPassword() {
+  forgotPassword.value = true
+  currentPassword.value = ''
+  failure.value = null
 }
 
 function startSetup() {
@@ -121,24 +140,25 @@ function afterChoice() {
 
 function choosePasskey() {
   // The account password unlocks too when we already have it.
-  const known = hasAccountPassword.value ? pendingUnlock(passwordId()) : null
+  const known = createsPassword.value ? null : pendingUnlock(passwordId())
   choice = { passkey: true, passwordUnlock: known ?? undefined }
   return afterChoice()
 }
 
 function choosePassword() {
   return attempt(async () => {
-    if (hasAccountPassword.value) {
+    if (!createsPassword.value) {
       const unlock =
         pendingUnlock(passwordId()) ??
         (await client.value!.passwordUnlockFor(currentPassword.value))
       choice = { passkey: false, passwordUnlock: unlock }
     } else {
       if (newPasswordProblem.value) throw new Error(newPasswordProblem.value)
+      const replace = hasAccountPassword.value
       // Creating a password is a security change: may redirect to confirm first.
-      await api('POST', '/e2ee/password-challenge')
+      await api('POST', '/e2ee/password-challenge', replace ? { replace } : undefined)
       const keys = await derivePasswordKeys(newPassword.value, passwordId())
-      choice = { passkey: false, passwordUnlock: keys.unlock, create: keys }
+      choice = { passkey: false, passwordUnlock: keys.unlock, create: keys, replace }
     }
     afterChoice()
   })
@@ -152,13 +172,18 @@ function recoverySaved() {
 function finishSetup() {
   return attempt(async () => {
     try {
-      let login: { newKey: LoginPublicKey; proof: HybridSig } | undefined
+      let login: { newKey: LoginPublicKey; proof: HybridSig; replace?: boolean } | undefined
       if (choice.create) {
         // A fresh nonce: the user may have spent a while saving the recovery key.
-        const { nonce } = await api<{ nonce: string }>('POST', '/e2ee/password-challenge')
+        const { nonce } = await api<{ nonce: string }>(
+          'POST',
+          '/e2ee/password-challenge',
+          choice.replace ? { replace: true } : undefined
+        )
         login = {
           newKey: choice.create.publicKey,
           proof: signChallenge(choice.create.signer, 'set', passwordId(), fromB64(nonce)),
+          ...(choice.replace ? { replace: true } : {}),
         }
       }
       await setup.value!.commit({
@@ -175,10 +200,13 @@ function finishSetup() {
     }
     setup.value = null
     resetting.value = false
+    forgotPassword.value = false
     toast.success(
-      choice.create
-        ? 'Encryption is on. You can also sign in with your new password.'
-        : 'Encryption is set up on this browser'
+      choice.replace
+        ? 'Encryption is on, and your new password replaces the old one.'
+        : choice.create
+          ? 'Encryption is on. You can also sign in with your new password.'
+          : 'Encryption is set up on this browser'
     )
   })
 }
@@ -333,12 +361,19 @@ function skipPasskey() {
               Protect your keys with a passkey. You'll unlock new browsers with Face ID, Touch ID,
               or your device PIN, with nothing extra to remember.
             </template>
+            <template v-else-if="forgotPassword">
+              Create a new password for your Chatter account. It replaces the one you forgot: you'll
+              sign in with it, and it unlocks your keys on new browsers. It never leaves this
+              device.
+            </template>
             <template v-else-if="hasAccountPassword">
-              Unlock your keys on new browsers with your password. It never leaves this device.
+              Enter the password for your Chatter account, the one you sign in with. You made it the
+              first time you turned on encryption. It unlocks your keys on new browsers and never
+              leaves this device.
             </template>
             <template v-else>
-              Create a password. It unlocks your keys on new browsers, and you can sign in with it
-              too. It never leaves this device.
+              Create a password for your Chatter account. You'll sign in with it, and it unlocks
+              your keys on new browsers. It never leaves this device.
             </template>
           </p>
 
@@ -372,9 +407,11 @@ function skipPasskey() {
               autocomplete="username"
               hidden
             />
-            <template v-if="!hasAccountPassword">
+            <template v-if="createsPassword">
               <div :class="field.wrapper">
-                <label :class="field.label" for="e2ee-new-password">Password</label>
+                <label :class="field.label" for="e2ee-new-password">{{
+                  forgotPassword ? 'New password' : 'Password'
+                }}</label>
                 <input
                   id="e2ee-new-password"
                   v-model="newPassword"
@@ -400,7 +437,7 @@ function skipPasskey() {
               </div>
             </template>
             <div v-else-if="!signedInWithPassword()" :class="field.wrapper">
-              <label :class="field.label" for="e2ee-current-password">Password</label>
+              <label :class="field.label" for="e2ee-current-password">Account password</label>
               <input
                 id="e2ee-current-password"
                 v-model="currentPassword"
@@ -409,11 +446,19 @@ function skipPasskey() {
                 autocomplete="current-password"
                 :class="field.input"
               />
+              <button
+                type="button"
+                :class="['self-start', link]"
+                data-testid="e2ee-forgot-password"
+                @click="forgetAccountPassword"
+              >
+                Forgot your password?
+              </button>
             </div>
             <button
               type="submit"
               :class="button({ block: true })"
-              :disabled="busy || (!hasAccountPassword && !!newPasswordProblem)"
+              :disabled="busy || (createsPassword && !!newPasswordProblem)"
               data-testid="e2ee-choose-password-setup"
             >
               {{ busy ? 'One moment…' : 'Continue' }}

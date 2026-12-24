@@ -19,10 +19,16 @@ export default class EncryptionController {
    * Destructive changes (replacing the identity, removing an unlock method
    * or another device) need a recent "confirm it's you", like other
    * security changes. Not applicable when auth is disabled.
+   *
+   * `explicit`: a recent sign-in doesn't count, only the "confirm it's you"
+   * step itself (replacing a forgotten password; see isExplicitlyConfirmed).
    */
-  private needsConfirmation(ctx: HttpContext, returnTo = '/chats') {
-    if (DefaultUserService.isActive() || SessionVersionService.isRecentlyConfirmed(ctx))
-      return false
+  private needsConfirmation(ctx: HttpContext, returnTo = '/chats', { explicit = false } = {}) {
+    if (DefaultUserService.isActive()) return false
+    const confirmed = explicit
+      ? SessionVersionService.isExplicitlyConfirmed(ctx)
+      : SessionVersionService.isRecentlyConfirmed(ctx)
+    if (confirmed) return false
     // Where to come back to after confirming.
     ctx.session.put(INTENDED_KEY, returnTo)
     ctx.response.forbidden({ error: 'confirm', confirmUrl: '/settings/security/confirm' })
@@ -49,21 +55,38 @@ export default class EncryptionController {
    * could otherwise add one and keep access), so it needs a recent
    * confirmation; asking for the nonce first lets the browser find out
    * before it shows the recovery key.
+   *
+   * `replace`: the account has a password the user forgot. Setting up (or
+   * resetting) encryption replaces every key that password unlocked, so a
+   * new one can replace it too, behind the same confirmation. Without this,
+   * an account that got its password at its first setup (phone and email
+   * accounts start without one) could never reset encryption again.
    */
   async passwordChallenge(ctx: HttpContext) {
     const user = ctx.auth.getUserOrFail()
-    if (user.hasPassword) return ctx.response.conflict({ error: 'You already have a password' })
-    if (this.needsConfirmation(ctx)) return
+    const replace = ctx.request.input('replace') === true
+    if (user.hasPassword && !replace) {
+      return ctx.response.conflict({ error: 'You already have a password' })
+    }
+    // Replacing skips the old password, so only a fresh confirmation will do.
+    if (this.needsConfirmation(ctx, '/chats', { explicit: replace })) return
     return PasswordAuthService.issue(ctx.session, 'set')
   }
 
   async setIdentity(ctx: HttpContext) {
     const user = ctx.auth.getUserOrFail()
     const { login, ...payload } = await ctx.request.validateUsing(identityValidator)
-    if ((payload.expectedVersion > 0 || login) && this.needsConfirmation(ctx)) return
+    const explicit = login?.replace === true
+    if (
+      (payload.expectedVersion > 0 || login) &&
+      this.needsConfirmation(ctx, '/chats', { explicit })
+    )
+      return
 
     if (login) {
-      if (user.hasPassword) return ctx.response.conflict({ error: 'You already have a password' })
+      if (user.hasPassword && !login.replace) {
+        return ctx.response.conflict({ error: 'You already have a password' })
+      }
       // The new password must also unlock the keys it was created for.
       if (!payload.unlockMethods.some((m) => m.kind === 'password')) {
         return ctx.response.unprocessableEntity({ error: 'The password must unlock your keys' })
@@ -83,6 +106,8 @@ export default class EncryptionController {
     return this.handle(ctx, async () => {
       await E2eeService.setIdentity(user, payload)
       if (login) {
+        // A replaced password signs in nowhere anymore, and unlocks nothing:
+        // setIdentity just removed every unlock method it wrapped.
         PasswordAuthService.setKey(user, login.newKey)
         await user.save()
         // Like any password change: other sessions are signed out.

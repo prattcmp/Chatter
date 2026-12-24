@@ -174,6 +174,20 @@ export function recentlyConfirmed(extra: Record<string, unknown> = {}) {
   return { 'auth.confirmed_at': Date.now(), ...extra }
 }
 
+/** Session data for a user who just signed in, and did nothing more. */
+export function justSignedIn(extra: Record<string, unknown> = {}) {
+  return recentlyConfirmed({ 'auth.confirmed_by': 'sign-in', ...extra })
+}
+
+/**
+ * Session data for a user who just went through "confirm it's you" itself
+ * (a password, code or emailed confirm link), which replacing a forgotten
+ * password needs (see SessionVersionService.isExplicitlyConfirmed).
+ */
+export function explicitlyConfirmed(extra: Record<string, unknown> = {}) {
+  return recentlyConfirmed({ 'auth.confirmed_by': 'check', ...extra })
+}
+
 /* ------------------------------ Password keys ------------------------------ */
 
 export const TEST_PASSWORD = 'secret-password'

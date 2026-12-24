@@ -54,19 +54,36 @@ export default class SecurityController {
    * Sets a first password, or changes it. Changing requires the current
    * password, so someone at an unlocked computer can't take over the account.
    *
+   * `forgot`: the user lost the current password. It needs the "confirm it's
+   * you" step itself within the last few minutes (a texted code, an emailed
+   * link or a 2FA code); unlike the rest of this route, a recent sign-in
+   * doesn't count. Without it, an account whose only password was forgotten
+   * could never set a new one.
+   *
    * The password-wrapped copy of the encryption master key belongs to the old
    * password, so it's replaced (when this browser re-wrapped it for the new
-   * one) or deleted, never left stale.
+   * one) or deleted, never left stale. A forgotten password can't re-wrap
+   * anything, so its copy is always deleted: the keys still open with a
+   * passkey or the recovery key, and the server never learns either.
    */
   async updatePassword(ctx: HttpContext) {
     const { request, auth, response, session } = ctx
     const user = auth.getUserOrFail()
-    const { currentSignature, newKey, proof, unlockMethod } =
+    const { currentSignature, forgot, newKey, proof, unlockMethod } =
       await request.validateUsing(changePasswordValidator)
+
+    // Skipping the current password takes the "confirm it's you" step itself:
+    // the sign-in this route otherwise accepts could be the owner's, at a
+    // computer they've walked away from. Checked first, so no nonce is spent.
+    if (forgot && user.hasPassword && !SessionVersionService.isExplicitlyConfirmed(ctx)) {
+      session.put(INTENDED_KEY, '/settings/security')
+      return response.redirect().toRoute('security.confirm')
+    }
 
     // Check both nonces (each is single use, whatever the outcome).
     const currentOk =
       !user.hasPassword ||
+      forgot === true ||
       (await PasswordAuthService.check(
         session,
         'change',
@@ -85,7 +102,8 @@ export default class SecurityController {
     }
 
     // Looked up first: SQLite has one connection, which the transaction holds.
-    const keepUnlock = unlockMethod && (await E2eeService.identityOf(user.id)) ? unlockMethod : null
+    const keepUnlock =
+      unlockMethod && !forgot && (await E2eeService.identityOf(user.id)) ? unlockMethod : null
     await db.transaction(async (trx) => {
       user.useTransaction(trx)
       PasswordAuthService.setKey(user, newKey)
@@ -244,7 +262,7 @@ export default class SecurityController {
   async sendConfirmLink({ auth, response, session }: HttpContext) {
     const user = auth.getUserOrFail()
     if (!user.email) return response.redirect().toRoute('security.confirm')
-    await MagicLinkService.send(user.email, 'login', user, {
+    await MagicLinkService.send(user.email, 'confirm', user, {
       redirectTo: session.get(INTENDED_KEY),
     })
     MagicLinkService.rememberRequest(session, user.email)
