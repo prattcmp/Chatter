@@ -164,7 +164,7 @@ test.group('App client / session header', (group) => {
     const entered = await client
       .post('/login')
       .header('x-chatter-session', JSON.stringify(jar))
-      .header('x-csrf-token', first.header('x-chatter-csrf'))
+      .header('x-csrf-token', first.header('x-chatter-csrf')!)
       .json({ email: 'ada@example.com' })
       .accept('json')
     assertNext(entered, '/auth/check-email')
@@ -205,13 +205,6 @@ test.group('App client / CSRF token', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  /** What a browser sets from a response, as a Cookie header for the next request. */
-  function cookiesFrom(response: ApiResponse) {
-    return setCookies(response)
-      .map((line) => line.split(';')[0])
-      .join('; ')
-  }
-
   function setCookies(response: ApiResponse): string[] {
     const header = response.header('set-cookie')
     return header === undefined ? [] : Array.isArray(header) ? header : [header]
@@ -233,10 +226,11 @@ test.group('App client / CSRF token', (group) => {
       assert.match(line, /;\s*SameSite=Lax/i, line)
     }
 
+    // The same session (its CSRF secret), as the browser's session cookie would carry.
     const entered = await client
       .post('/login')
-      .header('cookie', cookiesFrom(first))
-      .header('x-csrf-token', token)
+      .withSession(first.session())
+      .header('x-csrf-token', token!)
       .json({ email: 'ada@example.com' })
       .accept('json')
     assertNext(entered, '/auth/check-email')
@@ -259,8 +253,8 @@ test.group('App client / CSRF token', (group) => {
 
     const retried = await client
       .post('/login')
-      .header('cookie', cookiesFrom(refused))
-      .header('x-csrf-token', token)
+      .withSession(refused.session())
+      .header('x-csrf-token', token!)
       .json({ email: 'ada@example.com' })
       .accept('json')
     assertNext(retried, '/auth/check-email')
@@ -269,7 +263,7 @@ test.group('App client / CSRF token', (group) => {
   test("clears a browser's leftover XSRF-TOKEN cookie", async ({ client, assert }) => {
     const response = await client
       .get('/app-state')
-      .header('cookie', 'XSRF-TOKEN=left-over')
+      .withPlainCookie('XSRF-TOKEN', 'left-over')
       .accept('json')
     const cleared = setCookies(response).find((line) => line.startsWith('XSRF-TOKEN='))
     assert.isDefined(cleared)
