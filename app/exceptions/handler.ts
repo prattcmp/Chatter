@@ -50,6 +50,8 @@ export default class HttpExceptionHandler extends ExceptionHandler {
      */
     if (error instanceof shieldErrors.E_BAD_CSRF_TOKEN && wantsJson(ctx.request)) {
       return ctx.response.forbidden({
+        // Lets the app retry once with the fresh token this response carries.
+        code: 'E_BAD_CSRF_TOKEN',
         flash: { error: 'This page was open too long. Try again.' },
       })
     }

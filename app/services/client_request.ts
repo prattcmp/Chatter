@@ -21,6 +21,13 @@ export const PAGE_HEADER = 'x-chatter-page'
 export const SESSION_HEADER = 'x-chatter-session'
 
 /**
+ * Response header with a fresh CSRF token for the app to send back as
+ * X-CSRF-Token (see CsrfHeaderMiddleware). It replaces the XSRF-TOKEN
+ * cookie, which scripts on the page had to be able to read.
+ */
+export const CSRF_HEADER = 'x-chatter-csrf'
+
+/**
  * The iOS app's origin: it runs a bundled copy of the frontend, served by
  * Capacitor, so its requests here are cross-origin (see config/cors.ts).
  */

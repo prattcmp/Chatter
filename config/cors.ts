@@ -1,6 +1,6 @@
 import app from '@adonisjs/core/services/app'
 import { defineConfig } from '@adonisjs/cors'
-import { NATIVE_ORIGIN, NEXT_HEADER, SESSION_HEADER } from '#services/client_request'
+import { CSRF_HEADER, NATIVE_ORIGIN, NEXT_HEADER, SESSION_HEADER } from '#services/client_request'
 
 /**
  * Configuration options to tweak the CORS policy. The following
@@ -36,7 +36,7 @@ const corsConfig = defineConfig({
   /**
    * Response headers exposed to the browser.
    */
-  exposeHeaders: [NEXT_HEADER, SESSION_HEADER, 'retry-after'],
+  exposeHeaders: [NEXT_HEADER, SESSION_HEADER, CSRF_HEADER, 'retry-after'],
 
   /**
    * Allow cookies/authorization headers on cross-origin requests.

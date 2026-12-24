@@ -68,9 +68,12 @@ const shieldConfig = defineConfig({
     exceptRoutes: (ctx) => ctx.route?.pattern === '/invites/stop/:key/one-click',
 
     /**
-     * Expose an encrypted XSRF-TOKEN cookie for frontend HTTP clients.
+     * No XSRF-TOKEN cookie: Shield always sets it readable by scripts, so an
+     * injected script could lift it. The app gets the token in a response
+     * header instead and sends it back as X-CSRF-Token (see
+     * CsrfHeaderMiddleware, which also still accepts older clients').
      */
-    enableXsrfCookie: true,
+    enableXsrfCookie: false,
 
     /**
      * HTTP methods protected by CSRF validation.
