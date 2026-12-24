@@ -19,10 +19,16 @@ export default class EncryptionController {
    * Destructive changes (replacing the identity, removing an unlock method
    * or another device) need a recent "confirm it's you", like other
    * security changes. Not applicable when auth is disabled.
+   *
+   * `explicit`: a recent sign-in doesn't count, only the "confirm it's you"
+   * step itself (replacing a forgotten password; see isExplicitlyConfirmed).
    */
-  private needsConfirmation(ctx: HttpContext, returnTo = '/chats') {
-    if (DefaultUserService.isActive() || SessionVersionService.isRecentlyConfirmed(ctx))
-      return false
+  private needsConfirmation(ctx: HttpContext, returnTo = '/chats', { explicit = false } = {}) {
+    if (DefaultUserService.isActive()) return false
+    const confirmed = explicit
+      ? SessionVersionService.isExplicitlyConfirmed(ctx)
+      : SessionVersionService.isRecentlyConfirmed(ctx)
+    if (confirmed) return false
     // Where to come back to after confirming.
     ctx.session.put(INTENDED_KEY, returnTo)
     ctx.response.forbidden({ error: 'confirm', confirmUrl: '/settings/security/confirm' })
@@ -58,17 +64,24 @@ export default class EncryptionController {
    */
   async passwordChallenge(ctx: HttpContext) {
     const user = ctx.auth.getUserOrFail()
-    if (user.hasPassword && ctx.request.input('replace') !== true) {
+    const replace = ctx.request.input('replace') === true
+    if (user.hasPassword && !replace) {
       return ctx.response.conflict({ error: 'You already have a password' })
     }
-    if (this.needsConfirmation(ctx)) return
+    // Replacing skips the old password, so only a fresh confirmation will do.
+    if (this.needsConfirmation(ctx, '/chats', { explicit: replace })) return
     return PasswordAuthService.issue(ctx.session, 'set')
   }
 
   async setIdentity(ctx: HttpContext) {
     const user = ctx.auth.getUserOrFail()
     const { login, ...payload } = await ctx.request.validateUsing(identityValidator)
-    if ((payload.expectedVersion > 0 || login) && this.needsConfirmation(ctx)) return
+    const explicit = login?.replace === true
+    if (
+      (payload.expectedVersion > 0 || login) &&
+      this.needsConfirmation(ctx, '/chats', { explicit })
+    )
+      return
 
     if (login) {
       if (user.hasPassword && !login.replace) {

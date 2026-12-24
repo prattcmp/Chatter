@@ -83,12 +83,15 @@ test.group("Confirm it's you", (group) => {
     }).json({ signature: good.signature })
     assertRedirect(right, '/settings/security')
     assert.isAbove(Number(right.session('auth.confirmed_at')), Date.now() - 60_000)
+    // The step itself, which replacing a forgotten password needs.
+    right.assertSession('auth.confirmed_by', 'check')
 
     const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
     const { secret } = await enableTwoFactor(grace)
     const coded = await confirm(grace, {}).form({ code: totpCode(secret, 1) })
     assertRedirect(coded, '/settings/security')
     assert.isAbove(Number(coded.session('auth.confirmed_at')), Date.now() - 60_000)
+    coded.assertSession('auth.confirmed_by', 'check')
   })
 
   test('a passwordless account confirms with an emailed link, with its own request limit', async ({
@@ -123,6 +126,9 @@ test.group("Confirm it's you", (group) => {
     // Using the link signs in again, which counts as confirming (and lifts the cooldown).
     const redeemed = await redeemMagicLink(client, links.lastPath())
     assert.isAbove(Number(redeemed.session('auth.confirmed_at')), Date.now() - 60_000)
+    // A confirm link is the "confirm it's you" step, not just a sign-in.
+    redeemed.assertSession('auth.confirmed_by', 'check')
+    redeemed.assertSessionMissing('auth.confirm_link')
 
     // Signed-in users behind one IP each get their own limit: Ada uses up hers…
     for (let i = 0; i < 4; i++) {
@@ -139,5 +145,17 @@ test.group("Confirm it's you", (group) => {
       links.sent().map((mail) => mail.email),
       ['ada@example.com', 'ada@example.com', 'grace@example.com']
     )
+  })
+
+  test('an ordinary sign-in link confirms only as a sign-in', async ({ client, cleanup }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+
+    await client.post('/login').form({ email: 'ada@example.com' }).withCsrfToken().redirects(0)
+    const redeemed = await redeemMagicLink(client, links.lastPath())
+    assertRedirect(redeemed, '/chats')
+    // Enough for most security changes, not for replacing a forgotten password.
+    redeemed.assertSession('auth.confirmed_by', 'sign-in')
   })
 })

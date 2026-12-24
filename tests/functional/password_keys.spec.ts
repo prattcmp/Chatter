@@ -15,8 +15,11 @@ import {
 import { call } from '#tests/e2ee_helpers'
 import {
   TEST_PASSWORD,
+  assertRedirect,
   changePasswordRequest,
+  explicitlyConfirmed,
   givePassword,
+  justSignedIn,
   newPasswordProof,
   passwordProof,
   overrideConfig,
@@ -72,11 +75,17 @@ async function passwordMethods(user: User) {
   return E2eeUnlockMethod.query().where('userId', user.id).where('kind', 'password')
 }
 
-function postChange(client: any, user: User, session: object, body: object) {
+function postChange(
+  client: any,
+  user: User,
+  session: object,
+  body: object,
+  confirmed = recentlyConfirmed
+) {
   return client
     .post('/settings/security/password')
     .loginAs(user)
-    .withSession(recentlyConfirmed(session as Record<string, unknown>))
+    .withSession(confirmed(session as Record<string, unknown>))
     .header('referrer', '/settings/security')
     .json(body)
     .withCsrfToken()
@@ -337,7 +346,9 @@ test.group('Creating the password with encryption', (group) => {
  * A phone (or email) account gets its password the first time it turns on
  * encryption. If that password is forgotten, resetting encryption (or the
  * Security page) can replace it after a "confirm it's you", since nothing
- * the old password unlocked is kept.
+ * the old password unlocked is kept. That has to be the confirm step itself:
+ * a recent sign-in, enough for other security changes, isn't, or someone at
+ * a computer the owner just signed in on could take the account.
  */
 test.group('Replacing a forgotten password', (group) => {
   group.each.setup(resetDatabase)
@@ -382,26 +393,43 @@ test.group('Replacing a forgotten password', (group) => {
       .withCsrfToken()
     unconfirmed.assertStatus(403)
     assert.equal(unconfirmed.body().error, 'confirm')
+    // A recent sign-in isn't enough to replace a password, only the confirm step.
+    const signedIn = await client
+      .post('/e2ee/password-challenge')
+      .loginAs(user)
+      .withSession(justSignedIn())
+      .header('accept', 'application/json')
+      .json({ replace: true })
+      .withCsrfToken()
+    signedIn.assertStatus(403)
+    assert.equal(signedIn.body().error, 'confirm')
     const replacing = await client
       .post('/e2ee/password-challenge')
       .loginAs(user)
-      .withSession(recentlyConfirmed())
+      .withSession(explicitlyConfirmed())
       .header('accept', 'application/json')
       .json({ replace: true })
       .withCsrfToken()
     replacing.assertStatus(200)
 
-    // Without a recent confirmation, nothing changes.
+    // Without a recent confirmation, nothing changes; nor after only signing in.
     const stale = await newPasswordProof(user.passwordId, NEW)
     const refused = await putIdentity(client, user, stale.session, {
       ...resetBody(await identityBody(user, stale.keys.unlock)),
       login: { newKey: stale.newKey, proof: stale.proof, replace: true },
     })
     refused.assertStatus(403)
+    const justIn = await newPasswordProof(user.passwordId, NEW)
+    const refusedToo = await putIdentity(client, user, justSignedIn(justIn.session), {
+      ...resetBody(await identityBody(user, justIn.keys.unlock)),
+      login: { newKey: justIn.newKey, proof: justIn.proof, replace: true },
+    })
+    refusedToo.assertStatus(403)
+    assert.equal(refusedToo.body().error, 'confirm')
     assert.isTrue(await passwordIs(user, OLD))
 
     const fresh = await newPasswordProof(user.passwordId, NEW)
-    const response = await putIdentity(client, user, recentlyConfirmed(fresh.session), {
+    const response = await putIdentity(client, user, explicitlyConfirmed(fresh.session), {
       ...resetBody(await identityBody(user, fresh.keys.unlock)),
       login: { newKey: fresh.newKey, proof: fresh.proof, replace: true },
     })
@@ -444,7 +472,7 @@ test.group('Replacing a forgotten password', (group) => {
   }) => {
     const user = await phoneUserWithKeys(client)
     const fresh = await newPasswordProof(user.passwordId, NEW)
-    const response = await putIdentity(client, user, recentlyConfirmed(fresh.session), {
+    const response = await putIdentity(client, user, explicitlyConfirmed(fresh.session), {
       ...resetBody(await identityBody(user, null)),
       login: { newKey: fresh.newKey, proof: fresh.proof, replace: true },
     })
@@ -472,6 +500,14 @@ test.group('Replacing a forgotten password', (group) => {
     assert.include(redirected.header('location'), '/settings/security/confirm')
     assert.isTrue(await passwordIs(user, OLD))
 
+    // A recent sign-in, enough for this route otherwise, isn't enough to skip the
+    // current password: back to confirm it's you, with no nonce spent.
+    const signedIn = await changePasswordRequest(user.passwordId, null, NEW, { forgot: true })
+    const bounced = await postChange(client, user, signedIn.session, signedIn.body, justSignedIn)
+    assertRedirect(bounced, '/settings/security/confirm')
+    bounced.assertSession('auth.intended', '/settings/security')
+    assert.isTrue(await passwordIs(user, OLD))
+
     // Without `forgot`, the current password is still required.
     const missing = await changePasswordRequest(user.passwordId, null, NEW)
     await postChange(client, user, missing.session, missing.body)
@@ -488,8 +524,14 @@ test.group('Replacing a forgotten password', (group) => {
       forgot: true,
       unlockMethod,
     })
-    const response = await postChange(client, user, forgot.session, forgot.body)
-    response.assertStatus(302)
+    const response = await postChange(
+      client,
+      user,
+      forgot.session,
+      forgot.body,
+      explicitlyConfirmed
+    )
+    assertRedirect(response, '/settings/security')
     assert.isTrue(await passwordIs(user, NEW))
     assert.equal(user.sessionVersion, 1)
     assert.lengthOf(await passwordMethods(user), 0)

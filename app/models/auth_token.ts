@@ -3,7 +3,8 @@ import { belongsTo } from '@adonisjs/lucid/orm'
 import type { BelongsTo } from '@adonisjs/lucid/types/relations'
 import User from '#models/user'
 
-export type AuthTokenPurpose = 'signup' | 'login'
+/** 'confirm': a sign-in link sent by "confirm it's you" (see SecurityController.sendConfirmLink). */
+export type AuthTokenPurpose = 'signup' | 'login' | 'confirm'
 
 /**
  * A single-use magic link. See MagicLinkService.
