@@ -25,6 +25,61 @@ export async function signInWithBrowser(url: string) {
   return token
 }
 
+/* ------------------------- Sign-in links from email ------------------------ */
+
+/**
+ * The verifier behind the challenge sent with an emailed sign-in link. The
+ * link opens in the browser, which signs in and then opens this app with a
+ * token (MagicLinkController); the token is redeemed with this verifier,
+ * which never leaves the app. Kept for the window's life (sessionStorage),
+ * so a reload while waiting for the email doesn't lose it.
+ */
+const EMAIL_VERIFIER_KEY = 'chatter.email-link-verifier'
+
+function emailVerifier(create: boolean) {
+  try {
+    const kept = sessionStorage.getItem(EMAIL_VERIFIER_KEY)
+    if (kept || !create) return kept
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const verifier = btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    sessionStorage.setItem(EMAIL_VERIFIER_KEY, verifier)
+    return verifier
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The challenge to send with a request for an emailed sign-in link (the
+ * form's app_challenge), or '' outside the desktop app. The same one for
+ * every resend, until a link is used.
+ */
+export async function emailLinkChallenge() {
+  if (!desktop) return ''
+  const verifier = emailVerifier(true)
+  if (!verifier) return ''
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
+}
+
+/** A token the browser handed over for an emailed link: signs this app in. */
+async function redeemEmailLink(token: string) {
+  const verifier = emailVerifier(false)
+  if (!verifier) return
+  try {
+    sessionStorage.removeItem(EMAIL_VERIFIER_KEY)
+  } catch {}
+  const { send } = await import('~/components/navigation')
+  // The "Keep me signed in" choice came with the request for the link.
+  await send('POST', '/auth/app-handoff', { token, verifier })
+}
+
 /**
  * Starts once, after the first page: what the menu and the other windows
  * ask of the main window.
@@ -32,7 +87,9 @@ export async function signInWithBrowser(url: string) {
 export async function setUpDesktopApp() {
   if (!desktop) return
   desktop.onSignIn((token) => {
-    waiting?.(token)
+    // A social sign-in this app started, else an emailed link opened in the browser.
+    if (waiting) waiting(token)
+    else void redeemEmailLink(token)
     waiting = null
   })
   const { router } = await import('~/router')

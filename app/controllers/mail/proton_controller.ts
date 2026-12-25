@@ -1,0 +1,97 @@
+import type { HttpContext } from '@adonisjs/core/http'
+import vine from '@vinejs/vine'
+import env from '#start/env'
+import MailAccount from '#models/mail/mail_account'
+import ProtonBridgeService, { ProtonLoginError } from '#services/mail/proton_bridge_service'
+import { accountJson } from '#controllers/mail/accounts_controller'
+
+const beginValidator = vine.create({
+  username: vine.string().trim().minLength(1).maxLength(254),
+  password: vine.string().minLength(1).maxLength(1000),
+})
+
+const continueValidator = vine.create({
+  totp: vine.string().trim().maxLength(20).optional(),
+  mailboxPassword: vine.string().maxLength(1000).optional(),
+})
+
+/**
+ * Adding a Proton Mail account to the Email tab: signing in to Proton
+ * through the bridge in this server, a step at a time (password, then a
+ * 2FA code, then in two-password mode the mailbox password). The passwords
+ * are used once, to log in and unlock the keys, and not kept.
+ */
+export default class ProtonController {
+  private refuse(ctx: HttpContext, error: unknown) {
+    if (error instanceof ProtonLoginError)
+      return ctx.response.unprocessableEntity({ error: error.message })
+    throw error
+  }
+
+  async begin(ctx: HttpContext) {
+    if (!ProtonBridgeService.enabled)
+      return ctx.response.notFound({ error: 'Proton Mail isn’t offered here.' })
+    const { username, password } = await ctx.request.validateUsing(beginValidator)
+    try {
+      const result = await ProtonBridgeService.begin(
+        ctx.auth.getUserOrFail().id,
+        username,
+        password
+      )
+      return this.reply(result)
+    } catch (error) {
+      return this.refuse(ctx, error)
+    }
+  }
+
+  async continue(ctx: HttpContext) {
+    const input = await ctx.request.validateUsing(continueValidator)
+    try {
+      const result = await ProtonBridgeService.continue(
+        ctx.auth.getUserOrFail().id,
+        ctx.params.loginId,
+        input
+      )
+      return this.reply(result)
+    } catch (error) {
+      return this.refuse(ctx, error)
+    }
+  }
+
+  async cancel({ auth, params }: HttpContext) {
+    await ProtonBridgeService.cancel(auth.getUserOrFail().id, params.loginId)
+    return { cancelled: true }
+  }
+
+  /**
+   * How to use the bridge from your own mail app, when this server offers
+   * that (a public host with TLS): the servers, the login and the bridge password.
+   */
+  async mailApps({ auth, params, response }: HttpContext) {
+    const account = await MailAccount.query()
+      .where('userId', auth.getUserOrFail().id)
+      .where('id', Number(params.id))
+      .where('provider', 'proton')
+      .firstOrFail()
+    const endpoints = ProtonBridgeService.publicEndpoints()
+    if (!endpoints)
+      return response.notFound({
+        error: 'This server doesn’t offer the bridge to other mail apps.',
+      })
+    const host = new URL(env.get('APP_URL')).hostname
+    return {
+      imap: { host, port: endpoints.imapPort, security: 'SSL/TLS' },
+      smtp: { host, port: endpoints.smtpPort, security: 'SSL/TLS' },
+      username: account.emailAddress,
+      password: account.imapPassword,
+    }
+  }
+
+  private reply(result: { loginId: string; step: string; account: MailAccount | null }) {
+    return {
+      loginId: result.step === 'done' ? null : result.loginId,
+      step: result.step,
+      account: result.account ? accountJson(result.account) : null,
+    }
+  }
+}

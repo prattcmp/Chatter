@@ -19,6 +19,8 @@ import FoldersSection from '~/mail/components/settings/folders_section.vue'
 import VacationSection from '~/mail/components/settings/vacation_section.vue'
 import SwipeSection from '~/mail/components/settings/swipe_section.vue'
 import PicturesSection from '~/mail/components/settings/pictures_section.vue'
+import DesktopBridgeSection from '~/mail/components/settings/desktop_bridge_section.vue'
+import { desktop } from '~/lib/desktop'
 import { UNDO_CHOICES, setUndoSeconds, undoSeconds } from '~/mail/lib/undo_send'
 import { swipeOnThisDevice } from '~/mail/lib/swipe'
 import { SHORTCUTS } from '~/mail/composables/use_shortcuts'
@@ -33,6 +35,8 @@ const router = useRouter()
 const route = useRoute()
 
 const windowsOffered = computed(() => canOpenWindows())
+/** The desktop app runs a Proton bridge for this computer's mail apps (older builds don't). */
+const desktopBridge = Boolean(desktop?.proton)
 const OPEN_CHOICES: { value: OpenIn; label: string; hint: string }[] = [
   {
     value: 'main',
@@ -84,7 +88,10 @@ const check = 'size-4 accent-[var(--btn)]'
       >
     </nav>
 
-    <AccountsSection v-if="tab === 'accounts'" />
+    <template v-if="tab === 'accounts'">
+      <AccountsSection />
+      <DesktopBridgeSection v-if="desktopBridge" />
+    </template>
     <RulesSection v-else-if="tab === 'rules'" @open-ai="router.replace('/settings/email/ai')" />
     <AiSection v-else-if="tab === 'ai'" />
     <TemplatesSection v-else-if="tab === 'templates'" />

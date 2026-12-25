@@ -9,6 +9,7 @@ import { request } from '~/mail/lib/http'
 
 export type AccountSummary = {
   id: number
+  provider: 'imap' | 'google' | 'microsoft' | 'proton'
   label: string
   emailAddress: string | null
   displayName: string | null
@@ -19,8 +20,17 @@ export type AccountSummary = {
   lastSyncError: string | null
 }
 
+/** The kinds of account this server can add. */
+export type MailProviders = {
+  google: boolean
+  microsoft: boolean
+  proton: boolean
+  /** Whether Proton accounts can be used from other mail apps too. */
+  protonMailApps: boolean
+}
+
 type State = {
-  mail: { canFetch: boolean; accounts: AccountSummary[] } | null
+  mail: { canFetch: boolean; accounts: AccountSummary[]; providers?: MailProviders } | null
   ai: { enabled: boolean; downloadsAllowed: boolean } | null
 }
 
