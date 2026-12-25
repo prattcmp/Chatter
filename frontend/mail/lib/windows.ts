@@ -17,6 +17,7 @@
  */
 import { ref } from 'vue'
 import type { Router } from 'vue-router'
+import { desktop } from '~/lib/desktop'
 import { canOpenWindows } from '~/mail/lib/platform'
 
 export type OpenIn = 'main' | 'window'
@@ -73,6 +74,10 @@ export const windowKeys = {
  */
 export async function openSeparateWindow(path: string, key: string) {
   if (!canOpenWindows()) return false
+  if (desktop) {
+    await desktop.openWindow(path, { key })
+    return true
+  }
   const width = Math.min(860, window.screen.availWidth - 40)
   const height = Math.min(800, window.screen.availHeight - 40)
   const opened = window.open(
@@ -91,6 +96,11 @@ export async function openSeparateWindow(path: string, key: string) {
  * window becomes the main window.
  */
 export async function moveToMainWindow(path: string) {
+  if (desktop) {
+    await desktop.openInMain(path)
+    window.close()
+    return
+  }
   const main = window.opener as Window | null
   if (main && !main.closed) {
     try {

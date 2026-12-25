@@ -10,13 +10,15 @@
  * - The iOS app runs its bundled copy of this code (so it opens offline)
  *   from capacitor://localhost, where the server's cookies can't stick. It
  *   keeps them as a jar in the Keychain instead and sends it in
- *   `X-Chatter-Session` (see SessionHeaderMiddleware on the server).
+ *   `X-Chatter-Session` (see SessionHeaderMiddleware on the server). The
+ *   desktop app does the same from app://chatter.
  *
  * Anonymous chat traffic (/m/*) doesn't come through here: it must never
  * carry the session (see lib/anonymous.ts).
  */
 import { Capacitor } from '@capacitor/core'
 import { unreachableReply } from '@shared/startup'
+import { desktop } from '~/lib/desktop'
 import { loadSessionJar, peekSessionJar, saveSessionJar } from '~/lib/session_jar'
 
 export const UNREACHABLE = "Can't reach Chatter. Check your connection and try again."
@@ -42,15 +44,17 @@ const SESSION_HEADER = 'X-Chatter-Session'
 const CSRF_HEADER = 'X-Chatter-Csrf'
 
 /**
- * Running as the iOS app's bundled copy, from capacitor://localhost. Older
+ * Running as an app's bundled copy: the iOS app's, from capacitor://localhost,
+ * or the desktop app's. Older
  * app builds load the website itself (https) inside the app instead: they
  * keep using cookies, like a browser.
  */
-export const bundled = Capacitor.isNativePlatform() && location.protocol === 'capacitor:'
+export const bundled =
+  !!desktop || (Capacitor.isNativePlatform() && location.protocol === 'capacitor:')
 
 /**
  * Where the server is: this origin on the website; set at build time for
- * the iOS app (VITE_API_ORIGIN, see vite.config.ts).
+ * the apps (VITE_API_ORIGIN, see vite.config.ts).
  */
 export const API_ORIGIN = bundled ? (import.meta.env.VITE_API_ORIGIN as string) : ''
 

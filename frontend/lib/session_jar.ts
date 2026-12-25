@@ -1,17 +1,22 @@
 /**
- * The iOS app's cookies for the server (session, remember-me, CSRF token),
+ * The apps' cookies for the server (session, remember-me, CSRF token),
  * kept in the Keychain through the app's SecureStore plugin. The bundled
- * app can't hold them as cookies: its origin is capacitor://localhost.
+ * app can't hold them as cookies: its origin is capacitor://localhost. The
+ * desktop app keeps them the same way, with the system's keychain.
  *
  * Read once per launch, then kept in memory; every response that changes
  * them saves the new jar. Not used on the website, where they're cookies.
  */
+import { desktop } from '~/lib/desktop'
 import { sessionStore } from '~/lib/secure_store'
 
 type Jar = Record<string, string>
 
 let current: Jar | null = null
 let loading: Promise<Jar> | null = null
+
+// The desktop app has several windows, all signed in with the same jar.
+desktop?.onSessionChanged((jar) => (current = jar ? (JSON.parse(jar) as Jar) : {}))
 
 export function loadSessionJar(): Promise<Jar> {
   if (current) return Promise.resolve(current)

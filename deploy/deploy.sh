@@ -62,8 +62,9 @@ node ace build
 # `ace build` leaves these out, but the install on the VM needs them: the
 # "catalog:" versions are defined in pnpm-workspace.yaml.
 cp pnpm-workspace.yaml build/
-mkdir -p build/mobile build/deploy
+mkdir -p build/mobile build/desktop build/deploy
 cp mobile/package.json build/mobile/
+cp desktop/package.json build/desktop/
 cp deploy/release.sh build/deploy/
 
 id=$(date -u +%Y%m%d-%H%M%S)

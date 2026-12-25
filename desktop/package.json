@@ -1,0 +1,20 @@
+{
+  "name": "chatter-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chatter for macOS, Windows and Linux: an Electron shell around the bundled frontend (see src/main.ts). Build it with `pnpm desktop:build` from the repo root.",
+  "author": "Chatter",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "electron .",
+    "test": "tsc -p tsconfig.json && node --test \"dist/**/*.test.js\"",
+    "dist": "electron-builder --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "@types/node": "~26.6.11",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^6.0.3"
+  }
+}

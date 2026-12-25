@@ -11,6 +11,7 @@ import { router, saveOfflinePages } from '~/router'
 import { bundled } from '~/lib/http'
 import { loadSessionJar } from '~/lib/session_jar'
 import { setUpNativeApp } from '~/lib/native'
+import { setUpDesktopApp } from '~/lib/desktop'
 import { registerServiceWorker } from '~/lib/offline'
 import { watchKeyboard } from '~/lib/keyboard'
 import { applySavedTextSize } from '~/lib/text_size'
@@ -24,7 +25,7 @@ applySavedTextSize()
 applySavedAppearance()
 
 async function start() {
-  // The iOS app's session comes from the Keychain before the first request.
+  // The apps' session comes from the keychain before the first request.
   if (bundled) await loadSessionJar()
   createApp(AppShell).use(router).mount('#app')
   await router.isReady()
@@ -38,6 +39,7 @@ const started = start()
 // Inside the iOS app: universal links, notification taps and shares. Only
 // once the first page is up: what launched the app may visit another.
 started.then(setUpNativeApp).catch((error) => console.warn('App setup failed', error))
+started.then(setUpDesktopApp).catch((error) => console.warn('App setup failed', error))
 
 // Once things settle, keep a copy of Settings so it opens offline too.
 void started.then(() => setTimeout(() => void saveOfflinePages(), OFFLINE_COPY_DELAY_MS))

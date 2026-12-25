@@ -101,7 +101,7 @@ function tryIt() {
       :description="
         isNative
           ? 'Alarms ring before your events, even when the app is closed.'
-          : 'In a browser, alarms ring while Chatter is open. The iPhone app rings even when it’s closed.'
+          : 'On a computer, alarms ring while Chatter is open. The iPhone app rings even when it’s closed.'
       "
     >
       <div class="flex flex-wrap items-center gap-3 text-sm" data-testid="alarm-permission-status">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The phone app: the searchable copy of mail kept on this device (lib/local_search.ts). How
+ * The phone and desktop apps: the searchable copy of mail kept on this device (lib/local_search.ts). How
  * much of it there is, when it was last brought up to date, and turning it
  * off or starting it again.
  */

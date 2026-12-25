@@ -21,7 +21,11 @@
     "deploy:vm": "bash deploy/deploy.sh",
     "mobile:sync": "vite build --mode native && pnpm --filter chatter-mobile sync",
     "mobile:open": "pnpm --filter chatter-mobile open",
-    "mobile:testflight": "bash mobile/scripts/testflight.sh"
+    "mobile:testflight": "bash mobile/scripts/testflight.sh",
+    "desktop:build": "vite build --mode desktop && pnpm --filter chatter-desktop build",
+    "desktop:start": "pnpm desktop:build && pnpm --filter chatter-desktop start",
+    "desktop:dist": "pnpm desktop:build && pnpm --filter chatter-desktop run dist",
+    "test:desktop": "pnpm --filter chatter-desktop test"
   },
   "imports": {
     "#controllers/*": "./app/controllers/*.js",
