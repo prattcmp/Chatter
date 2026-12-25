@@ -13,10 +13,16 @@
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { ArrowLeft } from '@lucide/vue'
+import { ArrowLeft, ExternalLink } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
-import { accounts, type MailAccount, type MailProvider, type ProtonStep } from '~/mail/lib/mail'
+import {
+  accounts,
+  type MailAccount,
+  type MailProvider,
+  type ProtonContinue,
+  type ProtonStep,
+} from '~/mail/lib/mail'
 import { appState } from '~/mail/lib/app_state'
 import { desktop } from '~/lib/desktop'
 import { clientKind, openConnectPage } from '~/lib/native'
@@ -74,7 +80,7 @@ async function connect(provider: 'google' | 'microsoft') {
 /* ---------------------------------- Proton -------------------------------- */
 
 type Step = 'credentials' | ProtonStep['step']
-type Reply = { loginId: string | null; step: ProtonStep['step']; account: MailAccount | null }
+type Reply = Omit<ProtonStep, 'verifyUrl'> & { verifyUrl?: string | null }
 
 /** A failed step; `startOver` when the sign-in is gone and has to begin again. */
 class SignInError extends Error {
@@ -94,7 +100,7 @@ async function onThisComputer(
   if (result.error || !result.step) {
     throw new SignInError(result.error ?? 'Signing in to Proton failed.', !result.loginId)
   }
-  return { loginId: result.loginId, step: result.step, account: null }
+  return { loginId: result.loginId, step: result.step, verifyUrl: result.verifyUrl, account: null }
 }
 
 /** The same sign-in steps, run by the server's bridge or this computer's. */
@@ -103,7 +109,7 @@ const signIn = {
     onServer.value
       ? accounts.protonLogin(username, password)
       : onThisComputer(desktop!.proton!.login(username, password)),
-  next: (loginId: string, input: { totp?: string; mailboxPassword?: string }): Promise<Reply> =>
+  next: (loginId: string, input: ProtonContinue): Promise<Reply> =>
     onServer.value
       ? accounts.protonContinue(loginId, input)
       : onThisComputer(desktop!.proton!.continue(loginId, input)),
@@ -115,31 +121,42 @@ const signIn = {
 const proton = ref({ username: '', password: '', code: '', mailboxPassword: '' })
 const step = ref<Step>('credentials')
 const loginId = ref<string | null>(null)
+/** At 'human-verification': Proton's page for its check. */
+const verifyUrl = ref<string | null>(null)
+
+function nextInput(): ProtonContinue {
+  if (step.value === 'human-verification') return { humanVerified: true }
+  if (step.value === 'totp') return { totp: proton.value.code }
+  return { mailboxPassword: proton.value.mailboxPassword }
+}
 
 async function protonNext() {
   busy.value = true
   error.value = ''
+  const was = step.value
   try {
     const result =
-      step.value === 'credentials'
+      was === 'credentials'
         ? await signIn.start(proton.value.username.trim(), proton.value.password)
-        : await signIn.next(
-            loginId.value!,
-            step.value === 'totp'
-              ? { totp: proton.value.code }
-              : { mailboxPassword: proton.value.mailboxPassword }
-          )
+        : await signIn.next(loginId.value!, nextInput())
     loginId.value = result.loginId
     step.value = result.step
+    verifyUrl.value = result.verifyUrl ?? null
+    if (was === 'human-verification' && result.step === 'human-verification') {
+      error.value = 'Proton hasn’t seen the check finished yet. Open it, finish it, then continue.'
+    }
     if (result.step === 'done') {
       if (onServer.value) emit('added', result.account)
       else emit('addedHere')
     }
   } catch (err) {
     error.value = (err as Error).message
-    if (err instanceof SignInError && err.startOver) {
+    // A failed retry after the check can't be continued (the password is gone): start again.
+    if ((err instanceof SignInError && err.startOver) || was === 'human-verification') {
+      if (loginId.value) await signIn.cancel(loginId.value).catch(() => undefined)
       loginId.value = null
       step.value = 'credentials'
+      verifyUrl.value = null
     }
   } finally {
     // The passwords were for this sign-in only.
@@ -150,9 +167,25 @@ async function protonNext() {
   }
 }
 
+/**
+ * Proton's check, on its own page: a new tab (web) or the browser (desktop),
+ * so this sign-in stays put. On iOS it opens in the sign-in sheet; closing
+ * the sheet carries on.
+ */
+async function openCheck() {
+  if (!verifyUrl.value) return
+  if (clientKind() === 'ios') {
+    await openConnectPage(verifyUrl.value)
+    if (step.value === 'human-verification' && !busy.value) await protonNext()
+  } else {
+    window.open(verifyUrl.value, '_blank', 'noopener')
+  }
+}
+
 async function back() {
   if (loginId.value) await signIn.cancel(loginId.value).catch(() => undefined)
   loginId.value = null
+  verifyUrl.value = null
   step.value = 'credentials'
   error.value = ''
   choosing.value = 'pick'
@@ -308,6 +341,20 @@ const check = 'size-4 accent-[var(--btn)]'
           required
         />
       </template>
+      <div v-else-if="step === 'human-verification'" class="space-y-2" data-testid="proton-check">
+        <p :class="field.hint">
+          Proton wants to check you're human before this sign-in. Do its check on Proton's page,
+          then come back here and continue.
+        </p>
+        <button
+          type="button"
+          :class="button({ variant: 'secondary', size: 'sm' })"
+          :disabled="busy || !verifyUrl"
+          @click="openCheck"
+        >
+          <ExternalLink :size="15" /> Open Proton's check
+        </button>
+      </div>
       <TextField
         v-else-if="step === 'totp'"
         v-model="proton.code"

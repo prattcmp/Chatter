@@ -170,13 +170,39 @@ export class ProtonApiError extends Error {
       case CODES.paidPlanRequired:
         return 'Proton only allows IMAP/SMTP access on paid plans.'
       case CODES.humanVerification:
-        return 'Proton wants to check you are human (a CAPTCHA). Sign in once at proton.me from this network, then try again.'
+        return 'Proton wants to check you are human. Sign in to the account again here to do its check.'
       case CODES.passwordWrong:
         return 'Wrong Proton username or password.'
       default:
         return this.message
     }
   }
+
+  /** On code 9001: the token for Proton's check and the ways it offers to do it. */
+  get humanVerification(): { token: string; methods: string[] } | null {
+    if (this.code !== CODES.humanVerification) return null
+    const details = (this.details ?? {}) as {
+      HumanVerificationToken?: unknown
+      HumanVerificationMethods?: unknown
+    }
+    if (typeof details.HumanVerificationToken !== 'string') return null
+    const methods = Array.isArray(details.HumanVerificationMethods)
+      ? details.HumanVerificationMethods.filter((m): m is string => typeof m === 'string')
+      : []
+    return { token: details.HumanVerificationToken, methods }
+  }
+}
+
+/** A finished check, sent with the sign-in that asked for it. */
+export type HumanVerification = { token: string; type: string }
+
+/**
+ * Proton's own page for its check (a CAPTCHA), as Proton Bridge opens it:
+ * the person does it in their browser, then the sign-in is tried again with
+ * the same token.
+ */
+export function humanVerificationUrl(token: string) {
+  return `https://verify.proton.me/?methods=captcha&token=${encodeURIComponent(token)}`
 }
 
 /** The session ended (refresh refused): the account must sign in again. */
@@ -322,22 +348,33 @@ export class ProtonClient {
   /* -------------------------------- Login -------------------------------- */
 
   /** SRP login; the session is this client's from then on. */
-  async login(username: string, password: string) {
+  async login(username: string, password: string, verification?: HumanVerification) {
+    const headers: Record<string, string> = verification
+      ? {
+          'x-pm-human-verification-token': verification.token,
+          'x-pm-human-verification-token-type': verification.type,
+        }
+      : {}
     const info = await this.json<{
       Version: number
       Modulus: string
       ServerEphemeral: string
       Salt: string
       SRPSession: string
-    }>('POST', '/auth/v4/info', { Username: username })
+    }>('POST', '/auth/v4/info', { Username: username }, headers)
     const proofs = await proofsForLogin({ ...info, username, password })
     const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
-    const auth = await this.json<AuthResponse>('POST', '/auth/v4', {
-      Username: username,
-      ClientEphemeral: b64(proofs.clientEphemeral),
-      ClientProof: b64(proofs.clientProof),
-      SRPSession: info.SRPSession,
-    })
+    const auth = await this.json<AuthResponse>(
+      'POST',
+      '/auth/v4',
+      {
+        Username: username,
+        ClientEphemeral: b64(proofs.clientEphemeral),
+        ClientProof: b64(proofs.clientProof),
+        SRPSession: info.SRPSession,
+      },
+      headers
+    )
     if (auth.ServerProof !== b64(proofs.expectedServerProof)) {
       throw new Error('Proton’s server proof did not match. The connection may not be to Proton.')
     }

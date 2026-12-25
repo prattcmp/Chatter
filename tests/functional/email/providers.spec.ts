@@ -121,6 +121,35 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     response.assertStatus(422)
     assert.include(response.body().error, 'paid plans')
   }).timeout(30_000)
+
+  test('Proton’s human check is a step: open its page, then continue', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    await localUser({ account: false })
+    const proton = await withProton(cleanup, { humanVerification: true })
+    const first = await client
+      .post('/api/mail/proton/login')
+      .json({ username: 'ada', password: proton.password })
+      .withCsrfToken()
+    first.assertStatus(200)
+    assert.equal(first.body().step, 'human-verification')
+    assert.equal(
+      first.body().verifyUrl,
+      `https://verify.proton.me/?methods=captcha&token=${encodeURIComponent(proton.verificationToken!)}`
+    )
+
+    proton.solveHumanVerification()
+    const second = await client
+      .post(`/api/mail/proton/login/${first.body().loginId}`)
+      .json({ humanVerified: true })
+      .withCsrfToken()
+    second.assertStatus(200)
+    assert.equal(second.body().step, 'done')
+    assert.isNull(second.body().verifyUrl)
+    assert.equal(second.body().account.emailAddress, 'ada@proton.me')
+  }).timeout(60_000)
 })
 
 test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {

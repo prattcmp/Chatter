@@ -41,8 +41,10 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
     status: () => ipcRenderer.invoke('proton:status'),
     login: (username: string, password: string) =>
       ipcRenderer.invoke('proton:login', username, password),
-    continue: (loginId: string, input: { totp?: string; mailboxPassword?: string }) =>
-      ipcRenderer.invoke('proton:continue', loginId, input),
+    continue: (
+      loginId: string,
+      input: { humanVerified?: boolean; totp?: string; mailboxPassword?: string }
+    ) => ipcRenderer.invoke('proton:continue', loginId, input),
     cancel: (loginId: string) => ipcRenderer.invoke('proton:cancel', loginId),
     remove: (id: string) => ipcRenderer.invoke('proton:remove', id),
   },

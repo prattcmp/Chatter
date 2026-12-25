@@ -24,7 +24,9 @@ interface Window {
 
 type DesktopProtonStep = {
   loginId: string | null
-  step: 'totp' | 'mailbox-password' | 'done' | null
+  step: 'human-verification' | 'totp' | 'mailbox-password' | 'done' | null
+  /** At 'human-verification': Proton's page for its check (missing in older desktop builds). */
+  verifyUrl?: string | null
   error: string | null
 }
 
@@ -49,7 +51,7 @@ interface DesktopProtonBridge {
   login(username: string, password: string): Promise<DesktopProtonStep>
   continue(
     loginId: string,
-    input: { totp?: string; mailboxPassword?: string }
+    input: { humanVerified?: boolean; totp?: string; mailboxPassword?: string }
   ): Promise<DesktopProtonStep>
   cancel(loginId: string): Promise<void>
   remove(id: string): Promise<void>

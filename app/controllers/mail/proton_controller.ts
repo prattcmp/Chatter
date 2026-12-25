@@ -11,14 +11,16 @@ const beginValidator = vine.create({
 })
 
 const continueValidator = vine.create({
+  humanVerified: vine.boolean().optional(),
   totp: vine.string().trim().maxLength(20).optional(),
   mailboxPassword: vine.string().maxLength(1000).optional(),
 })
 
 /**
  * Adding a Proton Mail account to the Email tab: signing in to Proton
- * through the bridge in this server, a step at a time (password, then a
- * 2FA code, then in two-password mode the mailbox password). The passwords
+ * through the bridge in this server, a step at a time (password, then if
+ * Proton asks its human check on verify.proton.me, then a 2FA code, then in
+ * two-password mode the mailbox password). The passwords
  * are used once, to log in and unlock the keys, and not kept.
  */
 export default class ProtonController {
@@ -87,10 +89,16 @@ export default class ProtonController {
     }
   }
 
-  private reply(result: { loginId: string; step: string; account: MailAccount | null }) {
+  private reply(result: {
+    loginId: string
+    step: string
+    verifyUrl: string | null
+    account: MailAccount | null
+  }) {
     return {
       loginId: result.step === 'done' ? null : result.loginId,
       step: result.step,
+      verifyUrl: result.verifyUrl,
       account: result.account ? accountJson(result.account) : null,
     }
   }

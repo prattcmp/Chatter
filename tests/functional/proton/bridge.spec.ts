@@ -337,6 +337,47 @@ test.group('Proton bridge', () => {
     }
   }).timeout(60_000)
 
+  test('asks for Proton’s human check, then signs in with its token', async ({
+    assert,
+    cleanup,
+  }) => {
+    const proton = await new FakeProton({ humanVerification: true, totp: '123456' }).start()
+    cleanup(() => proton.stop())
+    const login = new ProtonLogin({ baseUrl: proton.url })
+
+    assert.equal(await login.start('ada', 'correct horse'), 'human-verification')
+    const token = proton.verificationToken!
+    assert.equal(
+      login.verifyUrl,
+      `https://verify.proton.me/?methods=captcha&token=${encodeURIComponent(token)}`
+    )
+
+    // Continuing before the check is done: still the check, nothing signed in.
+    assert.equal(await login.humanVerified(), 'human-verification')
+    assert.isNull(login.result)
+
+    proton.solveHumanVerification()
+    assert.equal(await login.humanVerified(), 'totp')
+    assert.isNull(login.verifyUrl)
+    assert.equal(await login.totp('123456'), 'done')
+    assert.equal(login.result?.email, proton.email)
+  }).timeout(60_000)
+
+  test('says so when Proton offers no CAPTCHA for its check', async ({ assert, cleanup }) => {
+    const proton = await new FakeProton({
+      humanVerification: true,
+      humanVerificationMethods: ['email', 'sms'],
+    }).start()
+    cleanup(() => proton.stop())
+    const login = new ProtonLogin({ baseUrl: proton.url })
+    try {
+      await login.start('ada', 'correct horse')
+      assert.fail('should refuse')
+    } catch (error) {
+      assert.include((error as Error).message, 'email or text message')
+    }
+  }).timeout(60_000)
+
   test('before login, large literals are refused and dropped, not kept', async ({
     assert,
     cleanup,

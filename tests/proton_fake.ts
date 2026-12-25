@@ -61,6 +61,10 @@ export type FakeOptions = {
   totp?: string
   /** Proton's answer to x-pm-appversion: refuse it with this code. */
   refuseAppVersion?: number
+  /** Asks for its human check (9001) until solveHumanVerification(). */
+  humanVerification?: boolean
+  /** The ways the check may be done (default captcha and email). */
+  humanVerificationMethods?: string[]
 }
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
@@ -107,6 +111,14 @@ export class FakeProton {
   url!: string
   /** Makes the next request with an access token answer 401 (to test refreshing). */
   expireTokens = false
+  /** The token of the human check Proton asked for, until it's passed. */
+  verificationToken: string | null = null
+  private verificationSolved = false
+
+  /** What the person does on verify.proton.me. */
+  solveHumanVerification() {
+    this.verificationSolved = true
+  }
 
   constructor(private readonly options: FakeOptions = {}) {
     this.username = options.username ?? 'ada'
@@ -369,6 +381,27 @@ export class FakeProton {
       )
       if (!proof || body.Username !== this.username)
         return send(422, { Code: 8002, Error: 'Incorrect login credentials' })
+      if (this.options.humanVerification) {
+        const passed =
+          this.verificationSolved &&
+          this.verificationToken !== null &&
+          req.headers['x-pm-human-verification-token'] === this.verificationToken &&
+          req.headers['x-pm-human-verification-token-type'] === 'captcha'
+        if (!passed) {
+          this.verificationToken ??= randomUUID()
+          return send(422, {
+            Code: 9001,
+            Error: 'Human verification required',
+            Details: {
+              HumanVerificationToken: this.verificationToken,
+              HumanVerificationMethods: this.options.humanVerificationMethods ?? [
+                'captcha',
+                'email',
+              ],
+            },
+          })
+        }
+      }
       const uid = randomUUID()
       this.sessions.set(uid, {
         access: randomUUID(),

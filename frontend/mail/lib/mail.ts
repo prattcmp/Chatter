@@ -370,9 +370,14 @@ export type MailAccount = MailAccountForm & {
 /** Where the Proton sign-in is: what Proton wants next, or done with the new account. */
 export type ProtonStep = {
   loginId: string | null
-  step: 'totp' | 'mailbox-password' | 'done'
+  step: 'human-verification' | 'totp' | 'mailbox-password' | 'done'
+  /** At 'human-verification': Proton's page for its check, to open in a browser. */
+  verifyUrl: string | null
   account: MailAccount | null
 }
+
+/** What a Proton sign-in step sends on: the check done, a 2FA code, or the mailbox password. */
+export type ProtonContinue = { humanVerified?: boolean; totp?: string; mailboxPassword?: string }
 
 export type MailAppSettings = {
   imap: { host: string; port: number; security: string }
@@ -397,7 +402,7 @@ export const accounts = {
   /** Proton Mail, signed in a step at a time through the server's bridge. */
   protonLogin: (username: string, password: string) =>
     api.post<ProtonStep>('/api/mail/proton/login', { username, password }),
-  protonContinue: (loginId: string, input: { totp?: string; mailboxPassword?: string }) =>
+  protonContinue: (loginId: string, input: ProtonContinue) =>
     api.post<ProtonStep>(`/api/mail/proton/login/${encodeURIComponent(loginId)}`, input),
   protonCancel: (loginId: string) =>
     api.delete(`/api/mail/proton/login/${encodeURIComponent(loginId)}`),
