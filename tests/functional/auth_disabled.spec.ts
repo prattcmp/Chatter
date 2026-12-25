@@ -40,9 +40,10 @@ test.group('Auth disabled', (group) => {
     chats.assertStatus(200)
     chats.assertBodyContains({ chatEnabled: false })
 
-    // The app is told auth is off so it can hide auth UI.
+    // The app is told auth is off so it can hide auth UI, and who the local
+    // account is, though this browser hasn't opened a page yet.
     const state = await client.get('/app-state').accept('json')
-    state.assertBodyContains({ authEnabled: false })
+    state.assertBodyContains({ authEnabled: false, user: { fullName: 'Ada Lovelace' } })
   })
 
   test('logout, auth, two-factor, account and appearance pages respond 404', async ({ client }) => {

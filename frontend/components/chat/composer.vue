@@ -243,9 +243,10 @@ defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
 
 <template>
   <!-- Its background runs under the home indicator; the field stays above it.
-       With the keyboard up the home indicator is hidden, so only the small gap stays. -->
+       With the keyboard up the home indicator is hidden, so only the small gap stays.
+       With tabs at the bottom, they're what sits above it (--safe-bottom is 0). -->
   <form
-    class="border-t border-line bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] keyboard-open:pb-3"
+    class="border-t border-line bg-card px-4 pt-3 pb-[calc(0.75rem+var(--safe-bottom))] keyboard-open:pb-3"
     @submit.prevent="send"
   >
     <div v-if="image" class="mx-auto mb-2 flex max-w-[760px]" data-testid="composer-image">

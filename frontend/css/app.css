@@ -71,6 +71,21 @@
    * is multiplied by it; spacing, icons and layout widths are not.
    */
   --text-scale: 1;
+
+  /*
+   * What the tabs at the bottom of a phone take up, home indicator included
+   * (0 when there are none), and what's left for a page to keep clear of the
+   * home indicator itself. layouts/app.vue sets <html data-tabs>.
+   */
+  --tabs-space: 0px;
+  --safe-bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 720px) {
+  :root[data-tabs]:not([data-keyboard='open']) {
+    --tabs-space: calc(54px + env(safe-area-inset-bottom));
+    --safe-bottom: 0px;
+  }
 }
 
 :root[data-theme='light'] {

@@ -7,15 +7,16 @@
  *
  * `defineOptions({ layout: [AppLayout, ChatLayout] })`
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
+import { onReselect } from '~/lib/areas'
 import { usePageProps } from '~/router'
 import { Film, PanelLeftClose, PanelLeftOpen, SquarePen, Lock, Share, X } from '@lucide/vue'
 import E2eeGate from '~/components/chat/e2ee_gate.vue'
 import { useE2ee } from '~/composables/use_e2ee'
 import { useChat } from '~/composables/use_chat'
 import { statusOf, useVideoJobs } from '~/composables/use_video_jobs'
-import { useChatStream } from '~/composables/use_chat_stream'
+import { openChatStream } from '~/composables/use_chat_stream'
 import { useDrawerSwipe } from '~/composables/use_drawer_swipe'
 import { enablePushNotifications, incomingShare, isIosApp } from '~/lib/native'
 import {
@@ -78,6 +79,13 @@ function toggleSidebar() {
     // Not remembered; fine.
   }
 }
+
+/** Picking the Messages tab while on it: the list of chats, if it's hidden. */
+onBeforeUnmount(
+  onReselect('messages', () => {
+    if (isPhone() ? !drawerOpen.value : collapsed.value) toggleSidebar()
+  })
+)
 
 /**
  * In the iOS app, a left-to-right swipe across the chat also opens the list.
@@ -220,14 +228,16 @@ function load() {
 }
 watch(status, load, { immediate: true })
 
-if (pageProps.value.chatEnabled) useChatStream(user.value.id, () => catchUp())
+// Stays open in the other tabs, so new chats show on the Messages tab there too.
+if (pageProps.value.chatEnabled) openChatStream(user.value.id, () => catchUp())
 </script>
 
 <template>
-  <!-- Everything below the app header (60px plus the status bar, see app.vue). -->
+  <!-- Everything between the app header (60px plus the status bar) and the tabs at the
+       bottom of a phone, if there are any (see app.vue). -->
   <div
     ref="chatShell"
-    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top))] w-full overflow-hidden"
+    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--tabs-space))] w-full overflow-hidden"
   >
     <!-- Mobile: tap outside the drawer to close it. -->
     <div
