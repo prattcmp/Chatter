@@ -188,3 +188,6 @@ export const vacationValidator = vine.create({
 export const rsvpValidator = vine.create({
   response: vine.enum(['accepted', 'tentative', 'declined']),
 })
+
+/** An iPhone asking for its key: whether it still has the one it got. */
+export const mailDeviceValidator = vine.create({ renew: vine.boolean().optional() })

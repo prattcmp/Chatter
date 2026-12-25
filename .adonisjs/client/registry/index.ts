@@ -524,6 +524,12 @@ const routes = {
     tokens: [[0,"__transmit"],[0,"unsubscribe"]],
     types: placeholder as Registry['unsubscribe']['types'],
   },
+  'mail.ready': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/ready',
+    tokens: [[0,"api"],[0,"mail"],[0,"ready"]],
+    types: placeholder as Registry['mail.ready']['types'],
+  },
   'mail.oauth.go': {
     methods: ["GET","HEAD"],
     pattern: '/mail/oauth/:provider/go',
@@ -565,6 +571,12 @@ const routes = {
     pattern: '/api/mail/state',
     tokens: [[0,"api"],[0,"mail"],[0,"state"]],
     types: placeholder as Registry['mail.state']['types'],
+  },
+  'mail.device': {
+    methods: ["POST"],
+    pattern: '/api/mail/device',
+    tokens: [[0,"api"],[0,"mail"],[0,"device"]],
+    types: placeholder as Registry['mail.device']['types'],
   },
   'mail.messages.folders': {
     methods: ["GET","HEAD"],

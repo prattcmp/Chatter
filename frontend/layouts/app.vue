@@ -34,6 +34,9 @@ watch(
   () => appState.user?.id,
   (id) => {
     if (id) void import('~/mail/lib/watch_mail').then(({ watchMail }) => watchMail())
+    // Signed out from elsewhere: the phone drops the mail it kept ready.
+    else if (bundled && appState.loaded && !appState.offline)
+      void import('~/mail/lib/ready_mail').then(({ forgetReadyMail }) => forgetReadyMail())
   },
   { immediate: true }
 )

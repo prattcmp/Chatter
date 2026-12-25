@@ -346,6 +346,26 @@ elsewhere only when you ask. The apps search a copy kept on the device, which
 logging out deletes. Rules can ask a small AI model that runs on this server;
 nothing is sent to anyone else.
 
+**On the iPhone, new mail is there when the app opens.** While it's closed, the
+server checks the mail accounts of people who use the app every 5 minutes
+(`EMAIL_CHECK_MINUTES`). When something new reaches the Inbox, it wakes the phone
+with a silent notification that says nothing about it, at most every 20 minutes
+(Apple asks for no more than two or three an hour). The phone then fetches the
+Inbox's first page and its 30 newest messages whole, though not big ones or
+attachments. It also fetches when you leave the app, and whenever iOS gives it a
+moment (Background App Refresh).
+
+- **iOS decides.** It delays or skips these in Low Power Mode, with Background
+  App Refresh off, or for an app that's rarely opened. After you swipe the app
+  away in the app switcher, nothing is fetched until you open it again. Whatever
+  is missing loads as the app opens, as before.
+- **It needs** "Keep me signed in", and for the silent notifications,
+  notifications allowed and the server's `APNS_*` settings.
+- **The mail is kept in a file** the phone can't read while it's locked, left out
+  of backups and deleted on signing out. The phone fetches it with a key of its
+  own that only reads this mail, and that ends 90 days after the app was last
+  opened, or when other sessions are signed out.
+
 **Calendar** has year, month, week, 3-day, day and agenda views, repeating
 events, quick add ("Lunch with Sam Friday noon"), .ics import and export, and
 subscriptions to other calendars' links. It keeps a copy on the device, so it

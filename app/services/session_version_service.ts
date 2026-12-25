@@ -3,6 +3,7 @@ import AuthToken from '#models/auth_token'
 import User from '#models/user'
 import KnownPhone from '#services/known_phone'
 import PushService from '#services/push_service'
+import MailDeviceService from '#services/mail/mail_device_service'
 import { mayRememberDevice } from '#services/native_app'
 import { CHALLENGE_KEYS } from '#services/password_auth_service'
 
@@ -160,8 +161,9 @@ export default class SessionVersionService {
     for (const token of await User.rememberMeTokens.all(user)) {
       await User.rememberMeTokens.delete(user, token.identifier)
     }
-    // Other devices stop getting notifications too.
+    // Other devices stop getting notifications too, and fetching mail while closed.
     await PushService.revokeOthers(ctx, user)
+    await MailDeviceService.revokeOthers(ctx, user)
     ctx.session.put(VERSION_KEY, user.sessionVersion)
     // This device keeps its own: a remembered session gets a fresh token.
     if (this.isRemembered(ctx)) await ctx.auth.use('web').login(user, true)
@@ -187,8 +189,9 @@ export default class SessionVersionService {
 
   /** Logs out and forgets everything the sign-in left in the session. */
   static async logout(ctx: HttpContext) {
-    // This device stops getting notifications for the account it left.
+    // This device stops getting notifications and mail for the account it left.
     await PushService.unregisterCurrent(ctx)
+    await MailDeviceService.forgetCurrent(ctx)
     await ctx.auth.use('web').logout()
     for (const key of SIGN_IN_KEYS) {
       ctx.session.forget(key)

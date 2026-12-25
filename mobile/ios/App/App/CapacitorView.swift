@@ -52,6 +52,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(followUps)
         bridge?.registerPluginInstance(alarms)
         bridge?.registerPluginInstance(AlarmKitPlugin())
+        bridge?.registerPluginInstance(ReadyMailPlugin())
         BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
@@ -85,14 +86,17 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
     @objc private func didEnterBackground() {
         leftAt = .now
         // iOS freezes the page within seconds of leaving the app. Asking for
-        // background time lets a message being sent finish going out.
+        // background time lets a message being sent finish going out, and
+        // brings the mail kept for next time up to date (MailInBackground.swift).
         let application = UIApplication.shared
         let task = BackgroundTaskBox()
         task.id = application.beginBackgroundTask(withName: "Send pending messages") {
             task.end()
         }
         Task { @MainActor in
+            let mail = Task { await MailFetcher.shared.fetch() }
             BackgroundSender.schedule(after: await sendPendingInPage())
+            _ = await mail.value
             task.end()
         }
     }
@@ -1004,10 +1008,12 @@ private final class BackgroundTaskBox {
     }
 }
 
-/// Wakes the app now and then, while messages are unsent or people we wrote
-/// to haven't joined, so the page can try again. iOS decides when (later
-/// with Low Power Mode, never for an app the person swiped away); the page
-/// only says when it would like to (see `chatterSendPending`).
+/// Wakes the app now and then: while messages are unsent or people we wrote
+/// to haven't joined, so the page can try again, and to fetch mail
+/// (MailInBackground.swift). iOS decides when (not in Low Power Mode, never
+/// for an app the person swiped away); the page only says when it would
+/// like to (see `chatterSendPending`). One request does both, since iOS
+/// takes only one of these from an app at a time.
 @MainActor
 final class BackgroundSender {
     static let shared = BackgroundSender()
@@ -1027,13 +1033,19 @@ final class BackgroundSender {
         }
     }
 
-    /// Asks to be woken at `next` (ms since 1970), or not at all if nil.
+    /// Asks to be woken at `next` (ms since 1970) for the page, or as soon
+    /// as iOS likes when this phone fetches mail. With neither, not at all.
     static func schedule(after next: Double?) {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-        guard let next else { return }
+        let earliest = Date().addingTimeInterval(soonest)
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        let wanted = Date(timeIntervalSince1970: next / 1000)
-        request.earliestBeginDate = max(wanted, Date().addingTimeInterval(soonest))
+        if ReadyMail.access != nil {
+            request.earliestBeginDate = earliest
+        } else if let next {
+            request.earliestBeginDate = max(Date(timeIntervalSince1970: next / 1000), earliest)
+        } else {
+            return
+        }
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
@@ -1043,12 +1055,8 @@ final class BackgroundSender {
     }
 
     private func handle(_ task: BGAppRefreshTask) {
-        // The page isn't loaded (the app was relaunched in the background):
-        // nothing to do until it's opened, which sends everything.
-        guard let controller else {
-            task.setTaskCompleted(success: true)
-            return
-        }
+        // The next one for mail, now: this one may be cut short.
+        BackgroundSender.schedule(after: nil)
         var done = false
         let finish = { (success: Bool) in
             guard !done else { return }
@@ -1056,8 +1064,11 @@ final class BackgroundSender {
             task.setTaskCompleted(success: success)
         }
         let work = Task { @MainActor in
-            let next = await controller.sendPendingInPage()
-            BackgroundSender.schedule(after: next)
+            let mail = Task { await MailFetcher.shared.fetch() }
+            // With no page loaded (the app was relaunched in the background),
+            // sending waits until it's opened, which sends everything.
+            if let controller { BackgroundSender.schedule(after: await controller.sendPendingInPage()) }
+            _ = await mail.value
             finish(true)
         }
         task.expirationHandler = {
