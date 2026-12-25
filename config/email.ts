@@ -60,11 +60,15 @@ const emailConfig = {
    * The Proton bridge (proton/, services/mail/proton_bridge_service.ts).
    * The Email tab reaches it on loopback ports; with a public host and a
    * TLS certificate, people's own mail apps can use it too.
+   *
+   * Not 1143/1025: those are Proton's own Bridge's ports and the desktop
+   * app's (desktop/src/proton.ts), and 1025 is the dev SMTP catcher's, all
+   * of which can run on the same machine as a development server.
    */
   proton: {
     enabled: env.get('PROTON_BRIDGE_ENABLED', true),
-    imapPort: env.get('PROTON_BRIDGE_IMAP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 1143),
-    smtpPort: env.get('PROTON_BRIDGE_SMTP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 1025),
+    imapPort: env.get('PROTON_BRIDGE_IMAP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 21143),
+    smtpPort: env.get('PROTON_BRIDGE_SMTP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 21025),
     publicHost: env.get('PROTON_BRIDGE_PUBLIC_HOST'),
     publicImapPort: env.get('PROTON_BRIDGE_PUBLIC_IMAP_PORT', 993),
     publicSmtpPort: env.get('PROTON_BRIDGE_PUBLIC_SMTP_PORT', 465),
