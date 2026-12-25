@@ -48,4 +48,12 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
     cancel: (loginId: string) => ipcRenderer.invoke('proton:cancel', loginId),
     remove: (id: string) => ipcRenderer.invoke('proton:remove', id),
   },
+
+  /**
+   * The mail engine for mailboxes kept on this computer (src/engine.ts):
+   * where it is and its token. `start: true` starts it if need be.
+   */
+  engine: {
+    info: (options: { start: boolean }) => ipcRenderer.invoke('engine:info', options),
+  },
 })

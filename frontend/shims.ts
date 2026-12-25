@@ -19,6 +19,16 @@ interface Window {
     onSignIn(callback: (token: string) => void): void
     /** The Proton bridge on this computer (desktop/src/proton.ts); older builds lack it. */
     proton?: DesktopProtonBridge
+    /** The mail engine for mailboxes kept on this computer (desktop/src/engine.ts); older builds lack it. */
+    engine?: {
+      /**
+       * Where it is and its token; null when nothing is kept here yet and
+       * `start` is false. `start: true` starts it.
+       */
+      info(options: {
+        start: boolean
+      }): Promise<{ origin: string; token: string } | { error: string } | null>
+    }
   }
 }
 

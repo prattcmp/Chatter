@@ -12,7 +12,7 @@ const toFrontend = (block) =>
 
 export default configApp(
   // The Xcode project and its build output (Capacitor's generated JS).
-  { ignores: ['mobile/ios/**', 'desktop/dist/**', 'desktop/www/**', 'desktop/release/**'] },
+  { ignores: ['mobile/ios/**', 'desktop/dist/**', 'desktop/www/**', 'desktop/release/**', 'desktop/engine/**'] },
   ...vue.map(toFrontend),
   {
     name: 'Frontend overrides (frontend/)',

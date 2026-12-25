@@ -327,5 +327,7 @@ class ProtonBridgeService {
 const service = new ProtonBridgeService()
 export default service
 
-// Tests start it on first use and stop it with the app.
-if (app.inTest) app.terminating(() => service.stop())
+// Stopped with the app: its IMAP and SMTP listeners would otherwise keep the
+// process running after the web server has stopped (a deploy, or quitting the
+// desktop app's mail engine, waited out the kill timeout).
+app.terminating(() => service.stop())

@@ -46,6 +46,7 @@ import {
   signInToken,
 } from './paths'
 import { registerProtonIpc, startProtonBridgeIfUsed, stopProtonBridge } from './proton'
+import { registerEngineIpc, startEngineIfUsed, stopEngine } from './engine'
 
 const WWW = join(__dirname, '..', 'www')
 const PRELOAD = join(__dirname, 'preload.js')
@@ -282,6 +283,7 @@ function registerIpc() {
   })
 
   registerProtonIpc(fromApp)
+  registerEngineIpc(fromApp)
 }
 
 /** A chatter:// link the browser opened. */
@@ -403,6 +405,8 @@ if (!app.requestSingleInstanceLock()) {
     createMainWindow()
     // Mail apps on this computer reach Proton accounts through it while the app runs.
     void startProtonBridgeIfUsed()
+    // Mailboxes kept on this computer sync while the app runs.
+    startEngineIfUsed()
     const link = linkIn(process.argv)
     if (link) openLink(link)
 
@@ -412,6 +416,16 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     quitting = true
     void stopProtonBridge()
+  })
+  // The mail engine is let go of first (it may be writing mail to its database).
+  let engineStopped = false
+  app.on('will-quit', (event) => {
+    if (engineStopped) return
+    event.preventDefault()
+    void stopEngine().finally(() => {
+      engineStopped = true
+      app.quit()
+    })
   })
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()

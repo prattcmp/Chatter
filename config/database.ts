@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import env from '#start/env'
 import app from '@adonisjs/core/services/app'
 import { defineConfig } from '@adonisjs/lucid'
@@ -19,9 +20,12 @@ const dbConfig = defineConfig({
 
       connection: {
         /**
-         * Database file location.
+         * Database file location: under tmp/, unless absolute (the desktop
+         * app's mail engine keeps it in the app's data folder).
          */
-        filename: app.tmpPath(env.get('DB_DATABASE')),
+        filename: isAbsolute(env.get('DB_DATABASE'))
+          ? env.get('DB_DATABASE')
+          : app.tmpPath(env.get('DB_DATABASE')),
       },
 
       /**
