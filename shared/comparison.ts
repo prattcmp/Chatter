@@ -585,26 +585,28 @@ export const ROWS: Row[] = [
     },
   },
   {
-    id: 'deniability',
+    id: 'trusted-signature',
     category: 'trust',
-    feature: 'Deniable conversations',
-    question: 'Could the other person prove to a third party that you talked?',
+    feature: 'Trusted signature',
+    question: 'Is every new conversation signed by whoever started it?',
     cells: {
       chatter: {
-        rating: 'weak',
-        summary: 'Signed handshake, on purpose',
+        rating: 'strong',
+        summary: 'Signed handshake, classical and post-quantum',
         detail:
-          'Whoever starts a session signs it, so nobody can start one in your name. The trade-off: the recipient can prove a session was started (not what was said).',
-        sources: ['chatter-readme'],
+          "Whoever starts a session signs it with their hybrid Ed25519 + ML-DSA-87 identity, so nobody can start one in your name, even with a quantum computer. The trade-off, chosen on purpose: the recipient can prove a session was started (not what was said), so it isn't deniable.",
+        sources: ['chatter-readme', 'chatter-code'],
       },
       signal: {
-        rating: 'strong',
-        summary: 'Deniable handshake',
+        rating: 'weak',
+        summary: 'Unsigned, deniable handshake',
+        detail:
+          'The identity keys authenticate a session only implicitly, with elliptic curves, and nothing signs it. That keeps it deniable, but it gives the recipient no signature to trust.',
         sources: ['chatter-readme', 'signal-pqxdh'],
       },
       whatsapp: {
-        rating: 'strong',
-        summary: "Signal Protocol's handshake",
+        rating: 'weak',
+        summary: "Unsigned, like Signal Protocol's handshake",
         sources: ['whatsapp-whitepaper'],
       },
     },
@@ -744,7 +746,6 @@ export const CHATTER_GAPS = [
   'On the web, the server sends the app’s code on every visit, so you have to trust whoever runs it.',
   'No automatic key verification: compare safety numbers to rule out a server swapping keys.',
   'Whoever runs the server could still link chats by IP address and timing.',
-  'The start of each session is signed, so it isn’t deniable the way Signal’s is.',
   'No voice or video calls yet.',
 ]
 
