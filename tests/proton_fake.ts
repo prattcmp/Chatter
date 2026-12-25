@@ -317,11 +317,11 @@ export class FakeProton {
     this.appVersions.add(appVersion)
     if (!appVersion) return send(400, { Code: 5001, Error: 'Missing app version' })
     // Proton turns away names that aren't all lowercase.
-    const name = appVersion.split('@')[0]
-    if (name !== name.toLowerCase()) {
+    const appName = appVersion.split('@')[0]
+    if (appName !== appName.toLowerCase()) {
       return send(400, {
         Code: 2001,
-        Error: `Application name must be in lowercase, got \`${name}\``,
+        Error: `Application name must be in lowercase, got \`${appName}\``,
       })
     }
     if (this.options.refuseAppVersion) {

@@ -201,7 +201,7 @@ function readJar() {
     if (!(await safeStorage.isAsyncEncryptionAvailable())) return null
     try {
       const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
-        await readFile(SESSION_FILE()),
+        await readFile(SESSION_FILE())
       )
       // The keychain key was rotated or upgraded: store it again under the new
       // one, in line with the page's saves, unless one has replaced it since.
