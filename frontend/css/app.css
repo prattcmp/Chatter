@@ -160,6 +160,18 @@
   }
 }
 
+/*
+ * Scroll bars: thin and in the theme's line color, with no arrow buttons, on
+ * every system (Windows and Linux otherwise draw wide gray ones). Rows of
+ * buttons that scroll sideways hide theirs ([scrollbar-width:none]).
+ */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-2) transparent;
+  }
+}
+
 @custom-variant motion-reduce {
   @media (prefers-reduced-motion: reduce) {
     @slot;

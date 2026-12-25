@@ -18,24 +18,43 @@ export function decodeQuotedPrintable(body: string) {
  * Starts a real SMTP server on a random local port that accepts and records
  * every message. Mail sent through `mailer` goes over a real SMTP connection
  * (nodemailer), unlike mail.fake(), which skips the transport entirely.
+ * With `password`, it insists on that login.
  */
-export async function startSmtpServer() {
+export async function startSmtpServer(
+  options: {
+    username?: string
+    password?: string
+    /** What to do with each message before accepting it. */
+    onMail?: (mail: CapturedMail) => Promise<void>
+  } = {}
+) {
   const received: CapturedMail[] = []
 
   const server = new SMTPServer({
-    authOptional: true,
+    authOptional: !options.password,
+    allowInsecureAuth: true,
     disabledCommands: ['STARTTLS'],
     logger: false,
+    onAuth(auth, _session, callback) {
+      if (auth.username === options.username && auth.password === options.password) {
+        return callback(null, { user: auth.username })
+      }
+      callback(new Error('Invalid username or password'))
+    },
     onData(stream, session, callback) {
       let raw = ''
       stream.on('data', (chunk) => (raw += chunk.toString()))
       stream.on('end', () => {
-        received.push({
+        const mail = {
           from: session.envelope.mailFrom ? session.envelope.mailFrom.address : '',
           to: session.envelope.rcptTo.map((r) => r.address),
           raw,
-        })
-        callback()
+        }
+        received.push(mail)
+        Promise.resolve(options.onMail?.(mail)).then(
+          () => callback(),
+          (error) => callback(error)
+        )
       })
     },
   })

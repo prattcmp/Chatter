@@ -33,8 +33,9 @@ export default class AuthMiddleware {
     try {
       await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })
     } catch (error) {
-      // Remember the page, so signing in (by any method) returns here.
-      if (error instanceof authErrors.E_UNAUTHORIZED_ACCESS && ctx.request.method() === 'GET') {
+      // Remember the page (not data asked for by one), so signing in (by any method) returns here.
+      const page = ctx.request.method() === 'GET' && !ctx.request.url().startsWith('/api/')
+      if (error instanceof authErrors.E_UNAUTHORIZED_ACCESS && page) {
         const url = new URL(ctx.request.url(true), 'http://localhost')
         ctx.session.put(INTENDED_KEY, `${url.pathname}${url.search}`)
       }

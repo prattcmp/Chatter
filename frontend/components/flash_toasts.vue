@@ -2,6 +2,7 @@
 import { watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { flash } from '~/lib/flash'
+import { button } from '~/styles'
 import { toast, Toaster } from 'vue-sonner'
 import { CircleAlert, CircleCheck } from '@lucide/vue'
 
@@ -17,18 +18,21 @@ const toastClasses = {
   description: 'text-px-13.5 leading-normal text-muted',
   success: '[&_[data-icon]]:text-ok',
   error: '[&_[data-icon]]:text-danger',
+  actionButton: button({ size: 'sm' }),
 }
 
 /**
- * Old toasts go when the page changes, except one that came with the reply
- * that led here (it arrives just before the page changes).
+ * The last page's toast goes when the page changes, except one that came
+ * with the reply that led here (it arrives just before the page changes).
+ * Others stay for their time: "Undo" on a sent email has to outlive the
+ * page it was sent from.
  */
 let fresh = false
 watch(
   () => route.path,
   () => {
     if (fresh) fresh = false
-    else toast.dismiss()
+    else toast.dismiss('flash')
   }
 )
 

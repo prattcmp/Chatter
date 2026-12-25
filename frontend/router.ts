@@ -26,6 +26,7 @@ import {
 } from '~/lib/app_state'
 import { showFlash } from '~/lib/flash'
 import { trackAreas } from '~/lib/areas'
+import { mailRoutes } from '~/mail/routes'
 
 const pages = import.meta.glob('./pages/**/*.vue')
 const page = (name: string) => pages[`./pages/${name}.vue`]
@@ -41,6 +42,12 @@ declare module 'vue-router' {
      * back to the chats from another tab), and checks with the server after.
      */
     keep?: boolean
+    /**
+     * Loads its own data (the Email and Calendar tabs), so the router asks
+     * the server only when nobody is signed in: it then sends us to sign-in,
+     * and back to this page after.
+     */
+    own?: boolean
   }
 }
 
@@ -84,6 +91,7 @@ const routes: RouteRecordRaw[] = [
     meta: { offline: true, keep: true },
     props: propsFor,
   },
+  ...mailRoutes,
   ...SERVER_PAGES.map(([path, name]): RouteRecordRaw => ({
     path,
     component: page(name),
@@ -348,6 +356,11 @@ router.beforeResolve(async (to, from) => {
   if (to.meta.local) {
     setProps(to, handedOver ?? {})
     handedOver = null
+    pageFailure.value = null
+    return true
+  }
+
+  if (to.meta.own && appState.user) {
     pageFailure.value = null
     return true
   }

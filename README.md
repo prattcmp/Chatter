@@ -307,6 +307,34 @@ itself signed out, so signing in again always takes your usual sign-in.
 - **Scaling:** live updates (Transmit and `/m/mailbox/watch`) work within one
   server process only.
 
+## Email
+
+Beside Messages, the app has an **Email** tab: along the bottom on phones, in
+the header everywhere else. Each tab reopens where you left it. One sign-in
+covers both.
+
+**Email isn't end-to-end encrypted.** Ordinary email isn't anywhere, and the
+server has to read it to do its work: it fetches and sends your mail and runs
+your rules. So whoever runs the server can read the mail kept there. Your mail
+servers' passwords are encrypted with `APP_KEY`. Nothing about this changes for
+chats: their keys and requests stay separate, as described above.
+
+**Email** works with the accounts you add in Settings → Email, over IMAP and
+SMTP: folders, labels, conversations, search, formatting, attachments, rules,
+templates, snooze, send later, undo send, vacation replies and calendar invites.
+Mail always goes out through your own account's server. HTML mail is cleaned,
+drawn in a sandboxed frame that can't run scripts, and shows pictures from
+elsewhere only when you ask. The apps search a copy kept on the device, which
+logging out deletes. Rules can ask a small AI model that runs on this server;
+nothing is sent to anyone else.
+
+With sign-in on, mail servers must be on public addresses, so the server can't be
+used to reach machines on its own network (see `EMAIL_PRIVATE_SERVERS` in
+`.env.example`).
+
+The code is in folders of its own: `mail/` under `frontend/`, `shared/` and each
+folder of `app/`. `shared/areas.ts` and `frontend/lib/areas.ts` list the tabs.
+
 ## Deploying
 
 `pnpm deploy:vm` ships the working folder to an Ubuntu VM over SSH. It tests,

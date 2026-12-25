@@ -169,3 +169,22 @@ export const phoneVerifyThrottle = both(
   }),
   perAccount('phone_verify_account', (ctx) => ctx.auth?.user?.id)
 )
+
+/**
+ * Adding or changing a mail account, and unsubscribing, per account: each
+ * has this server connect to an address someone typed or was sent.
+ */
+export const mailAccountThrottle = limiter.define('mail_account', (ctx) => {
+  return limiter
+    .allowRequests(30)
+    .every('10 minutes')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** Fetching mail, per account. The app asks every few minutes, and on Refresh. */
+export const mailSyncThrottle = limiter.define('mail_sync', (ctx) => {
+  return limiter
+    .allowRequests(20)
+    .every('1 minute')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})

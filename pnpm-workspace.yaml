@@ -44,3 +44,9 @@ overrides:
 
 allowBuilds:
   '@swc/core': true
+  # Prebuilt; it would otherwise compile llama.cpp.
+  node-llama-cpp: false
+
+# Newer than the age pnpm waits for, and needed for its fixes.
+minimumReleaseAgeExclude:
+  - imapflow@2.15.2
