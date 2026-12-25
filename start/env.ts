@@ -24,6 +24,12 @@ export default await Env.create(new URL('../', import.meta.url), {
   APP_URL: Env.schema.string({ format: 'url', tld: false }),
   TRUST_PROXY: Env.schema.string.optional(),
 
+  // Local mail mode: the desktop app's own mail engine (config/local_mail.ts)
+  CHATTER_LOCAL_MAIL: Env.schema.boolean.optional(),
+  LOCAL_MAIL_TOKEN: Env.schema.secret.optional(),
+  LOCAL_MAIL_ORIGIN: Env.schema.string.optional(),
+  LOCAL_MAIL_NAME: Env.schema.string.optional(),
+
   // Session
   SESSION_DRIVER: Env.schema.enum(['cookie', 'memory', 'database'] as const),
 
