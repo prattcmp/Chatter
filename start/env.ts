@@ -100,6 +100,22 @@ export default await Env.create(new URL('../', import.meta.url), {
   LOCAL_AI_ENABLED: Env.schema.boolean.optional(),
   LOCAL_AI_DOWNLOADS: Env.schema.boolean.optional(),
   LOCAL_AI_MODELS_PATH: Env.schema.string.optional(),
+  /** Gmail and Microsoft 365 by OAuth, with the sign-in apps' ids (or their own). */
+  GOOGLE_MAIL_CLIENT_ID: Env.schema.string.optional(),
+  GOOGLE_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
+  MICROSOFT_MAIL_CLIENT_ID: Env.schema.string.optional(),
+  MICROSOFT_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
+  /** The Proton bridge built into this server (config/email.ts, proton/). */
+  PROTON_BRIDGE_ENABLED: Env.schema.boolean.optional(),
+  PROTON_BRIDGE_IMAP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_SMTP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_PUBLIC_HOST: Env.schema.string.optional(),
+  PROTON_BRIDGE_PUBLIC_IMAP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_PUBLIC_SMTP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_TLS_CERT: Env.schema.string.optional(),
+  PROTON_BRIDGE_TLS_KEY: Env.schema.string.optional(),
+  PROTON_API_URL: Env.schema.string.optional(),
+  PROTON_APP_VERSION: Env.schema.string.optional(),
 
   /**
    * The Calendar tab: let subscribed calendars use links on this server's own

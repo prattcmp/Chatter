@@ -39,6 +39,28 @@ const WebAuthSession = registerPlugin<{
  */
 export const usesSignInSheet = () => !!desktop || available('WebAuthSession')
 
+/** Which kind of client this is, for flows that end differently in each. */
+export const clientKind = (): 'web' | 'ios' | 'desktop' =>
+  desktop ? 'desktop' : available('WebAuthSession') ? 'ios' : 'web'
+
+/**
+ * Opens a page that connects a mail account (Gmail, Microsoft 365) where
+ * the provider allows it: this tab on the web, the sign-in sheet on iOS
+ * (closed when the page reaches /auth/app-callback), the default browser on
+ * the desktop. Resolves once the sheet closes (iOS) or straight away.
+ */
+export async function openConnectPage(url: string) {
+  const kind = clientKind()
+  if (kind === 'ios') {
+    await WebAuthSession.start({ url, callbackPath: '/auth/app-callback' })
+  } else if (kind === 'desktop') {
+    // The desktop app opens other sites' links in the browser (desktop/src/main.ts).
+    window.open(url, '_blank', 'noopener')
+  } else {
+    location.assign(url)
+  }
+}
+
 /** Runs a sign-in in the system's sheet. Its token, or null if it was closed. */
 async function signInWithSheet(url: string) {
   const result = await WebAuthSession.start({ url, callbackPath: '/auth/app-callback' })

@@ -4,19 +4,40 @@
  * kept in sync (IMAP both ways), each with its own signature. One is the
  * default From.
  */
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
+import ConnectAccount from '~/mail/components/settings/connect_account.vue'
 import { ApiError } from '~/mail/lib/http'
-import { accounts, type MailAccount, type MailAccountForm } from '~/mail/lib/mail'
+import {
+  PROVIDER_LABELS,
+  accounts,
+  type MailAccount,
+  type MailAccountForm,
+  type MailAppSettings,
+} from '~/mail/lib/mail'
 import { appState, refreshAppState } from '~/mail/lib/app_state'
+import { clientKind, openConnectPage } from '~/lib/native'
 import { button, field } from '~/styles'
 
 const list = ref<MailAccount[]>([])
 const loaded = ref(false)
-/** The account being edited: its id, 'new', or null when the form is closed. */
-const editing = ref<number | 'new' | null>(null)
+/**
+ * The account being edited: its id, 'new' (set up by hand), 'connect'
+ * (choosing a provider), or null when nothing is open.
+ */
+const editing = ref<number | 'new' | 'connect' | null>(null)
+const current = computed(() =>
+  typeof editing.value === 'number' ? list.value.find((a) => a.id === editing.value) : undefined
+)
+/** Gmail, Microsoft 365 and Proton decide their servers and sign-in; only names and signatures change. */
+const managed = computed(() => Boolean(current.value && current.value.provider !== 'imap'))
+const offersProviders = computed(() => {
+  const providers = appState.mail?.providers
+  return Boolean(providers && (providers.google || providers.microsoft || providers.proton))
+})
+const mailApps = ref<MailAppSettings | null>(null)
 const busy = ref('')
 const errors = ref<Record<string, string>>({})
 
@@ -47,9 +68,51 @@ async function load() {
     toast.error((error as Error).message)
   }
 }
-onMounted(load)
+onMounted(() => {
+  void load()
+  // Back from connecting Gmail or Microsoft 365 on the web.
+  const connected = new URL(location.href).searchParams.get('connected')
+  if (connected === 'google' || connected === 'microsoft') {
+    toast.success(`${PROVIDER_LABELS[connected]} is connected.`)
+    history.replaceState(history.state, '', location.pathname)
+    void refreshAppState()
+  }
+})
+
+function add() {
+  if (offersProviders.value) editing.value = 'connect'
+  else edit(null)
+}
+
+async function added(account: MailAccount | null) {
+  editing.value = null
+  await Promise.all([load(), refreshAppState()])
+  if (account) {
+    toast.success(`${account.label} is added. Its mail is syncing now.`)
+    if (account.canFetch) void sync(account)
+  }
+}
+
+async function reconnect(account: MailAccount) {
+  if (account.provider !== 'google' && account.provider !== 'microsoft') return
+  try {
+    await openConnectPage(await accounts.oauthStart(account.provider, clientKind()))
+    if (clientKind() === 'ios') await load()
+  } catch (error) {
+    toast.error((error as Error).message)
+  }
+}
+
+async function showMailApps(account: MailAccount) {
+  try {
+    mailApps.value = await accounts.mailApps(account.id)
+  } catch (error) {
+    toast.error((error as Error).message)
+  }
+}
 
 function edit(account: MailAccount | null) {
+  mailApps.value = null
   errors.value = {}
   Object.assign(form, blank())
   saved.imap = saved.smtp = false
@@ -169,7 +232,7 @@ const check = 'size-4 accent-[var(--btn)]'
         type="button"
         :class="button({ variant: 'secondary', size: 'sm' })"
         data-testid="add-account"
-        @click="edit(null)"
+        @click="add"
       >
         <Plus :size="15" /> Add
       </button>
@@ -193,6 +256,9 @@ const check = 'size-4 accent-[var(--btn)]'
             >
           </span>
           <span class="block truncate text-px-12.5 text-muted">
+            <template v-if="account.provider !== 'imap'"
+              >{{ PROVIDER_LABELS[account.provider] }} ·
+            </template>
             <template v-if="account.canFetch">Synced {{ lastSync(account) }}</template>
             <template v-else>Sending only</template>
             <span v-if="account.lastSyncError" class="text-danger">
@@ -213,8 +279,65 @@ const check = 'size-4 accent-[var(--btn)]'
       </li>
     </ul>
 
+    <ConnectAccount
+      v-else-if="editing === 'connect'"
+      @manual="edit(null)"
+      @added="added"
+      @cancel="editing = null"
+    />
+
     <form v-else class="mt-5 flex flex-col gap-4" @submit.prevent="save">
+      <div
+        v-if="managed && current"
+        class="rounded-lg bg-paper px-4 py-3 text-px-13.5"
+        data-testid="managed-account"
+      >
+        <p class="font-medium">{{ current.emailAddress }}</p>
+        <p class="mt-1 text-muted">
+          <template v-if="current.provider === 'proton'">
+            Proton Mail, through the bridge on this server.
+            <template v-if="current.protonAddresses && current.protonAddresses.length > 1">
+              It can also send as
+              {{ current.protonAddresses.filter((a) => a !== current!.emailAddress).join(', ') }}.
+            </template>
+          </template>
+          <template v-else>
+            Signed in with {{ current.provider === 'google' ? 'Google' : 'Microsoft' }}; no password
+            is kept here.
+          </template>
+        </p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button
+            v-if="current.provider === 'google' || current.provider === 'microsoft'"
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            @click="reconnect(current)"
+          >
+            Sign in again
+          </button>
+          <button
+            v-if="current.provider === 'proton' && appState.mail?.providers?.protonMailApps"
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="show-mail-apps"
+            @click="showMailApps(current)"
+          >
+            Use in other mail apps
+          </button>
+        </div>
+        <dl v-if="mailApps" class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-px-13">
+          <dt class="text-muted">IMAP</dt>
+          <dd>{{ mailApps.imap.host }}:{{ mailApps.imap.port }} ({{ mailApps.imap.security }})</dd>
+          <dt class="text-muted">SMTP</dt>
+          <dd>{{ mailApps.smtp.host }}:{{ mailApps.smtp.port }} ({{ mailApps.smtp.security }})</dd>
+          <dt class="text-muted">User name</dt>
+          <dd>{{ mailApps.username }}</dd>
+          <dt class="text-muted">Password</dt>
+          <dd class="font-mono break-all">{{ mailApps.password }}</dd>
+        </dl>
+      </div>
       <TextField
+        v-if="!managed"
         v-model="form.emailAddress"
         label="Email address"
         name="emailAddress"
@@ -242,85 +365,91 @@ const check = 'size-4 accent-[var(--btn)]'
         account
       </label>
 
-      <h3 class="mt-2 text-px-13 font-semibold text-ink-2">Incoming (IMAP)</h3>
-      <div class="grid grid-cols-[1fr_110px] gap-3">
-        <TextField
-          v-model="form.imapHost"
-          label="Server"
-          name="imapHost"
-          placeholder="imap.example.com"
-          :error="errors.imapHost"
-        />
-        <TextField
-          v-model="form.imapPort"
-          label="Port"
-          name="imapPort"
-          type="number"
-          :placeholder="form.imapSecure ? '993' : '143'"
-          :error="errors.imapPort"
-        />
-        <TextField
-          v-model="form.imapUsername"
-          label="User name"
-          name="imapUsername"
-          autocomplete="off"
-          placeholder="The email address"
-        />
-        <div />
-        <TextField
-          v-model="form.imapPassword"
-          label="Password"
-          name="imapPassword"
-          type="password"
-          autocomplete="new-password"
-          :placeholder="saved.imap ? 'Saved (leave empty to keep)' : ''"
-        />
-      </div>
-      <label class="flex items-center gap-2 text-px-13.5">
-        <input v-model="form.imapSecure" type="checkbox" :class="check" /> Use TLS
-      </label>
+      <template v-if="!managed">
+        <h3 class="mt-2 text-px-13 font-semibold text-ink-2">Incoming (IMAP)</h3>
+        <div class="grid grid-cols-[1fr_110px] gap-3">
+          <TextField
+            v-model="form.imapHost"
+            label="Server"
+            name="imapHost"
+            placeholder="imap.example.com"
+            :error="errors.imapHost"
+          />
+          <TextField
+            v-model="form.imapPort"
+            label="Port"
+            name="imapPort"
+            type="number"
+            :placeholder="form.imapSecure ? '993' : '143'"
+            :error="errors.imapPort"
+          />
+          <TextField
+            v-model="form.imapUsername"
+            label="User name"
+            name="imapUsername"
+            autocomplete="off"
+            placeholder="The email address"
+          />
+          <div />
+          <TextField
+            v-model="form.imapPassword"
+            label="Password"
+            name="imapPassword"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="saved.imap ? 'Saved (leave empty to keep)' : ''"
+          />
+        </div>
+        <label class="flex items-center gap-2 text-px-13.5">
+          <input v-model="form.imapSecure" type="checkbox" :class="check" /> Use TLS
+        </label>
 
-      <h3 class="mt-2 text-px-13 font-semibold text-ink-2">Outgoing (SMTP)</h3>
-      <div class="grid grid-cols-[1fr_110px] gap-3">
-        <TextField
-          v-model="form.smtpHost"
-          label="Server"
-          name="smtpHost"
-          placeholder="smtp.example.com"
-          :error="errors.smtpHost"
-        />
-        <TextField
-          v-model="form.smtpPort"
-          label="Port"
-          name="smtpPort"
-          type="number"
-          :placeholder="form.smtpSecure ? '465' : '587'"
-          :error="errors.smtpPort"
-        />
-        <TextField
-          v-model="form.smtpUsername"
-          label="User name"
-          name="smtpUsername"
-          autocomplete="off"
-          placeholder="The email address"
-        />
-        <div />
-        <TextField
-          v-model="form.smtpPassword"
-          label="Password"
-          name="smtpPassword"
-          type="password"
-          autocomplete="new-password"
-          :placeholder="saved.smtp ? 'Saved (leave empty to keep)' : ''"
-        />
-      </div>
-      <label class="flex items-center gap-2 text-px-13.5">
-        <input v-model="form.smtpSecure" type="checkbox" :class="check" /> Use TLS from the start
-        (port 465)
-      </label>
-      <p :class="field.hint">
-        Many providers (Gmail, iCloud, Outlook) need an app password here, not your usual one.
-      </p>
+        <h3 class="mt-2 text-px-13 font-semibold text-ink-2">Outgoing (SMTP)</h3>
+        <div class="grid grid-cols-[1fr_110px] gap-3">
+          <TextField
+            v-model="form.smtpHost"
+            label="Server"
+            name="smtpHost"
+            placeholder="smtp.example.com"
+            :error="errors.smtpHost"
+          />
+          <TextField
+            v-model="form.smtpPort"
+            label="Port"
+            name="smtpPort"
+            type="number"
+            :placeholder="form.smtpSecure ? '465' : '587'"
+            :error="errors.smtpPort"
+          />
+          <TextField
+            v-model="form.smtpUsername"
+            label="User name"
+            name="smtpUsername"
+            autocomplete="off"
+            placeholder="The email address"
+          />
+          <div />
+          <TextField
+            v-model="form.smtpPassword"
+            label="Password"
+            name="smtpPassword"
+            type="password"
+            autocomplete="new-password"
+            :placeholder="saved.smtp ? 'Saved (leave empty to keep)' : ''"
+          />
+        </div>
+        <label class="flex items-center gap-2 text-px-13.5">
+          <input v-model="form.smtpSecure" type="checkbox" :class="check" /> Use TLS from the start
+          (port 465)
+        </label>
+        <p :class="field.hint">
+          Many providers (iCloud, Yahoo) need an app password here, not your usual one.
+          <template v-if="offersProviders"
+            >Gmail, Microsoft 365 and Proton have their own way in: go back and choose
+            one.</template
+          >
+        </p>
+      </template>
 
       <div class="mt-2 flex flex-wrap items-center gap-3">
         <button type="submit" :class="button({ size: 'sm' })" :disabled="busy === 'save'">

@@ -79,6 +79,7 @@ export default defineConfig({
     () => import('#start/validator'),
     () => import('#start/transmit'),
     { file: () => import('#start/mail_scheduler'), environment: ['web'] },
+    { file: () => import('#start/proton_bridge'), environment: ['web'] },
   ],
 
   /*

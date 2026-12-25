@@ -1,22 +1,21 @@
 import { ImapFlow } from 'imapflow'
-import config from '@adonisjs/core/services/config'
 import type MailAccount from '#models/mail/mail_account'
-import { resolvePublicHost } from '#services/public_net'
+import { imapTarget, mailServer } from '#services/mail/mail_connection'
 
-/** Where to connect for a mail server, once it's known to be allowed (config/email.ts). */
-export function mailServer(host: string) {
-  return resolvePublicHost(host, config.get<boolean>('email.privateServers', false))
-}
+export { mailServer }
 
-/** A connection to an account's IMAP server; close it with logout() when done. */
+/**
+ * A connection to an account's IMAP server; close it with logout() when
+ * done. Where it goes and how it logs in depend on the provider (mail_connection.ts).
+ */
 export async function imapClient(account: MailAccount) {
-  const { address, servername } = await mailServer(account.imapHost!)
+  const target = await imapTarget(account)
   return new ImapFlow({
-    host: address,
-    servername,
-    port: account.imapPort ?? (account.imapSecure ? 993 : 143),
-    secure: account.imapSecure,
-    auth: { user: account.imapUsername!, pass: account.imapPassword! },
+    host: target.host,
+    servername: target.servername,
+    port: target.port,
+    secure: target.secure,
+    auth: target.auth ?? undefined,
     logger: false,
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,

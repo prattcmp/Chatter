@@ -17,5 +17,40 @@ interface Window {
     onSessionChanged(callback: (jar: string | null) => void): void
     startSignIn(url: string): Promise<boolean>
     onSignIn(callback: (token: string) => void): void
+    /** The Proton bridge on this computer (desktop/src/proton.ts); older builds lack it. */
+    proton?: DesktopProtonBridge
   }
+}
+
+type DesktopProtonStep = {
+  loginId: string | null
+  step: 'totp' | 'mailbox-password' | 'done' | null
+  error: string | null
+}
+
+interface DesktopProtonBridge {
+  status(): Promise<
+    | {
+        imap: { host: string; port: number; security: string }
+        smtp: { host: string; port: number; security: string }
+        accounts: {
+          id: string
+          email: string
+          addresses: string[]
+          connected: boolean
+          error: string | null
+          messages: number
+          password: string
+        }[]
+      }
+    | { error: string }
+    | null
+  >
+  login(username: string, password: string): Promise<DesktopProtonStep>
+  continue(
+    loginId: string,
+    input: { totp?: string; mailboxPassword?: string }
+  ): Promise<DesktopProtonStep>
+  cancel(loginId: string): Promise<void>
+  remove(id: string): Promise<void>
 }
