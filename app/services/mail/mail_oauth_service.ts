@@ -4,6 +4,7 @@ import config from '@adonisjs/core/services/config'
 import encryption from '@adonisjs/core/services/encryption'
 import env from '#start/env'
 import MailAccount, { type OAuthProvider } from '#models/mail/mail_account'
+import LocalMailMode from '#services/local_mail_mode'
 
 type ProviderInfo = {
   label: string
@@ -78,11 +79,15 @@ export default class MailOAuthService {
     )
   }
 
-  /** The providers this server can connect (an id and secret configured). */
+  /**
+   * The providers this server can connect: an id and secret configured. The
+   * desktop app's local engine signs in as a public app (PKCE, which every
+   * flow here uses, in place of a secret), so there an id is enough.
+   */
   static enabled(): OAuthProvider[] {
     return (Object.keys(OAUTH_PROVIDERS) as OAuthProvider[]).filter((p) => {
       const { clientId, clientSecret } = this.credentials(p)
-      return Boolean(clientId && clientSecret)
+      return Boolean(clientId && (clientSecret || LocalMailMode.enabled))
     })
   }
 
@@ -155,7 +160,12 @@ export default class MailOAuthService {
         'Content-Type': 'application/x-www-form-urlencoded',
         'Accept': 'application/json',
       },
-      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...body }),
+      // A public app (the local engine) has no secret to send.
+      body: new URLSearchParams({
+        client_id: clientId,
+        ...(clientSecret ? { client_secret: clientSecret } : {}),
+        ...body,
+      }),
       signal: AbortSignal.timeout(20_000),
     })
     const data = (await response.json().catch(() => ({}))) as {

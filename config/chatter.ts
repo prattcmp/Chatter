@@ -59,9 +59,10 @@ const chatterConfig = {
   auth: {
     /**
      * When disabled (the default), the app runs as a single default user.
-     * Visitors are asked only for their name on first run.
+     * Visitors are asked only for their name on first run. Always off in
+     * local mail mode, where the desktop app's token stands in for sign-in.
      */
-    enabled: env.get('AUTH_ENABLED', false),
+    enabled: env.get('AUTH_ENABLED', false) && !env.get('CHATTER_LOCAL_MAIL', false),
 
     /**
      * Email of the single user every request is logged in as when
