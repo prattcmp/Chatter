@@ -156,6 +156,35 @@ export type ScannedRoutes = {
     'mail.ai.download': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'mail.ai.destroy': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'mail.ai.try': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
+    'calendar': { paramsTuple?: []; params?: {} }
+    'calendar.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
+    'calendar.settings': { paramsTuple?: []; params?: {} }
+    'calendar.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
+    'calendar.sync': { paramsTuple?: []; params?: {} }
+    'calendar.settings.update': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.index': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.store': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.shares': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.share': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.update_share': { paramsTuple: [ParamValue,ParamValue]; params: {'id': ParamValue,'shareId': ParamValue} }
+    'calendar.calendars.unshare': { paramsTuple: [ParamValue,ParamValue]; params: {'id': ParamValue,'shareId': ParamValue} }
+    'calendar.calendars.create_feed': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.delete_feed': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.refresh': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.invitations.accept': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.invitations.decline': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.alarm_settings.upsert': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.alarm_settings.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.search': { paramsTuple?: []; params?: {} }
+    'calendar.events.index': { paramsTuple?: []; params?: {} }
+    'calendar.events.store': { paramsTuple?: []; params?: {} }
+    'calendar.events.import': { paramsTuple?: []; params?: {} }
+    'calendar.events.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.feeds.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
   }
   GET: {
     'health': { paramsTuple?: []; params?: {} }
@@ -216,6 +245,17 @@ export type ScannedRoutes = {
     'mail.accounts.index': { paramsTuple?: []; params?: {} }
     'mail.rules.index': { paramsTuple?: []; params?: {} }
     'mail.ai.index': { paramsTuple?: []; params?: {} }
+    'calendar': { paramsTuple?: []; params?: {} }
+    'calendar.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
+    'calendar.settings': { paramsTuple?: []; params?: {} }
+    'calendar.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
+    'calendar.sync': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.index': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.shares': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.search': { paramsTuple?: []; params?: {} }
+    'calendar.events.index': { paramsTuple?: []; params?: {} }
+    'calendar.events.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.feeds.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
   }
   HEAD: {
     'health': { paramsTuple?: []; params?: {} }
@@ -276,6 +316,17 @@ export type ScannedRoutes = {
     'mail.accounts.index': { paramsTuple?: []; params?: {} }
     'mail.rules.index': { paramsTuple?: []; params?: {} }
     'mail.ai.index': { paramsTuple?: []; params?: {} }
+    'calendar': { paramsTuple?: []; params?: {} }
+    'calendar.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
+    'calendar.settings': { paramsTuple?: []; params?: {} }
+    'calendar.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
+    'calendar.sync': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.index': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.shares': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.search': { paramsTuple?: []; params?: {} }
+    'calendar.events.index': { paramsTuple?: []; params?: {} }
+    'calendar.events.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.feeds.show': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
   }
   POST: {
     'start.store': { paramsTuple?: []; params?: {} }
@@ -347,6 +398,13 @@ export type ScannedRoutes = {
     'mail.rules.run': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.ai.download': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'mail.ai.try': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
+    'calendar.calendars.store': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.share': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.create_feed': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.refresh': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.invitations.accept': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.store': { paramsTuple?: []; params?: {} }
+    'calendar.events.import': { paramsTuple?: []; params?: {} }
   }
   PUT: {
     'e2ee.set_identity': { paramsTuple?: []; params?: {} }
@@ -359,6 +417,8 @@ export type ScannedRoutes = {
     'mail.templates.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.accounts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.rules.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.alarm_settings.upsert': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
   }
   DELETE: {
     'e2ee.delete_unlock_method': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -375,9 +435,18 @@ export type ScannedRoutes = {
     'mail.accounts.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.rules.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.ai.destroy': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
+    'calendar.calendars.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.unshare': { paramsTuple: [ParamValue,ParamValue]; params: {'id': ParamValue,'shareId': ParamValue} }
+    'calendar.calendars.delete_feed': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.invitations.decline': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.alarm_settings.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.events.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
   }
   PATCH: {
     'mail.messages.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.settings.update': { paramsTuple?: []; params?: {} }
+    'calendar.calendars.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'calendar.calendars.update_share': { paramsTuple: [ParamValue,ParamValue]; params: {'id': ParamValue,'shareId': ParamValue} }
   }
 }
 declare module '@adonisjs/core/types/http' {

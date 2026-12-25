@@ -224,4 +224,45 @@ export interface ApiDefinition {
       try: typeof routes['mail.ai.try']
     }
   }
+  calendar: typeof routes['calendar'] & {
+    page: typeof routes['calendar.page']
+    settings: typeof routes['calendar.settings'] & {
+      tab: typeof routes['calendar.settings.tab']
+      update: typeof routes['calendar.settings.update']
+    }
+    sync: typeof routes['calendar.sync']
+    calendars: {
+      index: typeof routes['calendar.calendars.index']
+      store: typeof routes['calendar.calendars.store']
+      update: typeof routes['calendar.calendars.update']
+      destroy: typeof routes['calendar.calendars.destroy']
+      shares: typeof routes['calendar.calendars.shares']
+      share: typeof routes['calendar.calendars.share']
+      updateShare: typeof routes['calendar.calendars.update_share']
+      unshare: typeof routes['calendar.calendars.unshare']
+      createFeed: typeof routes['calendar.calendars.create_feed']
+      deleteFeed: typeof routes['calendar.calendars.delete_feed']
+      refresh: typeof routes['calendar.calendars.refresh']
+    }
+    invitations: {
+      accept: typeof routes['calendar.invitations.accept']
+      decline: typeof routes['calendar.invitations.decline']
+    }
+    alarmSettings: {
+      upsert: typeof routes['calendar.alarm_settings.upsert']
+      destroy: typeof routes['calendar.alarm_settings.destroy']
+    }
+    events: {
+      search: typeof routes['calendar.events.search']
+      index: typeof routes['calendar.events.index']
+      store: typeof routes['calendar.events.store']
+      import: typeof routes['calendar.events.import']
+      show: typeof routes['calendar.events.show']
+      update: typeof routes['calendar.events.update']
+      destroy: typeof routes['calendar.events.destroy']
+    }
+    feeds: {
+      show: typeof routes['calendar.feeds.show']
+    }
+  }
 }

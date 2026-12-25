@@ -30,6 +30,51 @@
 		5A4E5E000000000000000204 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
 		5A4E5E000000000000000205 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
 		5A4E5E000000000000000109 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000108 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		386BA5277AEA92FE771F60C6 /* AlarmKitPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D6A4F255D99464C516E1189 /* AlarmKitPlugin.swift */; };
+		7C0591D9B3232907BC13E5DC /* AlarmKitScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898AAC79E918DBB7A6692D12 /* AlarmKitScheduler.swift */; };
+		C95626B3CB264520D8DC2CDB /* chime-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 5B92BB5951E7B471A1B82906 /* chime-escalating.caf */; };
+		926B843586DCB202705D158E /* chime-medium-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 0E671B5B5DC1A36B2F9EC7E0 /* chime-medium-escalating.caf */; };
+		2DC33C6499808A0B942CAAC4 /* chime-medium.wav in Resources */ = {isa = PBXBuildFile; fileRef = 33FE5382858176945A1B3934 /* chime-medium.wav */; };
+		6CDDACE466532BAB9EDB2D53 /* chime-soft-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 57F8803F7F34F380DAD3228E /* chime-soft-escalating.caf */; };
+		8EBCF381DAF8DBCF7A4234A8 /* chime-soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = B8D1094ADBD04FAF63818000 /* chime-soft.wav */; };
+		B9E88F0CD50272A82B3BCFA0 /* chime.wav in Resources */ = {isa = PBXBuildFile; fileRef = F821BBA94CBCE23C8A3A6D3A /* chime.wav */; };
+		84253C27F823DF1E2CFC14C2 /* digital-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = C0B1858939BA872256550B15 /* digital-escalating.caf */; };
+		6F1ED5A1BCA4851CC3A10B1B /* digital-medium-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 7CA386914E34E2A358298DD6 /* digital-medium-escalating.caf */; };
+		B3B7F7D706E2FD2BCDBAFBEA /* digital-medium.wav in Resources */ = {isa = PBXBuildFile; fileRef = CE2C1D2FBCE8A9357B5668F0 /* digital-medium.wav */; };
+		99F5E2A79F1B052D0683944F /* digital-soft-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 5E38680D863C187562DD7EAC /* digital-soft-escalating.caf */; };
+		85F6C9FB9F9CBA43F597E256 /* digital-soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6D7A1713C97A4683660ACA55 /* digital-soft.wav */; };
+		BF3ACA04F4A127E09AD64617 /* digital.wav in Resources */ = {isa = PBXBuildFile; fileRef = CFAB1502635812E3908089A8 /* digital.wav */; };
+		5B711AF42D70845CD98E3B36 /* droplet-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = B9D357B98CE2BFF94F55F2CB /* droplet-escalating.caf */; };
+		A01ABB5A3254B267EDDEB6BB /* droplet-medium-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 9C8755493760D47D4062E8C7 /* droplet-medium-escalating.caf */; };
+		51C36EC0D8756DF459028DF4 /* droplet-medium.wav in Resources */ = {isa = PBXBuildFile; fileRef = 11ED57F0F8ED9004A61E4EA0 /* droplet-medium.wav */; };
+		82E46DC1310D2A77CC3F851B /* droplet-soft-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 413C4C0D5C4B4B07595EFB71 /* droplet-soft-escalating.caf */; };
+		32B71B24651D8B0BCEF398C1 /* droplet-soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = 40DB28BE0FD6457A38F1C431 /* droplet-soft.wav */; };
+		044D6B57C99C50B430606FB3 /* droplet.wav in Resources */ = {isa = PBXBuildFile; fileRef = 87BA36B002FD7F2F7808C6CE /* droplet.wav */; };
+		2EBFADDEACAB8443DB73F3B3 /* glow-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = D3BD2E3D655F7E3118B200B0 /* glow-escalating.caf */; };
+		766EA9284DC3067F1262700E /* glow-medium-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = D2D5F2F57D92ED41296F29B0 /* glow-medium-escalating.caf */; };
+		C38F801400892FBDE84BA89C /* glow-medium.wav in Resources */ = {isa = PBXBuildFile; fileRef = 2A1197E8976DAA3609266F5C /* glow-medium.wav */; };
+		1244A77F339F3BA7C0893410 /* glow-soft-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 0B83D33011487AB44EADDA58 /* glow-soft-escalating.caf */; };
+		A8F9CF51CC40929B734659D9 /* glow-soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = B0152611543649FD9D889720 /* glow-soft.wav */; };
+		9B5444C3D2831C8F8E7BF9F2 /* glow.wav in Resources */ = {isa = PBXBuildFile; fileRef = B265723C3F0B441A45BCDA85 /* glow.wav */; };
+		3E0204C61149A0AD5E6C35FB /* pulse-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 2885F6E24678B35E123A3B40 /* pulse-escalating.caf */; };
+		1D34376C2F5D24C4F9DC59FA /* pulse-medium-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = A92761ADC7E1E106C0A1B562 /* pulse-medium-escalating.caf */; };
+		02297829A4CE103477842A77 /* pulse-medium.wav in Resources */ = {isa = PBXBuildFile; fileRef = 257697E03369382C64744C93 /* pulse-medium.wav */; };
+		0A13EF4F14FDB519FB9F9FA6 /* pulse-soft-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = EC2F16393E2DECD05EE3DED7 /* pulse-soft-escalating.caf */; };
+		8DBC1BFECD8EF9F253B8A8CA /* pulse-soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = DC87D48BCCAE9A583FBD838E /* pulse-soft.wav */; };
+		2F0F2B16BA7AAE285CBF2893 /* pulse.wav in Resources */ = {isa = PBXBuildFile; fileRef = 8204CD60B73F134FDC7A2DF5 /* pulse.wav */; };
+		79062DAC3D31B71D2484F357 /* rising-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 5BBFD9D115CD8EDCEE354CFA /* rising-escalating.caf */; };
+		A6C61426F61DA51B4FFCB040 /* rising-medium-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = C6059083C69D7F5300A704B0 /* rising-medium-escalating.caf */; };
+		6AAFE89BB90DD4EA1C5ACC92 /* rising-medium.wav in Resources */ = {isa = PBXBuildFile; fileRef = 43216F821F4559277B1E80AC /* rising-medium.wav */; };
+		4FEADB4AA8D306B155D97D1C /* rising-soft-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 3F65FAC5F61E8A2AE23EAE30 /* rising-soft-escalating.caf */; };
+		3FE3985F49F7A37C7A5199EA /* rising-soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = 6645025DA911C7D5422F4E5E /* rising-soft.wav */; };
+		FA6C78A6588861CE9473FE54 /* rising.wav in Resources */ = {isa = PBXBuildFile; fileRef = 405D73394FEFF14E2F11B505 /* rising.wav */; };
+		DF630000123216B9A1AEA2E7 /* softbell-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 9C20954A6EBA7DA538686601 /* softbell-escalating.caf */; };
+		42445BB8A0CADA676BA69D3A /* softbell-medium-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 2BC3A2AC0DAA229746220D41 /* softbell-medium-escalating.caf */; };
+		3A28FBCA0FE56F89D215B2AF /* softbell-medium.wav in Resources */ = {isa = PBXBuildFile; fileRef = 37C4C1190F130A51038E4810 /* softbell-medium.wav */; };
+		AA2E579ACEA9A7F5EC060254 /* softbell-soft-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = B6892FAB0AB474B944A5E42E /* softbell-soft-escalating.caf */; };
+		498BEE4572F9E1926A65DF70 /* softbell-soft.wav in Resources */ = {isa = PBXBuildFile; fileRef = 0883040453E9FF77E92426BE /* softbell-soft.wav */; };
+		314DD5E269EFE3A9DFF25C7D /* softbell.wav in Resources */ = {isa = PBXBuildFile; fileRef = CCE1025CCE934D7197955A54 /* softbell.wav */; };
+		5A4E5E000000000000000302 /* AlarmNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000301 /* AlarmNotificationsPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -58,6 +103,51 @@
 		5A4E5E000000000000000106 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A4E5E000000000000000107 /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 		5A4E5E000000000000000108 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		8D6A4F255D99464C516E1189 /* AlarmKitPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmKitPlugin.swift; sourceTree = "<group>"; };
+		898AAC79E918DBB7A6692D12 /* AlarmKitScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmKitScheduler.swift; sourceTree = "<group>"; };
+		5B92BB5951E7B471A1B82906 /* chime-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "chime-escalating.caf"; sourceTree = "<group>"; };
+		0E671B5B5DC1A36B2F9EC7E0 /* chime-medium-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "chime-medium-escalating.caf"; sourceTree = "<group>"; };
+		33FE5382858176945A1B3934 /* chime-medium.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "chime-medium.wav"; sourceTree = "<group>"; };
+		57F8803F7F34F380DAD3228E /* chime-soft-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "chime-soft-escalating.caf"; sourceTree = "<group>"; };
+		B8D1094ADBD04FAF63818000 /* chime-soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "chime-soft.wav"; sourceTree = "<group>"; };
+		F821BBA94CBCE23C8A3A6D3A /* chime.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "chime.wav"; sourceTree = "<group>"; };
+		C0B1858939BA872256550B15 /* digital-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "digital-escalating.caf"; sourceTree = "<group>"; };
+		7CA386914E34E2A358298DD6 /* digital-medium-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "digital-medium-escalating.caf"; sourceTree = "<group>"; };
+		CE2C1D2FBCE8A9357B5668F0 /* digital-medium.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "digital-medium.wav"; sourceTree = "<group>"; };
+		5E38680D863C187562DD7EAC /* digital-soft-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "digital-soft-escalating.caf"; sourceTree = "<group>"; };
+		6D7A1713C97A4683660ACA55 /* digital-soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "digital-soft.wav"; sourceTree = "<group>"; };
+		CFAB1502635812E3908089A8 /* digital.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "digital.wav"; sourceTree = "<group>"; };
+		B9D357B98CE2BFF94F55F2CB /* droplet-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "droplet-escalating.caf"; sourceTree = "<group>"; };
+		9C8755493760D47D4062E8C7 /* droplet-medium-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "droplet-medium-escalating.caf"; sourceTree = "<group>"; };
+		11ED57F0F8ED9004A61E4EA0 /* droplet-medium.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "droplet-medium.wav"; sourceTree = "<group>"; };
+		413C4C0D5C4B4B07595EFB71 /* droplet-soft-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "droplet-soft-escalating.caf"; sourceTree = "<group>"; };
+		40DB28BE0FD6457A38F1C431 /* droplet-soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "droplet-soft.wav"; sourceTree = "<group>"; };
+		87BA36B002FD7F2F7808C6CE /* droplet.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "droplet.wav"; sourceTree = "<group>"; };
+		D3BD2E3D655F7E3118B200B0 /* glow-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "glow-escalating.caf"; sourceTree = "<group>"; };
+		D2D5F2F57D92ED41296F29B0 /* glow-medium-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "glow-medium-escalating.caf"; sourceTree = "<group>"; };
+		2A1197E8976DAA3609266F5C /* glow-medium.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "glow-medium.wav"; sourceTree = "<group>"; };
+		0B83D33011487AB44EADDA58 /* glow-soft-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "glow-soft-escalating.caf"; sourceTree = "<group>"; };
+		B0152611543649FD9D889720 /* glow-soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "glow-soft.wav"; sourceTree = "<group>"; };
+		B265723C3F0B441A45BCDA85 /* glow.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "glow.wav"; sourceTree = "<group>"; };
+		2885F6E24678B35E123A3B40 /* pulse-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "pulse-escalating.caf"; sourceTree = "<group>"; };
+		A92761ADC7E1E106C0A1B562 /* pulse-medium-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "pulse-medium-escalating.caf"; sourceTree = "<group>"; };
+		257697E03369382C64744C93 /* pulse-medium.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "pulse-medium.wav"; sourceTree = "<group>"; };
+		EC2F16393E2DECD05EE3DED7 /* pulse-soft-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "pulse-soft-escalating.caf"; sourceTree = "<group>"; };
+		DC87D48BCCAE9A583FBD838E /* pulse-soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "pulse-soft.wav"; sourceTree = "<group>"; };
+		8204CD60B73F134FDC7A2DF5 /* pulse.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "pulse.wav"; sourceTree = "<group>"; };
+		5BBFD9D115CD8EDCEE354CFA /* rising-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "rising-escalating.caf"; sourceTree = "<group>"; };
+		C6059083C69D7F5300A704B0 /* rising-medium-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "rising-medium-escalating.caf"; sourceTree = "<group>"; };
+		43216F821F4559277B1E80AC /* rising-medium.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "rising-medium.wav"; sourceTree = "<group>"; };
+		3F65FAC5F61E8A2AE23EAE30 /* rising-soft-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "rising-soft-escalating.caf"; sourceTree = "<group>"; };
+		6645025DA911C7D5422F4E5E /* rising-soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "rising-soft.wav"; sourceTree = "<group>"; };
+		405D73394FEFF14E2F11B505 /* rising.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "rising.wav"; sourceTree = "<group>"; };
+		9C20954A6EBA7DA538686601 /* softbell-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "softbell-escalating.caf"; sourceTree = "<group>"; };
+		2BC3A2AC0DAA229746220D41 /* softbell-medium-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "softbell-medium-escalating.caf"; sourceTree = "<group>"; };
+		37C4C1190F130A51038E4810 /* softbell-medium.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "softbell-medium.wav"; sourceTree = "<group>"; };
+		B6892FAB0AB474B944A5E42E /* softbell-soft-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "softbell-soft-escalating.caf"; sourceTree = "<group>"; };
+		0883040453E9FF77E92426BE /* softbell-soft.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "softbell-soft.wav"; sourceTree = "<group>"; };
+		CCE1025CCE934D7197955A54 /* softbell.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "softbell.wav"; sourceTree = "<group>"; };
+		5A4E5E000000000000000301 /* AlarmNotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmNotificationsPlugin.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -149,6 +239,10 @@
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				9575E84A302683D5004C1ED7 /* SecureStorePlugin.swift */,
 				5A4E5E000000000000000006 /* ShareInboxPlugin.swift */,
+				5A4E5E000000000000000301 /* AlarmNotificationsPlugin.swift */,
+				8D6A4F255D99464C516E1189 /* AlarmKitPlugin.swift */,
+				898AAC79E918DBB7A6692D12 /* AlarmKitScheduler.swift */,
+				34851F7C8A03B59562DF2686 /* Sounds */,
 				7C1A9E012F00000100C4A77E /* PrivacyInfo.xcprivacy */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -187,6 +281,55 @@
 				5A4E5E000000000000000203 /* FollowUps.swift */,
 			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		34851F7C8A03B59562DF2686 /* Sounds */ = {
+			isa = PBXGroup;
+			children = (
+				5B92BB5951E7B471A1B82906 /* chime-escalating.caf */,
+				0E671B5B5DC1A36B2F9EC7E0 /* chime-medium-escalating.caf */,
+				33FE5382858176945A1B3934 /* chime-medium.wav */,
+				57F8803F7F34F380DAD3228E /* chime-soft-escalating.caf */,
+				B8D1094ADBD04FAF63818000 /* chime-soft.wav */,
+				F821BBA94CBCE23C8A3A6D3A /* chime.wav */,
+				C0B1858939BA872256550B15 /* digital-escalating.caf */,
+				7CA386914E34E2A358298DD6 /* digital-medium-escalating.caf */,
+				CE2C1D2FBCE8A9357B5668F0 /* digital-medium.wav */,
+				5E38680D863C187562DD7EAC /* digital-soft-escalating.caf */,
+				6D7A1713C97A4683660ACA55 /* digital-soft.wav */,
+				CFAB1502635812E3908089A8 /* digital.wav */,
+				B9D357B98CE2BFF94F55F2CB /* droplet-escalating.caf */,
+				9C8755493760D47D4062E8C7 /* droplet-medium-escalating.caf */,
+				11ED57F0F8ED9004A61E4EA0 /* droplet-medium.wav */,
+				413C4C0D5C4B4B07595EFB71 /* droplet-soft-escalating.caf */,
+				40DB28BE0FD6457A38F1C431 /* droplet-soft.wav */,
+				87BA36B002FD7F2F7808C6CE /* droplet.wav */,
+				D3BD2E3D655F7E3118B200B0 /* glow-escalating.caf */,
+				D2D5F2F57D92ED41296F29B0 /* glow-medium-escalating.caf */,
+				2A1197E8976DAA3609266F5C /* glow-medium.wav */,
+				0B83D33011487AB44EADDA58 /* glow-soft-escalating.caf */,
+				B0152611543649FD9D889720 /* glow-soft.wav */,
+				B265723C3F0B441A45BCDA85 /* glow.wav */,
+				2885F6E24678B35E123A3B40 /* pulse-escalating.caf */,
+				A92761ADC7E1E106C0A1B562 /* pulse-medium-escalating.caf */,
+				257697E03369382C64744C93 /* pulse-medium.wav */,
+				EC2F16393E2DECD05EE3DED7 /* pulse-soft-escalating.caf */,
+				DC87D48BCCAE9A583FBD838E /* pulse-soft.wav */,
+				8204CD60B73F134FDC7A2DF5 /* pulse.wav */,
+				5BBFD9D115CD8EDCEE354CFA /* rising-escalating.caf */,
+				C6059083C69D7F5300A704B0 /* rising-medium-escalating.caf */,
+				43216F821F4559277B1E80AC /* rising-medium.wav */,
+				3F65FAC5F61E8A2AE23EAE30 /* rising-soft-escalating.caf */,
+				6645025DA911C7D5422F4E5E /* rising-soft.wav */,
+				405D73394FEFF14E2F11B505 /* rising.wav */,
+				9C20954A6EBA7DA538686601 /* softbell-escalating.caf */,
+				2BC3A2AC0DAA229746220D41 /* softbell-medium-escalating.caf */,
+				37C4C1190F130A51038E4810 /* softbell-medium.wav */,
+				B6892FAB0AB474B944A5E42E /* softbell-soft-escalating.caf */,
+				0883040453E9FF77E92426BE /* softbell-soft.wav */,
+				CCE1025CCE934D7197955A54 /* softbell.wav */,
+			);
+			path = Sounds;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -307,6 +450,48 @@
 				504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
+				C95626B3CB264520D8DC2CDB /* chime-escalating.caf in Resources */,
+				926B843586DCB202705D158E /* chime-medium-escalating.caf in Resources */,
+				2DC33C6499808A0B942CAAC4 /* chime-medium.wav in Resources */,
+				6CDDACE466532BAB9EDB2D53 /* chime-soft-escalating.caf in Resources */,
+				8EBCF381DAF8DBCF7A4234A8 /* chime-soft.wav in Resources */,
+				B9E88F0CD50272A82B3BCFA0 /* chime.wav in Resources */,
+				84253C27F823DF1E2CFC14C2 /* digital-escalating.caf in Resources */,
+				6F1ED5A1BCA4851CC3A10B1B /* digital-medium-escalating.caf in Resources */,
+				B3B7F7D706E2FD2BCDBAFBEA /* digital-medium.wav in Resources */,
+				99F5E2A79F1B052D0683944F /* digital-soft-escalating.caf in Resources */,
+				85F6C9FB9F9CBA43F597E256 /* digital-soft.wav in Resources */,
+				BF3ACA04F4A127E09AD64617 /* digital.wav in Resources */,
+				5B711AF42D70845CD98E3B36 /* droplet-escalating.caf in Resources */,
+				A01ABB5A3254B267EDDEB6BB /* droplet-medium-escalating.caf in Resources */,
+				51C36EC0D8756DF459028DF4 /* droplet-medium.wav in Resources */,
+				82E46DC1310D2A77CC3F851B /* droplet-soft-escalating.caf in Resources */,
+				32B71B24651D8B0BCEF398C1 /* droplet-soft.wav in Resources */,
+				044D6B57C99C50B430606FB3 /* droplet.wav in Resources */,
+				2EBFADDEACAB8443DB73F3B3 /* glow-escalating.caf in Resources */,
+				766EA9284DC3067F1262700E /* glow-medium-escalating.caf in Resources */,
+				C38F801400892FBDE84BA89C /* glow-medium.wav in Resources */,
+				1244A77F339F3BA7C0893410 /* glow-soft-escalating.caf in Resources */,
+				A8F9CF51CC40929B734659D9 /* glow-soft.wav in Resources */,
+				9B5444C3D2831C8F8E7BF9F2 /* glow.wav in Resources */,
+				3E0204C61149A0AD5E6C35FB /* pulse-escalating.caf in Resources */,
+				1D34376C2F5D24C4F9DC59FA /* pulse-medium-escalating.caf in Resources */,
+				02297829A4CE103477842A77 /* pulse-medium.wav in Resources */,
+				0A13EF4F14FDB519FB9F9FA6 /* pulse-soft-escalating.caf in Resources */,
+				8DBC1BFECD8EF9F253B8A8CA /* pulse-soft.wav in Resources */,
+				2F0F2B16BA7AAE285CBF2893 /* pulse.wav in Resources */,
+				79062DAC3D31B71D2484F357 /* rising-escalating.caf in Resources */,
+				A6C61426F61DA51B4FFCB040 /* rising-medium-escalating.caf in Resources */,
+				6AAFE89BB90DD4EA1C5ACC92 /* rising-medium.wav in Resources */,
+				4FEADB4AA8D306B155D97D1C /* rising-soft-escalating.caf in Resources */,
+				3FE3985F49F7A37C7A5199EA /* rising-soft.wav in Resources */,
+				FA6C78A6588861CE9473FE54 /* rising.wav in Resources */,
+				DF630000123216B9A1AEA2E7 /* softbell-escalating.caf in Resources */,
+				42445BB8A0CADA676BA69D3A /* softbell-medium-escalating.caf in Resources */,
+				3A28FBCA0FE56F89D215B2AF /* softbell-medium.wav in Resources */,
+				AA2E579ACEA9A7F5EC060254 /* softbell-soft-escalating.caf in Resources */,
+				498BEE4572F9E1926A65DF70 /* softbell-soft.wav in Resources */,
+				314DD5E269EFE3A9DFF25C7D /* softbell.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -340,6 +525,9 @@
 				5A4E5E000000000000000004 /* ShareInbox.swift in Sources */,
 				5A4E5E000000000000000104 /* NotificationChats.swift in Sources */,
 				5A4E5E000000000000000204 /* FollowUps.swift in Sources */,
+				5A4E5E000000000000000302 /* AlarmNotificationsPlugin.swift in Sources */,
+				386BA5277AEA92FE771F60C6 /* AlarmKitPlugin.swift in Sources */,
+				7C0591D9B3232907BC13E5DC /* AlarmKitScheduler.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -513,6 +701,13 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AlarmKit,
+					"-weak_framework",
+					ActivityKit,
+				);
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = app.tochatter.chatter;
@@ -537,6 +732,13 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					AlarmKit,
+					"-weak_framework",
+					ActivityKit,
+				);
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = app.tochatter.chatter;
 				PRODUCT_NAME = "$(TARGET_NAME)";

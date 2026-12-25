@@ -70,7 +70,7 @@ export class ApiError extends Error {
         body?.error ??
         (status >= 500
           ? SERVER_TROUBLE
-          : (body?.errors?.[0]?.message ?? `Request failed (${status})`))
+          : (body?.errors?.[0]?.message ?? body?.message ?? `Request failed (${status})`))
     )
   }
 

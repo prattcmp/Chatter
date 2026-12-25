@@ -41,6 +41,8 @@
 	<string>$(CHATTER_APP_GROUP)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Ring an alarm before the events in your calendar, like the Clock app.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo or video to send in a chat. It's encrypted before it leaves your iPhone.</string>
 	<key>NSMicrophoneUsageDescription</key>

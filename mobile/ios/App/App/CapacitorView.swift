@@ -45,7 +45,13 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ShareInboxPlugin())
         bridge?.registerPluginInstance(LinkPreviewPlugin())
         bridge?.registerPluginInstance(OneTimeCodePlugin())
-        bridge?.registerPluginInstance(FollowUpsPlugin())
+        // The calendar's alarms: real ones on iOS 26, else notifications.
+        let alarms = AlarmNotificationsPlugin()
+        let followUps = FollowUpsPlugin()
+        followUps.alarms = alarms
+        bridge?.registerPluginInstance(followUps)
+        bridge?.registerPluginInstance(alarms)
+        bridge?.registerPluginInstance(AlarmKitPlugin())
         BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
@@ -727,7 +733,8 @@ final class PasskeyPlugin: CAPPlugin, CAPBridgedPlugin, ASAuthorizationControlle
 ///
 /// Reminders are local notifications, which Capacitor hands to a local
 /// notification handler, not to @capacitor/push-notifications: this plugin
-/// is that handler. Like notifications, they don't show while the app is open.
+/// is that handler, and passes the calendar's alarms on to theirs. Like
+/// notifications, reminders don't show while the app is open.
 @objc(FollowUpsPlugin)
 final class FollowUpsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtocol {
     let identifier = "FollowUpsPlugin"
@@ -736,14 +743,24 @@ final class FollowUpsPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerPro
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
+    /// The calendar's alarms, when they're notifications.
+    weak var alarms: AlarmNotificationsPlugin?
+
     override func load() {
         bridge?.notificationRouter.localNotificationHandler = self
     }
 
-    func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions { [] }
+    func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions {
+        guard notification.request.identifier.hasPrefix(AlarmNotificationsPlugin.prefix) else { return [] }
+        return alarms?.willPresent(notification) ?? []
+    }
 
     func didReceive(response: UNNotificationResponse) {
         let request = response.notification.request
+        if request.identifier.hasPrefix(AlarmNotificationsPlugin.prefix) {
+            alarms?.didReceive(response)
+            return
+        }
         guard request.identifier.hasPrefix(FollowUps.prefix) else { return }
         var data: [String: Any] = [:]
         for key in ["ref", "ring"] {
