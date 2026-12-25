@@ -5,7 +5,7 @@ import nodemailer from 'nodemailer'
 import { simpleParser } from 'mailparser'
 import { ProtonBridge, type AccountRecord } from '#proton/bridge'
 import type { AccountSecrets, AccountState } from '#proton/account'
-import { ProtonApiError } from '#proton/api'
+import { ProtonApiError, protonPlatform } from '#proton/api'
 import { ProtonLogin } from '#proton/login'
 import { FakeProton } from '#tests/proton_fake'
 
@@ -80,8 +80,11 @@ test.group('Proton bridge', () => {
       await proton.stop()
     })
 
-    // The bridge names itself honestly.
-    assert.deepEqual([...proton.appVersions], ['other-chatterbridge@0.1.0'])
+    // The bridge names itself honestly: the system it runs on, then its own name.
+    assert.deepEqual([...proton.appVersions], [`${protonPlatform()}-chatterbridge@0.1.0`])
+    assert.equal(protonPlatform('darwin'), 'macos')
+    assert.equal(protonPlatform('win32'), 'windows')
+    assert.equal(protonPlatform('linux'), 'linux')
     // No password is kept: only the session and the key passphrase.
     assert.notInclude(JSON.stringify([...vault.secrets.values()]), proton.password)
 
