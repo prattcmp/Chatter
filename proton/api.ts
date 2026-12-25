@@ -3,19 +3,24 @@
  * the session's tokens refreshed when they expire. Endpoints and shapes
  * follow github.com/ProtonMail/go-proton-api (MIT).
  *
- * The bridge names itself honestly in x-pm-appversion (APP_VERSION by
- * default). Proton decides whether to serve it: if it turns the name away
- * (code 5003) or wants a paid plan (10004), logins fail with that reason.
- * Proton rejects any app name that isn't all lowercase, so names given in
- * config are lowercased too.
+ * x-pm-appversion is `<platform>-<product>@<version>` (APP_VERSION by
+ * default, PROTON_APP_VERSION on the server to change it). Proton checks
+ * each part: all lowercase, a platform it knows (not `other`), and a product
+ * it knows (not a name of our own). So the platform is the system the
+ * bridge really runs on and the product is `bridge`: Proton's own IMAP/SMTP
+ * bridge, the client whose API (go-proton-api) this one follows. The owner
+ * chose that once Proton refused a name of Chatter's own.
  *
- * The name is `<platform>-<product>@<version>`. Proton only accepts known
- * platforms (not `other`), so the platform is the system the bridge really
- * runs on; the product stays `chatterbridge`, never Proton's own `bridge`.
+ * The version is a real Proton Bridge release. When Proton stops accepting
+ * it (code 5003), logins fail with that reason until BRIDGE_VERSION is
+ * raised. A paid plan may also be required (10004).
  */
 import { proofsForLogin } from './srp.js'
 
 export const DEFAULT_API_URL = 'https://mail.proton.me/api'
+
+/** The Proton Bridge release named in x-pm-appversion. */
+export const BRIDGE_VERSION = '3.27.3'
 
 /** Proton's names for the systems Node runs on; others count as linux. */
 export function protonPlatform(platform: NodeJS.Platform = process.platform) {
@@ -24,7 +29,7 @@ export function protonPlatform(platform: NodeJS.Platform = process.platform) {
   return 'linux'
 }
 
-export const APP_VERSION = `${protonPlatform()}-chatterbridge@0.1.0`
+export const APP_VERSION = `${protonPlatform()}-bridge@${BRIDGE_VERSION}`
 
 /* ---------------------------------- Types --------------------------------- */
 
@@ -161,7 +166,7 @@ export class ProtonApiError extends Error {
   get plain() {
     switch (this.code) {
       case CODES.appVersionBad:
-        return 'Proton refused this app. It only lets in clients it has registered, and this bridge is not one of them yet.'
+        return 'Proton refused this app version. Chatter needs an update before it can reach Proton again.'
       case CODES.paidPlanRequired:
         return 'Proton only allows IMAP/SMTP access on paid plans.'
       case CODES.humanVerification:

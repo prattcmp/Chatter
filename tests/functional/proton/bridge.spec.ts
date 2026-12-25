@@ -5,7 +5,7 @@ import nodemailer from 'nodemailer'
 import { simpleParser } from 'mailparser'
 import { ProtonBridge, type AccountRecord } from '#proton/bridge'
 import type { AccountSecrets, AccountState } from '#proton/account'
-import { ProtonApiError, protonPlatform } from '#proton/api'
+import { BRIDGE_VERSION, ProtonApiError, protonPlatform } from '#proton/api'
 import { ProtonLogin } from '#proton/login'
 import { FakeProton } from '#tests/proton_fake'
 
@@ -80,8 +80,8 @@ test.group('Proton bridge', () => {
       await proton.stop()
     })
 
-    // The bridge names itself honestly: the system it runs on, then its own name.
-    assert.deepEqual([...proton.appVersions], [`${protonPlatform()}-chatterbridge@0.1.0`])
+    // The real system it runs on, then Proton's bridge product and release.
+    assert.deepEqual([...proton.appVersions], [`${protonPlatform()}-bridge@${BRIDGE_VERSION}`])
     assert.equal(protonPlatform('darwin'), 'macos')
     assert.equal(protonPlatform('win32'), 'windows')
     assert.equal(protonPlatform('linux'), 'linux')
@@ -333,7 +333,7 @@ test.group('Proton bridge', () => {
       assert.fail('should refuse')
     } catch (error) {
       assert.instanceOf(error, ProtonApiError)
-      assert.include((error as ProtonApiError).plain, 'registered')
+      assert.include((error as ProtonApiError).plain, 'needs an update')
     }
   }).timeout(60_000)
 
