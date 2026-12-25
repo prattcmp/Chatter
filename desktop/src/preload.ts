@@ -36,19 +36,6 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
     ipcRenderer.on('sign-in:token', (_event, token: string) => callback(token))
   },
 
-  /** The Proton bridge on this computer, for its mail apps (src/proton.ts). */
-  proton: {
-    status: () => ipcRenderer.invoke('proton:status'),
-    login: (username: string, password: string) =>
-      ipcRenderer.invoke('proton:login', username, password),
-    continue: (
-      loginId: string,
-      input: { humanVerified?: boolean; totp?: string; mailboxPassword?: string }
-    ) => ipcRenderer.invoke('proton:continue', loginId, input),
-    cancel: (loginId: string) => ipcRenderer.invoke('proton:cancel', loginId),
-    remove: (id: string) => ipcRenderer.invoke('proton:remove', id),
-  },
-
   /**
    * The mail engine for mailboxes kept on this computer (src/engine.ts):
    * where it is and its token. `start: true` starts it if need be.

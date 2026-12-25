@@ -265,6 +265,41 @@ class ProtonBridgeService {
       })
     }
     bridge.add(this.record(row))
+    return this.mailAccountFor(userId, row, result.displayName)
+  }
+
+  /**
+   * An account signed in on the desktop app's earlier bridge, brought into
+   * its mail engine (local mail mode) as it was: its session, sync state and
+   * bridge password, so mail apps set up for it keep working. Once only.
+   */
+  async adopt(
+    userId: number,
+    record: { secrets: AccountSecrets; state: AccountState; bridgePassword: string }
+  ) {
+    const email = record.state.primaryEmail.toLowerCase()
+    const existing = await ProtonAccountRow.query()
+      .where('userId', userId)
+      .where('email', email)
+      .first()
+    if (existing) return this.mailAccountFor(userId, existing, record.state.displayName)
+    const bridge = await this.start()
+    const row = await ProtonAccountRow.create({
+      userId,
+      email,
+      secrets: record.secrets,
+      bridgePassword: record.bridgePassword,
+      state: record.state,
+      signedOut: false,
+    })
+    bridge.add(this.record(row))
+    return this.mailAccountFor(userId, row, record.state.displayName)
+  }
+
+  /** The Email tab's mail account for a bridge account (made, or brought up to date). */
+  private async mailAccountFor(userId: number, row: ProtonAccountRow, displayName: string | null) {
+    const email = row.email
+    const result = { displayName: displayName || null }
 
     const existing = await MailAccount.query()
       .where('userId', userId)

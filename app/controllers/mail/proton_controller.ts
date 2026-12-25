@@ -4,10 +4,19 @@ import env from '#start/env'
 import MailAccount from '#models/mail/mail_account'
 import ProtonBridgeService, { ProtonLoginError } from '#services/mail/proton_bridge_service'
 import { accountJson } from '#controllers/mail/accounts_controller'
+import LocalMailMode from '#services/local_mail_mode'
 
 const beginValidator = vine.create({
   username: vine.string().trim().minLength(1).maxLength(254),
   password: vine.string().minLength(1).maxLength(1000),
+})
+
+const adoptValidator = vine.create({
+  secrets: vine.object({ auth: vine.object({}).allowUnknownProperties(), keyPass: vine.string() }),
+  state: vine
+    .object({ primaryEmail: vine.string().email().maxLength(254) })
+    .allowUnknownProperties(),
+  bridgePassword: vine.string().minLength(16).maxLength(200),
 })
 
 const continueValidator = vine.create({
@@ -66,6 +75,22 @@ export default class ProtonController {
   }
 
   /**
+   * POST /api/mail/proton/adopt, in local mail mode only: an account the
+   * desktop app's earlier bridge had signed in (desktop/src/engine.ts brings
+   * them over once), kept as it was.
+   */
+  async adopt({ auth, request, response }: HttpContext) {
+    if (!LocalMailMode.enabled) return response.notFound({ error: 'Not served here.' })
+    const input = await request.validateUsing(adoptValidator)
+    const account = await ProtonBridgeService.adopt(auth.getUserOrFail().id, {
+      secrets: input.secrets as never,
+      state: input.state as never,
+      bridgePassword: input.bridgePassword,
+    })
+    return { account: accountJson(account) }
+  }
+
+  /**
    * How to use the bridge from your own mail app, when this server offers
    * that (a public host with TLS): the servers, the login and the bridge password.
    */
@@ -75,6 +100,16 @@ export default class ProtonController {
       .where('id', Number(params.id))
       .where('provider', 'proton')
       .firstOrFail()
+    // The desktop app's mail engine: this computer's mail apps reach the bridge on loopback.
+    if (LocalMailMode.enabled) {
+      const security = 'None (this computer only)'
+      return {
+        imap: { ...ProtonBridgeService.localImap(), security },
+        smtp: { ...ProtonBridgeService.localSmtp(), security },
+        username: account.emailAddress,
+        password: account.imapPassword,
+      }
+    }
     const endpoints = ProtonBridgeService.publicEndpoints()
     if (!endpoints)
       return response.notFound({

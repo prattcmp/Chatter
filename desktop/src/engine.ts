@@ -16,7 +16,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createWriteStream, existsSync, type WriteStream } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { app, ipcMain, safeStorage, type IpcMainInvokeEvent } from 'electron'
@@ -212,6 +212,7 @@ async function start(): Promise<EngineInfo> {
   }
   lastError = null
   info = { origin, token }
+  await adoptOldBridge(info)
   return info
 }
 
@@ -224,8 +225,47 @@ function ensure() {
   return starting
 }
 
-/** Whether there's anything on this computer yet (the engine has made its database). */
-const inUse = () => existsSync(databaseFile())
+/* -------------------- Proton accounts of the earlier bridge ------------------- */
+
+/**
+ * Earlier builds had a Proton bridge of their own for this computer's mail
+ * apps, with its accounts in one keychain-encrypted file. The engine's
+ * bridge replaces it: each account is handed over as it was (session, sync
+ * state, bridge password, so mail apps keep working) and the file goes once
+ * they're all in. Until then it's tried again each launch.
+ */
+const oldVault = () => join(app.getPath('userData'), 'proton-bridge.bin')
+
+async function adoptOldBridge(target: EngineInfo) {
+  if (!existsSync(oldVault())) return
+  try {
+    const encrypted = await readFile(oldVault())
+    const text = await safeStorage
+      .decryptStringAsync(encrypted)
+      .then((r) => r.result)
+      // Written with the older, synchronous keychain call.
+      .catch(() => safeStorage.decryptString(encrypted))
+    const records = JSON.parse(text) as unknown[]
+    for (const record of records) {
+      const response = await fetch(`${target.origin}/api/mail/proton/adopt`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${target.token}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify(record),
+      })
+      if (!response.ok) throw new Error(`The mail engine refused an account (${response.status})`)
+    }
+    await rm(oldVault(), { force: true })
+  } catch (error) {
+    openLog().write(`\n[bringing over the earlier Proton bridge failed: ${String(error)}]\n`)
+  }
+}
+
+/** Whether there's anything on this computer yet (the engine's database, or the earlier bridge's accounts). */
+const inUse = () => existsSync(databaseFile()) || existsSync(oldVault())
 
 /** Asks the engine to stop, then makes it. */
 export async function stopEngine() {

@@ -47,8 +47,8 @@ export const mirrorValidator = vine.create({
       vine.object({
         id: id().positive(),
         name: vine.string().maxLength(100),
-        subject: vine.string().maxLength(998),
-        body: vine.string().maxLength(200_000),
+        subject: vine.string().maxLength(998).nullable().optional(),
+        body: vine.string().maxLength(200_000).nullable().optional(),
       })
     )
     .maxLength(500),
@@ -57,8 +57,9 @@ export const mirrorValidator = vine.create({
     enabled: vine.boolean(),
     startsAt: vine.string().maxLength(40).nullable(),
     endsAt: vine.string().maxLength(40).nullable(),
-    subject: vine.string().maxLength(200),
-    body: vine.string().maxLength(10_000),
+    // Empty ones arrive as null (the body parser's way with empty strings).
+    subject: vine.string().maxLength(200).nullable().optional(),
+    body: vine.string().maxLength(10_000).nullable().optional(),
     contactsOnly: vine.boolean(),
   }),
 })
@@ -150,7 +151,16 @@ export default class MailMirrorController {
       /* Templates and trusted senders: replaced. */
       await Template.query({ client: trx }).where('userId', userId).delete()
       for (const template of input.templates) {
-        await Template.create({ ...template, userId }, { client: trx })
+        await Template.create(
+          {
+            id: template.id,
+            userId,
+            name: template.name,
+            subject: template.subject ?? '',
+            body: template.body ?? '',
+          },
+          { client: trx }
+        )
       }
       await TrustedSender.query({ client: trx }).where('userId', userId).delete()
       for (const address of new Set(input.trustedSenders.map((a) => a.toLowerCase()))) {

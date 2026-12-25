@@ -22,7 +22,7 @@
     "mobile:sync": "vite build --mode native && pnpm --filter chatter-mobile sync",
     "mobile:open": "pnpm --filter chatter-mobile open",
     "mobile:testflight": "bash mobile/scripts/testflight.sh",
-    "desktop:build": "vite build --mode desktop && vite build --config desktop/bridge.vite.config.mts && pnpm --filter chatter-desktop build",
+    "desktop:build": "vite build --mode desktop && pnpm --filter chatter-desktop build",
     "desktop:start": "pnpm desktop:build && pnpm --filter chatter-desktop start",
     "desktop:engine": "node desktop/scripts/build_engine.mjs",
     "desktop:dist": "pnpm desktop:build && pnpm desktop:engine && pnpm --filter chatter-desktop run dist",

@@ -201,6 +201,8 @@ router
         router
           .get('accounts/:id/mail-apps', [controllers.mail.Proton, 'mailApps'])
           .as('mail.proton.mail_apps')
+        // The desktop app's mail engine only: accounts from its earlier bridge.
+        router.post('proton/adopt', [controllers.mail.Proton, 'adopt']).as('mail.proton.adopt')
 
         // Mail rules.
         router.get('rules', [controllers.mail.Rules, 'index']).as('mail.rules.index')

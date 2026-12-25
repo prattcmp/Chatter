@@ -45,7 +45,6 @@ import {
   ORIGIN,
   signInToken,
 } from './paths'
-import { registerProtonIpc, startProtonBridgeIfUsed, stopProtonBridge } from './proton'
 import { registerEngineIpc, startEngineIfUsed, stopEngine } from './engine'
 
 const WWW = join(__dirname, '..', 'www')
@@ -282,7 +281,6 @@ function registerIpc() {
     return true
   })
 
-  registerProtonIpc(fromApp)
   registerEngineIpc(fromApp)
 }
 
@@ -403,9 +401,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     buildMenu()
     createMainWindow()
-    // Mail apps on this computer reach Proton accounts through it while the app runs.
-    void startProtonBridgeIfUsed()
-    // Mailboxes kept on this computer sync while the app runs.
+    // Mailboxes kept on this computer sync while the app runs (and their mail apps reach Proton).
     startEngineIfUsed()
     const link = linkIn(process.argv)
     if (link) openLink(link)
@@ -415,7 +411,6 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     quitting = true
-    void stopProtonBridge()
   })
   // The mail engine is let go of first (it may be writing mail to its database).
   let engineStopped = false
