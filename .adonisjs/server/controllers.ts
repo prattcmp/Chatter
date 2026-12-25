@@ -36,6 +36,7 @@ export const controllers = {
     Labels: () => import('#controllers/mail/labels_controller'),
     MailOauth: () => import('#controllers/mail/mail_oauth_controller'),
     Messages: () => import('#controllers/mail/messages_controller'),
+    Mirror: () => import('#controllers/mail/mirror_controller'),
     Proton: () => import('#controllers/mail/proton_controller'),
     Rules: () => import('#controllers/mail/rules_controller'),
     Search: () => import('#controllers/mail/search_controller'),
