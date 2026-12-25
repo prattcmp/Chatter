@@ -8,11 +8,23 @@
  * (code 5003) or wants a paid plan (10004), logins fail with that reason.
  * Proton rejects any app name that isn't all lowercase, so names given in
  * config are lowercased too.
+ *
+ * The name is `<platform>-<product>@<version>`. Proton only accepts known
+ * platforms (not `other`), so the platform is the system the bridge really
+ * runs on; the product stays `chatterbridge`, never Proton's own `bridge`.
  */
 import { proofsForLogin } from './srp.js'
 
 export const DEFAULT_API_URL = 'https://mail.proton.me/api'
-export const APP_VERSION = 'other-chatterbridge@0.1.0'
+
+/** Proton's names for the systems Node runs on; others count as linux. */
+export function protonPlatform(platform: NodeJS.Platform = process.platform) {
+  if (platform === 'darwin') return 'macos'
+  if (platform === 'win32') return 'windows'
+  return 'linux'
+}
+
+export const APP_VERSION = `${protonPlatform()}-chatterbridge@0.1.0`
 
 /* ---------------------------------- Types --------------------------------- */
 

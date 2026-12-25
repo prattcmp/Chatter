@@ -324,6 +324,14 @@ export class FakeProton {
         Error: `Application name must be in lowercase, got \`${appName}\``,
       })
     }
+    // ...and platforms it doesn't know.
+    const platform = appName.split('-')[0]
+    if (!['web', 'macos', 'windows', 'linux', 'ios', 'android'].includes(platform)) {
+      return send(400, {
+        Code: 2001,
+        Error: `Platform \`${platform}\` is not valid (in \`${appVersion}\`). Use a platform that will be accepted`,
+      })
+    }
     if (this.options.refuseAppVersion) {
       return send(400, {
         Code: this.options.refuseAppVersion,

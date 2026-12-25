@@ -17,9 +17,7 @@ test.group('Browser: adding a mail account', (group) => {
     assert,
     cleanup,
   }) => {
-    cleanup(
-      overrideConfig('email.oauth.google', { clientId: 'client-id', clientSecret: 'secret' })
-    )
+    cleanup(overrideConfig('email.oauth.google', { clientId: 'client-id', clientSecret: 'secret' }))
     cleanup(
       overrideConfig('email.oauth.microsoft', { clientId: 'client-id', clientSecret: 'secret' })
     )
