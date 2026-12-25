@@ -4,6 +4,7 @@
  * password. Unavailable in browsers and in app versions without the plugin.
  */
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { desktop } from '~/lib/desktop'
 import { normalizePasswordId } from '@shared/e2ee/password'
 import type { NotificationChat } from '@shared/chat/client'
 
@@ -35,13 +36,20 @@ export const isPin = (text: string) => /^[0-9]{4,6}$/.test(text)
 
 /**
  * The app's cookies for the server (see lib/session_jar.ts). No Face ID:
- * every request needs them.
+ * every request needs them. The desktop app keeps them with the system's
+ * keychain (desktop/src/main.ts).
  */
-export const sessionStore = {
-  read: () => SecureStore.readSession(),
-  save: (jar: string) => SecureStore.saveSession({ jar }),
-  remove: () => SecureStore.removeSession(),
-}
+export const sessionStore = desktop
+  ? {
+      read: async () => ({ jar: await desktop!.readSession() }),
+      save: (jar: string) => desktop!.saveSession(jar),
+      remove: () => desktop!.saveSession(null),
+    }
+  : {
+      read: () => SecureStore.readSession(),
+      save: (jar: string) => SecureStore.saveSession({ jar }),
+      remove: () => SecureStore.removeSession(),
+    }
 
 /**
  * What the notification extension uses to tell which chat a notification

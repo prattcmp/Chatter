@@ -4,6 +4,7 @@
 // first, so the page doesn't flash the other one.
 import { computed, ref } from 'vue'
 import { useAppState } from '~/lib/app_state'
+import { desktop } from '~/lib/desktop'
 import { apiUrl } from '~/lib/http'
 import AuthLayout from '~/layouts/auth.vue'
 import { Form } from '~/components/navigation'
@@ -26,9 +27,9 @@ const method = ref(props.method)
 /**
  * "Keep me signed in": stays signed in past the 2-hour session, until
  * logging out (or 90 days unused). On by default in the iOS app, whose
- * Face ID lock needs it; off in browsers, which may be shared.
+ * Face ID lock needs it, and the desktop app; off in browsers, which may be shared.
  */
-const remember = ref(isNativeApp())
+const remember = ref(isNativeApp() || !!desktop)
 const rememberValue = computed(() => (remember.value ? '1' : '0'))
 
 // The operator's own Terms and Privacy Policy, when they've added them.

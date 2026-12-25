@@ -22,7 +22,7 @@ const PAGE_SIZE = 50
 const SYNC_EVERY_MS = 30_000
 
 /** Where this copy of the app could search on the device. */
-export const localSearchOffered = typeof indexedDB !== 'undefined' && platform === 'phone'
+export const localSearchOffered = typeof indexedDB !== 'undefined' && platform !== 'web'
 
 function readOff() {
   try {

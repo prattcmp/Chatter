@@ -53,3 +53,8 @@ xcuserdata/
 public/index.html
 public/sw.js
 mobile/www
+
+# Desktop app (desktop/)
+desktop/www
+desktop/dist
+desktop/release

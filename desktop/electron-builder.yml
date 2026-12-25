@@ -1,0 +1,44 @@
+# Installers for macOS, Windows and Linux: `pnpm desktop:dist` from the repo root.
+# Build each on its own OS (a Mac for the .dmg); signing needs your own certificates.
+appId: com.example.chatter.desktop
+productName: Chatter
+executableName: chatter
+directories:
+  output: release
+files:
+  - dist/**
+  - '!dist/**/*.test.js'
+  - www/**
+  - package.json
+# Nothing from node_modules goes in the app itself (see the hook).
+beforeBuild: scripts/no_dependencies.cjs
+# The app is in English; Chromium's other languages stay out.
+electronLanguages: [en, en-US]
+compression: maximum
+publish: null
+# Links that bring a sign-in back from the browser (src/main.ts).
+protocols:
+  - name: Chatter
+    schemes:
+      - chatter
+mac:
+  category: public.app-category.social-networking
+  icon: ../mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+  target: dmg
+  # Without a Developer ID certificate: signed "ad hoc", which Apple silicon
+  # needs to run it at all. macOS still asks the first time (README, Desktop app).
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+win:
+  icon: ../public/icon-512.png
+  target: nsis
+nsis:
+  differentialPackage: false
+linux:
+  icon: ../public/icon-512.png
+  target:
+    - AppImage
+    - deb
+  category: Network
+  maintainer: Chatter

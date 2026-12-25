@@ -318,6 +318,27 @@ The code for each is in folders of its own: `mail/` and `calendar/` under
 `frontend/`, `shared/` and each folder of `app/`. `shared/areas.ts` and
 `frontend/lib/areas.ts` list the tabs.
 
+## Desktop app
+
+`desktop/` is an [Electron](https://www.electronjs.org/) app for macOS, Windows
+and Linux. Like the iPhone app, it carries its own copy of the frontend, opens
+offline and talks to the server at `CHATTER_CAPACITOR_URL`.
+
+```sh
+pnpm desktop:start   # build and open it
+pnpm desktop:dist    # installers: .dmg (on a Mac), .exe (on Windows), AppImage and .deb (on Linux)
+pnpm test:desktop    # its own tests
+```
+
+Its pages run sandboxed and can ask the app for only a few things
+(`desktop/src/preload.ts`). The session is kept with the system's keychain. Mail
+messages can open in windows of their own, and ⌘1, ⌘2 and ⌘3 (Ctrl elsewhere)
+switch tabs. Social sign-in opens your browser and comes back by itself; for a
+sign-in link sent by email, paste it into the app. Passkeys work only on the
+website and in the iPhone app, so unlock chats here with your password or
+recovery key. Installers aren't signed until you add your own certificates in
+`desktop/electron-builder.yml`.
+
 ## Deploying
 
 `pnpm deploy:vm` ships the working folder to an Ubuntu VM over SSH. It tests,
