@@ -4,16 +4,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from '@japa/runner'
 import config from '@adonisjs/core/services/config'
-import LocalAi from '#services/mail/local_ai'
+import LocalAi, { MODELS } from '#services/mail/local_ai'
 import { freshMail, localUser } from '#tests/email_helpers'
 
 /** Stands in for Hugging Face: a HEAD with the file's hash and size, then the file. */
 function fakeHuggingFace(content: Buffer, options: { hash?: string; ranges?: boolean } = {}) {
   const hash = options.hash ?? createHash('sha256').update(content).digest('hex')
-  const requests: { method: string; range: string | null }[] = []
-  const fetcher = (async (_url: string, init: RequestInit = {}) => {
+  const requests: { url: string; method: string; range: string | null }[] = []
+  const fetcher = (async (url: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers)
-    requests.push({ method: init.method ?? 'GET', range: headers.get('range') })
+    requests.push({ url, method: init.method ?? 'GET', range: headers.get('range') })
     if (init.method === 'HEAD') {
       return new Response(null, {
         status: 302,
@@ -71,6 +71,25 @@ test.group('Local AI models', (group) => {
     assert.deepEqual(await readFile(join(folder, 'qwen2.5-0.5b-instruct-q4_k_m.gguf')), content)
   })
 
+  test('every model is 4-bit, and one the Qwen team did not make is pinned', ({ assert }) => {
+    for (const model of MODELS) {
+      assert.match(model.file, /q4_k_m\.gguf$/i)
+      if (model.repo.startsWith('Qwen/')) continue
+      assert.match(model.pinned!.revision, /^[0-9a-f]{40}$/)
+      assert.match(model.pinned!.sha256, /^[0-9a-f]{64}$/)
+    }
+  })
+
+  test('a pinned model that changed on Hugging Face is refused before it downloads', async ({
+    assert,
+  }) => {
+    const { fetcher, requests } = fakeHuggingFace(Buffer.from('something else'))
+    LocalAi.startDownload('qwen3-0.6b', fetcher)
+    await assert.rejects(() => LocalAi.waitForDownload('qwen3-0.6b'), /isn't the one expected/)
+    assert.lengthOf(requests, 1)
+    assert.include(requests[0].url, '/resolve/f2d6f9ca53a254cc379437c49e4b2eb447f779df/')
+  })
+
   test('the app lists the Qwen models, and lets them be downloaded', async ({ client, assert }) => {
     await localUser()
     const list = await client.get('/api/mail/ai/models')
@@ -78,7 +97,9 @@ test.group('Local AI models', (group) => {
     assert.isTrue(list.body().enabled)
     assert.isTrue(list.body().downloadsAllowed)
     assert.isTrue(
-      list.body().models.every((m: any) => m.source.startsWith('https://huggingface.co/Qwen/'))
+      list
+        .body()
+        .models.every((m: any) => /^https:\/\/huggingface\.co\/(Qwen|unsloth)\/Qwen/.test(m.source))
     )
     const unknown = await client.post('/api/mail/ai/models/not-a-model/download').withCsrfToken()
     unknown.assertStatus(404)
