@@ -25,6 +25,7 @@ import {
   refreshAppState,
 } from '~/lib/app_state'
 import { showFlash } from '~/lib/flash'
+import { trackAreas } from '~/lib/areas'
 
 const pages = import.meta.glob('./pages/**/*.vue')
 const page = (name: string) => pages[`./pages/${name}.vue`]
@@ -35,6 +36,11 @@ declare module 'vue-router' {
     local?: boolean
     /** Can open offline with the last data it had (the chats, Settings). */
     offline?: boolean
+    /**
+     * Opens at once with the data it had earlier in this session (switching
+     * back to the chats from another tab), and checks with the server after.
+     */
+    keep?: boolean
   }
 }
 
@@ -75,7 +81,7 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/chats',
     component: page('chats/show'),
-    meta: { offline: true },
+    meta: { offline: true, keep: true },
     props: propsFor,
   },
   ...SERVER_PAGES.map(([path, name]): RouteRecordRaw => ({
@@ -271,14 +277,41 @@ function withoutFlash(body: unknown, show = true) {
   return props
 }
 
+/** The data of `keep` pages this session, for the account it was loaded for. */
+const kept = new Map<string, { account: number | undefined; props: Props }>()
+
+/**
+ * Asks the server about a page that opened with the data it already had. If
+ * it has somewhere else to send us (signed out elsewhere, say), the page
+ * loads again, which goes there.
+ */
+async function recheck(path: string) {
+  const account = appState.user?.id
+  try {
+    const reply = await request('GET', path)
+    if (appState.user?.id !== account) return
+    const stillHere = router.currentRoute.value.path === path
+    if (reply.next && stillHere) return retryPage()
+    if (!reply.next) {
+      const props = withoutFlash(reply.body, stillHere)
+      kept.set(path, { account, props })
+      remember(path, props)
+    }
+  } catch (error) {
+    // Offline, or trouble on the server: the page works from this device.
+    const signedOut = error instanceof ApiError && error.status === 401
+    if (signedOut && router.currentRoute.value.path === path) retryPage()
+  }
+}
+
 /** Whether the page being opened comes from its copy (applied once it's shown). */
 let fromCache = false
 
 /** Once a page is shown, only its data needs keeping. */
 function forgetOthers(route: RouteLocationNormalized) {
   const key = keyOf(route)
-  const kept = propsByPath.value.get(key)
-  propsByPath.value = new Map(kept ? [[key, kept]] : [])
+  const props = propsByPath.value.get(key)
+  propsByPath.value = new Map(props ? [[key, props]] : [])
 }
 
 const onlyHashChanged = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
@@ -291,6 +324,8 @@ export const router = createRouter({
   history: createWebHistory(),
   routes,
 })
+
+trackAreas(router)
 
 router.beforeEach(async (to) => {
   // Who is signed in decides where sign-in redirects go. Offline, the saved copy.
@@ -317,6 +352,15 @@ router.beforeResolve(async (to, from) => {
     return true
   }
 
+  // From the same page it's a reload ("Try again"), which asks first.
+  const known = to.meta.keep && to.path !== from.path ? kept.get(to.path) : undefined
+  if (known && appState.user && known.account === appState.user.id) {
+    setProps(to, known.props)
+    pageFailure.value = null
+    void recheck(to.path)
+    return true
+  }
+
   // The server sees the path and query, never the #fragment.
   const path = to.fullPath.replace(/#.*$/, '')
   loading.value = true
@@ -332,6 +376,7 @@ router.beforeResolve(async (to, from) => {
     const props = withoutFlash(reply.body)
     setProps(to, props)
     if (to.meta.offline) remember(to.path, props)
+    if (to.meta.keep) kept.set(to.path, { account: appState.user?.id, props })
     pageFailure.value = null
     return true
   } catch (error) {

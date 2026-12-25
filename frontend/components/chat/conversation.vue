@@ -46,6 +46,7 @@ import {
 } from '~/lib/chat'
 import { canNotify, enablePushNotifications, showingChat } from '~/lib/native'
 import { button, link } from '~/styles'
+import { router } from '~/router'
 
 const props = defineProps<{
   chatId: string | null
@@ -718,6 +719,20 @@ let onDraft = !props.chatId
 onBeforeUnmount(() => (onDraft = false))
 
 const composer = ref<InstanceType<typeof Composer> | null>(null)
+
+/**
+ * Leaving for another tab or Settings: keeps what's in the message box, and
+ * who a new chat is for, until you're back. In memory only, like the rest of
+ * a chat; signing out drops it (see use_chat.ts).
+ */
+onBeforeUnmount(() => {
+  if (!chat.value || router.currentRoute.value.path === '/chats') return
+  if (!props.chatId && draftChips.value.length) {
+    pendingDraft.value = { chips: draftChips.value, chooseName: showName.value }
+  }
+  const contents = composer.value?.takeContents()
+  if (contents) handOver(props.chatId, contents)
+})
 const title = computed(() =>
   props.chatId ? chatTitle(people.value, group.value?.name) : 'New chat'
 )
