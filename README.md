@@ -16,6 +16,33 @@ Live Demo: [https://tochatter.app](https://tochatter.app)
 
 **_While I try to ensure that it is safe and secure, I make no guarantees or warranties about the security, quality, performance, or safety of this application. Use at your own risk._**
 
+## Screenshots
+
+Taken from a local copy of Chatter with made-up demo accounts and messages.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/sign-in-phone.png" alt="Sign-in page on a phone" width="200"><br>Sign in</td>
+    <td align="center"><img src="docs/screenshots/chat-phone.png" alt="A chat on a phone" width="200"><br>A chat</td>
+    <td align="center"><img src="docs/screenshots/chats-drawer-phone.png" alt="The chats drawer on a phone" width="200"><br>Chats drawer</td>
+    <td align="center"><img src="docs/screenshots/settings-messages-phone.png" alt="Settings, Messages, on a phone" width="200"><br>Settings → Messages</td>
+  </tr>
+</table>
+
+**Chats on a computer**, in light and dark mode:
+
+![Chat list beside an open chat](docs/screenshots/chat-desktop.png)
+
+![The same chat in dark mode](docs/screenshots/chat-desktop-dark.png)
+
+**Settings → Messages:**
+
+![Settings, Messages section](docs/screenshots/settings-messages-desktop.png)
+
+**The public `/compare` page:**
+
+![How Chatter compares with Signal and WhatsApp](docs/screenshots/compare-desktop.png)
+
 ## Getting started
 
 Only Git is needed. The setup script installs Node and pnpm if they're missing
