@@ -16,11 +16,12 @@ import PassService, { type Pass } from '#services/pass_service'
 import PushService from '#services/push_service'
 import type { DeviceBundle } from '#shared/e2ee/keys'
 import { normalizePhone } from '#shared/phone'
+import { isUsernameAddress, usernameAddress } from '#shared/username'
 
 const INVITATION_DAYS = 30
 const CARD_PURPOSE = 'contact-card'
 
-/** Who an invitation is for: an email or phone number, or a contact card. */
+/** Who an invitation is for: an email, phone number or `@username`, or a contact card. */
 export type DoorTarget = { address?: string; card?: string }
 
 /** Invite emails each network may trigger a day (see `chatter.invites`). */
@@ -50,6 +51,18 @@ export default class FrontDoorService {
       }
     }
     const typed = (target.address ?? '').trim().toLowerCase()
+    if (isUsernameAddress(typed)) {
+      // Found the same way as an address, one query either way. A name
+      // nobody has gets its own lasting decoy, and nothing is emailed.
+      const username = usernameAddress(typed)
+      if (!username) throw new AnonymousError(422, 'invalid')
+      const user = await User.findBy('username', username.slice(1))
+      return {
+        key: username,
+        address: null,
+        user: user && !DefaultUserService.isDefault(user) ? user : null,
+      }
+    }
     const address = typed.includes('@')
       ? vine.helpers.isEmail(typed) && typed.length <= 254 && typed
       : normalizePhone(typed)

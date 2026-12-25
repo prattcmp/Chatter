@@ -736,6 +736,32 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'messages.update_username': {
+    methods: ["POST"]
+    pattern: '/settings/messages/username'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/user').usernameValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/user').usernameValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateUsername']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateUsername']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateUsername']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'messages.remove_username': {
+    methods: ["POST"]
+    pattern: '/settings/messages/username/remove'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['removeUsername']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['removeUsername']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['removeUsername']>>>
+    }
+  }
   'account.delete': {
     methods: ["GET","HEAD"]
     pattern: '/settings/account/delete'

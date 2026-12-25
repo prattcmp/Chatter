@@ -103,6 +103,8 @@ export interface ApiDefinition {
   messages: {
     show: typeof routes['messages.show']
     updateRequests: typeof routes['messages.update_requests']
+    updateUsername: typeof routes['messages.update_username']
+    removeUsername: typeof routes['messages.remove_username']
   }
   account: {
     delete: typeof routes['account.delete']

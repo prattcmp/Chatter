@@ -344,6 +344,18 @@ const routes = {
     tokens: [[0,"settings"],[0,"messages"],[0,"requests"]],
     types: placeholder as Registry['messages.update_requests']['types'],
   },
+  'messages.update_username': {
+    methods: ["POST"],
+    pattern: '/settings/messages/username',
+    tokens: [[0,"settings"],[0,"messages"],[0,"username"]],
+    types: placeholder as Registry['messages.update_username']['types'],
+  },
+  'messages.remove_username': {
+    methods: ["POST"],
+    pattern: '/settings/messages/username/remove',
+    tokens: [[0,"settings"],[0,"messages"],[0,"username"],[0,"remove"]],
+    types: placeholder as Registry['messages.remove_username']['types'],
+  },
   'account.delete': {
     methods: ["GET","HEAD"],
     pattern: '/settings/account/delete',

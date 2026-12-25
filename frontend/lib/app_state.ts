@@ -13,6 +13,8 @@ export type User = {
   fullName: string | null
   email: string | null
   phone: string | null
+  /** Optional, for people to start a chat with (`@name`). Never for signing in. */
+  username?: string | null
   passwordId: string
   initials: string
   createdAt: string

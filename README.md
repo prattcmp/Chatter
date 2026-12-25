@@ -129,9 +129,23 @@ The two modes never share data. Without SMTP, magic links print in the terminal.
 
 ## Chat and end-to-end encryption
 
-`/chats` shows your chat list beside the open chat. Add people by email or phone
-number in the "To:" bar; nothing is created until the first message. You can use
-a different name in any chat, and a chat under another name is always separate.
+`/chats` shows your chat list beside the open chat. Add people by email, phone
+number or @username in the "To:" bar; nothing is created until the first
+message. You can use a different name in any chat, and a chat under another name
+is always separate.
+
+**Usernames** are optional, set in Settings → Messages, and only a way for
+people to start a chat with you: they never sign anyone in, and sign-up doesn't
+ask for one. Each is 3 to 24 letters, numbers or underscores, starting with a
+letter, stored in lowercase and unique (the database enforces it), so `@Ada` and
+`@ada` are one person. Typed with its @, a username works wherever an email or
+number does, allowlists included. Looking one up gets real keys or a lasting
+decoy like any address, so chats never reveal whether a name is taken; only
+saving one does, to signed-in accounts, 10 tries per 10 minutes. A name that's
+changed, removed or left by a deleted account is held for 30 days (the time
+other people's apps keep looking it up), and only its last owner can take it
+back meanwhile. An account holds at most 3 at a time. The rules are in
+`shared/username.ts`.
 
 Messages can disappear after 1 minute to 1 year, set for all chats (Settings →
 Messages), one chat or one message. The most specific setting wins, the time
@@ -282,6 +296,9 @@ itself signed out, so signing in again always takes your usual sign-in.
   nobody else can tell the account is gone.
 - **Deleting a group** empties it in every member's app as they next connect.
   Its board stays on the server, unreadable, until it expires.
+- **Usernames are first come, first served.** A message to a name nobody has
+  goes to whoever takes it within 30 days, so check a username with its owner.
+  Saving one shows whether it's taken.
 - **Resetting encryption** without a way to unlock loses your chats.
 - **Unverified identities:** until safety numbers are compared, a malicious
   server could swap keys, or keep decoy keys and read first messages sent to

@@ -982,8 +982,19 @@ export class SpentPassSchema extends BaseModel {
   declare hash: string
 }
 
+export class UsernameHoldSchema extends BaseModel {
+  static $columns = ['releasedUntil', 'userId', 'username'] as const
+  $columns = UsernameHoldSchema.$columns
+  @column.dateTime()
+  declare releasedUntil: DateTime
+  @column()
+  declare userId: number | null
+  @column({ isPrimary: true })
+  declare username: string
+}
+
 export class UserSchema extends BaseModel {
-  static $columns = ['cardVersion', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt'] as const
+  static $columns = ['cardVersion', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt', 'username'] as const
   $columns = UserSchema.$columns
   @column()
   declare cardVersion: number
@@ -1023,6 +1034,8 @@ export class UserSchema extends BaseModel {
   declare twoFactorSecret: string | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime | null
+  @column()
+  declare username: string | null
 }
 
 export class VaultBlobSchema extends BaseModel {

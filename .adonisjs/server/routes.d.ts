@@ -60,6 +60,8 @@ export type ScannedRoutes = {
     'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
     'messages.update_requests': { paramsTuple?: []; params?: {} }
+    'messages.update_username': { paramsTuple?: []; params?: {} }
+    'messages.remove_username': { paramsTuple?: []; params?: {} }
     'account.delete': { paramsTuple?: []; params?: {} }
     'account.destroy': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
@@ -369,6 +371,8 @@ export type ScannedRoutes = {
     'door.ack': { paramsTuple?: []; params?: {} }
     'push.store': { paramsTuple?: []; params?: {} }
     'messages.update_requests': { paramsTuple?: []; params?: {} }
+    'messages.update_username': { paramsTuple?: []; params?: {} }
+    'messages.remove_username': { paramsTuple?: []; params?: {} }
     'security.store_confirm': { paramsTuple?: []; params?: {} }
     'security.send_confirm_link': { paramsTuple?: []; params?: {} }
     'security.send_confirm_text': { paramsTuple?: []; params?: {} }

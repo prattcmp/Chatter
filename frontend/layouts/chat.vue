@@ -211,7 +211,7 @@ const showGate = computed(
 const emptyList = computed(() => {
   if (!pageProps.value.chatEnabled) return ''
   if (chat.value) {
-    return 'No chats yet. Add someone by email or phone number at the top to start one.'
+    return 'No chats yet. Add someone by email, phone number or @username at the top to start one.'
   }
   if (status.value === 'new') return 'Your chats will show up here.'
   if (status.value === 'locked' || status.value === 'pin') return 'Your chats are locked.'

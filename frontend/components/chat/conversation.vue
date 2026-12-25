@@ -12,6 +12,7 @@ import { Bell, BellOff, ShieldCheck, Timer, UserPen, Users } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { type Photo, type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
 import { isE164 } from '@shared/phone'
+import { isUsernameAddress } from '@shared/username'
 import Composer from '~/components/chat/composer.vue'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
 import type { BubbleVideo } from '~/components/chat/video_bubble.vue'
@@ -55,9 +56,11 @@ const props = defineProps<{
 const appState = useAppState()
 const user = computed(() => appState.user!)
 const accountName = computed(() => user.value.fullName ?? 'Someone')
-const own = computed(() =>
-  [user.value.email?.toLowerCase(), user.value.phone].filter((a): a is string => !!a)
-)
+const own = computed(() => {
+  const { email, phone, username } = user.value
+  const addresses = [email?.toLowerCase(), phone, username ? `@${username}` : null]
+  return addresses.filter((a): a is string => !!a)
+})
 const { chat, version, unsent, run } = useChat()
 const videoJobs = useVideoJobs()
 
@@ -194,6 +197,8 @@ async function trustKeys(memberId: string) {
 const draft = props.chatId ? null : pendingDraft.value
 const draftChips = ref<Chip[]>(draft?.chips ?? [])
 const chips = computed(() => (props.chatId ? present(people.value).map(chipFor) : draftChips.value))
+/** Emails get invitations; a username has an @ too, but only in front. */
+const isEmail = (token: string) => token.includes('@') && !isUsernameAddress(token)
 const contacts = computed<Chip[]>(
   () => (
     void version.value,
@@ -856,16 +861,21 @@ useTitle(title)
       <div class="max-w-[360px] text-center text-sm text-pretty text-muted">
         <template v-if="chips.length"
           >New chat. Say hello!
-          <template v-if="chips.some((c) => c.token.includes('@'))"
+          <template v-if="chips.some((c) => isEmail(c.token))"
             >Anyone who isn't on Chatter yet gets an email invitation.</template
           >
           <template v-if="chips.some((c) => isE164(c.token))"
             >We don't text invitations, so let people you add by phone number know. They'll see your
             message once they join and add that number.</template
+          >
+          <template v-if="chips.some((c) => isUsernameAddress(c.token))"
+            >Check the spelling of usernames: we never say whether one belongs to anyone. If nobody
+            has it yet, whoever takes it in the next 30 days gets your message.</template
           ></template
         >
         <template v-else
-          >Who do you want to chat with? Add people by email or phone number above.</template
+          >Who do you want to chat with? Add people by email, phone number or @username
+          above.</template
         >
         <p class="mt-3" data-testid="appear-as">
           You'll appear as <span class="font-medium text-ink">{{ name ?? accountName }}</span>.
