@@ -16,7 +16,7 @@ useTitle(() => props.title)
 
 <template>
   <div
-    class="mx-auto flex w-full max-w-[1080px] flex-col px-[30px] pt-10 pb-16 max-[720px]:px-4 max-[720px]:pt-7 max-[720px]:pb-12"
+    class="mx-auto flex w-full max-w-[1080px] flex-col px-[30px] pt-10 pb-16 max-[720px]:px-4 max-[720px]:pt-7 max-[720px]:pb-[calc(3rem+var(--tabs-space))]"
   >
     <header
       v-if="!hideTitle || description || $slots.actions"

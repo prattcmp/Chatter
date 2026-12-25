@@ -16,6 +16,33 @@ Live Demo: [https://tochatter.app](https://tochatter.app)
 
 **_While I try to ensure that it is safe and secure, I make no guarantees or warranties about the security, quality, performance, or safety of this application. Use at your own risk._**
 
+## Screenshots
+
+Taken from a local copy of Chatter with made-up demo accounts and messages.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/sign-in-phone.png" alt="Sign-in page on a phone" width="200"><br>Sign in</td>
+    <td align="center"><img src="docs/screenshots/chat-phone.png" alt="A chat on a phone" width="200"><br>A chat</td>
+    <td align="center"><img src="docs/screenshots/chats-drawer-phone.png" alt="The chats drawer on a phone" width="200"><br>Chats drawer</td>
+    <td align="center"><img src="docs/screenshots/settings-messages-phone.png" alt="Settings, Messages, on a phone" width="200"><br>Settings → Messages</td>
+  </tr>
+</table>
+
+**Chats on a computer**, in light and dark mode:
+
+![Chat list beside an open chat](docs/screenshots/chat-desktop.png)
+
+![The same chat in dark mode](docs/screenshots/chat-desktop-dark.png)
+
+**Settings → Messages:**
+
+![Settings, Messages section](docs/screenshots/settings-messages-desktop.png)
+
+**The public `/compare` page:**
+
+![How Chatter compares with Signal and WhatsApp](docs/screenshots/compare-desktop.png)
+
 ## Getting started
 
 Only Git is needed. The setup script installs Node and pnpm if they're missing
@@ -296,6 +323,65 @@ itself signed out, so signing in again always takes your usual sign-in.
   `/m/*` gateway audited before relying on them in production.
 - **Scaling:** live updates (Transmit and `/m/mailbox/watch`) work within one
   server process only.
+
+## Email and Calendar
+
+Beside Messages, the app has an **Email** and a **Calendar** tab: along the
+bottom on phones, in the header everywhere else. Each tab reopens where you left
+it. One sign-in covers all three.
+
+**They aren't end-to-end encrypted.** Ordinary email isn't anywhere, and the
+server has to read both to do its work: it fetches and sends your mail, runs your
+rules, reads calendars you subscribe to and serves the ones you share. So whoever
+runs the server can read the mail and events kept there. Your mail servers'
+passwords are encrypted with `APP_KEY`. Nothing about this changes for chats:
+their keys and requests stay separate, as described above.
+
+**Email** works with the accounts you add in Settings → Email, over IMAP and
+SMTP: folders, labels, conversations, search, formatting, attachments, rules,
+templates, snooze, send later, undo send, vacation replies and calendar invites.
+Mail always goes out through your own account's server. HTML mail is cleaned,
+drawn in a sandboxed frame that can't run scripts, and shows pictures from
+elsewhere only when you ask. The apps search a copy kept on the device, which
+logging out deletes. Rules can ask a small AI model that runs on this server;
+nothing is sent to anyone else.
+
+**Calendar** has year, month, week, 3-day, day and agenda views, repeating
+events, quick add ("Lunch with Sam Friday noon"), .ics import and export, and
+subscriptions to other calendars' links. It keeps a copy on the device, so it
+opens and takes changes offline. Alarms ring on whichever tab is open; the
+iPhone app rings them when it's closed too, as real alarms on iOS 26 and later.
+A calendar you share waits in the other person's Calendar tab until they accept
+it, and nothing tells you whether an address has an account.
+
+With sign-in on, mail servers and calendar links must be on public addresses, so
+the server can't be used to reach machines on its own network (see
+`EMAIL_PRIVATE_SERVERS` and `CALENDAR_PRIVATE_LINKS` in `.env.example`).
+
+The code for each is in folders of its own: `mail/` and `calendar/` under
+`frontend/`, `shared/` and each folder of `app/`. `shared/areas.ts` and
+`frontend/lib/areas.ts` list the tabs.
+
+## Desktop app
+
+`desktop/` is an [Electron](https://www.electronjs.org/) app for macOS, Windows
+and Linux. Like the iPhone app, it carries its own copy of the frontend, opens
+offline and talks to the server at `CHATTER_CAPACITOR_URL`.
+
+```sh
+pnpm desktop:start   # build and open it
+pnpm desktop:dist    # installers: .dmg (on a Mac), .exe (on Windows), AppImage and .deb (on Linux)
+pnpm test:desktop    # its own tests
+```
+
+Its pages run sandboxed and can ask the app for only a few things
+(`desktop/src/preload.ts`). The session is kept with the system's keychain. Mail
+messages can open in windows of their own, and ⌘1, ⌘2 and ⌘3 (Ctrl elsewhere)
+switch tabs. Social sign-in opens your browser and comes back by itself; for a
+sign-in link sent by email, paste it into the app. Passkeys work only on the
+website and in the iPhone app, so unlock chats here with your password or
+recovery key. Installers aren't signed until you add your own certificates in
+`desktop/electron-builder.yml`.
 
 ## Deploying
 

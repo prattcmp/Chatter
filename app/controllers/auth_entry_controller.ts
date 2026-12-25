@@ -1,6 +1,7 @@
 import config from '@adonisjs/core/services/config'
 import KnownPhone from '#services/known_phone'
 import MagicLinkService from '#services/magic_link_service'
+import { appChallenge } from '#services/app_sign_in_service'
 import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
 import SmsService from '#services/sms_service'
 import SignInService from '#services/sign_in_service'
@@ -90,7 +91,11 @@ export default class AuthEntryController {
      * is always sent; the next page also offers "use your password instead".
      * POST /login is rate-limited (magicLinkThrottle).
      */
-    await MagicLinkService.sendFor(email, { redirectTo: session.get(INTENDED_KEY) })
+    // From the desktop app, the link also signs the app in when used in the browser.
+    await MagicLinkService.sendFor(email, {
+      redirectTo: session.get(INTENDED_KEY),
+      appChallenge: appChallenge(request.input('app_challenge')),
+    })
     MagicLinkService.rememberRequest(session, email)
     return response.redirect().toRoute('auth_entry.check_email')
   }

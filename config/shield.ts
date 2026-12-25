@@ -1,5 +1,6 @@
 import app from '@adonisjs/core/services/app'
 import { defineConfig } from '@adonisjs/shield'
+import { isLocalMailRequest } from '#services/local_mail_requests'
 
 /**
  * Outside production (dev and tests) Vite injects CSS as inline <style> tags
@@ -65,7 +66,10 @@ const shieldConfig = defineConfig({
      * Route patterns to exclude from CSRF checks.
      * Useful for external webhooks or API endpoints.
      */
-    exceptRoutes: (ctx) => ctx.route?.pattern === '/invites/stop/:key/one-click',
+    exceptRoutes: (ctx) =>
+      ctx.route?.pattern === '/invites/stop/:key/one-click' ||
+      // The desktop app's mail engine: its token can't be forged into a request.
+      isLocalMailRequest(ctx.request.request),
 
     /**
      * No XSRF-TOKEN cookie: Shield always sets it readable by scripts, so an

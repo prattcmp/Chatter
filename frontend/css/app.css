@@ -71,6 +71,21 @@
    * is multiplied by it; spacing, icons and layout widths are not.
    */
   --text-scale: 1;
+
+  /*
+   * What the tabs at the bottom of a phone take up, home indicator included
+   * (0 when there are none), and what's left for a page to keep clear of the
+   * home indicator itself. layouts/app.vue sets <html data-tabs>.
+   */
+  --tabs-space: 0px;
+  --safe-bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 720px) {
+  :root[data-tabs]:not([data-keyboard='open']) {
+    --tabs-space: calc(54px + env(safe-area-inset-bottom));
+    --safe-bottom: 0px;
+  }
 }
 
 :root[data-theme='light'] {
@@ -142,6 +157,18 @@
       transition-delay: 0s !important;
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/*
+ * Scroll bars: thin and in the theme's line color, with no arrow buttons, on
+ * every system (Windows and Linux otherwise draw wide gray ones). Rows of
+ * buttons that scroll sideways hide theirs ([scrollbar-width:none]).
+ */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-2) transparent;
   }
 }
 
@@ -241,4 +268,63 @@
  */
 @utility text-touch {
   font-size: max(1rem, calc(1rem * var(--text-scale)));
+}
+
+/*
+ * Events take their calendar's color (--event, set inline on each chip). The
+ * fill is a light wash of it over the card so text stays readable in both
+ * themes; the bar on the left is the color itself.
+ */
+@utility event-chip {
+  background-color: color-mix(in oklab, var(--event) 16%, var(--card));
+  color: var(--ink);
+  box-shadow: inset 3px 0 0 var(--event);
+}
+
+@utility event-chip-solid {
+  background-color: color-mix(in oklab, var(--event) 82%, var(--ink) 0%);
+  color: #fff;
+}
+
+/* Lists and grids that scroll on their own, without a visible track on iOS. */
+@utility scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Events marked "free": stripes over their color, so busy time stands out. */
+@utility event-free {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--card) 70%, transparent) 0 5px,
+    transparent 5px 10px
+  );
+}
+
+/* The alarm screen's bell, rocking while it rings. */
+@keyframes ring {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  10%,
+  30%,
+  50% {
+    transform: rotate(-12deg);
+  }
+  20%,
+  40% {
+    transform: rotate(12deg);
+  }
 }

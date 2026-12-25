@@ -33,6 +33,15 @@ export const CSRF_HEADER = 'x-chatter-csrf'
  */
 export const NATIVE_ORIGIN = 'capacitor://localhost'
 
+/** The desktop app's, for the same reason (desktop/src/paths.ts). */
+export const DESKTOP_ORIGIN = 'app://chatter'
+
+/** Origins only an installed app can have: no web page can send them. */
+export const APP_ORIGINS = [NATIVE_ORIGIN, DESKTOP_ORIGIN]
+
+export const isAppOrigin = (origin: string | undefined): origin is string =>
+  origin !== undefined && APP_ORIGINS.includes(origin)
+
 type Request = HttpContext['request']
 
 /** The app asking for JSON (its fetches always say so). */

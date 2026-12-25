@@ -12,21 +12,23 @@ const root = import.meta.dirname
  *   the server serves, with a service worker so it opens offline;
  * - the iOS app (`vite build --mode native`, run by `pnpm mobile:sync`): into
  *   mobile/www, bundled in the app, talking to the server at
- *   CHATTER_CAPACITOR_URL.
+ *   CHATTER_CAPACITOR_URL;
+ * - the desktop app (`vite build --mode desktop`, run by `pnpm desktop:build`):
+ *   into desktop/www, the same way.
  *
  * In development the server runs Vite itself (@adonisjs/vite) and serves
  * index.html through it (SpaMiddleware).
  */
 export default defineConfig(({ mode, command }) => {
-  const native = mode === 'native'
+  const bundled = mode === 'native' || mode === 'desktop'
   const env = { ...loadEnv(mode, root, ''), ...process.env }
-  const apiOrigin = native ? serverOrigin(env.CHATTER_CAPACITOR_URL) : ''
+  const apiOrigin = bundled ? serverOrigin(env.CHATTER_CAPACITOR_URL) : ''
 
   return {
     plugins: [
       vue(),
       tailwindcss(),
-      ...(command === 'build' ? (native ? [nativeApp(apiOrigin)] : [website()]) : []),
+      ...(command === 'build' ? (bundled ? [bundledApp(apiOrigin, mode)] : [website()]) : []),
     ],
 
     define: {
@@ -44,8 +46,8 @@ export default defineConfig(({ mode, command }) => {
       },
     },
 
-    build: native
-      ? { outDir: 'mobile/www', emptyOutDir: true }
+    build: bundled
+      ? { outDir: mode === 'desktop' ? 'desktop/www' : 'mobile/www', emptyOutDir: true }
       : { outDir: 'public', emptyOutDir: false },
 
     resolve: {
@@ -59,15 +61,16 @@ export default defineConfig(({ mode, command }) => {
 
     server: {
       watch: {
-        ignored: ['**/storage/**', '**/tmp/**', '**/public/**', '**/mobile/**'],
+        ignored: ['**/storage/**', '**/tmp/**', '**/public/**', '**/mobile/**', '**/desktop/**'],
       },
     },
   }
 })
 
-/** The server's origin for the iOS app: https, or a local dev server. */
+/** The server's origin for the apps: https, or a local dev server. */
 function serverOrigin(url: string | undefined) {
-  if (!url) throw new Error('Set CHATTER_CAPACITOR_URL to the server for the iOS app build')
+  if (!url)
+    throw new Error('Set CHATTER_CAPACITOR_URL to the server for the iOS and desktop app builds')
   const { origin, protocol, hostname } = new URL(url)
   const local = /^(localhost|127\.0\.0\.1|[\w-]+\.local|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/
   if (protocol !== 'https:' && !local.test(hostname)) {
@@ -91,7 +94,10 @@ function website(): Plugin {
       }
     },
     generateBundle(_options, bundle) {
-      const files = Object.keys(bundle).filter((name) => name !== 'index.html')
+      // The alarm tones are big: they're fetched when first played.
+      const files = Object.keys(bundle).filter(
+        (name) => name !== 'index.html' && !name.endsWith('.wav')
+      )
       this.emitFile({
         type: 'asset',
         fileName: 'sw.js',
@@ -102,11 +108,12 @@ function website(): Plugin {
 }
 
 /**
- * The iOS app build: its own Content Security Policy (Capacitor serves the
- * files, so no server sets one) and theme.js, which the website gets from
- * public/.
+ * The apps' builds: the iOS app's own Content Security Policy (Capacitor
+ * serves the files, so no server sets one; the desktop app sets its own, see
+ * desktop/src/main.ts, and needs to know its server), and theme.js and mail-frame.html, which the
+ * website gets from public/.
  */
-function nativeApp(apiOrigin: string): Plugin {
+function bundledApp(apiOrigin: string, mode: string): Plugin {
   const csp = [
     "default-src 'self'",
     "script-src 'self'",
@@ -118,20 +125,30 @@ function nativeApp(apiOrigin: string): Plugin {
     "base-uri 'self'",
   ].join('; ')
   return {
-    name: 'chatter:native-app',
+    name: 'chatter:bundled-app',
     apply: 'build',
     transformIndexHtml(html) {
+      if (mode === 'desktop') return html
       return html.replace(
         '<meta charset="utf-8" />',
         `<meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`
       )
     },
     generateBundle() {
-      this.emitFile({
-        type: 'asset',
-        fileName: 'theme.js',
-        source: readFileSync(`${root}/public/theme.js`, 'utf8'),
-      })
+      if (mode === 'desktop') {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'desktop.json',
+          source: JSON.stringify({ server: apiOrigin }),
+        })
+      }
+      for (const fileName of ['theme.js', 'mail-frame.html']) {
+        this.emitFile({
+          type: 'asset',
+          fileName,
+          source: readFileSync(`${root}/public/${fileName}`, 'utf8'),
+        })
+      }
     },
   }
 }
@@ -149,7 +166,7 @@ function hash(text: string) {
  * server's data, the event stream and the anonymous gateway are never touched.
  */
 function serviceWorker(version: string, files: string[]) {
-  const precache = ['/theme.js', ...files.map((file) => `/${file}`)]
+  const precache = ['/theme.js', '/mail-frame.html', ...files.map((file) => `/${file}`)]
   return `// Generated by vite.config.ts: the website's offline copy of the app.
 const CACHE = 'chatter-${version}'
 const FILES = ${JSON.stringify(precache)}

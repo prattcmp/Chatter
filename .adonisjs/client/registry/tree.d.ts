@@ -106,6 +106,10 @@ export interface ApiDefinition {
     updateUsername: typeof routes['messages.update_username']
     removeUsername: typeof routes['messages.remove_username']
   }
+  account: {
+    delete: typeof routes['account.delete']
+    destroy: typeof routes['account.destroy']
+  }
   phone: {
     show: typeof routes['phone.show']
     sendCode: typeof routes['phone.send_code']
@@ -124,4 +128,154 @@ export interface ApiDefinition {
   eventStream: typeof routes['event_stream']
   subscribe: typeof routes['subscribe']
   unsubscribe: typeof routes['unsubscribe']
+  mail: typeof routes['mail'] & {
+    oauth: {
+      go: typeof routes['mail.oauth.go']
+      callback: typeof routes['mail.oauth.callback']
+      start: typeof routes['mail.oauth.start']
+    }
+    page: typeof routes['mail.page']
+    settings: typeof routes['mail.settings'] & {
+      tab: typeof routes['mail.settings.tab']
+    }
+    state: typeof routes['mail.state']
+    messages: {
+      folders: typeof routes['mail.messages.folders']
+      index: typeof routes['mail.messages.index']
+      show: typeof routes['mail.messages.show']
+      update: typeof routes['mail.messages.update']
+      destroy: typeof routes['mail.messages.destroy']
+      restore: typeof routes['mail.messages.restore']
+      emptyTrash: typeof routes['mail.messages.empty_trash']
+      markAllRead: typeof routes['mail.messages.mark_all_read']
+      snooze: typeof routes['mail.messages.snooze']
+      unsnooze: typeof routes['mail.messages.unsnooze']
+      mute: typeof routes['mail.messages.mute']
+      eml: typeof routes['mail.messages.eml']
+      unsubscribe: typeof routes['mail.messages.unsubscribe']
+      block: typeof routes['mail.messages.block']
+      labels: typeof routes['mail.messages.labels']
+      bulk: typeof routes['mail.messages.bulk']
+    }
+    drafts: {
+      editAsNew: typeof routes['mail.drafts.edit_as_new']
+      cancelSend: typeof routes['mail.drafts.cancel_send']
+      store: typeof routes['mail.drafts.store']
+      update: typeof routes['mail.drafts.update']
+      send: typeof routes['mail.drafts.send']
+    }
+    invites: {
+      ics: typeof routes['mail.invites.ics']
+      rsvp: typeof routes['mail.invites.rsvp']
+    }
+    vacation: {
+      show: typeof routes['mail.vacation.show']
+      update: typeof routes['mail.vacation.update']
+    }
+    customFolders: {
+      index: typeof routes['mail.custom_folders.index']
+      store: typeof routes['mail.custom_folders.store']
+      update: typeof routes['mail.custom_folders.update']
+      destroy: typeof routes['mail.custom_folders.destroy']
+    }
+    labels: {
+      index: typeof routes['mail.labels.index']
+      store: typeof routes['mail.labels.store']
+      update: typeof routes['mail.labels.update']
+      destroy: typeof routes['mail.labels.destroy']
+    }
+    search: {
+      changes: typeof routes['mail.search.changes']
+      ids: typeof routes['mail.search.ids']
+    }
+    attachments: {
+      store: typeof routes['mail.attachments.store']
+      show: typeof routes['mail.attachments.show']
+      destroy: typeof routes['mail.attachments.destroy']
+    }
+    contacts: {
+      index: typeof routes['mail.contacts.index']
+    }
+    templates: {
+      index: typeof routes['mail.templates.index']
+      store: typeof routes['mail.templates.store']
+      update: typeof routes['mail.templates.update']
+      destroy: typeof routes['mail.templates.destroy']
+    }
+    trustedSenders: {
+      index: typeof routes['mail.trusted_senders.index']
+      store: typeof routes['mail.trusted_senders.store']
+      destroy: typeof routes['mail.trusted_senders.destroy']
+    }
+    accounts: {
+      index: typeof routes['mail.accounts.index']
+      store: typeof routes['mail.accounts.store']
+      update: typeof routes['mail.accounts.update']
+      destroy: typeof routes['mail.accounts.destroy']
+      sync: typeof routes['mail.accounts.sync']
+      syncAll: typeof routes['mail.accounts.sync_all']
+    }
+    proton: {
+      begin: typeof routes['mail.proton.begin']
+      continue: typeof routes['mail.proton.continue']
+      cancel: typeof routes['mail.proton.cancel']
+      mailApps: typeof routes['mail.proton.mail_apps']
+    }
+    rules: {
+      index: typeof routes['mail.rules.index']
+      store: typeof routes['mail.rules.store']
+      preview: typeof routes['mail.rules.preview']
+      reorder: typeof routes['mail.rules.reorder']
+      update: typeof routes['mail.rules.update']
+      destroy: typeof routes['mail.rules.destroy']
+      run: typeof routes['mail.rules.run']
+    }
+    ai: {
+      index: typeof routes['mail.ai.index']
+      download: typeof routes['mail.ai.download']
+      destroy: typeof routes['mail.ai.destroy']
+      try: typeof routes['mail.ai.try']
+    }
+  }
+  calendar: typeof routes['calendar'] & {
+    page: typeof routes['calendar.page']
+    settings: typeof routes['calendar.settings'] & {
+      tab: typeof routes['calendar.settings.tab']
+      update: typeof routes['calendar.settings.update']
+    }
+    sync: typeof routes['calendar.sync']
+    calendars: {
+      index: typeof routes['calendar.calendars.index']
+      store: typeof routes['calendar.calendars.store']
+      update: typeof routes['calendar.calendars.update']
+      destroy: typeof routes['calendar.calendars.destroy']
+      shares: typeof routes['calendar.calendars.shares']
+      share: typeof routes['calendar.calendars.share']
+      updateShare: typeof routes['calendar.calendars.update_share']
+      unshare: typeof routes['calendar.calendars.unshare']
+      createFeed: typeof routes['calendar.calendars.create_feed']
+      deleteFeed: typeof routes['calendar.calendars.delete_feed']
+      refresh: typeof routes['calendar.calendars.refresh']
+    }
+    invitations: {
+      accept: typeof routes['calendar.invitations.accept']
+      decline: typeof routes['calendar.invitations.decline']
+    }
+    alarmSettings: {
+      upsert: typeof routes['calendar.alarm_settings.upsert']
+      destroy: typeof routes['calendar.alarm_settings.destroy']
+    }
+    events: {
+      search: typeof routes['calendar.events.search']
+      index: typeof routes['calendar.events.index']
+      store: typeof routes['calendar.events.store']
+      import: typeof routes['calendar.events.import']
+      show: typeof routes['calendar.events.show']
+      update: typeof routes['calendar.events.update']
+      destroy: typeof routes['calendar.events.destroy']
+    }
+    feeds: {
+      show: typeof routes['calendar.feeds.show']
+    }
+  }
 }

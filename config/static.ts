@@ -31,6 +31,8 @@ const staticServerConfig = defineConfig({
     '/robots.txt',
     // Applies the picked theme before the app paints (index.html).
     '/theme.js',
+    // Where an email's HTML is drawn (frontend/mail/lib/mail_frame.ts).
+    '/mail-frame.html',
     // The website's offline copy (built by vite.config.ts).
     '/sw.js',
   ],

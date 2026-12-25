@@ -8,6 +8,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
+import { desktop, signInWithBrowser } from '~/lib/desktop'
 import { API_ORIGIN, api, apiUrl } from '~/lib/http'
 import { router } from '~/router'
 import { send } from '~/components/navigation'
@@ -36,10 +37,40 @@ const WebAuthSession = registerPlugin<{
  * Whether social sign-in should go through the system's sign-in sheet.
  * Google, Microsoft and Facebook refuse to sign in inside the app's WebView.
  */
-export const usesSignInSheet = () => available('WebAuthSession')
+export const usesSignInSheet = () => !!desktop || available('WebAuthSession')
+
+/** Which kind of client this is, for flows that end differently in each. */
+export const clientKind = (): 'web' | 'ios' | 'desktop' =>
+  desktop ? 'desktop' : available('WebAuthSession') ? 'ios' : 'web'
 
 /**
- * "Continue with <provider>" in the app. The flow runs in the sign-in sheet;
+ * Opens a page that connects a mail account (Gmail, Microsoft 365) where
+ * the provider allows it: this tab on the web, the sign-in sheet on iOS
+ * (closed when the page reaches /auth/app-callback), the default browser on
+ * the desktop. Resolves once the sheet closes (iOS) or straight away.
+ */
+export async function openConnectPage(url: string) {
+  const kind = clientKind()
+  if (kind === 'ios') {
+    await WebAuthSession.start({ url, callbackPath: '/auth/app-callback' })
+  } else if (kind === 'desktop') {
+    // The desktop app opens other sites' links in the browser (desktop/src/main.ts).
+    window.open(url, '_blank', 'noopener')
+  } else {
+    location.assign(url)
+  }
+}
+
+/** Runs a sign-in in the system's sheet. Its token, or null if it was closed. */
+async function signInWithSheet(url: string) {
+  const result = await WebAuthSession.start({ url, callbackPath: '/auth/app-callback' })
+  if (result.cancelled || !result.url) return null
+  return new URL(result.url).searchParams.get('token')
+}
+
+/**
+ * "Continue with <provider>" in the app. The flow runs in the sign-in sheet,
+ * or in the browser from the desktop app;
  * the result is then redeemed with a verifier that never left this page,
  * so a leaked callback URL is useless on its own (see AppSignInService).
  * `remember` is the "Keep me signed in" box, applied when redeeming: the
@@ -54,17 +85,15 @@ export async function signInWithProvider(provider: string, remember = true) {
   const url = new URL(apiUrl(`/auth/${encodeURIComponent(provider)}/app`), location.href)
   url.searchParams.set('challenge', challenge)
 
-  const result = await WebAuthSession.start({
-    url: url.toString(),
-    callbackPath: '/auth/app-callback',
-  }).catch(() => null)
-  if (!result) {
+  let token: string | null
+  try {
+    token = desktop
+      ? await signInWithBrowser(url.toString())
+      : await signInWithSheet(url.toString())
+  } catch {
     toast.error("Couldn't open the sign-in page. Please try again.")
     return
   }
-  if (result.cancelled || !result.url) return
-
-  const token = new URL(result.url).searchParams.get('token')
   // Signs in this app's own session (kept in the Keychain jar, lib/http.ts).
   if (token) {
     await send('POST', '/auth/app-handoff', { token, verifier, remember: remember ? '1' : '0' })

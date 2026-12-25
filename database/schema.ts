@@ -33,8 +33,10 @@ export class AppSignInSchema extends BaseModel {
 }
 
 export class AuthTokenSchema extends BaseModel {
-  static $columns = ['createdAt', 'email', 'expiresAt', 'id', 'provider', 'providerUserId', 'purpose', 'redirectTo', 'suggestedName', 'tokenHash', 'usedAt', 'userId'] as const
+  static $columns = ['appChallenge', 'createdAt', 'email', 'expiresAt', 'id', 'provider', 'providerUserId', 'purpose', 'redirectTo', 'suggestedName', 'tokenHash', 'usedAt', 'userId'] as const
   $columns = AuthTokenSchema.$columns
+  @column()
+  declare appChallenge: string | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
@@ -87,6 +89,157 @@ export class BlobSchema extends BaseModel {
   declare parts: number
   @column()
   declare tokenHash: string
+}
+
+export class CalendarAlarmSettingSchema extends BaseModel {
+  static $columns = ['calendarId', 'createdAt', 'deletedAt', 'eventId', 'id', 'occurrenceStart', 'settings', 'updatedAt', 'userId'] as const
+  $columns = CalendarAlarmSettingSchema.$columns
+  @column()
+  declare calendarId: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare deletedAt: DateTime | null
+  @column()
+  declare eventId: string | null
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare occurrenceStart: string | null
+  @column()
+  declare settings: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class CalendarEventSchema extends BaseModel {
+  static $columns = ['allDay', 'busy', 'calendarId', 'color', 'createdAt', 'deletedAt', 'description', 'endsAt', 'exdates', 'id', 'location', 'originalStartsAt', 'recurringEventId', 'reminders', 'rrule', 'seriesEndsAt', 'startsAt', 'timeZone', 'title', 'uid', 'updatedAt', 'url', 'userId'] as const
+  $columns = CalendarEventSchema.$columns
+  @column()
+  declare allDay: boolean
+  @column()
+  declare busy: boolean
+  @column()
+  declare calendarId: string
+  @column()
+  declare color: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare deletedAt: DateTime | null
+  @column()
+  declare description: string | null
+  @column.dateTime()
+  declare endsAt: DateTime
+  @column()
+  declare exdates: string
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare location: string | null
+  @column.dateTime()
+  declare originalStartsAt: DateTime | null
+  @column()
+  declare recurringEventId: string | null
+  @column()
+  declare reminders: string
+  @column()
+  declare rrule: string | null
+  @column.dateTime()
+  declare seriesEndsAt: DateTime | null
+  @column.dateTime()
+  declare startsAt: DateTime
+  @column()
+  declare timeZone: string
+  @column()
+  declare title: string
+  @column()
+  declare uid: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare url: string | null
+  @column()
+  declare userId: number
+}
+
+export class CalendarSettingSchema extends BaseModel {
+  static $columns = ['createdAt', 'defaultDuration', 'defaultReminder', 'timeZone', 'updatedAt', 'userId', 'weekStart'] as const
+  $columns = CalendarSettingSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare defaultDuration: number
+  @column()
+  declare defaultReminder: number | null
+  @column()
+  declare timeZone: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column({ isPrimary: true })
+  declare userId: number
+  @column()
+  declare weekStart: number
+}
+
+export class CalendarShareSchema extends BaseModel {
+  static $columns = ['acceptedAt', 'calendarId', 'color', 'createdAt', 'email', 'id', 'isVisible', 'role', 'updatedAt', 'userId'] as const
+  $columns = CalendarShareSchema.$columns
+  @column.dateTime()
+  declare acceptedAt: DateTime | null
+  @column()
+  declare calendarId: string
+  @column()
+  declare color: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare email: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare isVisible: boolean
+  @column()
+  declare role: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number | null
+}
+
+export class CalendarSchema extends BaseModel {
+  static $columns = ['color', 'createdAt', 'deletedAt', 'feedTokenHash', 'fetchError', 'fetchedAt', 'id', 'isDefault', 'isVisible', 'name', 'position', 'sourceUrl', 'updatedAt', 'userId'] as const
+  $columns = CalendarSchema.$columns
+  @column()
+  declare color: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare deletedAt: DateTime | null
+  @column()
+  declare feedTokenHash: string | null
+  @column()
+  declare fetchError: string | null
+  @column.dateTime()
+  declare fetchedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare isDefault: boolean
+  @column()
+  declare isVisible: boolean
+  @column()
+  declare name: string
+  @column()
+  declare position: number
+  @column()
+  declare sourceUrl: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
 }
 
 export class ChatBoardEntrySchema extends BaseModel {
@@ -255,6 +408,335 @@ export class InviteOptOutSchema extends BaseModel {
   declare emailKey: string
 }
 
+export class MailAccountFolderSchema extends BaseModel {
+  static $columns = ['customFolderId', 'folder', 'id', 'ignored', 'lastUid', 'mailAccountId', 'path', 'uidValidity'] as const
+  $columns = MailAccountFolderSchema.$columns
+  @column()
+  declare customFolderId: number | null
+  @column()
+  declare folder: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare ignored: boolean
+  @column()
+  declare lastUid: bigint | number | null
+  @column()
+  declare mailAccountId: number
+  @column()
+  declare path: string
+  @column()
+  declare uidValidity: bigint | number | null
+}
+
+export class MailAccountSchema extends BaseModel {
+  static $columns = ['createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'isDefault', 'lastSyncError', 'lastSyncedAt', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
+  $columns = MailAccountSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare displayName: string | null
+  @column()
+  declare emailAddress: string | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare imapHost: string | null
+  @column()
+  declare imapPassword: string | null
+  @column()
+  declare imapPort: number | null
+  @column()
+  declare imapSecure: boolean
+  @column()
+  declare imapUsername: string | null
+  @column()
+  declare isDefault: boolean
+  @column()
+  declare lastSyncError: string | null
+  @column.dateTime()
+  declare lastSyncedAt: DateTime | null
+  @column()
+  declare oauthAccessToken: string | null
+  @column.dateTime()
+  declare oauthExpiresAt: DateTime | null
+  @column()
+  declare oauthRefreshToken: string | null
+  @column()
+  declare protonAccountId: number | null
+  @column()
+  declare provider: string
+  @column()
+  declare signature: string | null
+  @column()
+  declare smtpHost: string | null
+  @column()
+  declare smtpPassword: string | null
+  @column()
+  declare smtpPort: number | null
+  @column()
+  declare smtpSecure: boolean
+  @column()
+  declare smtpUsername: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
+export class MailAttachmentSchema extends BaseModel {
+  static $columns = ['content', 'contentId', 'contentType', 'createdAt', 'filename', 'id', 'messageId', 'size'] as const
+  $columns = MailAttachmentSchema.$columns
+  @column()
+  declare content: Buffer
+  @column()
+  declare contentId: string | null
+  @column()
+  declare contentType: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare filename: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare messageId: number
+  @column()
+  declare size: number
+}
+
+export class MailContactSchema extends BaseModel {
+  static $columns = ['address', 'id', 'lastSeenAt', 'name', 'score', 'userId'] as const
+  $columns = MailContactSchema.$columns
+  @column()
+  declare address: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column.dateTime()
+  declare lastSeenAt: DateTime
+  @column()
+  declare name: string | null
+  @column()
+  declare score: number
+  @column()
+  declare userId: number
+}
+
+export class MailFolderSchema extends BaseModel {
+  static $columns = ['createdAt', 'id', 'name', 'updatedAt', 'userId'] as const
+  $columns = MailFolderSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare name: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
+export class MailLabelSchema extends BaseModel {
+  static $columns = ['color', 'createdAt', 'id', 'name', 'updatedAt', 'userId'] as const
+  $columns = MailLabelSchema.$columns
+  @column()
+  declare color: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare name: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
+export class MailMessageLabelSchema extends BaseModel {
+  static $columns = ['labelId', 'messageId'] as const
+  $columns = MailMessageLabelSchema.$columns
+  @column()
+  declare labelId: number
+  @column({ isPrimary: true })
+  declare messageId: number
+}
+
+export class MailMessageSchema extends BaseModel {
+  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'references', 'replyTo', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
+  $columns = MailMessageSchema.$columns
+  @column()
+  declare bcc: string
+  @column()
+  declare cc: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare customFolderId: number | null
+  @column.dateTime()
+  declare date: DateTime
+  @column()
+  declare filteredByRuleId: number | null
+  @column()
+  declare flagColor: string | null
+  @column()
+  declare folder: string
+  @column()
+  declare fromAddress: string | null
+  @column()
+  declare fromName: string | null
+  @column()
+  declare htmlBody: string | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare imapPath: string | null
+  @column()
+  declare imapUid: bigint | number | null
+  @column()
+  declare inReplyTo: string | null
+  @column()
+  declare inviteResponse: string | null
+  @column()
+  declare isMuted: boolean
+  @column()
+  declare isRead: boolean
+  @column()
+  declare isStarred: boolean
+  @column()
+  declare listUnsubscribe: string | null
+  @column()
+  declare listUnsubscribePost: boolean
+  @column()
+  declare mailAccountId: number | null
+  @column()
+  declare messageId: string | null
+  @column()
+  declare previousFolder: string | null
+  @column()
+  declare references: string | null
+  @column()
+  declare replyTo: string
+  @column.dateTime()
+  declare sendAt: DateTime | null
+  @column()
+  declare sendError: string | null
+  @column()
+  declare snippet: string
+  @column.dateTime()
+  declare snoozedUntil: DateTime | null
+  @column()
+  declare source: string
+  @column()
+  declare subject: string
+  @column()
+  declare textBody: string
+  @column()
+  declare threadKey: string | null
+  @column()
+  declare to: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
+export class MailRuleSchema extends BaseModel {
+  static $columns = ['actions', 'conditions', 'createdAt', 'enabled', 'id', 'match', 'name', 'position', 'stopProcessing', 'updatedAt', 'userId'] as const
+  $columns = MailRuleSchema.$columns
+  @column()
+  declare actions: string
+  @column()
+  declare conditions: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare enabled: boolean
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare match: string
+  @column()
+  declare name: string
+  @column()
+  declare position: number
+  @column()
+  declare stopProcessing: boolean
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
+export class MailSettingSchema extends BaseModel {
+  static $columns = ['createdAt', 'updatedAt', 'userId', 'vacationBody', 'vacationContactsOnly', 'vacationEnabled', 'vacationEndsAt', 'vacationStartsAt', 'vacationSubject'] as const
+  $columns = MailSettingSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare userId: number
+  @column()
+  declare vacationBody: string | null
+  @column()
+  declare vacationContactsOnly: boolean
+  @column()
+  declare vacationEnabled: boolean
+  @column.dateTime()
+  declare vacationEndsAt: DateTime | null
+  @column.dateTime()
+  declare vacationStartsAt: DateTime | null
+  @column()
+  declare vacationSubject: string | null
+}
+
+export class MailTemplateSchema extends BaseModel {
+  static $columns = ['body', 'createdAt', 'id', 'name', 'subject', 'updatedAt', 'userId'] as const
+  $columns = MailTemplateSchema.$columns
+  @column()
+  declare body: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare name: string
+  @column()
+  declare subject: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
+export class MailTrustedSenderSchema extends BaseModel {
+  static $columns = ['address', 'createdAt', 'id', 'userId'] as const
+  $columns = MailTrustedSenderSchema.$columns
+  @column()
+  declare address: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare userId: number
+}
+
+export class MailVacationReplySchema extends BaseModel {
+  static $columns = ['address', 'id', 'sentAt', 'userId'] as const
+  $columns = MailVacationReplySchema.$columns
+  @column()
+  declare address: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column.dateTime()
+  declare sentAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class MailboxMessageSchema extends BaseModel {
   static $columns = ['body', 'expiresOn', 'id', 'mailboxId', 'ref'] as const
   $columns = MailboxMessageSchema.$columns
@@ -350,6 +832,29 @@ export class PasswordChallengeSchema extends BaseModel {
   declare nonceHash: string
   @column()
   declare purpose: string
+}
+
+export class ProtonAccountSchema extends BaseModel {
+  static $columns = ['bridgePassword', 'createdAt', 'email', 'id', 'secrets', 'signedOut', 'state', 'updatedAt', 'userId'] as const
+  $columns = ProtonAccountSchema.$columns
+  @column()
+  declare bridgePassword: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare email: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare secrets: string
+  @column()
+  declare signedOut: boolean
+  @column()
+  declare state: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
 }
 
 export class PushRegistrationSchema extends BaseModel {

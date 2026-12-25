@@ -1,0 +1,53 @@
+/**
+ * The Email tab's pages. The mail view is one page (folders, list, pane)
+ * whose pane shows a message or the composer; the same two panes also open
+ * on their own under /mail/window, for separate windows (lib/windows.ts).
+ *
+ * They load their own data (`own`, see router.ts), so moving between
+ * messages never waits on the page or draws the list again.
+ */
+import type { RouteRecordRaw } from 'vue-router'
+import { FOLDERS } from '@shared/mail/folders'
+import { ensureAppState } from '~/mail/lib/app_state'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** A separate message window: no header, no folders, no list. */
+    window?: boolean
+  }
+}
+
+const MessagePane = () => import('~/mail/pages/message.vue')
+const ComposePane = () => import('~/mail/pages/compose.vue')
+
+export const mailRoutes: RouteRecordRaw[] = [
+  { path: '/mail', redirect: '/mail/inbox' },
+  {
+    // A folder, one of your own, or a label's messages (/mail/label-12).
+    path: `/mail/:folder(${FOLDERS.join('|')}|label-\\d+|folder-\\d+)`,
+    component: () => import('~/mail/layouts/mail.vue'),
+    meta: { own: true },
+    beforeEnter: ensureAppState,
+    children: [
+      { path: '', name: 'folder', component: () => import('~/mail/pages/empty.vue') },
+      { path: 'compose/:draftId(\\d+)?', name: 'compose', component: ComposePane },
+      { path: ':id(\\d+)', name: 'message', component: MessagePane },
+    ],
+  },
+  {
+    path: '/mail/window',
+    component: () => import('~/mail/layouts/window.vue'),
+    meta: { own: true, window: true },
+    beforeEnter: ensureAppState,
+    children: [
+      { path: 'compose/:draftId(\\d+)?', name: 'window-compose', component: ComposePane },
+      { path: 'messages/:id(\\d+)', name: 'window-message', component: MessagePane },
+    ],
+  },
+  {
+    path: '/settings/email/:tab(accounts|rules|labels|templates|ai)?',
+    component: () => import('~/mail/pages/settings.vue'),
+    meta: { own: true },
+    beforeEnter: ensureAppState,
+  },
+]

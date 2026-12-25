@@ -4,11 +4,13 @@
 // first, so the page doesn't flash the other one.
 import { computed, ref } from 'vue'
 import { useAppState } from '~/lib/app_state'
+import { desktop } from '~/lib/desktop'
 import { apiUrl } from '~/lib/http'
 import AuthLayout from '~/layouts/auth.vue'
 import { Form } from '~/components/navigation'
 import ProviderLogo from '~/components/provider_logo.vue'
 import { isNativeApp, signInWithProvider, usesSignInSheet } from '~/lib/native'
+import { useEmailLinkChallenge } from '~/composables/use_email_link_challenge'
 
 import { auth, button, field, link } from '~/styles'
 
@@ -26,10 +28,12 @@ const method = ref(props.method)
 /**
  * "Keep me signed in": stays signed in past the 2-hour session, until
  * logging out (or 90 days unused). On by default in the iOS app, whose
- * Face ID lock needs it; off in browsers, which may be shared.
+ * Face ID lock needs it, and the desktop app; off in browsers, which may be shared.
  */
-const remember = ref(isNativeApp())
+const remember = ref(isNativeApp() || !!desktop)
 const rememberValue = computed(() => (remember.value ? '1' : '0'))
+// The desktop app: the emailed link, opened in the browser, signs the app in too.
+const appChallenge = useEmailLinkChallenge()
 
 // The operator's own Terms and Privacy Policy, when they've added them.
 const legal = computed(() => useAppState().legal)
@@ -101,6 +105,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
         <span v-if="errors.email" :class="field.error">{{ errors.email }}</span>
       </div>
 
+      <input v-if="appChallenge" type="hidden" name="app_challenge" :value="appChallenge" />
       <input type="hidden" name="remember" :value="rememberValue" />
       <button type="submit" :class="['mt-1', button({ block: true })]" :disabled="processing">
         {{ processing ? 'One moment…' : 'Continue' }}

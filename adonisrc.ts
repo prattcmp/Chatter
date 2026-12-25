@@ -73,9 +73,13 @@ export default defineConfig({
   */
   preloads: [
     () => import('#start/routes'),
+    () => import('#start/routes_mail'),
+    () => import('#start/routes_calendar'),
     () => import('#start/kernel'),
     () => import('#start/validator'),
     () => import('#start/transmit'),
+    { file: () => import('#start/mail_scheduler'), environment: ['web'] },
+    { file: () => import('#start/proton_bridge'), environment: ['web'] },
   ],
 
   /*

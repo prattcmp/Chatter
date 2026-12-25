@@ -24,6 +24,12 @@ export default await Env.create(new URL('../', import.meta.url), {
   APP_URL: Env.schema.string({ format: 'url', tld: false }),
   TRUST_PROXY: Env.schema.string.optional(),
 
+  // Local mail mode: the desktop app's own mail engine (config/local_mail.ts)
+  CHATTER_LOCAL_MAIL: Env.schema.boolean.optional(),
+  LOCAL_MAIL_TOKEN: Env.schema.secret.optional(),
+  LOCAL_MAIL_ORIGIN: Env.schema.string.optional(),
+  LOCAL_MAIL_NAME: Env.schema.string.optional(),
+
   // Session
   SESSION_DRIVER: Env.schema.enum(['cookie', 'memory', 'database'] as const),
 
@@ -86,6 +92,41 @@ export default await Env.create(new URL('../', import.meta.url), {
   MICROSOFT_TENANT: Env.schema.string.optional(),
   FACEBOOK_CLIENT_ID: Env.schema.string.optional(),
   FACEBOOK_CLIENT_SECRET: Env.schema.secret.optional(),
+
+  /*
+  |----------------------------------------------------------
+  | The Email tab (config/email.ts): whether people's mail
+  | servers may be on this machine's own network, and local
+  | AI for mail rules (Qwen models run on this machine).
+  |----------------------------------------------------------
+  */
+  EMAIL_PRIVATE_SERVERS: Env.schema.boolean.optional(),
+  /** Tests only: let pictures and unsubscribe links reach servers on this machine. */
+  EMAIL_FETCH_PRIVATE: Env.schema.boolean.optional(),
+  LOCAL_AI_ENABLED: Env.schema.boolean.optional(),
+  LOCAL_AI_DOWNLOADS: Env.schema.boolean.optional(),
+  LOCAL_AI_MODELS_PATH: Env.schema.string.optional(),
+  /** Gmail and Microsoft 365 by OAuth, with the sign-in apps' ids (or their own). */
+  GOOGLE_MAIL_CLIENT_ID: Env.schema.string.optional(),
+  GOOGLE_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
+  MICROSOFT_MAIL_CLIENT_ID: Env.schema.string.optional(),
+  MICROSOFT_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
+  /** The Proton bridge built into this server (config/email.ts, proton/). */
+  PROTON_BRIDGE_IMAP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_SMTP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_PUBLIC_HOST: Env.schema.string.optional(),
+  PROTON_BRIDGE_PUBLIC_IMAP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_PUBLIC_SMTP_PORT: Env.schema.number.optional(),
+  PROTON_BRIDGE_TLS_CERT: Env.schema.string.optional(),
+  PROTON_BRIDGE_TLS_KEY: Env.schema.string.optional(),
+  PROTON_API_URL: Env.schema.string.optional(),
+  PROTON_APP_VERSION: Env.schema.string.optional(),
+
+  /**
+   * The Calendar tab: let subscribed calendars use links on this server's own
+   * network (a calendar server in your house, say). Off: only public addresses.
+   */
+  CALENDAR_PRIVATE_LINKS: Env.schema.boolean.optional(),
 
   /*
   |----------------------------------------------------------

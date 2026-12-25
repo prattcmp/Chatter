@@ -10,13 +10,15 @@
  * - The iOS app runs its bundled copy of this code (so it opens offline)
  *   from capacitor://localhost, where the server's cookies can't stick. It
  *   keeps them as a jar in the Keychain instead and sends it in
- *   `X-Chatter-Session` (see SessionHeaderMiddleware on the server).
+ *   `X-Chatter-Session` (see SessionHeaderMiddleware on the server). The
+ *   desktop app does the same from app://chatter.
  *
  * Anonymous chat traffic (/m/*) doesn't come through here: it must never
  * carry the session (see lib/anonymous.ts).
  */
 import { Capacitor } from '@capacitor/core'
 import { unreachableReply } from '@shared/startup'
+import { desktop } from '~/lib/desktop'
 import { loadSessionJar, peekSessionJar, saveSessionJar } from '~/lib/session_jar'
 
 export const UNREACHABLE = "Can't reach Chatter. Check your connection and try again."
@@ -42,15 +44,17 @@ const SESSION_HEADER = 'X-Chatter-Session'
 const CSRF_HEADER = 'X-Chatter-Csrf'
 
 /**
- * Running as the iOS app's bundled copy, from capacitor://localhost. Older
+ * Running as an app's bundled copy: the iOS app's, from capacitor://localhost,
+ * or the desktop app's. Older
  * app builds load the website itself (https) inside the app instead: they
  * keep using cookies, like a browser.
  */
-export const bundled = Capacitor.isNativePlatform() && location.protocol === 'capacitor:'
+export const bundled =
+  !!desktop || (Capacitor.isNativePlatform() && location.protocol === 'capacitor:')
 
 /**
  * Where the server is: this origin on the website; set at build time for
- * the iOS app (VITE_API_ORIGIN, see vite.config.ts).
+ * the apps (VITE_API_ORIGIN, see vite.config.ts).
  */
 export const API_ORIGIN = bundled ? (import.meta.env.VITE_API_ORIGIN as string) : ''
 
@@ -70,7 +74,7 @@ export class ApiError extends Error {
         body?.error ??
         (status >= 500
           ? SERVER_TROUBLE
-          : (body?.errors?.[0]?.message ?? `Request failed (${status})`))
+          : (body?.errors?.[0]?.message ?? body?.message ?? `Request failed (${status})`))
     )
   }
 
@@ -192,7 +196,9 @@ async function send<T>(
   options: { page?: string; timeoutMs?: number }
 ): Promise<Reply<T>> {
   const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // A form with files sets its own type (with the boundary between its parts).
+  const files = body instanceof FormData
+  if (body !== undefined && !files) headers['Content-Type'] = 'application/json'
   // What "back" means to the server: the page the app is on.
   headers[PAGE_HEADER] = options.page ?? `${location.pathname}${location.search}`
 
@@ -201,7 +207,7 @@ async function send<T>(
     headers,
     // The iOS app's session is in the jar, not in cookies.
     credentials: bundled ? 'omit' : 'same-origin',
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: files ? body : body === undefined ? undefined : JSON.stringify(body),
     // Also covers reading the body below.
     signal: deadline(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
   }).catch(() => {

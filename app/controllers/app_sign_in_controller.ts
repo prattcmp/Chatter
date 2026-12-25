@@ -5,19 +5,42 @@ import SignInService from '#services/sign_in_service'
 import SessionVersionService from '#services/session_version_service'
 import { SUGGESTED_NAME_KEY } from '#controllers/start_controller'
 import { AUTH_EMAIL_KEY } from '#controllers/auth_entry_controller'
+import MagicLinkService from '#services/magic_link_service'
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 /**
- * The iOS app's half of social sign-in (see AppSignInService).
+ * The iOS and desktop apps' half of social sign-in (see AppSignInService).
  */
 export default class AppSignInController {
   /**
    * Where the sign-in sheet ends up. iOS intercepts this URL and hands it to
-   * the app before it loads, so this page only shows if something went wrong
-   * (for example an old app build).
+   * the app before it loads. The desktop app signs in through the browser,
+   * where this page opens the app with a chatter:// link. The token in it is
+   * useless without the verifier that app kept (see AppSignInService).
    */
-  async callback({ response }: HttpContext) {
+  async callback({ request, response }: HttpContext) {
     response.header('Cache-Control', 'no-store')
-    return response.send('Return to the Chatter app to finish signing in.')
+    response.header('Referrer-Policy', 'no-referrer')
+    const token = String(request.input('token') ?? '')
+    if (!/^[\w-]{20,100}$/.test(token)) {
+      return response.send('Return to the Chatter app to finish signing in.')
+    }
+    const link = `chatter://auth/app-callback?token=${token}`
+    /**
+     * An email sign-in link asked for from the desktop app also signed in
+     * this browser (MagicLinkController): `next` is where it goes from here.
+     */
+    const next = MagicLinkService.safeRedirect(request.input('next'))
+    const here = next ? `<p><a href="${escapeHtml(next)}">Or continue in this browser</a></p>` : ''
+    response.type('html')
+    return response.send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Chatter</title>` +
+        `<meta name="viewport" content="width=device-width, initial-scale=1" />` +
+        `<meta http-equiv="refresh" content="0;url=${link}" /></head>` +
+        `<body><p>You can go back to Chatter now.</p>` +
+        `<p><a href="${link}">Open Chatter</a></p>${here}</body></html>`
+    )
   }
 
   /**

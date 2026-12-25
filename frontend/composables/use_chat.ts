@@ -8,7 +8,8 @@ import { onForgetDevice } from '~/composables/use_e2ee'
 import { anonymous, watchMailboxes } from '~/lib/anonymous'
 import { api } from '~/lib/http'
 import type { E2eeClient } from '~/lib/e2ee/client'
-import { showChat } from '~/lib/chat'
+import { pendingDraft, shareDraft, showChat } from '~/lib/chat'
+import { setBadge } from '~/lib/areas'
 import {
   canNotify,
   clearNotifications,
@@ -99,6 +100,11 @@ document.addEventListener('visibilitychange', () => {
   // Leaving: get what's unsent out while we still can (the iOS app gives us time).
   else quietly(sendPending())
 })
+
+// How many chats have something new, on the Messages tab.
+watchRefs([chat, version], ([client]) =>
+  setBadge('messages', client?.list().filter((item) => item.unread).length ?? 0)
+)
 
 /* --------------------------------- Sending -------------------------------- */
 
@@ -326,6 +332,8 @@ function stop() {
 /** Signing out: take this browser's mailboxes away, but don't keep anyone waiting. */
 onForgetDevice(async () => {
   forgetPushToken()
+  shareDraft.value = null
+  pendingDraft.value = null
   // Whoever signs in next gets nothing about this account's chats.
   savedChats = null
   if (hasSecureStore()) {

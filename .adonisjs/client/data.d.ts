@@ -5,9 +5,41 @@
 
 /// <reference path="./manifest.d.ts" />
 import type { InferData, InferVariants } from '@adonisjs/core/types/transformers'
+import type CalendarAlarmSettingTransformer from '#transformers/calendar/alarm_setting_transformer'
+import type CalendarCalendarTransformer from '#transformers/calendar/calendar_transformer'
+import type CalendarEventTransformer from '#transformers/calendar/event_transformer'
+import type CalendarInvitationTransformer from '#transformers/calendar/invitation_transformer'
+import type CalendarSettingsTransformer from '#transformers/calendar/settings_transformer'
+import type CalendarShareTransformer from '#transformers/calendar/share_transformer'
 import type UserTransformer from '#transformers/user_transformer'
 
 export namespace Data {
+  export namespace Calendar {
+    export type AlarmSetting = InferData<CalendarAlarmSettingTransformer>
+    export namespace AlarmSetting {
+      export type Variants = InferVariants<CalendarAlarmSettingTransformer>
+    }
+    export type Calendar = InferData<CalendarCalendarTransformer>
+    export namespace Calendar {
+      export type Variants = InferVariants<CalendarCalendarTransformer>
+    }
+    export type Event = InferData<CalendarEventTransformer>
+    export namespace Event {
+      export type Variants = InferVariants<CalendarEventTransformer>
+    }
+    export type Invitation = InferData<CalendarInvitationTransformer>
+    export namespace Invitation {
+      export type Variants = InferVariants<CalendarInvitationTransformer>
+    }
+    export type Settings = InferData<CalendarSettingsTransformer>
+    export namespace Settings {
+      export type Variants = InferVariants<CalendarSettingsTransformer>
+    }
+    export type Share = InferData<CalendarShareTransformer>
+    export namespace Share {
+      export type Variants = InferVariants<CalendarShareTransformer>
+    }
+  }
   export type User = InferData<UserTransformer>
   export namespace User {
     export type Variants = InferVariants<UserTransformer>

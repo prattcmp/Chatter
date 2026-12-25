@@ -180,3 +180,46 @@ export const usernameThrottle = limiter.define('username', (ctx) => {
     .every('10 minutes')
     .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
 })
+
+/**
+ * Adding or changing a mail account, and unsubscribing, per account: each
+ * has this server connect to an address someone typed or was sent.
+ */
+export const mailAccountThrottle = limiter.define('mail_account', (ctx) => {
+  return limiter
+    .allowRequests(30)
+    .every('10 minutes')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** Fetching mail, per account. The app asks every few minutes, and on Refresh. */
+export const mailSyncThrottle = limiter.define('mail_sync', (ctx) => {
+  return limiter
+    .allowRequests(20)
+    .every('1 minute')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** Reading a calendar link someone gave (subscribing, refreshing), per account. */
+export const calendarLinkThrottle = limiter.define('calendar_link', (ctx) => {
+  return limiter
+    .allowRequests(30)
+    .every('1 minute')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** Offering calendars to people, per account, so nobody is swamped with invitations. */
+export const calendarShareThrottle = limiter.define('calendar_share', (ctx) => {
+  return limiter
+    .allowRequests(30)
+    .every('1 hour')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** Calendars read by other apps through their private address, per network. */
+export const calendarFeedThrottle = limiter.define('calendar_feed', (ctx) => {
+  return limiter
+    .allowRequests(300)
+    .every('1 minute')
+    .usingKey(`ip:${networkOf(ctx.request.ip())}`)
+})

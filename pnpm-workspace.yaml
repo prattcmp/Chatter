@@ -1,5 +1,6 @@
 packages:
   - mobile
+  - desktop
 
 # One version per Capacitor package for the whole repo. The web bundle (root)
 # ships each plugin's JS half and the iOS app (mobile/) its native half; they
@@ -44,3 +45,12 @@ overrides:
 
 allowBuilds:
   '@swc/core': true
+  # Prebuilt; it would otherwise compile llama.cpp.
+  node-llama-cpp: false
+  # Downloads the desktop app's Electron.
+  electron: true
+  electron-winstaller: false
+
+# Newer than the age pnpm waits for, and needed for its fixes.
+minimumReleaseAgeExclude:
+  - imapflow@2.15.2

@@ -4,5 +4,5 @@
     "rootDir": "./",
     "outDir": "./build"
   },
-  "exclude": ["frontend/**", "node_modules/**", "build/**"]
+  "exclude": ["frontend/**", "desktop/**", "node_modules/**", "build/**"]
 }

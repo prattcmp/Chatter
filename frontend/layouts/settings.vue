@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { CloudOff, MessageSquare, Palette, ShieldCheck } from '@lucide/vue'
+import { CalendarDays, CloudOff, Mail, MessageSquare, Palette, ShieldCheck } from '@lucide/vue'
 import Page from '~/components/page.vue'
 import NavLink from '~/components/nav_link.vue'
 import { pageFromCache } from '~/router'
 import { nav } from '~/styles'
+import { useAppState } from '~/lib/app_state'
+
+const appState = useAppState()
 
 /**
  * Renders the settings heading, a sidebar of links and a card holding the
@@ -37,16 +40,25 @@ import { nav } from '~/styles'
         <!--
           The pages of the settings area. Register a route for each page and
           add a NavLink for it here. It marks itself active on the current page.
+          Without sign-in (AUTH_ENABLED=false) there's no account to have settings for.
         -->
-        <NavLink route="security.show" :class="nav.sidebarItem">
+        <NavLink v-if="appState.authEnabled" route="security.show" :class="nav.sidebarItem">
           <ShieldCheck :size="16" />
           Security
         </NavLink>
-        <NavLink route="messages.show" :class="nav.sidebarItem">
+        <NavLink v-if="appState.authEnabled" route="messages.show" :class="nav.sidebarItem">
           <MessageSquare :size="16" />
           Messages
         </NavLink>
-        <NavLink route="appearance.show" :class="nav.sidebarItem">
+        <NavLink route="mail.settings" :class="nav.sidebarItem">
+          <Mail :size="16" />
+          Email
+        </NavLink>
+        <NavLink route="calendar.settings" :class="nav.sidebarItem">
+          <CalendarDays :size="16" />
+          Calendar
+        </NavLink>
+        <NavLink v-if="appState.authEnabled" route="appearance.show" :class="nav.sidebarItem">
           <Palette :size="16" />
           Appearance
         </NavLink>

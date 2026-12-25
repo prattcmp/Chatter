@@ -762,6 +762,32 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['removeUsername']>>>
     }
   }
+  'account.delete': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/account/delete'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/account_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/account_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/account_controller').default['show']>>>
+    }
+  }
+  'account.destroy': {
+    methods: ["DELETE"]
+    pattern: '/settings/account'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/account_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/account_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/account_controller').default['destroy']>>>
+    }
+  }
   'security.confirm': {
     methods: ["GET","HEAD"]
     pattern: '/settings/security/confirm'
@@ -1098,6 +1124,1358 @@ export interface Registry {
       response: unknown
       errorResponse: unknown
       rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'mail.oauth.go': {
+    methods: ["GET","HEAD"]
+    pattern: '/mail/oauth/:provider/go'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { provider: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['go']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['go']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['go']>>>
+    }
+  }
+  'mail.oauth.callback': {
+    methods: ["GET","HEAD"]
+    pattern: '/mail/oauth/:provider/callback'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { provider: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['callback']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['callback']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['callback']>>>
+    }
+  }
+  'mail': {
+    methods: ["GET","HEAD"]
+    pattern: '/mail'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'mail.page': {
+    methods: ["GET","HEAD"]
+    pattern: '/mail/*'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { '*': ParamValue[] }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'mail.settings': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/email'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'mail.settings.tab': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/email/:tab'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { tab: ParamValue }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'mail.state': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/state'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/state_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/state_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/state_controller').default['show']>>>
+    }
+  }
+  'mail.messages.folders': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/folders'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['folders']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['folders']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['folders']>>>
+    }
+  }
+  'mail.messages.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/messages'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/mail/message').listValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.messages.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/messages/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/mail/message').showValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.messages.update': {
+    methods: ["PATCH"]
+    pattern: '/api/mail/messages/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').updateMessageValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').updateMessageValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.messages.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/messages/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['destroy']>>>
+    }
+  }
+  'mail.messages.restore': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/restore'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['restore']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['restore']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['restore']>>>
+    }
+  }
+  'mail.drafts.edit_as_new': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/edit-as-new'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>>
+    }
+  }
+  'mail.messages.empty_trash': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/trash'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['emptyTrash']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['emptyTrash']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['emptyTrash']>>>
+    }
+  }
+  'mail.messages.mark_all_read': {
+    methods: ["POST"]
+    pattern: '/api/mail/folders/:folder/read'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').folderValidator)>>
+      paramsTuple: [ParamValue]
+      params: { folder: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').folderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['markAllRead']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['markAllRead']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['markAllRead']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.messages.snooze': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/snooze'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').snoozeValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').snoozeValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['snooze']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['snooze']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['snooze']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.messages.unsnooze': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/unsnooze'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsnooze']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsnooze']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsnooze']>>>
+    }
+  }
+  'mail.messages.mute': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/mute'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').muteValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').muteValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['mute']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['mute']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['mute']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.messages.eml': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/messages/:id/eml'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>>
+    }
+  }
+  'mail.messages.unsubscribe': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/unsubscribe'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>>
+    }
+  }
+  'mail.messages.block': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/block'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>>
+    }
+  }
+  'mail.messages.labels': {
+    methods: ["PUT"]
+    pattern: '/api/mail/messages/:id/labels'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').messageLabelsValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').messageLabelsValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['labels']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['labels']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['labels']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.invites.ics': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/messages/:id/invite.ics'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['ics']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['ics']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['ics']>>>
+    }
+  }
+  'mail.invites.rsvp': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/rsvp'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').rsvpValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').rsvpValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['rsvp']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['rsvp']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['rsvp']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.vacation.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/vacation'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['show']>>>
+    }
+  }
+  'mail.vacation.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/vacation'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').vacationValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').vacationValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.custom_folders.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/custom-folders'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['index']>>>
+    }
+  }
+  'mail.custom_folders.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/custom-folders'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').customFolderValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').customFolderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.custom_folders.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/custom-folders/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').customFolderValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').customFolderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.custom_folders.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/custom-folders/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/custom_folders_controller').default['destroy']>>>
+    }
+  }
+  'mail.labels.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/labels'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['index']>>>
+    }
+  }
+  'mail.labels.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/labels'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').labelValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').labelValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.labels.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/labels/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').labelValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').labelValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.labels.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/labels/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/labels_controller').default['destroy']>>>
+    }
+  }
+  'mail.drafts.cancel_send': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/cancel-send'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['cancelSend']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['cancelSend']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['cancelSend']>>>
+    }
+  }
+  'mail.messages.bulk': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/bulk'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').bulkValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').bulkValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['bulk']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['bulk']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['bulk']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.search.changes': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/search/changes'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['changes']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['changes']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['changes']>>>
+    }
+  }
+  'mail.search.ids': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/search/ids'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['ids']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['ids']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['ids']>>>
+    }
+  }
+  'mail.drafts.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/drafts'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').newDraftValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').newDraftValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.drafts.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/drafts/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').draftValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').draftValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.drafts.send': {
+    methods: ["POST"]
+    pattern: '/api/mail/drafts/:id/send'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').sendValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').sendValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['send']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['send']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['send']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.attachments.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/drafts/:id/attachments'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['store']>>>
+    }
+  }
+  'mail.attachments.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/attachments/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['show']>>>
+    }
+  }
+  'mail.attachments.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/attachments/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/attachments_controller').default['destroy']>>>
+    }
+  }
+  'mail.contacts.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/contacts'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/contacts_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/contacts_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/contacts_controller').default['index']>>>
+    }
+  }
+  'mail.templates.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/templates'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['index']>>>
+    }
+  }
+  'mail.templates.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/templates'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').templateValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').templateValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.templates.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/templates/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').templateValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').templateValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.templates.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/templates/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/templates_controller').default['destroy']>>>
+    }
+  }
+  'mail.trusted_senders.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/trusted-senders'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['index']>>>
+    }
+  }
+  'mail.trusted_senders.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/trusted-senders'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').trustedSenderValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').trustedSenderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.trusted_senders.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/trusted-senders'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').trustedSenderValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').trustedSenderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['destroy']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/trusted_senders_controller').default['destroy']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.accounts.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/accounts'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['index']>>>
+    }
+  }
+  'mail.accounts.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/accounts'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['store']>>>
+    }
+  }
+  'mail.accounts.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/accounts/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['update']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['update']>>>
+    }
+  }
+  'mail.accounts.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/accounts/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['destroy']>>>
+    }
+  }
+  'mail.accounts.sync': {
+    methods: ["POST"]
+    pattern: '/api/mail/accounts/:id/sync'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['sync']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['sync']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['sync']>>>
+    }
+  }
+  'mail.accounts.sync_all': {
+    methods: ["POST"]
+    pattern: '/api/mail/sync'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncAll']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncAll']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncAll']>>>
+    }
+  }
+  'mail.oauth.start': {
+    methods: ["POST"]
+    pattern: '/api/mail/oauth/:provider/start'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { provider: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['start']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['start']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['start']>>>
+    }
+  }
+  'mail.proton.begin': {
+    methods: ["POST"]
+    pattern: '/api/mail/proton/login'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['begin']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['begin']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['begin']>>>
+    }
+  }
+  'mail.proton.continue': {
+    methods: ["POST"]
+    pattern: '/api/mail/proton/login/:loginId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { loginId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['continue']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['continue']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['continue']>>>
+    }
+  }
+  'mail.proton.cancel': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/proton/login/:loginId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { loginId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['cancel']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['cancel']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['cancel']>>>
+    }
+  }
+  'mail.proton.mail_apps': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/accounts/:id/mail-apps'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
+    }
+  }
+  'mail.rules.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/rules'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['index']>>>
+    }
+  }
+  'mail.rules.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/rules'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['store']>>>
+    }
+  }
+  'mail.rules.preview': {
+    methods: ["POST"]
+    pattern: '/api/mail/rules/preview'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['preview']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['preview']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['preview']>>>
+    }
+  }
+  'mail.rules.reorder': {
+    methods: ["POST"]
+    pattern: '/api/mail/rules/reorder'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').reorderValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').reorderValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['reorder']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['reorder']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['reorder']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.rules.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/rules/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['update']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['update']>>>
+    }
+  }
+  'mail.rules.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/rules/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['destroy']>>>
+    }
+  }
+  'mail.rules.run': {
+    methods: ["POST"]
+    pattern: '/api/mail/rules/:id/run'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['run']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['run']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['run']>>>
+    }
+  }
+  'mail.ai.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/ai/models'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['index']>>>
+    }
+  }
+  'mail.ai.download': {
+    methods: ["POST"]
+    pattern: '/api/mail/ai/models/:key/download'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { key: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['download']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['download']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['download']>>>
+    }
+  }
+  'mail.ai.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/ai/models/:key'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { key: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['destroy']>>>
+    }
+  }
+  'mail.ai.try': {
+    methods: ["POST"]
+    pattern: '/api/mail/ai/models/:key/try'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').aiTryValidator)>>
+      paramsTuple: [ParamValue]
+      params: { key: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').aiTryValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['try']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['try']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['try']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar': {
+    methods: ["GET","HEAD"]
+    pattern: '/calendar'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.page': {
+    methods: ["GET","HEAD"]
+    pattern: '/calendar/*'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { '*': ParamValue[] }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.settings': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/calendar'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.settings.tab': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/calendar/:tab'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { tab: ParamValue }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.sync': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/sync'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/calendar/event').syncValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/sync_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/sync_controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/sync_controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.settings.update': {
+    methods: ["PATCH"]
+    pattern: '/api/calendar/settings'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').updateSettingsValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').updateSettingsValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/settings_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/settings_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/settings_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/calendars'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['index']>>>
+    }
+  }
+  'calendar.calendars.store': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').createCalendarValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').createCalendarValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.update': {
+    methods: ["PATCH"]
+    pattern: '/api/calendar/calendars/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').updateCalendarValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').updateCalendarValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/calendars/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['destroy']>>>
+    }
+  }
+  'calendar.calendars.shares': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/calendars/:id/shares'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['shares']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['shares']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['shares']>>>
+    }
+  }
+  'calendar.calendars.share': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars/:id/shares'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').shareValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').shareValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['share']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['share']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['share']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.update_share': {
+    methods: ["PATCH"]
+    pattern: '/api/calendar/calendars/:id/shares/:shareId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').updateShareValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; shareId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').updateShareValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['updateShare']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['updateShare']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['updateShare']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.unshare': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/calendars/:id/shares/:shareId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; shareId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['unshare']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['unshare']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['unshare']>>>
+    }
+  }
+  'calendar.calendars.create_feed': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars/:id/feed'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['createFeed']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['createFeed']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['createFeed']>>>
+    }
+  }
+  'calendar.calendars.delete_feed': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/calendars/:id/feed'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['deleteFeed']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['deleteFeed']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['deleteFeed']>>>
+    }
+  }
+  'calendar.calendars.refresh': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars/:id/refresh'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['refresh']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['refresh']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['refresh']>>>
+    }
+  }
+  'calendar.invitations.accept': {
+    methods: ["POST"]
+    pattern: '/api/calendar/invitations/:id/accept'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['accept']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['accept']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['accept']>>>
+    }
+  }
+  'calendar.invitations.decline': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/invitations/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['decline']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['decline']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['decline']>>>
+    }
+  }
+  'calendar.alarm_settings.upsert': {
+    methods: ["PUT"]
+    pattern: '/api/calendar/alarm-settings/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').alarmSettingValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').alarmSettingValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['upsert']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['upsert']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['upsert']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.alarm_settings.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/alarm-settings/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['destroy']>>>
+    }
+  }
+  'calendar.events.search': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/events/search'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/calendar/event').searchValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['search']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['search']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['search']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/events'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/calendar/event').rangeValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.store': {
+    methods: ["POST"]
+    pattern: '/api/calendar/events'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').createEventValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').createEventValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.import': {
+    methods: ["POST"]
+    pattern: '/api/calendar/events/import'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').importEventsValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').importEventsValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['import']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['import']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['import']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/events/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['show']>>>
+    }
+  }
+  'calendar.events.update': {
+    methods: ["PUT"]
+    pattern: '/api/calendar/events/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').updateEventValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').updateEventValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/events/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').deleteEventValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').deleteEventValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['destroy']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['destroy']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.feeds.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/feeds/:token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { token: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/feeds_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/feeds_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/feeds_controller').default['show']>>>
     }
   }
 }
