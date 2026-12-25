@@ -19,7 +19,7 @@ import { app, ipcMain, safeStorage, type IpcMainInvokeEvent } from 'electron'
 type Secrets = { auth: unknown; keyPass: string }
 type State = { primaryEmail: string; [key: string]: unknown }
 type AccountRecord = { id: string; secrets: Secrets; state: State; bridgePassword: string }
-type Step = 'totp' | 'mailbox-password' | 'done'
+type Step = 'human-verification' | 'totp' | 'mailbox-password' | 'done'
 
 type Bridge = {
   imapPort: number | null
@@ -40,6 +40,8 @@ type Bridge = {
 
 type Login = {
   start(username: string, password: string): Promise<Step>
+  humanVerified(): Promise<Step>
+  verifyUrl: string | null
   totp(code: string): Promise<Step>
   mailboxPassword(password: string): Promise<Step>
   cancel(): Promise<void>
@@ -200,11 +202,11 @@ async function step(loginId: string, login: Login, next: Promise<Step>) {
     if (result === 'done') {
       logins.delete(loginId)
       await finish(login)
-      return { loginId: null, step: result, error: null }
+      return { loginId: null, step: result, verifyUrl: null, error: null }
     }
-    return { loginId, step: result, error: null }
+    return { loginId, step: result, verifyUrl: login.verifyUrl, error: null }
   } catch (error) {
-    return { loginId, step: null, error: plain(error) }
+    return { loginId, step: null, verifyUrl: null, error: plain(error) }
   }
 }
 
@@ -236,10 +238,24 @@ export function registerProtonIpc(fromApp: (event: IpcMainInvokeEvent) => boolea
   ipcMain.handle('proton:continue', async (event, loginId: unknown, input: unknown) => {
     if (!fromApp(event)) return null
     const login = logins.get(text(loginId, 100))
-    if (!login) return { loginId: null, step: null, error: 'This sign-in expired. Start again.' }
-    const { totp, mailboxPassword } = (input ?? {}) as { totp?: unknown; mailboxPassword?: unknown }
+    if (!login)
+      return {
+        loginId: null,
+        step: null,
+        verifyUrl: null,
+        error: 'This sign-in expired. Start again.',
+      }
+    const { humanVerified, totp, mailboxPassword } = (input ?? {}) as {
+      humanVerified?: unknown
+      totp?: unknown
+      mailboxPassword?: unknown
+    }
     const next =
-      totp !== undefined ? login.totp(text(totp, 20)) : login.mailboxPassword(text(mailboxPassword))
+      humanVerified === true
+        ? login.humanVerified()
+        : totp !== undefined
+          ? login.totp(text(totp, 20))
+          : login.mailboxPassword(text(mailboxPassword))
     return step(text(loginId, 100), login, next)
   })
 

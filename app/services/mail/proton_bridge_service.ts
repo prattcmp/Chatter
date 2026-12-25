@@ -202,16 +202,20 @@ class ProtonBridgeService {
     return this.after(userId, loginId, step)
   }
 
-  /** Step two and three: a 2FA code, then (in two-password mode) the mailbox password. */
+  /**
+   * The next steps: Proton's human check (done in the browser), a 2FA code,
+   * then (in two-password mode) the mailbox password.
+   */
   async continue(
     userId: number,
     loginId: string,
-    input: { totp?: string; mailboxPassword?: string }
+    input: { humanVerified?: boolean; totp?: string; mailboxPassword?: string }
   ) {
     const { login } = this.pendingFor(userId, loginId)
     let step: LoginStep
     try {
-      if (input.totp !== undefined) step = await login.totp(input.totp)
+      if (input.humanVerified) step = await login.humanVerified()
+      else if (input.totp !== undefined) step = await login.totp(input.totp)
       else if (input.mailboxPassword !== undefined)
         step = await login.mailboxPassword(input.mailboxPassword)
       else throw new ProtonLoginError('Nothing to continue with.')
@@ -230,11 +234,11 @@ class ProtonBridgeService {
   }
 
   private async after(userId: number, loginId: string, step: LoginStep) {
-    if (step !== 'done') return { loginId, step, account: null }
     const { login } = this.pending.get(loginId)!
+    if (step !== 'done') return { loginId, step, verifyUrl: login.verifyUrl, account: null }
     this.pending.delete(loginId)
     const account = await this.save(userId, login)
-    return { loginId, step, account }
+    return { loginId, step, verifyUrl: null, account }
   }
 
   /** Keeps the signed-in account, starts it, and gives the Email tab a mail account for it. */
