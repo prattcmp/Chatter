@@ -288,6 +288,7 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
             type="submit"
             :class="button({ size: 'sm' })"
             :disabled="processing || !usernameInput.trim() || !usernameChanged"
+            aria-label="Save username"
             data-testid="username-save"
           >
             Save

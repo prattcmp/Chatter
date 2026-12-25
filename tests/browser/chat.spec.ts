@@ -283,7 +283,8 @@ test.group('Browser: chat', (group) => {
     const { page: grace } = await person(browser, 'Grace Hopper')
     await grace.goto('/settings/messages')
     await grace.getByTestId('requests-ask').check()
-    await grace.getByRole('button', { name: 'Save' }).click()
+    // Exactly "Save": the Username section's button is "Save username".
+    await grace.getByRole('button', { name: 'Save', exact: true }).click()
     await grace.getByText('Saved.').waitFor()
 
     const { page: ada } = await person(browser, 'Ada Lovelace')
