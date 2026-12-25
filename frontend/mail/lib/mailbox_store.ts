@@ -24,6 +24,7 @@ import {
 import { announceChange } from '~/mail/lib/windows'
 import { appState } from '~/mail/lib/app_state'
 import { OfflineError } from '~/mail/lib/http'
+import { patchReady, readReadyMail } from '~/mail/lib/ready_mail'
 import {
   forgetLocalResults,
   onLocalSearchChanged,
@@ -115,6 +116,31 @@ onLocalSearchChanged(() => {
   if (store.query) void loadFolder()
 })
 
+/** When the Inbox and the counts here were last the server's, or changed here. */
+const current = { inbox: 0, counts: 0 }
+
+/** Another account signs in: nothing here is theirs. */
+export function resetStore() {
+  Object.assign(store, { counts: null, messages: [], selected: [], page: 1, hasMore: false })
+  Object.assign(current, { inbox: 0, counts: 0 })
+}
+
+/**
+ * Shows the mail the iPhone fetched while the app was closed, where it's
+ * newer than what's here. Whatever loads from the server comes after it.
+ */
+export async function showReadyMail() {
+  const ready = await readReadyMail()
+  if (!ready) return
+  if (ready.at > current.counts) store.counts = ready.folders
+  const onInbox = store.folder === 'inbox' && !store.query && !store.filter
+  // Further down the list, it stays where it is until the server answers.
+  if (!onInbox || store.page > 1 || ready.at <= current.inbox) return
+  store.messages = [...ready.inbox.messages]
+  store.hasMore = ready.inbox.hasMore
+  store.selected = store.selected.filter((id) => store.messages.some((m) => m.id === id))
+}
+
 let generation = 0
 
 const inboxListeners = new Set<(messages: MessageSummary[]) => void>()
@@ -138,6 +164,7 @@ export async function loadFolder(
     store.messages = []
     store.page = 1
     store.selected = []
+    if (folder === 'inbox') void showReadyMail()
   }
   const mine = ++generation
   store.loading = true
@@ -161,7 +188,10 @@ export async function loadFolder(
     store.failed = false
     // Ticks stay only on messages still listed.
     store.selected = store.selected.filter((id) => messages.some((m) => m.id === id))
-    if (folder === 'inbox' && !query && !filter) inboxListeners.forEach((fn) => fn(messages))
+    if (folder === 'inbox' && !query && !filter) {
+      current.inbox = Date.now()
+      inboxListeners.forEach((fn) => fn(messages))
+    }
   } catch (error) {
     if (mine !== generation) return
     store.failed = true
@@ -191,6 +221,7 @@ export async function loadMore() {
 export async function loadCounts() {
   try {
     store.counts = await mail.folders()
+    current.counts = Date.now()
   } catch {
     // The sidebar keeps the counts it had.
   }
@@ -225,6 +256,8 @@ export async function checkMail(options: { quiet?: boolean } = {}) {
 /** Shows a change in the list at once (the server already has it). */
 export function patchListed(summary: MessageSummary) {
   void patchLocally(summary)
+  patchReady(summary)
+  current.inbox = Date.now()
   const index = store.messages.findIndex((m) => m.id === summary.id)
   if (index === -1) return
   const label = labelOfList(store.folder)
@@ -239,6 +272,7 @@ export function patchListed(summary: MessageSummary) {
 }
 
 export function dropListed(id: number) {
+  current.inbox = Date.now()
   // Moved or deleted: the copy on the device catches up now.
   forgetLocalResults()
   void syncLocalSearch(true)

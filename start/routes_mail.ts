@@ -10,9 +10,15 @@
 */
 
 import { middleware } from '#start/kernel'
-import { mailAccountThrottle, mailSyncThrottle } from '#start/limiter'
+import { mailAccountThrottle, mailReadyThrottle, mailSyncThrottle } from '#start/limiter'
 import { controllers } from '#generated/controllers'
 import router from '@adonisjs/core/services/router'
+
+// What an iPhone fetches while the app is closed: by the phone's own key, not the session.
+router
+  .get('api/mail/ready', [controllers.mail.Ready, 'show'])
+  .as('mail.ready')
+  .use(mailReadyThrottle)
 
 router
   .group(() => {
@@ -25,6 +31,9 @@ router
       .group(() => {
         // Your accounts, and what this server offers, for the tab to start with.
         router.get('state', [controllers.mail.State, 'show']).as('mail.state')
+
+        // An iPhone asks for its key when the app opens.
+        router.post('device', [controllers.mail.Ready, 'keep']).as('mail.device')
 
         router.get('folders', [controllers.mail.Messages, 'folders']).as('mail.messages.folders')
         router.get('messages', [controllers.mail.Messages, 'index']).as('mail.messages.index')

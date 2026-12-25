@@ -43,7 +43,8 @@ import {
 } from '@lucide/vue'
 import { displayName, formatAddressList } from '@shared/mail/addresses'
 import { mail, type FullMessage } from '~/mail/lib/mail'
-import { download } from '~/mail/lib/http'
+import { download, OfflineError } from '~/mail/lib/http'
+import { readyMessage } from '~/mail/lib/ready_mail'
 import { fetchFile } from '~/lib/download'
 import { fileSize, fullDate, initialsOf, listDate } from '~/mail/lib/format'
 import {
@@ -105,9 +106,13 @@ const failed = ref('')
 const busy = ref(false)
 
 onMounted(async () => {
+  // On the iPhone, it may have come before the app opened.
+  message.value = readyMessage(id)
   try {
     const loaded = await mail.show(id)
-    message.value = loaded
+    // The same object: something done to it meanwhile still finds it.
+    if (message.value) Object.assign(message.value, loaded)
+    else message.value = loaded
     showingImages.value = loaded.imagesShown
     document.title = loaded.subject || 'Email'
     // Opening it marked it read.
@@ -115,6 +120,8 @@ onMounted(async () => {
     void loadCounts()
     if (inWindow()) announceChange()
   } catch (error) {
+    // With no connection, what came before is still there to read.
+    if (message.value && error instanceof OfflineError) return
     failed.value = (error as Error).message
   }
 })

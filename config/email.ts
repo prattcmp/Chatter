@@ -32,6 +32,12 @@ const emailConfig = {
     modelsPath: env.get('LOCAL_AI_MODELS_PATH', 'tmp/models'),
   },
 
+  /**
+   * How often (in minutes) this server checks for new mail by itself, for
+   * people whose iPhone app fetches mail while it's closed. 0: never.
+   */
+  checkMinutes: env.get('EMAIL_CHECK_MINUTES', 5),
+
   /** Messages per page in a folder. */
   pageSize: 50,
 }

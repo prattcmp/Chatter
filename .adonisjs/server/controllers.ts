@@ -35,6 +35,7 @@ export const controllers = {
     Invites: () => import('#controllers/mail/invites_controller'),
     Labels: () => import('#controllers/mail/labels_controller'),
     Messages: () => import('#controllers/mail/messages_controller'),
+    Ready: () => import('#controllers/mail/ready_controller'),
     Rules: () => import('#controllers/mail/rules_controller'),
     Search: () => import('#controllers/mail/search_controller'),
     State: () => import('#controllers/mail/state_controller'),

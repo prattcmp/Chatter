@@ -510,6 +510,23 @@ export class MailContactSchema extends BaseModel {
   declare userId: number
 }
 
+export class MailDeviceSchema extends BaseModel {
+  static $columns = ['createdAt', 'expiresAt', 'id', 'keyHash', 'updatedAt', 'userId'] as const
+  $columns = MailDeviceSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare expiresAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare keyHash: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
 export class MailFolderSchema extends BaseModel {
   static $columns = ['createdAt', 'id', 'name', 'updatedAt', 'userId'] as const
   $columns = MailFolderSchema.$columns

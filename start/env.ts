@@ -95,6 +95,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   |----------------------------------------------------------
   */
   EMAIL_PRIVATE_SERVERS: Env.schema.boolean.optional(),
+  /** How often the server checks for new mail for iPhones, in minutes (default 5, 0: never). */
+  EMAIL_CHECK_MINUTES: Env.schema.number.optional(),
   /** Tests only: let pictures and unsubscribe links reach servers on this machine. */
   EMAIL_FETCH_PRIVATE: Env.schema.boolean.optional(),
   LOCAL_AI_ENABLED: Env.schema.boolean.optional(),

@@ -1,8 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import config from '@adonisjs/core/services/config'
 import logger from '@adonisjs/core/services/logger'
-import db from '@adonisjs/lucid/services/db'
-import { FOLDERS, type Folder } from '#shared/mail/folders'
+import type { Folder } from '#shared/mail/folders'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import MailAccount from '#models/mail/mail_account'
@@ -11,14 +10,12 @@ import { DateTime } from 'luxon'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import { formatAddress } from '#shared/mail/addresses'
 import { parseListUnsubscribe } from '#shared/mail/unsubscribe'
-import TrustedSender from '#models/mail/trusted_sender'
 import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import { withLabelIds } from '#services/mail/labels'
 import type { FlagColor } from '#shared/mail/flags'
-import { fullMessage, listItem, unsubscribeOption } from '#services/mail/message_presenter'
-import { remoteImageUrls } from '#services/mail/message_html'
-import { fetchRemoteImages } from '#services/mail/remote_images'
+import { folderCounts, listPage, wholeMessage } from '#services/mail/mailbox_view'
+import { listItem, unsubscribeOption } from '#services/mail/message_presenter'
 import { safeFetch } from '#services/mail/safe_fetch'
 import { futureTime, sqlTime } from '#services/mail/scheduler'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
@@ -41,19 +38,7 @@ import {
 export default class MessagesController {
   /** Unread counts for the sidebar (Drafts counts everything in it). */
   async folders({ auth }: HttpContext) {
-    const user = auth.getUserOrFail()
-    const rows: { folder: Folder; total: number | string; unread: number | string }[] = await db
-      .from('mail_messages')
-      .where('user_id', user.id)
-      .groupBy('folder')
-      .select('folder')
-      .count('* as total')
-      .select(db.raw('sum(case when is_read then 0 else 1 end) as unread'))
-    const counts = Object.fromEntries(FOLDERS.map((folder) => [folder, { total: 0, unread: 0 }]))
-    for (const row of rows) {
-      counts[row.folder] = { total: Number(row.total), unread: Number(row.unread ?? 0) }
-    }
-    return { folders: counts }
+    return { folders: await folderCounts(auth.getUserOrFail().id) }
   }
 
   async index({ auth, request }: HttpContext) {
@@ -68,7 +53,7 @@ export default class MessagesController {
     } = await request.validateUsing(listValidator, {
       data: request.qs(),
     })
-    const query = Message.query().where('userId', user.id).withCount('attachments')
+    const query = Message.query().where('userId', user.id)
     if (folder === 'all') query.whereNotIn('folder', ['trash', 'junk'])
     else query.where('folder', folder)
     if (folder === 'custom') query.where('customFolderId', customFolder ?? 0)
@@ -92,15 +77,8 @@ export default class MessagesController {
           .orWhereRaw("`to` like ? escape '!'", [like])
       })
     }
-    const perPage = config.get<number>('email.pageSize')
-    const result = await query.paginate(page, perPage)
-    const listed = await withLabelIds(result.all())
-    return {
-      messages: listed.map(listItem),
-      page: result.currentPage,
-      hasMore: result.hasMorePages,
-      total: result.total,
-    }
+    const { page: result } = await listPage(query, page, config.get<number>('email.pageSize'))
+    return result
   }
 
   /** One message. Opening it marks it read (not a draft: those are being written). */
@@ -110,47 +88,12 @@ export default class MessagesController {
     if (!message.isRead) {
       message.isRead = true
       await message.save()
+      // On its own server too, or the next sync would make it unread again.
+      ImapWriter.queueSync(message)
     }
     await message.load('attachments')
-    await withLabelIds([message])
-    // The rest of the conversation, oldest first, and what filed it.
-    const thread = message.threadKey
-      ? await Message.query()
-          .where('userId', message.userId)
-          .where('threadKey', message.threadKey)
-          .whereNot('id', message.id)
-          .whereNot('folder', 'drafts')
-          .withCount('attachments')
-          .orderBy('date', 'asc')
-          .limit(50)
-      : []
-    await withLabelIds(thread)
-    const rule = message.filteredByRuleId ? await Rule.find(message.filteredByRuleId) : null
-    const account = message.mailAccountId ? await MailAccount.find(message.mailAccountId) : null
-
     // Pictures from elsewhere: when asked this time, or always for a trusted sender.
-    const trusted = message.fromAddress
-      ? Boolean(
-          await TrustedSender.query()
-            .where('userId', message.userId)
-            .where('address', message.fromAddress.toLowerCase())
-            .first()
-        )
-      : false
-    let remoteImages: Map<string, string> | undefined
-    if (message.htmlBody && !message.isDraft && (images || trusted)) {
-      remoteImages = await fetchRemoteImages(remoteImageUrls(message.htmlBody))
-    }
-    return {
-      message: {
-        ...fullMessage(message, { remoteImages }),
-        senderTrusted: trusted,
-        thread: thread.map(listItem),
-        filteredBy:
-          rule && rule.userId === message.userId ? { id: rule.id, name: rule.name } : null,
-        account: account ? { id: account.id, label: account.label } : null,
-      },
-    }
+    return { message: await wholeMessage(message, images ? 'always' : 'trusted') }
   }
 
   async update({ auth, params, request, response }: HttpContext) {

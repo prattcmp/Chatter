@@ -65,6 +65,7 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
                     SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
                 }
                 try? NotificationChats.clear()
+                ReadyMail.forget()
             }
             UserDefaults.standard.set(true, forKey: Self.installedKey)
         }

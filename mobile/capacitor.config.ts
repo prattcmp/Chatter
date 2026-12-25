@@ -52,6 +52,8 @@ const config: CapacitorConfig = {
     // Social sign-in and passkeys may only use this server (CapacitorView.swift).
     WebAuthSession: { server },
     Passkey: { server },
+    // Where mail is fetched from while the app is closed (MailInBackground.swift).
+    ReadyMail: { server },
   },
 }
 

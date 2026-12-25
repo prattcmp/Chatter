@@ -127,11 +127,13 @@ export interface ApiDefinition {
   subscribe: typeof routes['subscribe']
   unsubscribe: typeof routes['unsubscribe']
   mail: typeof routes['mail'] & {
+    ready: typeof routes['mail.ready']
     page: typeof routes['mail.page']
     settings: typeof routes['mail.settings'] & {
       tab: typeof routes['mail.settings.tab']
     }
     state: typeof routes['mail.state']
+    device: typeof routes['mail.device']
     messages: {
       folders: typeof routes['mail.messages.folders']
       index: typeof routes['mail.messages.index']

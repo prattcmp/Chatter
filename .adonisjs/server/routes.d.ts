@@ -88,11 +88,13 @@ export type ScannedRoutes = {
     'event_stream': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.ready': { paramsTuple?: []; params?: {} }
     'mail': { paramsTuple?: []; params?: {} }
     'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
     'mail.settings': { paramsTuple?: []; params?: {} }
     'mail.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
     'mail.state': { paramsTuple?: []; params?: {} }
+    'mail.device': { paramsTuple?: []; params?: {} }
     'mail.messages.folders': { paramsTuple?: []; params?: {} }
     'mail.messages.index': { paramsTuple?: []; params?: {} }
     'mail.messages.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -223,6 +225,7 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail.ready': { paramsTuple?: []; params?: {} }
     'mail': { paramsTuple?: []; params?: {} }
     'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
     'mail.settings': { paramsTuple?: []; params?: {} }
@@ -294,6 +297,7 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail.ready': { paramsTuple?: []; params?: {} }
     'mail': { paramsTuple?: []; params?: {} }
     'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
     'mail.settings': { paramsTuple?: []; params?: {} }
@@ -371,6 +375,7 @@ export type ScannedRoutes = {
     'session.destroy': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.device': { paramsTuple?: []; params?: {} }
     'mail.messages.restore': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.edit_as_new': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.messages.mark_all_read': { paramsTuple: [ParamValue]; params: {'folder': ParamValue} }
