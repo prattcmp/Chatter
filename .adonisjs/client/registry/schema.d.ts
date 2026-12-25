@@ -1113,6 +1113,32 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['show']>>>
     }
   }
+  'mail.oauth.go': {
+    methods: ["GET","HEAD"]
+    pattern: '/mail/oauth/:provider/go'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { provider: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['go']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['go']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['go']>>>
+    }
+  }
+  'mail.oauth.callback': {
+    methods: ["GET","HEAD"]
+    pattern: '/mail/oauth/:provider/callback'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { provider: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['callback']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['callback']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['callback']>>>
+    }
+  }
   'mail': {
     methods: ["GET","HEAD"]
     pattern: '/mail'
@@ -1865,6 +1891,71 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncAll']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncAll']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncAll']>>>
+    }
+  }
+  'mail.oauth.start': {
+    methods: ["POST"]
+    pattern: '/api/mail/oauth/:provider/start'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { provider: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['start']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['start']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['start']>>>
+    }
+  }
+  'mail.proton.begin': {
+    methods: ["POST"]
+    pattern: '/api/mail/proton/login'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['begin']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['begin']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['begin']>>>
+    }
+  }
+  'mail.proton.continue': {
+    methods: ["POST"]
+    pattern: '/api/mail/proton/login/:loginId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { loginId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['continue']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['continue']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['continue']>>>
+    }
+  }
+  'mail.proton.cancel': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/proton/login/:loginId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { loginId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['cancel']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['cancel']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['cancel']>>>
+    }
+  }
+  'mail.proton.mail_apps': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/accounts/:id/mail-apps'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
     }
   }
   'mail.rules.index': {

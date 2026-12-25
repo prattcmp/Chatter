@@ -12,6 +12,14 @@ const secret = {
     value ? (encryption.decrypt<string>(value, 'mail') ?? null) : null,
 }
 
+/**
+ * How an account signs in: a host and password (imap), OAuth with Google
+ * or Microsoft (XOAUTH2), or the Proton bridge built into this server.
+ */
+export const MAIL_PROVIDERS = ['imap', 'google', 'microsoft', 'proton'] as const
+export type MailProvider = (typeof MAIL_PROVIDERS)[number]
+export type OAuthProvider = 'google' | 'microsoft'
+
 export default class MailAccount extends BaseModel {
   static table = 'mail_accounts'
 
@@ -20,6 +28,23 @@ export default class MailAccount extends BaseModel {
 
   @column()
   declare userId: number
+
+  @column()
+  declare provider: MailProvider
+
+  /** Google and Microsoft: the long-lived token that gets new access tokens. */
+  @column({ serializeAs: null, ...secret })
+  declare oauthRefreshToken: string | null
+
+  @column({ serializeAs: null, ...secret })
+  declare oauthAccessToken: string | null
+
+  @column.dateTime()
+  declare oauthExpiresAt: DateTime | null
+
+  /** Proton: the bridge account (proton_accounts) this mail account logs in to. */
+  @column()
+  declare protonAccountId: number | null
 
   /** The address this account sends as (and the IMAP login, unless one is set). */
   @column()
@@ -92,11 +117,28 @@ export default class MailAccount extends BaseModel {
     return { name: this.displayName ?? fullName ?? '', address: this.emailAddress! }
   }
 
+  get isOAuth() {
+    return this.provider === 'google' || this.provider === 'microsoft'
+  }
+
   get canFetch() {
+    if (this.isOAuth) return Boolean(this.emailAddress && this.oauthRefreshToken)
+    if (this.provider === 'proton') return Boolean(this.protonAccountId && this.imapPassword)
     return Boolean(this.imapHost && this.imapUsername && this.imapPassword)
   }
 
   get canSend() {
+    if (this.provider !== 'imap') return this.canFetch
     return Boolean(this.smtpHost && this.emailAddress)
+  }
+
+  /**
+   * Whether the provider files a copy of sent mail itself: Gmail, Microsoft
+   * 365 (Sent Items) and Proton do, so Chatter mustn't add a second one.
+   */
+  get keepsSentCopy() {
+    return (
+      this.provider !== 'imap' || /(^|\.)gmail\.com$|googlemail\.com$/i.test(this.imapHost ?? '')
+    )
   }
 }

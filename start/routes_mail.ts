@@ -20,6 +20,20 @@ router
   .as('mail.ready')
   .use(mailReadyThrottle)
 
+/*
+| The browser's half of connecting Gmail or Microsoft 365. Not behind
+| sign-in: the iOS sign-in sheet and the desktop's browser have no Chatter
+| session. The ticket says whose account it is (MailOAuthController).
+| Before the mail/* pages below, which would otherwise take these paths.
+*/
+router
+  .get('mail/oauth/:provider/go', [controllers.mail.MailOauth, 'go'])
+  .as('mail.oauth.go')
+  .use(mailAccountThrottle)
+router
+  .get('mail/oauth/:provider/callback', [controllers.mail.MailOauth, 'callback'])
+  .as('mail.oauth.callback')
+
 router
   .group(() => {
     router.get('mail', () => ({})).as('mail')
@@ -171,6 +185,28 @@ router
           .post('sync', [controllers.mail.Accounts, 'syncAll'])
           .as('mail.accounts.sync_all')
           .use(mailSyncThrottle)
+
+        // Gmail and Microsoft 365 by OAuth: a ticket for the browser to start with.
+        router
+          .post('oauth/:provider/start', [controllers.mail.MailOauth, 'start'])
+          .as('mail.oauth.start')
+          .use(mailAccountThrottle)
+
+        // Proton Mail through the bridge in this server, signed in a step at a time.
+        router
+          .post('proton/login', [controllers.mail.Proton, 'begin'])
+          .as('mail.proton.begin')
+          .use(mailAccountThrottle)
+        router
+          .post('proton/login/:loginId', [controllers.mail.Proton, 'continue'])
+          .as('mail.proton.continue')
+          .use(mailAccountThrottle)
+        router
+          .delete('proton/login/:loginId', [controllers.mail.Proton, 'cancel'])
+          .as('mail.proton.cancel')
+        router
+          .get('accounts/:id/mail-apps', [controllers.mail.Proton, 'mailApps'])
+          .as('mail.proton.mail_apps')
 
         // Mail rules.
         router.get('rules', [controllers.mail.Rules, 'index']).as('mail.rules.index')

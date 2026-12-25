@@ -11,15 +11,19 @@ import { API_ORIGIN } from '~/lib/http'
 import { router } from '~/router'
 import { auth, button, field, link } from '~/styles'
 import { useCountdown } from '~/composables/use_countdown'
+import { useEmailLinkChallenge } from '~/composables/use_email_link_challenge'
 
 defineOptions({ layout: AuthLayout })
 const props = defineProps<{ email: string; resendIn: number }>()
 const wait = useCountdown(() => props.resendIn)
 
 /**
- * The desktop app: the link opens in the browser and would sign in there,
- * so it can be pasted here instead.
+ * The desktop app: the link opens in the browser, which signs in there and
+ * then opens this app signed in too (see emailLinkChallenge). Pasting the
+ * link is for when that can't happen, like a link opened on a phone.
  */
+const appChallenge = useEmailLinkChallenge()
+const showPaste = ref(false)
 const pasted = ref('')
 const pasteError = ref('')
 function openPasted() {
@@ -44,8 +48,15 @@ function openPasted() {
     We sent a link to <strong>{{ email }}</strong>. Click it to continue. It expires after a few
     minutes and only works once.
   </p>
+  <p v-if="desktop" :class="[auth.subtitle, '-mt-2']" data-testid="desktop-link-hint">
+    It opens in your browser, which signs in and then brings you back here, signed in.
+  </p>
 
-  <form v-if="desktop" :class="[auth.form, 'mb-5']" @submit.prevent="openPasted">
+  <p v-if="desktop && !showPaste" :class="[auth.footer, 'mt-0 mb-5']">
+    Opening it on another device?
+    <button type="button" :class="link" @click="showPaste = true">Paste the link here</button>
+  </p>
+  <form v-if="desktop && showPaste" :class="[auth.form, 'mb-5']" @submit.prevent="openPasted">
     <div :class="field.wrapper">
       <label :class="field.label" for="pasted-link">Paste the link to sign in here</label>
       <input
@@ -59,7 +70,7 @@ function openPasted() {
       />
       <span v-if="pasteError" :class="field.error">{{ pasteError }}</span>
       <span v-else :class="field.hint">
-        Copy it from the email without opening it: opening it signs you in there, in your browser.
+        Copy it from the email without opening it: each link works only once.
       </span>
     </div>
     <button type="submit" :class="button({ block: true })" :disabled="!pasted.trim()">
@@ -70,6 +81,7 @@ function openPasted() {
   <Form v-slot="{ processing }" route="auth_entry.store">
     <div :class="auth.form">
       <input type="hidden" name="email" :value="email" />
+      <input v-if="appChallenge" type="hidden" name="app_challenge" :value="appChallenge" />
       <button
         type="submit"
         :class="button({ variant: 'secondary', block: true })"

@@ -518,6 +518,18 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"ready"]],
     types: placeholder as Registry['mail.ready']['types'],
   },
+  'mail.oauth.go': {
+    methods: ["GET","HEAD"],
+    pattern: '/mail/oauth/:provider/go',
+    tokens: [[0,"mail"],[0,"oauth"],[1,"provider"],[0,"go"]],
+    types: placeholder as Registry['mail.oauth.go']['types'],
+  },
+  'mail.oauth.callback': {
+    methods: ["GET","HEAD"],
+    pattern: '/mail/oauth/:provider/callback',
+    tokens: [[0,"mail"],[0,"oauth"],[1,"provider"],[0,"callback"]],
+    types: placeholder as Registry['mail.oauth.callback']['types'],
+  },
   'mail': {
     methods: ["GET","HEAD"],
     pattern: '/mail',
@@ -865,6 +877,36 @@ const routes = {
     pattern: '/api/mail/sync',
     tokens: [[0,"api"],[0,"mail"],[0,"sync"]],
     types: placeholder as Registry['mail.accounts.sync_all']['types'],
+  },
+  'mail.oauth.start': {
+    methods: ["POST"],
+    pattern: '/api/mail/oauth/:provider/start',
+    tokens: [[0,"api"],[0,"mail"],[0,"oauth"],[1,"provider"],[0,"start"]],
+    types: placeholder as Registry['mail.oauth.start']['types'],
+  },
+  'mail.proton.begin': {
+    methods: ["POST"],
+    pattern: '/api/mail/proton/login',
+    tokens: [[0,"api"],[0,"mail"],[0,"proton"],[0,"login"]],
+    types: placeholder as Registry['mail.proton.begin']['types'],
+  },
+  'mail.proton.continue': {
+    methods: ["POST"],
+    pattern: '/api/mail/proton/login/:loginId',
+    tokens: [[0,"api"],[0,"mail"],[0,"proton"],[0,"login"],[1,"loginId"]],
+    types: placeholder as Registry['mail.proton.continue']['types'],
+  },
+  'mail.proton.cancel': {
+    methods: ["DELETE"],
+    pattern: '/api/mail/proton/login/:loginId',
+    tokens: [[0,"api"],[0,"mail"],[0,"proton"],[0,"login"],[1,"loginId"]],
+    types: placeholder as Registry['mail.proton.cancel']['types'],
+  },
+  'mail.proton.mail_apps': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/accounts/:id/mail-apps',
+    tokens: [[0,"api"],[0,"mail"],[0,"accounts"],[1,"id"],[0,"mail-apps"]],
+    types: placeholder as Registry['mail.proton.mail_apps']['types'],
   },
   'mail.rules.index': {
     methods: ["GET","HEAD"],

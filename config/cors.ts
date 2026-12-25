@@ -1,6 +1,17 @@
 import app from '@adonisjs/core/services/app'
 import { defineConfig } from '@adonisjs/cors'
-import { APP_ORIGINS, CSRF_HEADER, NEXT_HEADER, SESSION_HEADER } from '#services/client_request'
+import env from '#start/env'
+import {
+  APP_ORIGINS,
+  CSRF_HEADER,
+  DESKTOP_ORIGIN,
+  NEXT_HEADER,
+  SESSION_HEADER,
+} from '#services/client_request'
+
+/** In local mail mode, the desktop app that runs the engine is the only caller. */
+const localMail = env.get('CHATTER_LOCAL_MAIL', false)
+const localOrigin = env.get('LOCAL_MAIL_ORIGIN', DESKTOP_ORIGIN)
 
 /**
  * Configuration options to tweak the CORS policy. The following
@@ -20,7 +31,7 @@ const corsConfig = defineConfig({
    * frontend from their own origins. They send no cookies (the session travels in a header,
    * see SessionHeaderMiddleware), so no other site gains anything here.
    */
-  origin: app.inDev ? true : APP_ORIGINS,
+  origin: localMail ? [localOrigin] : app.inDev ? true : APP_ORIGINS,
 
   /**
    * HTTP methods accepted for cross-origin requests.

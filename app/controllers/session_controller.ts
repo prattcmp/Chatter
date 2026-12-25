@@ -1,6 +1,7 @@
 import User from '#models/user'
 import KnownPhone from '#services/known_phone'
 import MagicLinkService from '#services/magic_link_service'
+import { appChallenge } from '#services/app_sign_in_service'
 import SignInService from '#services/sign_in_service'
 import PasswordAuthService from '#services/password_auth_service'
 import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
@@ -87,13 +88,16 @@ export default class SessionController {
   /**
    * "Email me a sign-in link instead" from the password step.
    */
-  async sendLink({ session, response }: HttpContext) {
+  async sendLink({ request, session, response }: HttpContext) {
     const email: string | undefined = session.get(AUTH_EMAIL_KEY)
     if (!email) {
       return response.redirect().toRoute('auth_entry.create')
     }
 
-    await MagicLinkService.sendFor(email, { redirectTo: session.get(INTENDED_KEY) })
+    await MagicLinkService.sendFor(email, {
+      redirectTo: session.get(INTENDED_KEY),
+      appChallenge: appChallenge(request.input('app_challenge')),
+    })
     MagicLinkService.rememberRequest(session, email)
     return response.redirect().toRoute('auth_entry.check_email')
   }

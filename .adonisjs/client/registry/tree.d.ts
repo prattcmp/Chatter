@@ -128,6 +128,11 @@ export interface ApiDefinition {
   unsubscribe: typeof routes['unsubscribe']
   mail: typeof routes['mail'] & {
     ready: typeof routes['mail.ready']
+    oauth: {
+      go: typeof routes['mail.oauth.go']
+      callback: typeof routes['mail.oauth.callback']
+      start: typeof routes['mail.oauth.start']
+    }
     page: typeof routes['mail.page']
     settings: typeof routes['mail.settings'] & {
       tab: typeof routes['mail.settings.tab']
@@ -209,6 +214,12 @@ export interface ApiDefinition {
       destroy: typeof routes['mail.accounts.destroy']
       sync: typeof routes['mail.accounts.sync']
       syncAll: typeof routes['mail.accounts.sync_all']
+    }
+    proton: {
+      begin: typeof routes['mail.proton.begin']
+      continue: typeof routes['mail.proton.continue']
+      cancel: typeof routes['mail.proton.cancel']
+      mailApps: typeof routes['mail.proton.mail_apps']
     }
     rules: {
       index: typeof routes['mail.rules.index']

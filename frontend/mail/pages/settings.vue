@@ -84,7 +84,9 @@ const check = 'size-4 accent-[var(--btn)]'
       >
     </nav>
 
-    <AccountsSection v-if="tab === 'accounts'" />
+    <template v-if="tab === 'accounts'">
+      <AccountsSection />
+    </template>
     <RulesSection v-else-if="tab === 'rules'" @open-ai="router.replace('/settings/email/ai')" />
     <AiSection v-else-if="tab === 'ai'" />
     <TemplatesSection v-else-if="tab === 'templates'" />

@@ -344,8 +344,19 @@ export type MailAccountForm = {
   smtpPassword?: string | null
 }
 
+/** How an account signs in: its own servers and password, OAuth, or the Proton bridge. */
+export type MailProvider = 'imap' | 'google' | 'microsoft' | 'proton'
+
+export const PROVIDER_LABELS: Record<MailProvider, string> = {
+  imap: 'IMAP',
+  google: 'Gmail',
+  microsoft: 'Microsoft 365',
+  proton: 'Proton Mail',
+}
+
 export type MailAccount = MailAccountForm & {
   id: number
+  provider: MailProvider
   label: string
   hasImapPassword: boolean
   hasSmtpPassword: boolean
@@ -353,6 +364,26 @@ export type MailAccount = MailAccountForm & {
   canSend: boolean
   lastSyncedAt: string | null
   lastSyncError: string | null
+  protonAddresses: string[] | null
+}
+
+/** Where the Proton sign-in is: what Proton wants next, or done with the new account. */
+export type ProtonStep = {
+  loginId: string | null
+  step: 'human-verification' | 'totp' | 'mailbox-password' | 'done'
+  /** At 'human-verification': Proton's page for its check, to open in a browser. */
+  verifyUrl: string | null
+  account: MailAccount | null
+}
+
+/** What a Proton sign-in step sends on: the check done, a 2FA code, or the mailbox password. */
+export type ProtonContinue = { humanVerified?: boolean; totp?: string; mailboxPassword?: string }
+
+export type MailAppSettings = {
+  imap: { host: string; port: number; security: string }
+  smtp: { host: string; port: number; security: string }
+  username: string
+  password: string
 }
 
 export const accounts = {
@@ -363,6 +394,20 @@ export const accounts = {
     api.put<{ account: MailAccount }>(`/api/mail/accounts/${id}`, form).then((r) => r.account),
   remove: (id: number) => api.delete(`/api/mail/accounts/${id}`),
   sync: (id: number) => api.post<{ fetched: number }>(`/api/mail/accounts/${id}/sync`),
+
+  /** Gmail and Microsoft 365: the address to open in a browser to connect. */
+  oauthStart: (provider: 'google' | 'microsoft', client: 'web' | 'ios' | 'desktop') =>
+    api.post<{ url: string }>(`/api/mail/oauth/${provider}/start`, { client }).then((r) => r.url),
+
+  /** Proton Mail, signed in a step at a time through the server's bridge. */
+  protonLogin: (username: string, password: string) =>
+    api.post<ProtonStep>('/api/mail/proton/login', { username, password }),
+  protonContinue: (loginId: string, input: ProtonContinue) =>
+    api.post<ProtonStep>(`/api/mail/proton/login/${encodeURIComponent(loginId)}`, input),
+  protonCancel: (loginId: string) =>
+    api.delete(`/api/mail/proton/login/${encodeURIComponent(loginId)}`),
+  /** How to use a Proton account's bridge from another mail app (when this server offers it). */
+  mailApps: (id: number) => api.get<MailAppSettings>(`/api/mail/accounts/${id}/mail-apps`),
 }
 
 /* ---------------------------------- Rules --------------------------------- */

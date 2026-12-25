@@ -14,6 +14,11 @@ const TTL_SECONDS = 120
 /** base64url SHA-256: 43 characters. */
 const CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/
 
+/** An app's challenge as sent, or null when there's none (or it's malformed). */
+export function appChallenge(input: unknown) {
+  return typeof input === 'string' && CHALLENGE_PATTERN.test(input) ? input : null
+}
+
 export type AppSignInResult =
   | { outcome: 'sign_in'; user: User; suggestedName: string | null }
   | { outcome: 'check_email'; email: string }
@@ -42,8 +47,8 @@ const sha256 = (value: string) => createHash('sha256').update(value)
 export default class AppSignInService {
   /** Remembers the app's challenge for this OAuth flow (none: a browser flow). */
   static begin(ctx: HttpContext) {
-    const challenge = ctx.request.input('challenge')
-    if (typeof challenge === 'string' && CHALLENGE_PATTERN.test(challenge)) {
+    const challenge = appChallenge(ctx.request.input('challenge'))
+    if (challenge) {
       ctx.session.put(CHALLENGE_KEY, challenge)
     } else {
       ctx.session.forget(CHALLENGE_KEY)

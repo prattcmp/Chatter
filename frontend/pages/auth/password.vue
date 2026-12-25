@@ -9,6 +9,7 @@ import SavePassword from '~/components/save_password.vue'
 import { usePasswordForm } from '~/composables/use_password_form'
 import { useSavedPassword } from '~/composables/use_saved_password'
 import { type Challenge, rememberUnlock, signFor } from '~/lib/password'
+import { useEmailLinkChallenge } from '~/composables/use_email_link_challenge'
 
 import { auth, button, field, link } from '~/styles'
 
@@ -21,6 +22,8 @@ const props = defineProps<{
   passwordId: string
   challenge: Challenge
 }>()
+// The desktop app: an emailed link, opened in the browser, signs the app in too.
+const appChallenge = useEmailLinkChallenge()
 
 const password = ref('')
 const { processing, errors, submit } = usePasswordForm()
@@ -107,6 +110,7 @@ function signIn() {
   </form>
 
   <Form v-if="via === 'email'" v-slot="{ processing: sending }" route="session.send_link">
+    <input v-if="appChallenge" type="hidden" name="app_challenge" :value="appChallenge" />
     <p :class="auth.footer">
       Prefer not to type it?
       <button type="submit" :class="link" :disabled="sending">

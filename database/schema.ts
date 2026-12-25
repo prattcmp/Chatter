@@ -33,8 +33,10 @@ export class AppSignInSchema extends BaseModel {
 }
 
 export class AuthTokenSchema extends BaseModel {
-  static $columns = ['createdAt', 'email', 'expiresAt', 'id', 'provider', 'providerUserId', 'purpose', 'redirectTo', 'suggestedName', 'tokenHash', 'usedAt', 'userId'] as const
+  static $columns = ['appChallenge', 'createdAt', 'email', 'expiresAt', 'id', 'provider', 'providerUserId', 'purpose', 'redirectTo', 'suggestedName', 'tokenHash', 'usedAt', 'userId'] as const
   $columns = AuthTokenSchema.$columns
+  @column()
+  declare appChallenge: string | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
@@ -428,7 +430,7 @@ export class MailAccountFolderSchema extends BaseModel {
 }
 
 export class MailAccountSchema extends BaseModel {
-  static $columns = ['createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'isDefault', 'lastSyncError', 'lastSyncedAt', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
+  static $columns = ['createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'isDefault', 'lastSyncError', 'lastSyncedAt', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
   $columns = MailAccountSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
@@ -454,6 +456,16 @@ export class MailAccountSchema extends BaseModel {
   declare lastSyncError: string | null
   @column.dateTime()
   declare lastSyncedAt: DateTime | null
+  @column()
+  declare oauthAccessToken: string | null
+  @column.dateTime()
+  declare oauthExpiresAt: DateTime | null
+  @column()
+  declare oauthRefreshToken: string | null
+  @column()
+  declare protonAccountId: number | null
+  @column()
+  declare provider: string
   @column()
   declare signature: string | null
   @column()
@@ -837,6 +849,29 @@ export class PasswordChallengeSchema extends BaseModel {
   declare nonceHash: string
   @column()
   declare purpose: string
+}
+
+export class ProtonAccountSchema extends BaseModel {
+  static $columns = ['bridgePassword', 'createdAt', 'email', 'id', 'secrets', 'signedOut', 'state', 'updatedAt', 'userId'] as const
+  $columns = ProtonAccountSchema.$columns
+  @column()
+  declare bridgePassword: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare email: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare secrets: string
+  @column()
+  declare signedOut: boolean
+  @column()
+  declare state: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
 }
 
 export class PushRegistrationSchema extends BaseModel {

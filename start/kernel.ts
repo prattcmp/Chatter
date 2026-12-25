@@ -14,6 +14,8 @@ import server from '@adonisjs/core/services/server'
 server.errorHandler(() => import('#exceptions/handler'))
 
 server.use([
+  // Local mail mode only (the desktop app's mail engine): the Email tab's data, for its token.
+  () => import('#middleware/local_mail_gate_middleware'),
   // Referrer, permissions and HSTS headers for every response, /m/* included.
   () => import('#middleware/security_headers_middleware'),
   // Then: it answers /m/* itself, so nothing below ever sees those requests.

@@ -35,4 +35,7 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
   onSignIn: (callback: (token: string) => void) => {
     ipcRenderer.on('sign-in:token', (_event, token: string) => callback(token))
   },
+
+  // No `proton` here: the Proton bridge on this computer (src/proton.ts) isn't
+  // offered, so the page shows no Proton option, as with older builds.
 })

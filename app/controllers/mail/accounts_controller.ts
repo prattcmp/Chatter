@@ -3,11 +3,14 @@ import db from '@adonisjs/lucid/services/db'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import MailSyncService from '#services/mail/mail_sync_service'
+import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { mailAccountValidator } from '#validators/mail/message'
 
 export function accountJson(account: MailAccount) {
+  const proton = account.provider === 'proton' ? ProtonBridgeService.status(account) : null
   return {
     id: account.id,
+    provider: account.provider,
     label: account.label,
     emailAddress: account.emailAddress,
     displayName: account.displayName,
@@ -26,14 +29,21 @@ export function accountJson(account: MailAccount) {
     canFetch: account.canFetch,
     canSend: account.canSend,
     lastSyncedAt: account.lastSyncedAt?.toISO() ?? null,
-    lastSyncError: account.lastSyncError,
+    lastSyncError: account.lastSyncError ?? proton?.error ?? null,
+    /** Proton: the account's other addresses (any of them can send). */
+    protonAddresses: proton?.addresses ?? null,
   }
 }
+
+/** What can change on an account whose servers and sign-in its provider decides. */
+const PROVIDER_EDITABLE = ['displayName', 'signature'] as const
 
 /**
  * Mail accounts kept in sync through this server: each an address to send
  * as (SMTP) and a mailbox to sync with (IMAP). Passwords are write-only:
- * the app only learns whether one is saved.
+ * the app only learns whether one is saved. Gmail and Microsoft 365
+ * accounts are made by OAuth (MailOAuthController), Proton ones by signing
+ * in to the bridge (ProtonController).
  */
 export default class MailAccountsController {
   async index({ auth }: HttpContext) {
@@ -58,9 +68,10 @@ export default class MailAccountsController {
     return { account: accountJson(account) }
   }
 
-  /** The account goes; its messages stay here. */
+  /** The account goes; its messages stay here. A Proton account is signed out at Proton too. */
   async destroy({ auth, params }: HttpContext) {
     const account = await this.find(auth.getUserOrFail().id, params.id)
+    await ProtonBridgeService.removeFor(account)
     await Message.query()
       .where('mailAccountId', account.id)
       .update({ mailAccountId: null, imapPath: null, imapUid: null })
@@ -101,6 +112,14 @@ export default class MailAccountsController {
 
   private async fill(account: MailAccount, request: HttpContext['request']) {
     const input = await request.validateUsing(mailAccountValidator)
+    if (account.$isPersisted && account.provider !== 'imap') {
+      // Gmail, Microsoft 365 and Proton: the servers and sign-in are the provider's.
+      for (const key of PROVIDER_EDITABLE) {
+        if (input[key] !== undefined) account[key] = input[key] ?? null
+      }
+      return this.saveWithDefault(account, input.isDefault)
+    }
+
     const { imapPassword, smtpPassword, isDefault, ...rest } = input
     // A different server or login starts syncing over.
     if (
@@ -118,6 +137,7 @@ export default class MailAccountsController {
       account.smtpPassword = null
     }
     account.merge(rest)
+    account.provider = 'imap'
     // The IMAP and SMTP logins default to the address.
     if (account.imapHost && !account.imapUsername) account.imapUsername = account.emailAddress
     if (account.smtpHost && !account.smtpUsername) account.smtpUsername = account.emailAddress
@@ -125,7 +145,11 @@ export default class MailAccountsController {
     if (smtpPassword) account.smtpPassword = smtpPassword
     if (!account.imapHost) account.imapPassword = null
     if (!account.smtpHost) account.smtpPassword = null
+    await this.saveWithDefault(account, isDefault)
+  }
 
+  /** Saves, keeping exactly one default account. */
+  private async saveWithDefault(account: MailAccount, isDefault: boolean | undefined) {
     const others = await MailAccount.query()
       .where('userId', account.userId)
       .if(account.$isPersisted, (q) => q.whereNot('id', account.id))

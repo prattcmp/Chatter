@@ -35,6 +35,11 @@ export type SendOptions = {
   socialLink?: PendingSocialLink
   /** Same-site path to return to once the link is used (see INTENDED_KEY). */
   redirectTo?: string | null
+  /**
+   * Asked for from the desktop app: its challenge (see AppSignInService), so
+   * using the link in the browser also signs the app in.
+   */
+  appChallenge?: string | null
 }
 
 /**
@@ -92,7 +97,7 @@ export default class MagicLinkService {
     email: string,
     purpose: AuthTokenPurpose,
     user?: User,
-    { socialLink, redirectTo }: SendOptions = {}
+    { socialLink, redirectTo, appChallenge }: SendOptions = {}
   ): Promise<boolean> {
     /**
      * Inside the cooldown nothing is sent and the previous link stays valid.
@@ -126,6 +131,7 @@ export default class MagicLinkService {
       providerUserId: socialLink?.providerUserId ?? null,
       suggestedName: socialLink?.suggestedName ?? null,
       redirectTo: this.safeRedirect(redirectTo),
+      appChallenge: appChallenge ?? null,
     })
 
     // Emails need an absolute URL, so prefix with APP_URL.

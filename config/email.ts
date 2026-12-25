@@ -38,6 +38,56 @@ const emailConfig = {
    */
   checkMinutes: env.get('EMAIL_CHECK_MINUTES', 5),
 
+  /**
+   * Gmail and Microsoft 365 by OAuth (services/mail/mail_oauth_service.ts).
+   * Each is offered only with an id and secret: their own, or else the
+   * social-login app's (config/ally.ts). Their redirect URI is
+   * APP_URL/mail/oauth/<provider>/callback.
+   */
+  oauth: {
+    google: {
+      clientId: env.get('GOOGLE_MAIL_CLIENT_ID') ?? env.get('GOOGLE_CLIENT_ID', ''),
+      clientSecret:
+        env.get('GOOGLE_MAIL_CLIENT_SECRET')?.release() ??
+        env.get('GOOGLE_CLIENT_SECRET')?.release() ??
+        '',
+    },
+    microsoft: {
+      clientId: env.get('MICROSOFT_MAIL_CLIENT_ID') ?? env.get('MICROSOFT_CLIENT_ID', ''),
+      clientSecret:
+        env.get('MICROSOFT_MAIL_CLIENT_SECRET')?.release() ??
+        env.get('MICROSOFT_CLIENT_SECRET')?.release() ??
+        '',
+      tenant: env.get('MICROSOFT_TENANT', 'common'),
+    },
+  },
+
+  /**
+   * The Proton bridge (proton/, services/mail/proton_bridge_service.ts).
+   * The Email tab reaches it on loopback ports; with a public host and a
+   * TLS certificate, people's own mail apps can use it too.
+   *
+   * Not 1143/1025: those are Proton's own Bridge's ports and the desktop
+   * app's (desktop/src/proton.ts), and 1025 is the dev SMTP catcher's, all
+   * of which can run on the same machine as a development server.
+   *
+   * Not offered: real Proton limited an account that signed in through it
+   * (2026-12-25), so it stays off until Proton approves Chatter as a client.
+   * Tests turn it on with overrideConfig to keep the code working.
+   */
+  proton: {
+    enabled: false,
+    imapPort: env.get('PROTON_BRIDGE_IMAP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 21143),
+    smtpPort: env.get('PROTON_BRIDGE_SMTP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 21025),
+    publicHost: env.get('PROTON_BRIDGE_PUBLIC_HOST'),
+    publicImapPort: env.get('PROTON_BRIDGE_PUBLIC_IMAP_PORT', 993),
+    publicSmtpPort: env.get('PROTON_BRIDGE_PUBLIC_SMTP_PORT', 465),
+    tlsCert: env.get('PROTON_BRIDGE_TLS_CERT'),
+    tlsKey: env.get('PROTON_BRIDGE_TLS_KEY'),
+    apiUrl: env.get('PROTON_API_URL'),
+    appVersion: env.get('PROTON_APP_VERSION'),
+  },
+
   /** Messages per page in a folder. */
   pageSize: 50,
 }

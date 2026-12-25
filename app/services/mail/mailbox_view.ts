@@ -7,21 +7,28 @@ import Rule from '#models/mail/rule'
 import TrustedSender from '#models/mail/trusted_sender'
 import { withLabelIds } from '#services/mail/labels'
 import LocalAi from '#services/mail/local_ai'
+import MailOAuthService from '#services/mail/mail_oauth_service'
 import { remoteImageUrls } from '#services/mail/message_html'
 import { fullMessage, listItem } from '#services/mail/message_presenter'
+import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { fetchRemoteImages } from '#services/mail/remote_images'
 
-/** What the Email tab starts with: your accounts, and whether rules can ask a local AI model. */
+/**
+ * What the Email tab starts with: your accounts, which kinds of account
+ * this server can add, and whether rules can ask a local AI model.
+ */
 export async function mailState(userId: number) {
   const accounts = await MailAccount.query()
     .where('userId', userId)
     .orderBy('isDefault', 'desc')
     .orderBy('id')
+  const oauth = MailOAuthService.enabled()
   return {
     mail: {
       canFetch: accounts.some((account) => account.canFetch),
       accounts: accounts.map((account) => ({
         id: account.id,
+        provider: account.provider,
         label: account.label,
         emailAddress: account.emailAddress,
         displayName: account.displayName,
@@ -31,6 +38,12 @@ export async function mailState(userId: number) {
         canSend: account.canSend,
         lastSyncError: account.lastSyncError,
       })),
+      providers: {
+        google: oauth.includes('google'),
+        microsoft: oauth.includes('microsoft'),
+        proton: ProtonBridgeService.enabled,
+        protonMailApps: ProtonBridgeService.publicEndpoints() !== null,
+      },
     },
     ai: { enabled: LocalAi.enabled(), downloadsAllowed: LocalAi.downloadsAllowed() },
   }

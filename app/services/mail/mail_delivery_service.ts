@@ -13,21 +13,16 @@ import ContactsService from '#services/mail/contacts_service'
 import ImapWriter from '#services/mail/imap_writer'
 import { mailServerProblem } from '#services/mail/plain_errors'
 import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mail/mail_errors'
-import { mailServer, withImap } from '#services/mail/imap_connection'
+import { withImap } from '#services/mail/imap_connection'
+import { type MailTarget, smtpTarget } from '#services/mail/mail_connection'
 import { runInBackground } from '#services/mail/background'
-
-type Smtp = {
-  host: string
-  port: number
-  secure: boolean
-  username?: string | null
-  password?: string | null
-}
+import { MailAuthExpired } from '#services/mail/mail_oauth_service'
 
 /**
  * Sends a draft from the mail account in its From line, through that
  * account's own SMTP server, and puts a copy in the account's Sent folder on
- * its IMAP server (except Gmail, which keeps one itself). Chatter has no
+ * its IMAP server (except Gmail, Microsoft 365 and Proton, which keep one
+ * themselves). Chatter has no
  * mail address to give out, and never sends anyone's mail itself.
  *
  * Then the draft becomes the Sent copy. If the SMTP server refuses it,
@@ -75,7 +70,7 @@ export default class MailDeliveryService {
     // What recipients get: built once, without the Bcc line.
     const raw = await new MailComposer(options).compile().build()
 
-    await this.relay(this.accountSmtp(account), from.address, recipients, raw)
+    await this.relay(account, from.address, recipients, raw)
 
     draft.merge({
       folder: 'sent',
@@ -89,7 +84,7 @@ export default class MailDeliveryService {
     })
     await draft.save()
     await ContactsService.recordSent(user.id, recipients)
-    if (account.canFetch && !/(^|\.)gmail\.com$|googlemail\.com$/i.test(account.imapHost ?? '')) {
+    if (account.canFetch && !account.keepsSentCopy) {
       this.queueSentCopy(account, raw, draft.id)
     }
   }
@@ -115,30 +110,29 @@ export default class MailDeliveryService {
    * invite), through the account's SMTP server. Not kept in Sent.
    */
   static deliverRaw(account: MailAccount, from: Address, to: Address[], raw: Buffer) {
-    return this.relay(this.accountSmtp(account), from.address, to, raw)
+    return this.relay(account, from.address, to, raw)
   }
 
-  static accountSmtp(account: MailAccount): Smtp {
-    return {
-      host: account.smtpHost!,
-      port: account.smtpPort ?? (account.smtpSecure ? 465 : 587),
-      secure: account.smtpSecure,
-      username: account.smtpUsername,
-      password: account.smtpPassword,
-    }
-  }
-
-  static async relay(smtp: Smtp, from: string, to: Address[], raw: Buffer) {
+  /** Through the account's SMTP server, logged in as its provider wants (mail_connection.ts). */
+  static async relay(account: MailAccount, from: string, to: Address[], raw: Buffer) {
     let transport: ReturnType<typeof nodemailer.createTransport> | null = null
+    let target: MailTarget | null = null
     try {
-      const { address, servername } = await mailServer(smtp.host)
+      target = await smtpTarget(account)
+      const auth = target.auth
       transport = nodemailer.createTransport({
-        host: address,
-        ...(servername ? { tls: { servername } } : {}),
-        port: smtp.port,
-        secure: smtp.secure,
-        ...(smtp.username && smtp.password
-          ? { auth: { user: smtp.username, pass: smtp.password } }
+        host: target.host,
+        ...(target.servername ? { tls: { servername: target.servername } } : {}),
+        port: target.port,
+        secure: target.secure,
+        // The bridge is on loopback without TLS. An OAuth token never goes
+        // out unencrypted (Microsoft's port 587 is STARTTLS).
+        ...(account.provider === 'proton' ? { ignoreTLS: true } : {}),
+        ...(account.isOAuth && !target.secure ? { requireTLS: true } : {}),
+        ...(auth
+          ? 'accessToken' in auth
+            ? { auth: { type: 'OAuth2' as const, user: auth.user, accessToken: auth.accessToken } }
+            : { auth: { user: auth.user, pass: auth.pass } }
           : {}),
         connectionTimeout: 15_000,
         greetingTimeout: 15_000,
@@ -146,7 +140,8 @@ export default class MailDeliveryService {
       })
       await transport.sendMail({ envelope: { from, to: to.map((r) => r.address) }, raw })
     } catch (error) {
-      logger.warn({ err: error, host: smtp.host }, 'Sending failed')
+      logger.warn({ err: error, host: target?.label }, 'Sending failed')
+      if (error instanceof MailAuthExpired) throw new SendFailedError(error.message)
       throw new SendFailedError(mailServerProblem(error, 'outgoing'))
     } finally {
       transport?.close()
