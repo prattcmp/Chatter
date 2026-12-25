@@ -26,6 +26,26 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
     }
 
+    // A silent notification: the server has new mail (PushService.wakeForMail).
+    // It can start the app in the background, with no page.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard userInfo["mail"] != nil else {
+            completionHandler(.noData)
+            return
+        }
+        Task { @MainActor in
+            switch await MailFetcher.shared.fetch() {
+            case .changed: completionHandler(.newData)
+            case .same: completionHandler(.noData)
+            case .failed: completionHandler(.failed)
+            }
+        }
+    }
+
     func application(
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?

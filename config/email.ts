@@ -33,6 +33,12 @@ const emailConfig = {
   },
 
   /**
+   * How often (in minutes) this server checks for new mail by itself, for
+   * people whose iPhone app fetches mail while it's closed. 0: never.
+   */
+  checkMinutes: env.get('EMAIL_CHECK_MINUTES', 5),
+
+  /**
    * Gmail and Microsoft 365 by OAuth (services/mail/mail_oauth_service.ts).
    * Each is offered only with an id and secret: their own, or else the
    * social-login app's (config/ally.ts). Their redirect URI is

@@ -10,6 +10,7 @@ import Message from '#models/mail/message'
 import { mailServerProblem } from '#services/mail/plain_errors'
 import { storeRawMessage } from '#services/mail/mail_store'
 import { imapClient } from '#services/mail/imap_connection'
+import PhoneMail from '#services/mail/phone_mail'
 
 /** The first sync of a folder brings at most this many of its newest messages. */
 export const FIRST_FETCH_LIMIT = 200
@@ -17,6 +18,9 @@ export const FIRST_FETCH_LIMIT = 200
 const FLAG_WINDOW = 500
 
 export type SyncResult = { fetched: number; error: string | null }
+
+/** Syncs under way, by account id. */
+const running = new Map<number, Promise<SyncResult>>()
 
 /** IMAP's special-use marks (RFC 6154), and the names servers commonly use without them. */
 const SPECIAL_USE: Record<string, Folder> = {
@@ -91,12 +95,26 @@ export function customFolders(list: Listed[], mapped: Set<string>) {
  * (by UID), and starts over if the server renumbered the folder.
  *
  * Runs from the Inbox's refresh button, every few minutes while the app
- * is open, and `node ace mail:sync` (for cron).
+ * is open or for someone whose iPhone fetches mail while it's closed
+ * (PhoneMail), and `node ace mail:sync` (for cron).
  */
 export default class MailSyncService {
-  static async sync(account: MailAccount): Promise<SyncResult> {
-    if (!account.canFetch) return { fetched: 0, error: null }
+  /**
+   * Syncs one account. Asked again meanwhile (the app and this server's own
+   * checks may ask together), the one under way answers both, so a message
+   * never comes in twice.
+   */
+  static sync(account: MailAccount): Promise<SyncResult> {
+    if (!account.canFetch) return Promise.resolve({ fetched: 0, error: null })
+    const current = running.get(account.id)
+    if (current) return current
+    const sync = this.syncNow(account).finally(() => running.delete(account.id))
+    running.set(account.id, sync)
+    return sync
+  }
 
+  private static async syncNow(account: MailAccount): Promise<SyncResult> {
+    const newest = await PhoneMail.newestInInbox(account.userId)
     let client: ImapFlow | null = null
     let fetched = 0
     try {
@@ -129,6 +147,7 @@ export default class MailSyncService {
     }
     account.lastSyncedAt = DateTime.now()
     await account.save()
+    if (fetched) PhoneMail.queueArrived(account.userId, newest)
     return { fetched, error: account.lastSyncError }
   }
 

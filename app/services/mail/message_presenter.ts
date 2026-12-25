@@ -7,6 +7,15 @@ import { parseInvite } from '#services/mail/ical'
 /** Pictures sent inside a message up to this size are shown in it (as data: URLs). */
 const INLINE_IMAGE_BYTES = 2 * 1024 * 1024
 
+/** Whether a file is a picture shown inside its message, rather than listed below it. */
+export function isInlineImage(file: Attachment) {
+  return (
+    Boolean(file.contentId) &&
+    file.size <= INLINE_IMAGE_BYTES &&
+    file.contentType.startsWith('image/')
+  )
+}
+
 /** A calendar file sent with a message (an invite), if there is one. */
 export function inviteFile(attachments: Attachment[]) {
   return (
@@ -94,9 +103,7 @@ export function fullMessage(
         message.htmlBody,
         (cid) => {
           const file = byCid.get(cid)
-          if (!file || file.size > INLINE_IMAGE_BYTES || !file.contentType.startsWith('image/')) {
-            return null
-          }
+          if (!file || !isInlineImage(file)) return null
           usedCids.add(cid)
           return `data:${file.contentType};base64,${Buffer.from(file.content).toString('base64')}`
         },

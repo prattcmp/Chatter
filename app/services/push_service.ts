@@ -45,11 +45,22 @@ export const mailboxMessage = (ref: string, ring: string) => ({
   ring,
 })
 
+/**
+ * New mail for the Email tab: wakes the iPhone app for a moment, unseen and
+ * unheard, to fetch it (MailInBackground.swift). Says nothing else, not even
+ * how much came.
+ */
+export const NEW_MAIL = { aps: { 'content-available': 1 }, mail: 1 }
+
 type Payload = {
-  aps: typeof NEW_MESSAGE.aps & { 'mutable-content'?: number }
+  aps: (typeof NEW_MESSAGE.aps & { 'mutable-content'?: number }) | typeof NEW_MAIL.aps
   ref?: string
   ring?: string
+  mail?: number
 }
+
+/** Whether a notification only wakes the app, which APNs has to be told. */
+const silent = (payload: Payload) => 'content-available' in payload.aps
 
 /**
  * Builds an APNs provider token (ES256 JWT). Exported for tests.
@@ -203,6 +214,12 @@ export default class PushService {
     })
   }
 
+  /** Wakes a user's phones to fetch new mail (PhoneMail decides when). */
+  static async wakeForMail(userId: number) {
+    if (!this.enabled) return
+    await this.sendAll(await PushRegistration.query().where({ userId }), NEW_MAIL)
+  }
+
   private static inBackground(work: () => Promise<void>) {
     work().catch((error) => this.warn(error))
   }
@@ -223,16 +240,15 @@ export default class PushService {
       this.captured.sent.push({ token: registration.apnsToken, payload })
       return
     }
-    const body = JSON.stringify(payload)
     const settings = this.settings()!
     const sandbox = this.sandbox ?? settings.sandbox
-    let { status, reason } = await this.post(settings, sandbox, registration.apnsToken, body)
+    let { status, reason } = await this.post(settings, sandbox, registration.apnsToken, payload)
 
     // BadDeviceToken also means "wrong environment": TestFlight and App Store
     // builds get production tokens, Xcode builds get sandbox ones. Try the
     // other one before calling the token dead, and stick with it if it works.
     if (reason === 'BadDeviceToken') {
-      const other = await this.post(settings, !sandbox, registration.apnsToken, body)
+      const other = await this.post(settings, !sandbox, registration.apnsToken, payload)
       if (other.status === 200) {
         if (this.sandbox === null) {
           logger.warn(
@@ -262,7 +278,7 @@ export default class PushService {
     settings: NonNullable<ReturnType<typeof PushService.settings>>,
     sandbox: boolean,
     deviceToken: string,
-    body: string
+    payload: Payload
   ) {
     return new Promise<{ status: number; reason?: string }>((resolve, reject) => {
       const request = this.connection(sandbox).request({
@@ -270,8 +286,9 @@ export default class PushService {
         ':path': `/3/device/${deviceToken}`,
         'authorization': `bearer ${this.providerToken(settings)}`,
         'apns-topic': settings.bundleId,
-        'apns-push-type': 'alert',
-        'apns-priority': '10',
+        // Apple refuses a silent one at an alert's priority.
+        'apns-push-type': silent(payload) ? 'background' : 'alert',
+        'apns-priority': silent(payload) ? '5' : '10',
         'content-type': 'application/json',
       })
       let status = 0
@@ -288,7 +305,7 @@ export default class PushService {
       })
       request.on('error', reject)
       request.setTimeout(10_000, () => request.close(http2.constants.NGHTTP2_CANCEL))
-      request.end(body)
+      request.end(JSON.stringify(payload))
     })
   }
 
