@@ -332,6 +332,14 @@ export class FakeProton {
         Error: `Platform \`${platform}\` is not valid (in \`${appVersion}\`). Use a platform that will be accepted`,
       })
     }
+    // ...and products it doesn't know.
+    const product = appName.slice(platform.length + 1)
+    if (!['mail', 'bridge', 'calendar', 'drive', 'pass', 'vpn'].includes(product)) {
+      return send(400, {
+        Code: 2001,
+        Error: `Product \`${product}\` is not valid (in \`${appVersion}\`). Use a product that will be accepted`,
+      })
+    }
     if (this.options.refuseAppVersion) {
       return send(400, {
         Code: this.options.refuseAppVersion,
