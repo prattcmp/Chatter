@@ -89,6 +89,20 @@ export default await Env.create(new URL('../', import.meta.url), {
 
   /*
   |----------------------------------------------------------
+  | The Email tab (config/email.ts): whether people's mail
+  | servers may be on this machine's own network, and local
+  | AI for mail rules (Qwen models run on this machine).
+  |----------------------------------------------------------
+  */
+  EMAIL_PRIVATE_SERVERS: Env.schema.boolean.optional(),
+  /** Tests only: let pictures and unsubscribe links reach servers on this machine. */
+  EMAIL_FETCH_PRIVATE: Env.schema.boolean.optional(),
+  LOCAL_AI_ENABLED: Env.schema.boolean.optional(),
+  LOCAL_AI_DOWNLOADS: Env.schema.boolean.optional(),
+  LOCAL_AI_MODELS_PATH: Env.schema.string.optional(),
+
+  /*
+  |----------------------------------------------------------
   | iOS app (mobile/). The team and bundle id publish the
   | associated-domains file; the APNs key sends pushes. Push
   | is off until all three APNS_* values are set.

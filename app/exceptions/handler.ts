@@ -4,6 +4,7 @@ import { errors as limiterErrors } from '@adonisjs/limiter'
 import { errors as shieldErrors } from '@adonisjs/shield'
 import { formatWait } from '#shared/wait'
 import { wantsJson } from '#services/client_request'
+import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mail/mail_errors'
 
 export default class HttpExceptionHandler extends ExceptionHandler {
   /**
@@ -54,6 +55,18 @@ export default class HttpExceptionHandler extends ExceptionHandler {
         code: 'E_BAD_CSRF_TOKEN',
         flash: { error: 'This page was open too long. Try again.' },
       })
+    }
+    // Email: nobody to send to, nothing to send from, or the mail server refused it.
+    if (error instanceof NoRecipientsError) {
+      return ctx.response.unprocessableEntity({ errors: [{ field: 'to', message: error.message }] })
+    }
+    if (error instanceof NoSenderError) {
+      return ctx.response.unprocessableEntity({
+        errors: [{ field: 'from', message: error.message }],
+      })
+    }
+    if (error instanceof SendFailedError) {
+      return ctx.response.badGateway({ error: error.message })
     }
     return super.handle(error, ctx)
   }

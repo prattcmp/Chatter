@@ -1,0 +1,216 @@
+/**
+ * Search on the device, for the phone app: it keeps a searchable copy of
+ * your mail (lib/search_index.ts) and searches that, as you type and
+ * offline. The website searches on the server.
+ *
+ * The copy is taken in once (in pages, while you use the app) and then
+ * kept up to date whenever the app checks for mail. Until it's complete,
+ * search asks the server, or, with no connection, searches what's there.
+ * It belongs to one server and one user, and is emptied on signing out.
+ * Settings → Search on this device shows it and can turn it off.
+ */
+import { reactive } from 'vue'
+import { api, API_ORIGIN, OfflineError } from '~/mail/lib/http'
+import { appState } from '~/mail/lib/app_state'
+import { platform } from '~/mail/lib/platform'
+import type { ListFilter, MessageSummary } from '~/mail/lib/mail'
+import { SearchIndex, type FeedPage, type IndexState } from '~/mail/lib/search_index'
+
+const OFF_KEY = 'chatter.mail.localSearch.off'
+const PAGE_SIZE = 50
+/** A sync that isn't asked for runs at most this often. */
+const SYNC_EVERY_MS = 30_000
+
+/** Where this copy of the app could search on the device. */
+export const localSearchOffered = typeof indexedDB !== 'undefined' && platform === 'phone'
+
+function readOff() {
+  try {
+    return localStorage.getItem(OFF_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export const localSearch = reactive({
+  enabled: localSearchOffered && !readOff(),
+  state: null as IndexState | null,
+  syncing: false,
+  error: null as string | null,
+})
+
+const index = localSearchOffered ? new SearchIndex(indexedDB) : null
+let opened: Promise<IndexState | null> | null = null
+let openedFor = ''
+
+function owner() {
+  const user = appState.user
+  return user ? `${API_ORIGIN}|${user.id}` : null
+}
+
+/** The copy for whoever is signed in now (null if off or nobody is). */
+async function ready(): Promise<SearchIndex | null> {
+  if (!index || !localSearch.enabled) return null
+  const who = owner()
+  if (!who) return null
+  if (!opened || openedFor !== who) {
+    openedFor = who
+    opened = index.open(who).catch((error) => {
+      localSearch.error = (error as Error).message
+      return null
+    })
+    // Asks the system not to clear it to free space.
+    void navigator.storage?.persist?.().catch(() => undefined)
+  }
+  localSearch.state = await opened
+  return localSearch.state ? index : null
+}
+
+const changeListeners = new Set<() => void>()
+/** Called when a sync changed the copy (so a search on screen can run again). */
+export function onLocalSearchChanged(listener: () => void) {
+  changeListeners.add(listener)
+  return () => changeListeners.delete(listener)
+}
+
+let running: Promise<void> | null = null
+let lastSync = 0
+
+/**
+ * Brings the copy up to date (at most every 30 seconds unless `force`).
+ * One window at a time (Web Locks), since they share it.
+ */
+export function syncLocalSearch(force = false): Promise<void> {
+  if (running) return running
+  if (!force && Date.now() - lastSync < SYNC_EVERY_MS) return Promise.resolve()
+  running = (async () => {
+    const search = await ready()
+    if (!search) return
+    lastSync = Date.now()
+    localSearch.syncing = true
+    try {
+      const work = () =>
+        search.sync(
+          (cursor) =>
+            api.get<FeedPage>(
+              `/api/mail/search/changes${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`
+            ),
+          () => api.get<{ ids: number[] }>('/api/mail/search/ids').then((r) => r.ids),
+          (state) => (localSearch.state = state)
+        )
+      const { changed } =
+        typeof navigator.locks?.request === 'function'
+          ? await navigator.locks.request('chatter-mail-search-sync', work)
+          : await work()
+      localSearch.error = null
+      if (changed) changeListeners.forEach((fn) => fn())
+    } catch (error) {
+      // Offline or the server is busy: the copy stays as it was.
+      if (!(error instanceof OfflineError)) localSearch.error = (error as Error).message
+    } finally {
+      localSearch.syncing = false
+      localSearch.state = search.current
+    }
+  })().finally(() => (running = null))
+  return running
+}
+
+type Results = { messages: MessageSummary[]; page: number; hasMore: boolean; total: number }
+
+let cached: { key: string; ids: number[] } | null = null
+
+/**
+ * Searches the copy on the device, a page at a time, the same shape as the
+ * server's list. Null when the copy can't answer: it's off, not taken in
+ * yet (unless `partial`), or the query is only filters.
+ */
+export async function searchLocally(
+  folder: string,
+  query: string,
+  filter: ListFilter | null,
+  page: number,
+  partial = false
+): Promise<Results | null> {
+  const search = await ready()
+  if (!search || (!search.current?.complete && !partial)) return null
+  const key = JSON.stringify([folder, query, filter])
+  if (page === 1 || cached?.key !== key) {
+    const ids = await search.search(folder, query, filter)
+    if (!ids) return null
+    cached = { key, ids }
+  }
+  const ids = cached.ids
+  const slice = ids.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const messages = (await search.summaries(slice)) as MessageSummary[]
+  return { messages, page, hasMore: page * PAGE_SIZE < ids.length, total: ids.length }
+}
+
+/** Forgets the last search's results (a change was made). */
+export function forgetLocalResults() {
+  cached = null
+}
+
+/** Shows a change to one message in the copy at once (the server already has it). */
+export async function patchLocally(summary: MessageSummary) {
+  const search = await ready()
+  if (!search) return
+  // Only what the list shows (a whole message can be passed in).
+  const { id, folder, from, to, subject, snippet, isRead, isStarred, hasAttachments, date } =
+    summary
+  try {
+    await search.patch({
+      id,
+      folder,
+      from,
+      to,
+      subject,
+      snippet,
+      isRead,
+      isStarred,
+      hasAttachments,
+      date,
+    })
+    cached = null
+  } catch {
+    // The next sync brings it.
+  }
+}
+
+/** Deletes the copy from the device (signing out, turning it off, starting again). */
+export async function clearLocalSearch() {
+  cached = null
+  if (!index) return
+  await running?.catch(() => undefined)
+  await opened?.catch(() => undefined)
+  index.close()
+  opened = null
+  openedFor = ''
+  localSearch.state = null
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.deleteDatabase(SearchIndex.DEFAULT_NAME)
+    request.onsuccess = request.onerror = request.onblocked = () => resolve()
+  })
+}
+
+/** Turns search on the device on (and fills the copy) or off (and empties it). */
+export async function setLocalSearch(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(OFF_KEY)
+    else localStorage.setItem(OFF_KEY, '1')
+  } catch {
+    // Not remembered past this launch.
+  }
+  if (!on) {
+    await clearLocalSearch()
+    localSearch.enabled = false
+    return
+  }
+  localSearch.enabled = true
+  await syncLocalSearch(true)
+}
+
+/** Starts the copy again from nothing. */
+export async function rebuildLocalSearch() {
+  await clearLocalSearch()
+  await syncLocalSearch(true)
+}

@@ -32,3 +32,7 @@ export function button({
 export const iconButton =
   // The ::after extends the hit area to 40px without growing the visual.
   'relative inline-grid size-9 cursor-pointer place-items-center rounded-ui border border-line text-muted transition-[background-color,color,border-color,scale] duration-150 after:absolute after:-inset-0.5 hover:border-line-2 hover:bg-card hover:text-ink active:scale-96 *:[grid-area:1/1]'
+
+/** A row in a dropdown menu (mail/components/dropdown_menu.vue). */
+export const menuItem =
+  'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-ink hover:bg-paper focus-visible:bg-paper focus-visible:outline-none disabled:cursor-default disabled:opacity-50'

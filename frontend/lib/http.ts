@@ -192,7 +192,9 @@ async function send<T>(
   options: { page?: string; timeoutMs?: number }
 ): Promise<Reply<T>> {
   const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  // A form with files sets its own type (with the boundary between its parts).
+  const files = body instanceof FormData
+  if (body !== undefined && !files) headers['Content-Type'] = 'application/json'
   // What "back" means to the server: the page the app is on.
   headers[PAGE_HEADER] = options.page ?? `${location.pathname}${location.search}`
 
@@ -201,7 +203,7 @@ async function send<T>(
     headers,
     // The iOS app's session is in the jar, not in cookies.
     credentials: bundled ? 'omit' : 'same-origin',
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: files ? body : body === undefined ? undefined : JSON.stringify(body),
     // Also covers reading the body below.
     signal: deadline(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
   }).catch(() => {

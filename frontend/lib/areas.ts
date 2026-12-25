@@ -6,7 +6,7 @@
  */
 import { reactive, watch, type Component } from 'vue'
 import type { Router } from 'vue-router'
-import { MessagesSquare } from '@lucide/vue'
+import { Mail, MessagesSquare } from '@lucide/vue'
 import { areaAt, type AreaId, type AreaPaths } from '@shared/areas'
 import { appState } from '~/lib/app_state'
 
@@ -15,6 +15,7 @@ export type Area = AreaPaths & { label: string; icon: Component }
 /** In the order they're shown. With only one, there are no tabs. */
 export const areas: Area[] = [
   { id: 'messages', label: 'Messages', root: '/chats', icon: MessagesSquare },
+  { id: 'email', label: 'Email', root: '/mail', icon: Mail },
 ]
 
 const lastPlace = reactive<Partial<Record<AreaId, string>>>({})

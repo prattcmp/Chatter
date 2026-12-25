@@ -60,6 +60,8 @@ export type ScannedRoutes = {
     'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
     'messages.update_requests': { paramsTuple?: []; params?: {} }
+    'account.delete': { paramsTuple?: []; params?: {} }
+    'account.destroy': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.store_confirm': { paramsTuple?: []; params?: {} }
     'security.send_confirm_link': { paramsTuple?: []; params?: {} }
@@ -86,6 +88,74 @@ export type ScannedRoutes = {
     'event_stream': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail': { paramsTuple?: []; params?: {} }
+    'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
+    'mail.settings': { paramsTuple?: []; params?: {} }
+    'mail.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
+    'mail.state': { paramsTuple?: []; params?: {} }
+    'mail.messages.folders': { paramsTuple?: []; params?: {} }
+    'mail.messages.index': { paramsTuple?: []; params?: {} }
+    'mail.messages.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.restore': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.drafts.edit_as_new': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.empty_trash': { paramsTuple?: []; params?: {} }
+    'mail.messages.mark_all_read': { paramsTuple: [ParamValue]; params: {'folder': ParamValue} }
+    'mail.messages.snooze': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.unsnooze': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.mute': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.eml': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.unsubscribe': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.block': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.labels': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.invites.ics': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.invites.rsvp': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.vacation.show': { paramsTuple?: []; params?: {} }
+    'mail.vacation.update': { paramsTuple?: []; params?: {} }
+    'mail.custom_folders.index': { paramsTuple?: []; params?: {} }
+    'mail.custom_folders.store': { paramsTuple?: []; params?: {} }
+    'mail.custom_folders.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.custom_folders.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.labels.index': { paramsTuple?: []; params?: {} }
+    'mail.labels.store': { paramsTuple?: []; params?: {} }
+    'mail.labels.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.labels.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.drafts.cancel_send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.bulk': { paramsTuple?: []; params?: {} }
+    'mail.search.changes': { paramsTuple?: []; params?: {} }
+    'mail.search.ids': { paramsTuple?: []; params?: {} }
+    'mail.drafts.store': { paramsTuple?: []; params?: {} }
+    'mail.drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.drafts.send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.attachments.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.attachments.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.attachments.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.contacts.index': { paramsTuple?: []; params?: {} }
+    'mail.templates.index': { paramsTuple?: []; params?: {} }
+    'mail.templates.store': { paramsTuple?: []; params?: {} }
+    'mail.templates.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.templates.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.trusted_senders.index': { paramsTuple?: []; params?: {} }
+    'mail.trusted_senders.store': { paramsTuple?: []; params?: {} }
+    'mail.trusted_senders.destroy': { paramsTuple?: []; params?: {} }
+    'mail.accounts.index': { paramsTuple?: []; params?: {} }
+    'mail.accounts.store': { paramsTuple?: []; params?: {} }
+    'mail.accounts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.accounts.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.accounts.sync': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.accounts.sync_all': { paramsTuple?: []; params?: {} }
+    'mail.rules.index': { paramsTuple?: []; params?: {} }
+    'mail.rules.store': { paramsTuple?: []; params?: {} }
+    'mail.rules.preview': { paramsTuple?: []; params?: {} }
+    'mail.rules.reorder': { paramsTuple?: []; params?: {} }
+    'mail.rules.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.rules.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.rules.run': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.ai.index': { paramsTuple?: []; params?: {} }
+    'mail.ai.download': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
+    'mail.ai.destroy': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
+    'mail.ai.try': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
   }
   GET: {
     'health': { paramsTuple?: []; params?: {} }
@@ -116,6 +186,7 @@ export type ScannedRoutes = {
     'security.show': { paramsTuple?: []; params?: {} }
     'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
+    'account.delete': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
@@ -123,6 +194,28 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail': { paramsTuple?: []; params?: {} }
+    'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
+    'mail.settings': { paramsTuple?: []; params?: {} }
+    'mail.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
+    'mail.state': { paramsTuple?: []; params?: {} }
+    'mail.messages.folders': { paramsTuple?: []; params?: {} }
+    'mail.messages.index': { paramsTuple?: []; params?: {} }
+    'mail.messages.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.eml': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.invites.ics': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.vacation.show': { paramsTuple?: []; params?: {} }
+    'mail.custom_folders.index': { paramsTuple?: []; params?: {} }
+    'mail.labels.index': { paramsTuple?: []; params?: {} }
+    'mail.search.changes': { paramsTuple?: []; params?: {} }
+    'mail.search.ids': { paramsTuple?: []; params?: {} }
+    'mail.attachments.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.contacts.index': { paramsTuple?: []; params?: {} }
+    'mail.templates.index': { paramsTuple?: []; params?: {} }
+    'mail.trusted_senders.index': { paramsTuple?: []; params?: {} }
+    'mail.accounts.index': { paramsTuple?: []; params?: {} }
+    'mail.rules.index': { paramsTuple?: []; params?: {} }
+    'mail.ai.index': { paramsTuple?: []; params?: {} }
   }
   HEAD: {
     'health': { paramsTuple?: []; params?: {} }
@@ -153,6 +246,7 @@ export type ScannedRoutes = {
     'security.show': { paramsTuple?: []; params?: {} }
     'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
+    'account.delete': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
@@ -160,6 +254,28 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail': { paramsTuple?: []; params?: {} }
+    'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
+    'mail.settings': { paramsTuple?: []; params?: {} }
+    'mail.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
+    'mail.state': { paramsTuple?: []; params?: {} }
+    'mail.messages.folders': { paramsTuple?: []; params?: {} }
+    'mail.messages.index': { paramsTuple?: []; params?: {} }
+    'mail.messages.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.eml': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.invites.ics': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.vacation.show': { paramsTuple?: []; params?: {} }
+    'mail.custom_folders.index': { paramsTuple?: []; params?: {} }
+    'mail.labels.index': { paramsTuple?: []; params?: {} }
+    'mail.search.changes': { paramsTuple?: []; params?: {} }
+    'mail.search.ids': { paramsTuple?: []; params?: {} }
+    'mail.attachments.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.contacts.index': { paramsTuple?: []; params?: {} }
+    'mail.templates.index': { paramsTuple?: []; params?: {} }
+    'mail.trusted_senders.index': { paramsTuple?: []; params?: {} }
+    'mail.accounts.index': { paramsTuple?: []; params?: {} }
+    'mail.rules.index': { paramsTuple?: []; params?: {} }
+    'mail.ai.index': { paramsTuple?: []; params?: {} }
   }
   POST: {
     'start.store': { paramsTuple?: []; params?: {} }
@@ -204,15 +320,64 @@ export type ScannedRoutes = {
     'session.destroy': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.messages.restore': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.drafts.edit_as_new': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.mark_all_read': { paramsTuple: [ParamValue]; params: {'folder': ParamValue} }
+    'mail.messages.snooze': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.unsnooze': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.mute': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.unsubscribe': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.block': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.invites.rsvp': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.custom_folders.store': { paramsTuple?: []; params?: {} }
+    'mail.labels.store': { paramsTuple?: []; params?: {} }
+    'mail.drafts.cancel_send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.bulk': { paramsTuple?: []; params?: {} }
+    'mail.drafts.store': { paramsTuple?: []; params?: {} }
+    'mail.drafts.send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.attachments.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.templates.store': { paramsTuple?: []; params?: {} }
+    'mail.trusted_senders.store': { paramsTuple?: []; params?: {} }
+    'mail.accounts.store': { paramsTuple?: []; params?: {} }
+    'mail.accounts.sync': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.accounts.sync_all': { paramsTuple?: []; params?: {} }
+    'mail.rules.store': { paramsTuple?: []; params?: {} }
+    'mail.rules.preview': { paramsTuple?: []; params?: {} }
+    'mail.rules.reorder': { paramsTuple?: []; params?: {} }
+    'mail.rules.run': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.ai.download': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
+    'mail.ai.try': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
   }
   PUT: {
     'e2ee.set_identity': { paramsTuple?: []; params?: {} }
     'e2ee.replace_recovery_key': { paramsTuple?: []; params?: {} }
+    'mail.messages.labels': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.vacation.update': { paramsTuple?: []; params?: {} }
+    'mail.custom_folders.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.labels.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.templates.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.accounts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.rules.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
   }
   DELETE: {
     'e2ee.delete_unlock_method': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'e2ee.revoke_device': { paramsTuple: [ParamValue]; params: {'deviceId': ParamValue} }
     'push.destroy': { paramsTuple?: []; params?: {} }
+    'account.destroy': { paramsTuple?: []; params?: {} }
+    'mail.messages.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.messages.empty_trash': { paramsTuple?: []; params?: {} }
+    'mail.custom_folders.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.labels.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.attachments.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.templates.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.trusted_senders.destroy': { paramsTuple?: []; params?: {} }
+    'mail.accounts.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.rules.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.ai.destroy': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
+  }
+  PATCH: {
+    'mail.messages.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
   }
 }
 declare module '@adonisjs/core/types/http' {

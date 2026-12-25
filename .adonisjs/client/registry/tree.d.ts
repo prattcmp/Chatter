@@ -104,6 +104,10 @@ export interface ApiDefinition {
     show: typeof routes['messages.show']
     updateRequests: typeof routes['messages.update_requests']
   }
+  account: {
+    delete: typeof routes['account.delete']
+    destroy: typeof routes['account.destroy']
+  }
   phone: {
     show: typeof routes['phone.show']
     sendCode: typeof routes['phone.send_code']
@@ -122,4 +126,102 @@ export interface ApiDefinition {
   eventStream: typeof routes['event_stream']
   subscribe: typeof routes['subscribe']
   unsubscribe: typeof routes['unsubscribe']
+  mail: typeof routes['mail'] & {
+    page: typeof routes['mail.page']
+    settings: typeof routes['mail.settings'] & {
+      tab: typeof routes['mail.settings.tab']
+    }
+    state: typeof routes['mail.state']
+    messages: {
+      folders: typeof routes['mail.messages.folders']
+      index: typeof routes['mail.messages.index']
+      show: typeof routes['mail.messages.show']
+      update: typeof routes['mail.messages.update']
+      destroy: typeof routes['mail.messages.destroy']
+      restore: typeof routes['mail.messages.restore']
+      emptyTrash: typeof routes['mail.messages.empty_trash']
+      markAllRead: typeof routes['mail.messages.mark_all_read']
+      snooze: typeof routes['mail.messages.snooze']
+      unsnooze: typeof routes['mail.messages.unsnooze']
+      mute: typeof routes['mail.messages.mute']
+      eml: typeof routes['mail.messages.eml']
+      unsubscribe: typeof routes['mail.messages.unsubscribe']
+      block: typeof routes['mail.messages.block']
+      labels: typeof routes['mail.messages.labels']
+      bulk: typeof routes['mail.messages.bulk']
+    }
+    drafts: {
+      editAsNew: typeof routes['mail.drafts.edit_as_new']
+      cancelSend: typeof routes['mail.drafts.cancel_send']
+      store: typeof routes['mail.drafts.store']
+      update: typeof routes['mail.drafts.update']
+      send: typeof routes['mail.drafts.send']
+    }
+    invites: {
+      ics: typeof routes['mail.invites.ics']
+      rsvp: typeof routes['mail.invites.rsvp']
+    }
+    vacation: {
+      show: typeof routes['mail.vacation.show']
+      update: typeof routes['mail.vacation.update']
+    }
+    customFolders: {
+      index: typeof routes['mail.custom_folders.index']
+      store: typeof routes['mail.custom_folders.store']
+      update: typeof routes['mail.custom_folders.update']
+      destroy: typeof routes['mail.custom_folders.destroy']
+    }
+    labels: {
+      index: typeof routes['mail.labels.index']
+      store: typeof routes['mail.labels.store']
+      update: typeof routes['mail.labels.update']
+      destroy: typeof routes['mail.labels.destroy']
+    }
+    search: {
+      changes: typeof routes['mail.search.changes']
+      ids: typeof routes['mail.search.ids']
+    }
+    attachments: {
+      store: typeof routes['mail.attachments.store']
+      show: typeof routes['mail.attachments.show']
+      destroy: typeof routes['mail.attachments.destroy']
+    }
+    contacts: {
+      index: typeof routes['mail.contacts.index']
+    }
+    templates: {
+      index: typeof routes['mail.templates.index']
+      store: typeof routes['mail.templates.store']
+      update: typeof routes['mail.templates.update']
+      destroy: typeof routes['mail.templates.destroy']
+    }
+    trustedSenders: {
+      index: typeof routes['mail.trusted_senders.index']
+      store: typeof routes['mail.trusted_senders.store']
+      destroy: typeof routes['mail.trusted_senders.destroy']
+    }
+    accounts: {
+      index: typeof routes['mail.accounts.index']
+      store: typeof routes['mail.accounts.store']
+      update: typeof routes['mail.accounts.update']
+      destroy: typeof routes['mail.accounts.destroy']
+      sync: typeof routes['mail.accounts.sync']
+      syncAll: typeof routes['mail.accounts.sync_all']
+    }
+    rules: {
+      index: typeof routes['mail.rules.index']
+      store: typeof routes['mail.rules.store']
+      preview: typeof routes['mail.rules.preview']
+      reorder: typeof routes['mail.rules.reorder']
+      update: typeof routes['mail.rules.update']
+      destroy: typeof routes['mail.rules.destroy']
+      run: typeof routes['mail.rules.run']
+    }
+    ai: {
+      index: typeof routes['mail.ai.index']
+      download: typeof routes['mail.ai.download']
+      destroy: typeof routes['mail.ai.destroy']
+      try: typeof routes['mail.ai.try']
+    }
+  }
 }

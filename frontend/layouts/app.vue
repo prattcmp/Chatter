@@ -14,6 +14,15 @@ const appState = useAppState()
 /** Signed in, with more than one area to switch between. */
 const showTabs = computed(() => !!appState.user && areas.length > 1)
 
+// New mail shows on the Email tab whichever tab is open. Its code comes after the page.
+watch(
+  () => appState.user?.id,
+  (id) => {
+    if (id) void import('~/mail/lib/watch_mail').then(({ watchMail }) => watchMail())
+  },
+  { immediate: true }
+)
+
 /** Pages leave room for the tabs at the bottom of a phone (css/app.css). */
 watch(showTabs, (shown) => document.documentElement.toggleAttribute('data-tabs', shown), {
   immediate: true,

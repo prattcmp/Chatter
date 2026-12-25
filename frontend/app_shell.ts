@@ -90,7 +90,8 @@ export default defineComponent({
             return inLayouts(h(component), component)
           }
           if (!page) return null
-          const record = route.matched[route.matched.length - 1]
+          // The outermost page: a page with pages inside it shows them itself.
+          const record = route.matched[0]
           const fresh = cloneVNode(page, { key: pageVersion.value })
           return inLayouts(fresh, record?.components?.default as WithLayout | undefined)
         },

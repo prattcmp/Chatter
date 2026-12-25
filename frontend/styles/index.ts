@@ -7,9 +7,9 @@
  * classes wins.
  */
 
-export { button, iconButton } from './button'
+export { button, iconButton, menuItem } from './button'
 export { field } from './field'
-export { link } from './text'
+export { link, tagText } from './text'
 export { auth } from './auth'
 export { prose } from './prose'
 export { nav } from './nav'
