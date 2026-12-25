@@ -197,7 +197,10 @@ export default class extends BaseSchema {
       table.integer('size').unsigned().notNullable()
       // For pictures shown inside the message (cid: links).
       table.string('content_id').nullable()
-      table.binary('content', 26214400).notNullable()
+      // LONGBLOB, not binary(25 MB): MySQL turns a sized binary into VARBINARY,
+      // which tops out at 64 KB, and its plain BLOB does too. SQLite takes the
+      // name as a BLOB.
+      table.specificType('content', 'longblob').notNullable()
       table.timestamp('created_at').notNullable()
     })
 
