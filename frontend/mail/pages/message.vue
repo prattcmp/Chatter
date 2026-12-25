@@ -44,6 +44,7 @@ import {
 import { displayName, formatAddressList } from '@shared/mail/addresses'
 import { mail, type FullMessage } from '~/mail/lib/mail'
 import { download } from '~/mail/lib/http'
+import { fetchFile } from '~/lib/download'
 import { fileSize, fullDate, initialsOf, listDate } from '~/mail/lib/format'
 import {
   announceChange,
@@ -238,7 +239,9 @@ function inviteWhen(invite: NonNullable<FullMessage['invite']>) {
 
 async function addToCalendar() {
   try {
-    await download(`/api/mail/messages/${id}/invite.ics`, 'invite.ics')
+    const file = await fetchFile(`/api/mail/messages/${id}/invite.ics`)
+    const { addInvite } = await import('~/calendar/lib/invites')
+    await addInvite(await file.text())
   } catch (error) {
     toast.error((error as Error).message)
   }

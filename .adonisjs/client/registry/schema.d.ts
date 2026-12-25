@@ -1984,6 +1984,383 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['try']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'calendar': {
+    methods: ["GET","HEAD"]
+    pattern: '/calendar'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.page': {
+    methods: ["GET","HEAD"]
+    pattern: '/calendar/*'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { '*': ParamValue[] }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.settings': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/calendar'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.settings.tab': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/calendar/:tab'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { tab: ParamValue }
+      query: {}
+      response: unknown
+      errorResponse: unknown
+      rawResponse: ExtractRawResponse<unknown>
+    }
+  }
+  'calendar.sync': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/sync'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/calendar/event').syncValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/sync_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/sync_controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/sync_controller').default['show']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.settings.update': {
+    methods: ["PATCH"]
+    pattern: '/api/calendar/settings'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').updateSettingsValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').updateSettingsValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/settings_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/settings_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/settings_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/calendars'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['index']>>>
+    }
+  }
+  'calendar.calendars.store': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').createCalendarValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').createCalendarValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.update': {
+    methods: ["PATCH"]
+    pattern: '/api/calendar/calendars/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').updateCalendarValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').updateCalendarValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/calendars/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['destroy']>>>
+    }
+  }
+  'calendar.calendars.shares': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/calendars/:id/shares'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['shares']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['shares']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['shares']>>>
+    }
+  }
+  'calendar.calendars.share': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars/:id/shares'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').shareValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').shareValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['share']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['share']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['share']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.update_share': {
+    methods: ["PATCH"]
+    pattern: '/api/calendar/calendars/:id/shares/:shareId'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').updateShareValidator)>>
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; shareId: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').updateShareValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['updateShare']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['updateShare']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['updateShare']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.calendars.unshare': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/calendars/:id/shares/:shareId'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { id: ParamValue; shareId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['unshare']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['unshare']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['unshare']>>>
+    }
+  }
+  'calendar.calendars.create_feed': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars/:id/feed'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['createFeed']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['createFeed']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['createFeed']>>>
+    }
+  }
+  'calendar.calendars.delete_feed': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/calendars/:id/feed'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['deleteFeed']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['deleteFeed']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['deleteFeed']>>>
+    }
+  }
+  'calendar.calendars.refresh': {
+    methods: ["POST"]
+    pattern: '/api/calendar/calendars/:id/refresh'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['refresh']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['refresh']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/calendars_controller').default['refresh']>>>
+    }
+  }
+  'calendar.invitations.accept': {
+    methods: ["POST"]
+    pattern: '/api/calendar/invitations/:id/accept'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['accept']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['accept']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['accept']>>>
+    }
+  }
+  'calendar.invitations.decline': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/invitations/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['decline']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['decline']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/invitations_controller').default['decline']>>>
+    }
+  }
+  'calendar.alarm_settings.upsert': {
+    methods: ["PUT"]
+    pattern: '/api/calendar/alarm-settings/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/calendar').alarmSettingValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/calendar').alarmSettingValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['upsert']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['upsert']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['upsert']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.alarm_settings.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/alarm-settings/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/alarm_settings_controller').default['destroy']>>>
+    }
+  }
+  'calendar.events.search': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/events/search'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/calendar/event').searchValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['search']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['search']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['search']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/events'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/calendar/event').rangeValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['index']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.store': {
+    methods: ["POST"]
+    pattern: '/api/calendar/events'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').createEventValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').createEventValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['store']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.import': {
+    methods: ["POST"]
+    pattern: '/api/calendar/events/import'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').importEventsValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').importEventsValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['import']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['import']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['import']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/events/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['show']>>>
+    }
+  }
+  'calendar.events.update': {
+    methods: ["PUT"]
+    pattern: '/api/calendar/events/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').updateEventValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').updateEventValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.events.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/calendar/events/:id'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/calendar/event').deleteEventValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/calendar/event').deleteEventValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['destroy']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/events_controller').default['destroy']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'calendar.feeds.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/calendar/feeds/:token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { token: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/calendar/feeds_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/calendar/feeds_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/calendar/feeds_controller').default['show']>>>
+    }
+  }
 }
 
 export namespace Route {

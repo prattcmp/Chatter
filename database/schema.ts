@@ -89,6 +89,157 @@ export class BlobSchema extends BaseModel {
   declare tokenHash: string
 }
 
+export class CalendarAlarmSettingSchema extends BaseModel {
+  static $columns = ['calendarId', 'createdAt', 'deletedAt', 'eventId', 'id', 'occurrenceStart', 'settings', 'updatedAt', 'userId'] as const
+  $columns = CalendarAlarmSettingSchema.$columns
+  @column()
+  declare calendarId: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare deletedAt: DateTime | null
+  @column()
+  declare eventId: string | null
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare occurrenceStart: string | null
+  @column()
+  declare settings: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class CalendarEventSchema extends BaseModel {
+  static $columns = ['allDay', 'busy', 'calendarId', 'color', 'createdAt', 'deletedAt', 'description', 'endsAt', 'exdates', 'id', 'location', 'originalStartsAt', 'recurringEventId', 'reminders', 'rrule', 'seriesEndsAt', 'startsAt', 'timeZone', 'title', 'uid', 'updatedAt', 'url', 'userId'] as const
+  $columns = CalendarEventSchema.$columns
+  @column()
+  declare allDay: boolean
+  @column()
+  declare busy: boolean
+  @column()
+  declare calendarId: string
+  @column()
+  declare color: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare deletedAt: DateTime | null
+  @column()
+  declare description: string | null
+  @column.dateTime()
+  declare endsAt: DateTime
+  @column()
+  declare exdates: string
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare location: string | null
+  @column.dateTime()
+  declare originalStartsAt: DateTime | null
+  @column()
+  declare recurringEventId: string | null
+  @column()
+  declare reminders: string
+  @column()
+  declare rrule: string | null
+  @column.dateTime()
+  declare seriesEndsAt: DateTime | null
+  @column.dateTime()
+  declare startsAt: DateTime
+  @column()
+  declare timeZone: string
+  @column()
+  declare title: string
+  @column()
+  declare uid: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare url: string | null
+  @column()
+  declare userId: number
+}
+
+export class CalendarSettingSchema extends BaseModel {
+  static $columns = ['createdAt', 'defaultDuration', 'defaultReminder', 'timeZone', 'updatedAt', 'userId', 'weekStart'] as const
+  $columns = CalendarSettingSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare defaultDuration: number
+  @column()
+  declare defaultReminder: number | null
+  @column()
+  declare timeZone: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column({ isPrimary: true })
+  declare userId: number
+  @column()
+  declare weekStart: number
+}
+
+export class CalendarShareSchema extends BaseModel {
+  static $columns = ['acceptedAt', 'calendarId', 'color', 'createdAt', 'email', 'id', 'isVisible', 'role', 'updatedAt', 'userId'] as const
+  $columns = CalendarShareSchema.$columns
+  @column.dateTime()
+  declare acceptedAt: DateTime | null
+  @column()
+  declare calendarId: string
+  @column()
+  declare color: string | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare email: string
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare isVisible: boolean
+  @column()
+  declare role: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number | null
+}
+
+export class CalendarSchema extends BaseModel {
+  static $columns = ['color', 'createdAt', 'deletedAt', 'feedTokenHash', 'fetchError', 'fetchedAt', 'id', 'isDefault', 'isVisible', 'name', 'position', 'sourceUrl', 'updatedAt', 'userId'] as const
+  $columns = CalendarSchema.$columns
+  @column()
+  declare color: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare deletedAt: DateTime | null
+  @column()
+  declare feedTokenHash: string | null
+  @column()
+  declare fetchError: string | null
+  @column.dateTime()
+  declare fetchedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare isDefault: boolean
+  @column()
+  declare isVisible: boolean
+  @column()
+  declare name: string
+  @column()
+  declare position: number
+  @column()
+  declare sourceUrl: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime
+  @column()
+  declare userId: number
+}
+
 export class ChatBoardEntrySchema extends BaseModel {
   static $columns = ['boardId', 'body', 'id', 'ref'] as const
   $columns = ChatBoardEntrySchema.$columns

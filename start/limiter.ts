@@ -188,3 +188,27 @@ export const mailSyncThrottle = limiter.define('mail_sync', (ctx) => {
     .every('1 minute')
     .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
 })
+
+/** Reading a calendar link someone gave (subscribing, refreshing), per account. */
+export const calendarLinkThrottle = limiter.define('calendar_link', (ctx) => {
+  return limiter
+    .allowRequests(30)
+    .every('1 minute')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** Offering calendars to people, per account, so nobody is swamped with invitations. */
+export const calendarShareThrottle = limiter.define('calendar_share', (ctx) => {
+  return limiter
+    .allowRequests(30)
+    .every('1 hour')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** Calendars read by other apps through their private address, per network. */
+export const calendarFeedThrottle = limiter.define('calendar_feed', (ctx) => {
+  return limiter
+    .allowRequests(300)
+    .every('1 minute')
+    .usingKey(`ip:${networkOf(ctx.request.ip())}`)
+})

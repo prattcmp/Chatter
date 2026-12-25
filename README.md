@@ -307,17 +307,18 @@ itself signed out, so signing in again always takes your usual sign-in.
 - **Scaling:** live updates (Transmit and `/m/mailbox/watch`) work within one
   server process only.
 
-## Email
+## Email and Calendar
 
-Beside Messages, the app has an **Email** tab: along the bottom on phones, in
-the header everywhere else. Each tab reopens where you left it. One sign-in
-covers both.
+Beside Messages, the app has an **Email** and a **Calendar** tab: along the
+bottom on phones, in the header everywhere else. Each tab reopens where you left
+it. One sign-in covers all three.
 
-**Email isn't end-to-end encrypted.** Ordinary email isn't anywhere, and the
-server has to read it to do its work: it fetches and sends your mail and runs
-your rules. So whoever runs the server can read the mail kept there. Your mail
-servers' passwords are encrypted with `APP_KEY`. Nothing about this changes for
-chats: their keys and requests stay separate, as described above.
+**They aren't end-to-end encrypted.** Ordinary email isn't anywhere, and the
+server has to read both to do its work: it fetches and sends your mail, runs your
+rules, reads calendars you subscribe to and serves the ones you share. So whoever
+runs the server can read the mail and events kept there. Your mail servers'
+passwords are encrypted with `APP_KEY`. Nothing about this changes for chats:
+their keys and requests stay separate, as described above.
 
 **Email** works with the accounts you add in Settings → Email, over IMAP and
 SMTP: folders, labels, conversations, search, formatting, attachments, rules,
@@ -328,12 +329,21 @@ elsewhere only when you ask. The apps search a copy kept on the device, which
 logging out deletes. Rules can ask a small AI model that runs on this server;
 nothing is sent to anyone else.
 
-With sign-in on, mail servers must be on public addresses, so the server can't be
-used to reach machines on its own network (see `EMAIL_PRIVATE_SERVERS` in
-`.env.example`).
+**Calendar** has year, month, week, 3-day, day and agenda views, repeating
+events, quick add ("Lunch with Sam Friday noon"), .ics import and export, and
+subscriptions to other calendars' links. It keeps a copy on the device, so it
+opens and takes changes offline. Alarms ring on whichever tab is open; the
+iPhone app rings them when it's closed too, as real alarms on iOS 26 and later.
+A calendar you share waits in the other person's Calendar tab until they accept
+it, and nothing tells you whether an address has an account.
 
-The code is in folders of its own: `mail/` under `frontend/`, `shared/` and each
-folder of `app/`. `shared/areas.ts` and `frontend/lib/areas.ts` list the tabs.
+With sign-in on, mail servers and calendar links must be on public addresses, so
+the server can't be used to reach machines on its own network (see
+`EMAIL_PRIVATE_SERVERS` and `CALENDAR_PRIVATE_LINKS` in `.env.example`).
+
+The code for each is in folders of its own: `mail/` and `calendar/` under
+`frontend/`, `shared/` and each folder of `app/`. `shared/areas.ts` and
+`frontend/lib/areas.ts` list the tabs.
 
 ## Deploying
 

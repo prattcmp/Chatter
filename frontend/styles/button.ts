@@ -1,4 +1,4 @@
-type ButtonVariant = 'primary' | 'secondary' | 'ghost'
+type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'quietDanger'
 type ButtonSize = 'md' | 'sm'
 
 const buttonBase =
@@ -9,6 +9,8 @@ const buttonVariants: Record<ButtonVariant, string> = {
   primary: 'border-transparent bg-btn text-btn-fg hover:opacity-88',
   secondary: 'border-line-2 bg-card text-ink hover:bg-paper',
   ghost: 'border-transparent text-ink hover:text-muted',
+  danger: 'border-transparent bg-danger text-white hover:opacity-88',
+  quietDanger: 'border-transparent text-danger hover:opacity-75',
 }
 
 const buttonSizes: Record<ButtonSize, string> = {

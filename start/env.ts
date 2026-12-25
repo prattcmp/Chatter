@@ -101,6 +101,12 @@ export default await Env.create(new URL('../', import.meta.url), {
   LOCAL_AI_DOWNLOADS: Env.schema.boolean.optional(),
   LOCAL_AI_MODELS_PATH: Env.schema.string.optional(),
 
+  /**
+   * The Calendar tab: let subscribed calendars use links on this server's own
+   * network (a calendar server in your house, say). Off: only public addresses.
+   */
+  CALENDAR_PRIVATE_LINKS: Env.schema.boolean.optional(),
+
   /*
   |----------------------------------------------------------
   | iOS app (mobile/). The team and bundle id publish the

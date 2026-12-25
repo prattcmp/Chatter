@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
 import { areas } from '~/lib/areas'
+import { bundled } from '~/lib/http'
 import Logo from '~/components/logo.vue'
 import AreaTabs from '~/components/area_tabs.vue'
 import FlashToasts from '~/components/flash_toasts.vue'
@@ -13,6 +14,20 @@ const appState = useAppState()
 
 /** Signed in, with more than one area to switch between. */
 const showTabs = computed(() => !!appState.user && areas.length > 1)
+
+/** An alarm for an event shows over whichever tab is open. */
+const AlarmScreen = defineAsyncComponent(() => import('~/calendar/components/alarm_screen.vue'))
+
+// Alarms ring, and the calendar stays in step, on every tab. Signed out, the
+// phone app opens it too: to take back alarms set before.
+watch(
+  () => appState.user?.id,
+  (id) => {
+    if (id || bundled)
+      void import('~/calendar/lib/start').then(({ startCalendar }) => startCalendar())
+  },
+  { immediate: true }
+)
 
 // New mail shows on the Email tab whichever tab is open. Its code comes after the page.
 watch(
@@ -59,5 +74,6 @@ onBeforeUnmount(() => document.documentElement.removeAttribute('data-tabs'))
     <slot />
   </div>
   <AreaTabs v-if="showTabs" place="bottom" />
+  <AlarmScreen v-if="appState.user" />
   <FlashToasts />
 </template>

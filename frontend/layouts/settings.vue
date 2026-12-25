@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CloudOff, Mail, MessageSquare, Palette, ShieldCheck } from '@lucide/vue'
+import { CalendarDays, CloudOff, Mail, MessageSquare, Palette, ShieldCheck } from '@lucide/vue'
 import Page from '~/components/page.vue'
 import NavLink from '~/components/nav_link.vue'
 import { pageFromCache } from '~/router'
@@ -53,6 +53,10 @@ const appState = useAppState()
         <NavLink route="mail.settings" :class="nav.sidebarItem">
           <Mail :size="16" />
           Email
+        </NavLink>
+        <NavLink route="calendar.settings" :class="nav.sidebarItem">
+          <CalendarDays :size="16" />
+          Calendar
         </NavLink>
         <NavLink v-if="appState.authEnabled" route="appearance.show" :class="nav.sidebarItem">
           <Palette :size="16" />

@@ -27,6 +27,7 @@ import {
 import { showFlash } from '~/lib/flash'
 import { trackAreas } from '~/lib/areas'
 import { mailRoutes } from '~/mail/routes'
+import { calendarRoutes } from '~/calendar/routes'
 
 const pages = import.meta.glob('./pages/**/*.vue')
 const page = (name: string) => pages[`./pages/${name}.vue`]
@@ -92,6 +93,7 @@ const routes: RouteRecordRaw[] = [
     props: propsFor,
   },
   ...mailRoutes,
+  ...calendarRoutes,
   ...SERVER_PAGES.map(([path, name]): RouteRecordRaw => ({
     path,
     component: page(name),
