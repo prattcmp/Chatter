@@ -45,7 +45,6 @@ import {
   ORIGIN,
   signInToken,
 } from './paths'
-import { registerProtonIpc, startProtonBridgeIfUsed, stopProtonBridge } from './proton'
 
 const WWW = join(__dirname, '..', 'www')
 const PRELOAD = join(__dirname, 'preload.js')
@@ -280,8 +279,8 @@ function registerIpc() {
     await shell.openExternal(url)
     return true
   })
-
-  registerProtonIpc(fromApp)
+  // The Proton bridge (src/proton.ts) isn't offered: Proton limited an account
+  // that signed in through it. Its requests stay unregistered.
 }
 
 /** A chatter:// link the browser opened. */
@@ -401,8 +400,6 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     buildMenu()
     createMainWindow()
-    // Mail apps on this computer reach Proton accounts through it while the app runs.
-    void startProtonBridgeIfUsed()
     const link = linkIn(process.argv)
     if (link) openLink(link)
 
@@ -411,7 +408,6 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     quitting = true
-    void stopProtonBridge()
   })
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()

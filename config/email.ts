@@ -64,9 +64,13 @@ const emailConfig = {
    * Not 1143/1025: those are Proton's own Bridge's ports and the desktop
    * app's (desktop/src/proton.ts), and 1025 is the dev SMTP catcher's, all
    * of which can run on the same machine as a development server.
+   *
+   * Not offered: real Proton limited an account that signed in through it
+   * (2026-12-25), so it stays off until Proton approves Chatter as a client.
+   * Tests turn it on with overrideConfig to keep the code working.
    */
   proton: {
-    enabled: env.get('PROTON_BRIDGE_ENABLED', true),
+    enabled: false,
     imapPort: env.get('PROTON_BRIDGE_IMAP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 21143),
     smtpPort: env.get('PROTON_BRIDGE_SMTP_PORT', env.get('NODE_ENV') === 'test' ? 0 : 21025),
     publicHost: env.get('PROTON_BRIDGE_PUBLIC_HOST'),
