@@ -37,8 +37,16 @@ async function anon(operation: string, body: unknown) {
   return { status: response.status, body: (await response.json()) as any }
 }
 
-const usernameOf = async (user: User) =>
-  (await db.from('users').where('id', user.id).select('username').first())?.username ?? null
+async function usernameOf(user: User) {
+  const row = await db.from('users').where('id', user.id).select('username').first()
+  return row?.username ?? null
+}
+
+/** Whether `user` could save `name`. */
+async function claims(user: User, name: string) {
+  const outcome = await UsernameService.claim(user, name)
+  return outcome.ok
+}
 
 /** Lets every hold run out, as if 30 days had passed. */
 async function holdsRunOut() {
@@ -117,15 +125,16 @@ test.group('Usernames / choosing one', (group) => {
     const ada = await person('Ada', { username: 'ada' })
     const bob = await person('Bob')
 
-    assert.isTrue((await UsernameService.claim(ada, 'ada_l')).ok)
+    assert.isTrue(await claims(ada, 'ada_l'))
     assert.deepEqual(await UsernameService.claim(bob, 'ada'), {
       ok: false,
       error: 'That username is taken.',
     })
     // Ada can take it back, which ends the hold on it (and holds the other).
-    assert.isTrue((await UsernameService.claim(ada, 'ada')).ok)
+    assert.isTrue(await claims(ada, 'ada'))
+    const holds = await db.from('username_holds').select('username')
     assert.deepEqual(
-      (await db.from('username_holds').select('username')).map((h) => h.username),
+      holds.map((h) => h.username),
       ['ada_l']
     )
 
@@ -137,10 +146,10 @@ test.group('Usernames / choosing one', (group) => {
     removed.assertStatus(302)
     removed.assertFlashMessage('success', 'Username removed.')
     assert.isNull(await usernameOf(ada))
-    assert.isFalse((await UsernameService.claim(bob, 'ada')).ok)
+    assert.isFalse(await claims(bob, 'ada'))
 
     await holdsRunOut()
-    assert.isTrue((await UsernameService.claim(bob, 'ada')).ok)
+    assert.isTrue(await claims(bob, 'ada'))
     // Holds that ran out are gone, along with whose they were.
     assert.lengthOf(await db.from('username_holds'), 0)
   })
@@ -148,13 +157,13 @@ test.group('Usernames / choosing one', (group) => {
   test(`one account holds at most ${MAX_HOLDS} old names at once`, async ({ assert }) => {
     const ada = await person('Ada', { username: 'ada0' })
     for (let i = 1; i <= MAX_HOLDS; i++) {
-      assert.isTrue((await UsernameService.claim(ada, `ada${i}`)).ok)
+      assert.isTrue(await claims(ada, `ada${i}`))
     }
     const refused = await UsernameService.claim(ada, 'someone_new')
     assert.isFalse(refused.ok)
     assert.equal(await usernameOf(ada), `ada${MAX_HOLDS}`)
     // Taking one of hers back is still fine.
-    assert.isTrue((await UsernameService.claim(ada, 'ada0')).ok)
+    assert.isTrue(await claims(ada, 'ada0'))
   })
 
   test("a deleted account's name is held for nobody", async ({ assert }) => {
@@ -164,9 +173,9 @@ test.group('Usernames / choosing one', (group) => {
     const [hold] = await db.from('username_holds')
     assert.equal(hold.username, 'ada')
     assert.isNull(hold.user_id)
-    assert.isFalse((await UsernameService.claim(bob, 'ada')).ok)
+    assert.isFalse(await claims(bob, 'ada'))
     await holdsRunOut()
-    assert.isTrue((await UsernameService.claim(bob, 'ada')).ok)
+    assert.isTrue(await claims(bob, 'ada'))
   })
 
   test('only with sign-in on', async ({ client, cleanup }) => {
@@ -277,7 +286,7 @@ test.group('Usernames / starting a chat', (group) => {
 
     const user = await person('Bob')
     const bob = await TestBrowser.open(client, user)
-    assert.isTrue((await UsernameService.claim(user, 'bob')).ok)
+    assert.isTrue(await claims(user, 'bob'))
     ada.offset = 31_000 // Ada's next look for people who haven't joined
     await ada.chat.catchUp()
     await bob.chat.catchUp()

@@ -297,7 +297,7 @@ export class MailboxPushSchema extends BaseModel {
 }
 
 export class MailboxSchema extends BaseModel {
-  static $columns = ['bundle', 'expiresOn', 'id', 'readHash', 'sendHash'] as const
+  static $columns = ['bundle', 'expiresOn', 'id', 'oldSendHash', 'readHash', 'sendHash'] as const
   $columns = MailboxSchema.$columns
   @column()
   declare bundle: string
@@ -305,6 +305,8 @@ export class MailboxSchema extends BaseModel {
   declare expiresOn: string
   @column({ isPrimary: true })
   declare id: string
+  @column()
+  declare oldSendHash: string | null
   @column()
   declare readHash: string
   @column()
@@ -458,6 +460,17 @@ export class SpentPassSchema extends BaseModel {
   declare hash: string
 }
 
+export class UsernameHoldSchema extends BaseModel {
+  static $columns = ['releasedUntil', 'userId', 'username'] as const
+  $columns = UsernameHoldSchema.$columns
+  @column.dateTime()
+  declare releasedUntil: DateTime
+  @column()
+  declare userId: number | null
+  @column({ isPrimary: true })
+  declare username: string
+}
+
 export class UserSchema extends BaseModel {
   static $columns = ['cardVersion', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt', 'username'] as const
   $columns = UserSchema.$columns
@@ -501,17 +514,6 @@ export class UserSchema extends BaseModel {
   declare updatedAt: DateTime | null
   @column()
   declare username: string | null
-}
-
-export class UsernameHoldSchema extends BaseModel {
-  static $columns = ['releasedUntil', 'userId', 'username'] as const
-  $columns = UsernameHoldSchema.$columns
-  @column.dateTime()
-  declare releasedUntil: DateTime
-  @column()
-  declare userId: number | null
-  @column({ isPrimary: true })
-  declare username: string
 }
 
 export class VaultBlobSchema extends BaseModel {

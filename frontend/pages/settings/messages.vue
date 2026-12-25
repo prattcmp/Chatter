@@ -50,7 +50,10 @@ const needsUnlock = computed(() => ['new', 'locked', 'pin'].includes(status.valu
 
 /** As typed; back to the saved one whenever the page's data changes. */
 const usernameInput = ref(props.username ?? '')
-watch(() => props.username, (saved) => (usernameInput.value = saved ?? ''))
+watch(
+  () => props.username,
+  (saved) => (usernameInput.value = saved ?? '')
+)
 const typedUsername = () => usernameInput.value.trim().replace(/^@/, '').toLowerCase()
 const usernameChanged = computed(() => typedUsername() !== (props.username ?? ''))
 
@@ -296,8 +299,8 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
         <span id="username-hint" :class="field.hint">
           3 to {{ USERNAME_MAX }} letters, numbers or underscores, starting with a letter. Capitals
           don't count, so @Ada and @ada are the same. If you change or remove it, nobody else can
-          take your old one for 30 days, and you can take it back. Chats you're already in carry
-          on either way.
+          take your old one for 30 days, and you can take it back. Chats you're already in carry on
+          either way.
         </span>
       </Form>
       <Form v-if="username" v-slot="{ processing }" route="messages.remove_username">
@@ -540,8 +543,8 @@ async function saveFollowUp(id: FollowUpId, on: boolean) {
         </button>
       </div>
       <span :class="field.hint">
-        Chats you're already in carry on. People with an old card can still reach you at your
-        email, number or username if they know it.
+        Chats you're already in carry on. People with an old card can still reach you at your email,
+        number or username if they know it.
       </span>
     </div>
   </Section>
