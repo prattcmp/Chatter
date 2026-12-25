@@ -81,7 +81,7 @@ test.group('Proton bridge', () => {
     })
 
     // The bridge names itself honestly.
-    assert.deepEqual([...proton.appVersions], ['Other-ChatterBridge@0.1.0'])
+    assert.deepEqual([...proton.appVersions], ['other-chatterbridge@0.1.0'])
     // No password is kept: only the session and the key passphrase.
     assert.notInclude(JSON.stringify([...vault.secrets.values()]), proton.password)
 
