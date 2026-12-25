@@ -3,6 +3,7 @@ import User from '#models/user'
 import SocialAccount from '#models/social_account'
 import MagicLinkService from '#services/magic_link_service'
 import SignInService from '#services/sign_in_service'
+import AppSignInService from '#services/app_sign_in_service'
 import DefaultUserService from '#services/default_user_service'
 import { AUTH_EMAIL_KEY } from '#controllers/auth_entry_controller'
 import { SUGGESTED_NAME_KEY } from '#controllers/start_controller'
@@ -97,6 +98,25 @@ export default class MagicLinkController {
     }
 
     // Accounts without a confirmed name go to /start; returning users straight in.
-    return SignInService.signIn(ctx, user)
+    const signedIn = await SignInService.signIn(ctx, user)
+    if (!token.appChallenge) return signedIn
+
+    /**
+     * Asked for from the desktop app: the browser is signed in as usual, and
+     * the same sign-in is parked for the app, which opens with a chatter://
+     * link and redeems it with the verifier it kept (AppSignInService). The
+     * link alone is useless, so someone who asked for a link to your email
+     * from their own app still gets nothing. Each side does its own 2FA.
+     */
+    const handoff = await AppSignInService.park(token.appChallenge, {
+      outcome: 'sign_in',
+      user,
+      suggestedName: token.suggestedName,
+    })
+    const next = MagicLinkService.safeRedirect(String(response.getHeader('location') ?? '')) ?? '/'
+    return response
+      .redirect()
+      .withQs(false)
+      .toPath(`${handoff}&next=${encodeURIComponent(next)}`)
   }
 }

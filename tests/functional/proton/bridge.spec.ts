@@ -345,7 +345,9 @@ test.group('Proton bridge', () => {
       await proton.stop()
     })
     const socket = net.connect(bridge.imapPort!, '127.0.0.1')
-    cleanup(() => socket.destroy())
+    cleanup(() => {
+      socket.destroy()
+    })
     let received = ''
     socket.on('data', (chunk) => (received += chunk.toString()))
     const until = async (text: string) => {

@@ -88,6 +88,8 @@ export type ScannedRoutes = {
     'event_stream': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
+    'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
     'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
     'mail.settings': { paramsTuple?: []; params?: {} }
@@ -145,6 +147,11 @@ export type ScannedRoutes = {
     'mail.accounts.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.accounts.sync': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.accounts.sync_all': { paramsTuple?: []; params?: {} }
+    'mail.oauth.start': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
+    'mail.proton.begin': { paramsTuple?: []; params?: {} }
+    'mail.proton.continue': { paramsTuple: [ParamValue]; params: {'loginId': ParamValue} }
+    'mail.proton.cancel': { paramsTuple: [ParamValue]; params: {'loginId': ParamValue} }
+    'mail.proton.mail_apps': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.rules.index': { paramsTuple?: []; params?: {} }
     'mail.rules.store': { paramsTuple?: []; params?: {} }
     'mail.rules.preview': { paramsTuple?: []; params?: {} }
@@ -223,6 +230,8 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
+    'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
     'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
     'mail.settings': { paramsTuple?: []; params?: {} }
@@ -243,6 +252,7 @@ export type ScannedRoutes = {
     'mail.templates.index': { paramsTuple?: []; params?: {} }
     'mail.trusted_senders.index': { paramsTuple?: []; params?: {} }
     'mail.accounts.index': { paramsTuple?: []; params?: {} }
+    'mail.proton.mail_apps': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.rules.index': { paramsTuple?: []; params?: {} }
     'mail.ai.index': { paramsTuple?: []; params?: {} }
     'calendar': { paramsTuple?: []; params?: {} }
@@ -294,6 +304,8 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
+    'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
     'mail.page': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
     'mail.settings': { paramsTuple?: []; params?: {} }
@@ -314,6 +326,7 @@ export type ScannedRoutes = {
     'mail.templates.index': { paramsTuple?: []; params?: {} }
     'mail.trusted_senders.index': { paramsTuple?: []; params?: {} }
     'mail.accounts.index': { paramsTuple?: []; params?: {} }
+    'mail.proton.mail_apps': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.rules.index': { paramsTuple?: []; params?: {} }
     'mail.ai.index': { paramsTuple?: []; params?: {} }
     'calendar': { paramsTuple?: []; params?: {} }
@@ -392,6 +405,9 @@ export type ScannedRoutes = {
     'mail.accounts.store': { paramsTuple?: []; params?: {} }
     'mail.accounts.sync': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.accounts.sync_all': { paramsTuple?: []; params?: {} }
+    'mail.oauth.start': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
+    'mail.proton.begin': { paramsTuple?: []; params?: {} }
+    'mail.proton.continue': { paramsTuple: [ParamValue]; params: {'loginId': ParamValue} }
     'mail.rules.store': { paramsTuple?: []; params?: {} }
     'mail.rules.preview': { paramsTuple?: []; params?: {} }
     'mail.rules.reorder': { paramsTuple?: []; params?: {} }
@@ -433,6 +449,7 @@ export type ScannedRoutes = {
     'mail.templates.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.trusted_senders.destroy': { paramsTuple?: []; params?: {} }
     'mail.accounts.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.proton.cancel': { paramsTuple: [ParamValue]; params: {'loginId': ParamValue} }
     'mail.rules.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.ai.destroy': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'calendar.calendars.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
