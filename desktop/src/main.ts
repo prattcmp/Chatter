@@ -197,14 +197,31 @@ let jar: Promise<string | null> | null = null
 
 function readJar() {
   jar ??= (async () => {
-    if (!safeStorage.isEncryptionAvailable()) return null
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) return null
     try {
-      return safeStorage.decryptString(await readFile(SESSION_FILE()))
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
+        await readFile(SESSION_FILE()),
+      )
+      // The keychain key was rotated or upgraded: store it again under the new
+      // one, in line with the page's saves, unless one has replaced it since.
+      if (shouldReEncrypt) {
+        saving = saving
+          .then(async () => {
+            if ((await jar) === result) await writeJar(result)
+          })
+          .catch(() => undefined)
+      }
+      return result
     } catch {
       return null
     }
   })()
   return jar
+}
+
+async function writeJar(value: string) {
+  await mkdir(app.getPath('userData'), { recursive: true })
+  await writeFile(SESSION_FILE(), await safeStorage.encryptStringAsync(value), { mode: 0o600 })
 }
 
 async function saveJar(value: string | null) {
@@ -215,9 +232,8 @@ async function saveJar(value: string | null) {
   }
   // Without a keychain (some Linux desktops) it's kept in memory only: sign
   // in again after quitting.
-  if (!safeStorage.isEncryptionAvailable()) return
-  await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(SESSION_FILE(), safeStorage.encryptString(value), { mode: 0o600 })
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) return
+  await writeJar(value)
 }
 
 /** One save at a time, so the last one asked for is the one that stays. */
