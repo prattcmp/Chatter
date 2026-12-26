@@ -11,8 +11,8 @@ import logger from '@adonisjs/core/services/logger'
 import { downloadProblem } from '#services/mail/plain_errors'
 
 /**
- * Local AI for mail rules: Qwen models downloaded from the Qwen team's own
- * Hugging Face pages, run on this machine with llama.cpp (node-llama-cpp),
+ * Local AI for mail rules: Qwen models in 4-bit (INT4) form, downloaded from
+ * Hugging Face, run on this machine with llama.cpp (node-llama-cpp),
  * nothing sent anywhere. A rule asks a yes-or-no question about a message
  * ("Is this a newsletter?"), and the model can only answer yes or no: a
  * grammar limits what it may write, so text inside an email can't make it
@@ -32,11 +32,20 @@ export type ModelInfo = {
   note: string
   repo: string
   file: string
+  /**
+   * For a file the Qwen team didn't make: the exact version, and what it must
+   * contain, so a change to that page can't change what runs here.
+   */
+  pinned?: { revision: string; sha256: string }
   /** Qwen3 thinks before answering unless told not to. */
   thinks: boolean
 }
 
-/** The models offered, smallest first. All are the Qwen team's official GGUF files. */
+/**
+ * The models offered, from small to large, all in 4-bit (Q4_K_M). They're the
+ * Qwen team's own GGUF files, except the two Qwen3 ones it publishes only in
+ * 8-bit: those are Unsloth's 4-bit files of the same models.
+ */
 export const MODELS: ModelInfo[] = [
   {
     key: 'qwen2.5-0.5b',
@@ -51,11 +60,15 @@ export const MODELS: ModelInfo[] = [
   {
     key: 'qwen3-0.6b',
     name: 'Qwen3 0.6B',
-    size: '0.6 GB',
-    memory: '1.5 GB',
+    size: '0.4 GB',
+    memory: '1 GB',
     note: 'Small and newer.',
-    repo: 'Qwen/Qwen3-0.6B-GGUF',
-    file: 'Qwen3-0.6B-Q8_0.gguf',
+    repo: 'unsloth/Qwen3-0.6B-GGUF',
+    file: 'Qwen3-0.6B-Q4_K_M.gguf',
+    pinned: {
+      revision: 'f2d6f9ca53a254cc379437c49e4b2eb447f779df',
+      sha256: 'ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a',
+    },
     thinks: true,
   },
   {
@@ -71,11 +84,15 @@ export const MODELS: ModelInfo[] = [
   {
     key: 'qwen3-1.7b',
     name: 'Qwen3 1.7B',
-    size: '1.8 GB',
-    memory: '3 GB',
+    size: '1.1 GB',
+    memory: '2 GB',
     note: 'Better judgment, still quick on most computers.',
-    repo: 'Qwen/Qwen3-1.7B-GGUF',
-    file: 'Qwen3-1.7B-Q8_0.gguf',
+    repo: 'unsloth/Qwen3-1.7B-GGUF',
+    file: 'Qwen3-1.7B-Q4_K_M.gguf',
+    pinned: {
+      revision: 'bd59ef4c1c7af8b7ade0d473f3ab0d48b9f1d338',
+      sha256: 'b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897',
+    },
     thinks: true,
   },
   {
@@ -213,7 +230,8 @@ export default class LocalAi {
   }
 
   private static async download(model: ModelInfo, state: Download, fetcher: typeof fetch) {
-    const url = `https://huggingface.co/${model.repo}/resolve/main/${model.file}`
+    const revision = model.pinned?.revision ?? 'main'
+    const url = `https://huggingface.co/${model.repo}/resolve/${revision}/${model.file}`
     await mkdir(this.modelsPath(), { recursive: true })
     const target = this.fileFor(model)
     const partial = `${target}.part`
@@ -231,6 +249,11 @@ export default class LocalAi {
     if (!/^[0-9a-f]{64}$/.test(expectedHash)) {
       throw new LocalAiError(
         "Hugging Face didn't say what the file should contain, so it wasn't downloaded."
+      )
+    }
+    if (model.pinned && model.pinned.sha256 !== expectedHash) {
+      throw new LocalAiError(
+        "The file on Hugging Face isn't the one expected, so it wasn't downloaded."
       )
     }
 

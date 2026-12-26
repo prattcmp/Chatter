@@ -8,6 +8,7 @@ import { appState as app } from '~/lib/app_state'
 import { request } from '~/mail/lib/http'
 import { localRequest } from '~/mail/lib/local_engine'
 import { both } from '~/mail/lib/sources'
+import { readReadyMail } from '~/mail/lib/ready_mail'
 
 export type AccountSummary = {
   id: number
@@ -33,7 +34,7 @@ export type MailProviders = {
   protonMailApps: boolean
 }
 
-type State = {
+export type State = {
   mail: { canFetch: boolean; accounts: AccountSummary[]; providers?: MailProviders } | null
   ai: { enabled: boolean; downloadsAllowed: boolean } | null
 }
@@ -94,6 +95,13 @@ export async function refreshAppState(timeoutMs?: number) {
 /** Loads it once, before the first page of the tab (see mail/routes.ts). Never throws. */
 export async function ensureAppState() {
   if (state.mail || !app.user) return
+  // The iPhone has it already: the tab opens with that, and asks after.
+  const ready = await readReadyMail()
+  if (ready) {
+    if (!state.mail) Object.assign(state, ready.state)
+    void refreshAppState().catch(() => undefined)
+    return
+  }
   await refreshAppState(FIRST_WAIT_MS).catch(() => undefined)
 }
 

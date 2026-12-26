@@ -258,6 +258,28 @@ test.group('Local mail mode: settings copied from the server, Proton brought ove
     adopt.assertStatus(404)
   })
 
+  test('while Proton Mail isn’t offered, nothing is brought over (or signed in)', async ({
+    client,
+    assert,
+  }) => {
+    const record = {
+      secrets: { auth: { UID: 'u', AccessToken: 'a', RefreshToken: 'r' }, keyPass: 'k' },
+      state: emptyState('user-1', 'ada@proton.me', 'Ada'),
+      bridgePassword: newBridgePassword(),
+    }
+    const refused = await client
+      .post('/api/mail/proton/adopt')
+      .header('authorization', bearer)
+      .json(record)
+    refused.assertStatus(409)
+    assert.isFalse(ProtonBridgeService.running)
+    const accounts = await client
+      .get('/api/mail/accounts')
+      .accept('json')
+      .header('authorization', bearer)
+    accounts.assertBody({ accounts: [] })
+  })
+
   test('brings over an account of the earlier desktop bridge, once, as it was', async ({
     client,
     assert,

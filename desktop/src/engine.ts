@@ -170,7 +170,6 @@ async function start(): Promise<EngineInfo> {
     CHATTER_LOCAL_MAIL: 'true',
     LOCAL_MAIL_TOKEN: token,
     LOCAL_MAIL_ORIGIN: ORIGIN,
-    PROTON_BRIDGE_ENABLED: 'true',
     PROTON_BRIDGE_IMAP_PORT: String(proton.imap),
     PROTON_BRIDGE_SMTP_PORT: String(proton.smtp),
     // Local AI for rules isn't built in (its llama.cpp files are hundreds of MB).
@@ -232,7 +231,11 @@ function ensure() {
  * apps, with its accounts in one keychain-encrypted file. The engine's
  * bridge replaces it: each account is handed over as it was (session, sync
  * state, bridge password, so mail apps keep working) and the file goes once
- * they're all in. Until then it's tried again each launch.
+ * they're all in. Until then it's tried again whenever the engine starts.
+ *
+ * While Proton Mail isn't offered (Proton limited an account signed in
+ * through the bridge), the engine says so (409) and the file is kept as it
+ * is, untouched, for when it is offered again.
  */
 const oldVault = () => join(app.getPath('userData'), 'proton-bridge.bin')
 
@@ -256,6 +259,8 @@ async function adoptOldBridge(target: EngineInfo) {
         },
         body: JSON.stringify(record),
       })
+      // Not offered just now: kept for later, quietly.
+      if (response.status === 409) return
       if (!response.ok) throw new Error(`The mail engine refused an account (${response.status})`)
     }
     await rm(oldVault(), { force: true })
@@ -264,8 +269,11 @@ async function adoptOldBridge(target: EngineInfo) {
   }
 }
 
-/** Whether there's anything on this computer yet (the engine's database, or the earlier bridge's accounts). */
-const inUse = () => existsSync(databaseFile()) || existsSync(oldVault())
+/**
+ * Whether there's anything on this computer yet (the engine has made its
+ * database). The earlier bridge's file alone doesn't start the engine.
+ */
+const inUse = () => existsSync(databaseFile())
 
 /** Asks the engine to stop, then makes it. */
 export async function stopEngine() {

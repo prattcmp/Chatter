@@ -60,6 +60,8 @@ export type ScannedRoutes = {
     'appearance.show': { paramsTuple?: []; params?: {} }
     'messages.show': { paramsTuple?: []; params?: {} }
     'messages.update_requests': { paramsTuple?: []; params?: {} }
+    'messages.update_username': { paramsTuple?: []; params?: {} }
+    'messages.remove_username': { paramsTuple?: []; params?: {} }
     'account.delete': { paramsTuple?: []; params?: {} }
     'account.destroy': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
@@ -88,6 +90,7 @@ export type ScannedRoutes = {
     'event_stream': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.ready': { paramsTuple?: []; params?: {} }
     'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
@@ -95,6 +98,7 @@ export type ScannedRoutes = {
     'mail.settings': { paramsTuple?: []; params?: {} }
     'mail.settings.tab': { paramsTuple: [ParamValue]; params: {'tab': ParamValue} }
     'mail.state': { paramsTuple?: []; params?: {} }
+    'mail.device': { paramsTuple?: []; params?: {} }
     'mail.messages.folders': { paramsTuple?: []; params?: {} }
     'mail.messages.index': { paramsTuple?: []; params?: {} }
     'mail.messages.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -230,6 +234,7 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail.ready': { paramsTuple?: []; params?: {} }
     'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
@@ -304,6 +309,7 @@ export type ScannedRoutes = {
     'security.recovery_key': { paramsTuple?: []; params?: {} }
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
+    'mail.ready': { paramsTuple?: []; params?: {} }
     'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
@@ -365,6 +371,8 @@ export type ScannedRoutes = {
     'door.ack': { paramsTuple?: []; params?: {} }
     'push.store': { paramsTuple?: []; params?: {} }
     'messages.update_requests': { paramsTuple?: []; params?: {} }
+    'messages.update_username': { paramsTuple?: []; params?: {} }
+    'messages.remove_username': { paramsTuple?: []; params?: {} }
     'security.store_confirm': { paramsTuple?: []; params?: {} }
     'security.send_confirm_link': { paramsTuple?: []; params?: {} }
     'security.send_confirm_text': { paramsTuple?: []; params?: {} }
@@ -384,6 +392,7 @@ export type ScannedRoutes = {
     'session.destroy': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.device': { paramsTuple?: []; params?: {} }
     'mail.messages.restore': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.edit_as_new': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.messages.mark_all_read': { paramsTuple: [ParamValue]; params: {'folder': ParamValue} }

@@ -103,6 +103,8 @@ export interface ApiDefinition {
   messages: {
     show: typeof routes['messages.show']
     updateRequests: typeof routes['messages.update_requests']
+    updateUsername: typeof routes['messages.update_username']
+    removeUsername: typeof routes['messages.remove_username']
   }
   account: {
     delete: typeof routes['account.delete']
@@ -127,6 +129,7 @@ export interface ApiDefinition {
   subscribe: typeof routes['subscribe']
   unsubscribe: typeof routes['unsubscribe']
   mail: typeof routes['mail'] & {
+    ready: typeof routes['mail.ready']
     oauth: {
       go: typeof routes['mail.oauth.go']
       callback: typeof routes['mail.oauth.callback']
@@ -137,6 +140,7 @@ export interface ApiDefinition {
       tab: typeof routes['mail.settings.tab']
     }
     state: typeof routes['mail.state']
+    device: typeof routes['mail.device']
     messages: {
       folders: typeof routes['mail.messages.folders']
       index: typeof routes['mail.messages.index']

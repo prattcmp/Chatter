@@ -344,6 +344,18 @@ const routes = {
     tokens: [[0,"settings"],[0,"messages"],[0,"requests"]],
     types: placeholder as Registry['messages.update_requests']['types'],
   },
+  'messages.update_username': {
+    methods: ["POST"],
+    pattern: '/settings/messages/username',
+    tokens: [[0,"settings"],[0,"messages"],[0,"username"]],
+    types: placeholder as Registry['messages.update_username']['types'],
+  },
+  'messages.remove_username': {
+    methods: ["POST"],
+    pattern: '/settings/messages/username/remove',
+    tokens: [[0,"settings"],[0,"messages"],[0,"username"],[0,"remove"]],
+    types: placeholder as Registry['messages.remove_username']['types'],
+  },
   'account.delete': {
     methods: ["GET","HEAD"],
     pattern: '/settings/account/delete',
@@ -512,6 +524,12 @@ const routes = {
     tokens: [[0,"__transmit"],[0,"unsubscribe"]],
     types: placeholder as Registry['unsubscribe']['types'],
   },
+  'mail.ready': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/ready',
+    tokens: [[0,"api"],[0,"mail"],[0,"ready"]],
+    types: placeholder as Registry['mail.ready']['types'],
+  },
   'mail.oauth.go': {
     methods: ["GET","HEAD"],
     pattern: '/mail/oauth/:provider/go',
@@ -553,6 +571,12 @@ const routes = {
     pattern: '/api/mail/state',
     tokens: [[0,"api"],[0,"mail"],[0,"state"]],
     types: placeholder as Registry['mail.state']['types'],
+  },
+  'mail.device': {
+    methods: ["POST"],
+    pattern: '/api/mail/device',
+    tokens: [[0,"api"],[0,"mail"],[0,"device"]],
+    types: placeholder as Registry['mail.device']['types'],
   },
   'mail.messages.folders': {
     methods: ["GET","HEAD"],

@@ -101,6 +101,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   |----------------------------------------------------------
   */
   EMAIL_PRIVATE_SERVERS: Env.schema.boolean.optional(),
+  /** How often the server checks for new mail for iPhones, in minutes (default 5, 0: never). */
+  EMAIL_CHECK_MINUTES: Env.schema.number.optional(),
   /** Tests only: let pictures and unsubscribe links reach servers on this machine. */
   EMAIL_FETCH_PRIVATE: Env.schema.boolean.optional(),
   LOCAL_AI_ENABLED: Env.schema.boolean.optional(),
@@ -112,7 +114,6 @@ export default await Env.create(new URL('../', import.meta.url), {
   MICROSOFT_MAIL_CLIENT_ID: Env.schema.string.optional(),
   MICROSOFT_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
   /** The Proton bridge built into this server (config/email.ts, proton/). */
-  PROTON_BRIDGE_ENABLED: Env.schema.boolean.optional(),
   PROTON_BRIDGE_IMAP_PORT: Env.schema.number.optional(),
   PROTON_BRIDGE_SMTP_PORT: Env.schema.number.optional(),
   PROTON_BRIDGE_PUBLIC_HOST: Env.schema.string.optional(),

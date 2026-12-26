@@ -30,6 +30,7 @@
 		5A4E5E000000000000000204 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
 		5A4E5E000000000000000205 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
 		5A4E5E000000000000000109 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000108 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5A4E5E000000000000000402 /* MailInBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000401 /* MailInBackground.swift */; };
 		386BA5277AEA92FE771F60C6 /* AlarmKitPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D6A4F255D99464C516E1189 /* AlarmKitPlugin.swift */; };
 		7C0591D9B3232907BC13E5DC /* AlarmKitScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898AAC79E918DBB7A6692D12 /* AlarmKitScheduler.swift */; };
 		C95626B3CB264520D8DC2CDB /* chime-escalating.caf in Resources */ = {isa = PBXBuildFile; fileRef = 5B92BB5951E7B471A1B82906 /* chime-escalating.caf */; };
@@ -103,6 +104,7 @@
 		5A4E5E000000000000000106 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A4E5E000000000000000107 /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 		5A4E5E000000000000000108 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A4E5E000000000000000401 /* MailInBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MailInBackground.swift; sourceTree = "<group>"; };
 		8D6A4F255D99464C516E1189 /* AlarmKitPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmKitPlugin.swift; sourceTree = "<group>"; };
 		898AAC79E918DBB7A6692D12 /* AlarmKitScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmKitScheduler.swift; sourceTree = "<group>"; };
 		5B92BB5951E7B471A1B82906 /* chime-escalating.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "chime-escalating.caf"; sourceTree = "<group>"; };
@@ -241,6 +243,7 @@
 				5A4E5E000000000000000006 /* ShareInboxPlugin.swift */,
 				5A4E5E000000000000000301 /* AlarmNotificationsPlugin.swift */,
 				8D6A4F255D99464C516E1189 /* AlarmKitPlugin.swift */,
+				5A4E5E000000000000000401 /* MailInBackground.swift */,
 				898AAC79E918DBB7A6692D12 /* AlarmKitScheduler.swift */,
 				34851F7C8A03B59562DF2686 /* Sounds */,
 				7C1A9E012F00000100C4A77E /* PrivacyInfo.xcprivacy */,
@@ -527,6 +530,7 @@
 				5A4E5E000000000000000204 /* FollowUps.swift in Sources */,
 				5A4E5E000000000000000302 /* AlarmNotificationsPlugin.swift in Sources */,
 				386BA5277AEA92FE771F60C6 /* AlarmKitPlugin.swift in Sources */,
+				5A4E5E000000000000000402 /* MailInBackground.swift in Sources */,
 				7C0591D9B3232907BC13E5DC /* AlarmKitScheduler.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

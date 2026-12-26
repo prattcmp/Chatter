@@ -522,6 +522,23 @@ export class MailContactSchema extends BaseModel {
   declare userId: number
 }
 
+export class MailDeviceSchema extends BaseModel {
+  static $columns = ['createdAt', 'expiresAt', 'id', 'keyHash', 'updatedAt', 'userId'] as const
+  $columns = MailDeviceSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare expiresAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare keyHash: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
 export class MailFolderSchema extends BaseModel {
   static $columns = ['createdAt', 'id', 'name', 'updatedAt', 'userId'] as const
   $columns = MailFolderSchema.$columns
@@ -965,8 +982,19 @@ export class SpentPassSchema extends BaseModel {
   declare hash: string
 }
 
+export class UsernameHoldSchema extends BaseModel {
+  static $columns = ['releasedUntil', 'userId', 'username'] as const
+  $columns = UsernameHoldSchema.$columns
+  @column.dateTime()
+  declare releasedUntil: DateTime
+  @column()
+  declare userId: number | null
+  @column({ isPrimary: true })
+  declare username: string
+}
+
 export class UserSchema extends BaseModel {
-  static $columns = ['cardVersion', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt'] as const
+  static $columns = ['cardVersion', 'createdAt', 'email', 'emailVerifiedAt', 'fullName', 'id', 'loginEdPub', 'loginPqPub', 'messageRequests', 'passwordId', 'phone', 'pushTakenAt', 'sessionVersion', 'twoFactorEnabledAt', 'twoFactorLastStep', 'twoFactorPhone', 'twoFactorRecoveryCodes', 'twoFactorSecret', 'updatedAt', 'username'] as const
   $columns = UserSchema.$columns
   @column()
   declare cardVersion: number
@@ -1006,6 +1034,8 @@ export class UserSchema extends BaseModel {
   declare twoFactorSecret: string | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime | null
+  @column()
+  declare username: string | null
 }
 
 export class VaultBlobSchema extends BaseModel {

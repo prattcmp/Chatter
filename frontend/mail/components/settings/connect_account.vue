@@ -255,7 +255,7 @@ const check = 'size-4 accent-[var(--btn)]'
         </span>
       </button>
       <button
-        v-if="providers?.proton || canStayLocal"
+        v-if="providers?.proton || localProviders?.proton"
         type="button"
         :class="option"
         :disabled="busy || unavailable('proton')"

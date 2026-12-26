@@ -5,6 +5,7 @@ import User from '#models/user'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mail/mail_errors'
 import ImapWriter from '#services/mail/imap_writer'
+import PhoneMail from '#services/mail/phone_mail'
 
 /** How often due messages are looked for (undo send waits a few seconds, so this is short). */
 const EVERY_MS = 1000
@@ -125,6 +126,9 @@ export default class Scheduler {
       .where('snoozedUntil', '<=', sqlTime(query, now))
       .limit(200)
     for (const message of due) await wake(message)
+    for (const userId of new Set(due.map((message) => message.userId))) {
+      await PhoneMail.arrived(userId)
+    }
     return due.length
   }
 }

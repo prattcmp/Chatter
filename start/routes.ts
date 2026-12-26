@@ -27,6 +27,7 @@ import {
   inviteStopThrottle,
   phoneCodeThrottle,
   phoneVerifyThrottle,
+  usernameThrottle,
 } from '#start/limiter'
 import { controllers } from '#generated/controllers'
 import router from '@adonisjs/core/services/router'
@@ -262,6 +263,15 @@ router
         router
           .post('settings/messages/requests', [controllers.Messages, 'updateRequests'])
           .as('messages.update_requests')
+        // An optional username people can start a chat with. Never a way to
+        // sign in: nothing on the sign-in or sign-up routes reads it.
+        router
+          .post('settings/messages/username', [controllers.Messages, 'updateUsername'])
+          .as('messages.update_username')
+          .use(usernameThrottle)
+        router
+          .post('settings/messages/username/remove', [controllers.Messages, 'removeUsername'])
+          .as('messages.remove_username')
 
         // Settings → Security → Delete account. The browser leaves its chats first.
         router.get('settings/account/delete', [controllers.Account, 'show']).as('account.delete')

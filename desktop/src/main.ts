@@ -401,7 +401,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     buildMenu()
     createMainWindow()
-    // Mailboxes kept on this computer sync while the app runs (and their mail apps reach Proton).
+    // Mailboxes kept on this computer sync while the app runs.
     startEngineIfUsed()
     const link = linkIn(process.argv)
     if (link) openLink(link)

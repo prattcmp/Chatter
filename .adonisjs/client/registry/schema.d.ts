@@ -736,6 +736,32 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateRequests']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'messages.update_username': {
+    methods: ["POST"]
+    pattern: '/settings/messages/username'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/user').usernameValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/user').usernameValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateUsername']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateUsername']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['updateUsername']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'messages.remove_username': {
+    methods: ["POST"]
+    pattern: '/settings/messages/username/remove'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['removeUsername']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['removeUsername']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/messages_controller').default['removeUsername']>>>
+    }
+  }
   'account.delete': {
     methods: ["GET","HEAD"]
     pattern: '/settings/account/delete'
@@ -1100,6 +1126,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<unknown>
     }
   }
+  'mail.ready': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/ready'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['show']>>>
+    }
+  }
   'mail.oauth.go': {
     methods: ["GET","HEAD"]
     pattern: '/mail/oauth/:provider/go'
@@ -1189,6 +1228,19 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/state_controller').default['show']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/state_controller').default['show']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/state_controller').default['show']>>>
+    }
+  }
+  'mail.device': {
+    methods: ["POST"]
+    pattern: '/api/mail/device'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').mailDeviceValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').mailDeviceValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['keep']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['keep']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['keep']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'mail.messages.folders': {

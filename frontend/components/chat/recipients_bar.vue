@@ -1,13 +1,14 @@
 <script setup lang="ts">
 /**
- * "To:" chips at the top of the chat. Type an email or a phone number and
- * press Enter (or comma) to add someone, or pick a contact; × removes a
+ * "To:" chips at the top of the chat. Type an email, a phone number or an
+ * @username and press Enter (or comma) to add someone, or pick a contact; × removes a
  * chip. The page reacts to changes by opening the existing chat with exactly
  * these people, or starting a new draft.
  *
  * Phone numbers can be punctuated any way, and without a country code count
  * as `phoneCountry`'s. The chip shows the whole number, so a wrong guess is
- * visible before anything is sent.
+ * visible before anything is sent. A username needs its @, so a name typed
+ * alone still looks through contacts.
  *
  * On small screens the text box hides once someone is added, until the bar
  * or its + is tapped. It stays focusable, so that tap opens the keyboard.
@@ -19,6 +20,7 @@ import { computed, ref } from 'vue'
 import { Plus, X } from '@lucide/vue'
 import { type Chip, type ChatPageProps, EMAIL_PATTERN, initialsOf } from '~/lib/chat'
 import { formatPhone, isUnsupportedPhone, looksLikePhone, normalizePhone } from '@shared/phone'
+import { isUsernameAddress, usernameAddress, usernameProblem } from '@shared/username'
 
 const props = defineProps<{
   modelValue: Chip[]
@@ -56,8 +58,10 @@ function add(recipient: Chip) {
   if (window.matchMedia('(max-width: 720px)').matches) inputEl.value?.blur()
 }
 
-/** An email or phone number as a chip, or null if it's neither. */
+/** An email, phone number or @username as a chip, or null if it's none of them. */
 function addressFrom(text: string): Chip | null {
+  const username = usernameAddress(text)
+  if (username) return { kind: 'address', token: username, label: username }
   if (EMAIL_PATTERN.test(text)) {
     const email = text.toLowerCase()
     return { kind: 'address', token: email, label: email }
@@ -76,13 +80,15 @@ function commitInput() {
     return
   }
   if (!address) {
-    invalid.value = isUnsupportedPhone(text, props.phoneCountry)
-      ? 'Only US and Canadian numbers work for now.'
-      : looksLikePhone(text)
-        ? props.phoneCountry === 'US' || props.phoneCountry === 'CA'
-          ? "That phone number isn't valid. Check the digits."
-          : 'Include the country code, like +1 555 123 4567.'
-        : 'Enter a full email address or phone number.'
+    invalid.value = isUsernameAddress(text)
+      ? `That isn't a username. ${usernameProblem(text)}`
+      : isUnsupportedPhone(text, props.phoneCountry)
+        ? 'Only US and Canadian numbers work for now.'
+        : looksLikePhone(text)
+          ? props.phoneCountry === 'US' || props.phoneCountry === 'CA'
+            ? "That phone number isn't valid. Check the digits."
+            : 'Include the country code, like +1 555 123 4567.'
+          : 'Enter a full email address, phone number or @username.'
     return
   }
   if (props.own.includes(address.token)) {
@@ -151,8 +157,8 @@ function onKeydown(event: KeyboardEvent) {
       autocomplete="off"
       autocapitalize="off"
       spellcheck="false"
-      :placeholder="modelValue.length ? 'Add someone' : 'Type an email or phone number'"
-      aria-label="Add a recipient by email or phone number"
+      :placeholder="modelValue.length ? 'Add someone' : 'Email, phone number or @username'"
+      aria-label="Add a recipient by email, phone number or @username"
       :aria-invalid="invalid ? 'true' : 'false'"
       :class="[
         'peer h-7 min-w-[160px] flex-1 bg-transparent text-sm text-ink pointer-coarse:text-touch outline-none placeholder:text-subtle aria-invalid:text-danger',

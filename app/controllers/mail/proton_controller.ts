@@ -77,10 +77,15 @@ export default class ProtonController {
   /**
    * POST /api/mail/proton/adopt, in local mail mode only: an account the
    * desktop app's earlier bridge had signed in (desktop/src/engine.ts brings
-   * them over once), kept as it was.
+   * them over once), kept as it was. Not while Proton Mail isn't offered:
+   * that would sign the account in to Proton again (409, and the app keeps
+   * the account for when it is).
    */
   async adopt({ auth, request, response }: HttpContext) {
     if (!LocalMailMode.enabled) return response.notFound({ error: 'Not served here.' })
+    if (!ProtonBridgeService.enabled) {
+      return response.conflict({ error: 'Proton Mail isn’t offered here.' })
+    }
     const input = await request.validateUsing(adoptValidator)
     const account = await ProtonBridgeService.adopt(auth.getUserOrFail().id, {
       secrets: input.secrets as never,

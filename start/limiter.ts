@@ -171,6 +171,17 @@ export const phoneVerifyThrottle = both(
 )
 
 /**
+ * Setting a username, per account. Each try can say whether a name is
+ * taken, so this keeps anyone from checking names by the thousand.
+ */
+export const usernameThrottle = limiter.define('username', (ctx) => {
+  return limiter
+    .allowRequests(10)
+    .every('10 minutes')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/**
  * Adding or changing a mail account, and unsubscribing, per account: each
  * has this server connect to an address someone typed or was sent.
  */
@@ -187,6 +198,14 @@ export const mailSyncThrottle = limiter.define('mail_sync', (ctx) => {
     .allowRequests(20)
     .every('1 minute')
     .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
+/** The mail an iPhone keeps ready, per network: keys can't be guessed, so this only spares the server. */
+export const mailReadyThrottle = limiter.define('mail_ready', (ctx) => {
+  return limiter
+    .allowRequests(120)
+    .every('1 minute')
+    .usingKey(`ip:${networkOf(ctx.request.ip())}`)
 })
 
 /** Reading a calendar link someone gave (subscribing, refreshing), per account. */
