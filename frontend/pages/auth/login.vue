@@ -33,7 +33,7 @@ const method = ref(props.method)
 const remember = ref(isNativeApp() || !!desktop)
 const rememberValue = computed(() => (remember.value ? '1' : '0'))
 // The desktop app: the emailed link, opened in the browser, signs the app in too.
-const appChallenge = useEmailLinkChallenge()
+const { appChallenge, appHandback } = useEmailLinkChallenge()
 
 // The operator's own Terms and Privacy Policy, when they've added them.
 const legal = computed(() => useAppState().legal)
@@ -106,6 +106,7 @@ function onProviderClick(event: MouseEvent, provider: string) {
       </div>
 
       <input v-if="appChallenge" type="hidden" name="app_challenge" :value="appChallenge" />
+      <input v-if="appHandback" type="hidden" name="app_handback" :value="appHandback" />
       <input type="hidden" name="remember" :value="rememberValue" />
       <button type="submit" :class="['mt-1', button({ block: true })]" :disabled="processing">
         {{ processing ? 'One moment…' : 'Continue' }}

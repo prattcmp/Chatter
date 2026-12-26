@@ -44,8 +44,21 @@ export function nextBrowserToken() {
   waiting?.(null)
   return new Promise<string | null>((resolve) => {
     waiting = resolve
-    setTimeout(() => resolve(null), SIGN_IN_WAIT_MS)
+    setTimeout(() => {
+      // Or it would take the token of an emailed link used later.
+      if (waiting === resolve) waiting = null
+      resolve(null)
+    }, SIGN_IN_WAIT_MS)
   })
+}
+
+/**
+ * Gives up on a sign-in started in the browser: an emailed link was asked
+ * for instead, so the next token is that one's.
+ */
+export function giveUpOnBrowser() {
+  waiting?.(null)
+  waiting = null
 }
 
 /* ------------------------- Sign-in links from email ------------------------ */
@@ -54,21 +67,22 @@ export function nextBrowserToken() {
  * The verifier behind the challenge sent with an emailed sign-in link. The
  * link opens in the browser, which signs in and then opens this app with a
  * token (MagicLinkController); the token is redeemed with this verifier,
- * which never leaves the app. Kept for the window's life (sessionStorage),
- * so a reload while waiting for the email doesn't lose it.
+ * which never leaves the app. Kept until a token uses it up (localStorage),
+ * so quitting the app while waiting for the email doesn't lose it: the link
+ * then opens the app again. Without the token it's good for nothing.
  */
 const EMAIL_VERIFIER_KEY = 'chatter.email-link-verifier'
 
 function emailVerifier(create: boolean) {
   try {
-    const kept = sessionStorage.getItem(EMAIL_VERIFIER_KEY)
+    const kept = localStorage.getItem(EMAIL_VERIFIER_KEY)
     if (kept || !create) return kept
     const bytes = crypto.getRandomValues(new Uint8Array(32))
     const verifier = btoa(String.fromCharCode(...bytes))
       .replace(/\+/g, '-')
       .replace(/\//g, '_')
       .replace(/=+$/, '')
-    sessionStorage.setItem(EMAIL_VERIFIER_KEY, verifier)
+    localStorage.setItem(EMAIL_VERIFIER_KEY, verifier)
     return verifier
   } catch {
     return null
@@ -91,12 +105,20 @@ export async function emailLinkChallenge() {
     .replace(/=+$/, '')
 }
 
+/**
+ * The port to send along (the form's app_handback) where a chatter:// link
+ * can't reach this app; null everywhere else.
+ */
+export async function emailLinkPort() {
+  return (await desktop?.listenForEmailLink?.().catch(() => null)) ?? null
+}
+
 /** A token the browser handed over for an emailed link: signs this app in. */
 async function redeemEmailLink(token: string) {
   const verifier = emailVerifier(false)
   if (!verifier) return
   try {
-    sessionStorage.removeItem(EMAIL_VERIFIER_KEY)
+    localStorage.removeItem(EMAIL_VERIFIER_KEY)
   } catch {}
   const { send } = await import('~/components/navigation')
   // The "Keep me signed in" choice came with the request for the link.

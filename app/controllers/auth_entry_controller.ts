@@ -1,7 +1,7 @@
 import config from '@adonisjs/core/services/config'
 import KnownPhone from '#services/known_phone'
 import MagicLinkService from '#services/magic_link_service'
-import { appChallenge } from '#services/app_sign_in_service'
+import { appChallenge, handbackPort } from '#services/app_sign_in_service'
 import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
 import SmsService from '#services/sms_service'
 import SignInService from '#services/sign_in_service'
@@ -95,6 +95,7 @@ export default class AuthEntryController {
     await MagicLinkService.sendFor(email, {
       redirectTo: session.get(INTENDED_KEY),
       appChallenge: appChallenge(request.input('app_challenge')),
+      appHandback: handbackPort(request.input('app_handback')),
     })
     MagicLinkService.rememberRequest(session, email)
     return response.redirect().toRoute('auth_entry.check_email')

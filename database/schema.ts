@@ -33,10 +33,12 @@ export class AppSignInSchema extends BaseModel {
 }
 
 export class AuthTokenSchema extends BaseModel {
-  static $columns = ['appChallenge', 'createdAt', 'email', 'expiresAt', 'id', 'provider', 'providerUserId', 'purpose', 'redirectTo', 'suggestedName', 'tokenHash', 'usedAt', 'userId'] as const
+  static $columns = ['appChallenge', 'appHandback', 'createdAt', 'email', 'expiresAt', 'id', 'provider', 'providerUserId', 'purpose', 'redirectTo', 'suggestedName', 'tokenHash', 'usedAt', 'userId'] as const
   $columns = AuthTokenSchema.$columns
   @column()
   declare appChallenge: string | null
+  @column()
+  declare appHandback: number | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()

@@ -421,8 +421,9 @@ engine. These mailboxes sync only while the app is open.
 Its pages run sandboxed and can ask the app for only a few things
 (`desktop/src/preload.ts`). The session is kept with the system's keychain. Mail
 messages can open in windows of their own, and ⌘1, ⌘2 and ⌘3 (Ctrl elsewhere)
-switch tabs. Social sign-in opens your browser and comes back by itself; for a
-sign-in link sent by email, paste it into the app. Passkeys work only on the
+switch tabs. Social sign-in opens your browser and comes back by itself. A
+sign-in link sent by email signs in the browser that opens it and then the app;
+if you open it on another device, paste it into the app instead. Passkeys work only on the
 website and in the iPhone app, so unlock chats here with your password or
 recovery key. Installers aren't signed until you add your own certificates in
 `desktop/electron-builder.yml`.
