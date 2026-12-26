@@ -330,61 +330,123 @@ Beside Messages, the app has an **Email** and a **Calendar** tab: along the
 bottom on phones, in the header everywhere else. Each tab reopens where you left
 it. One sign-in covers all three.
 
-**Neither is end-to-end encrypted, but stored mail can be kept so the server
-can't read it.** Ordinary email isn't end-to-end encrypted anywhere, and the
-server has to handle both to do its work: it fetches and sends your mail, runs
-your rules, reads calendars you subscribe to and serves the ones you share. The
-events it keeps can be read there. The mail it keeps can too, until it's
-encrypted for your devices (next section). Your mail servers' passwords are
-encrypted with `APP_KEY`. Nothing about this changes for chats.
+**Calendar isn't end-to-end encrypted:** the server reads calendars you subscribe
+to and serves the ones you share, so events can be read there. **Email** reaches
+you unencrypted from other people's servers, but Chatter's server doesn't have to
+see it: that's up to each mailbox (next section). Nothing about this changes for
+chats.
 
-### Mail stored encrypted
+### Private and Always on
 
-Adding a mailbox stores its mail encrypted: only your devices can open it, with
-the same keys as your chats (it asks for them first if they're locked, or not
-set up). Mail from before stays as it was until you press **Encrypt my stored
-mail** in Settings → Email → Accounts. **Update the iPhone and desktop apps
-first:** older ones can't open it. It can't be turned off again.
+Each mailbox is one of two things. You pick when you add it, **Private** unless
+you say otherwise, and can switch in Settings → Email → Accounts.
+
+|                             | **Private**                               | **Always on**                                                 |
+| --------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| Who signs in to the mailbox | Each of your devices, itself              | The Chatter server too                                        |
+| What the server gets        | Copies already encrypted for your devices | Each message as it passes through, then only encrypted copies |
+| Comes in and goes out       | While Chatter runs on one of your devices | Always                                                        |
+
+Mailboxes from before there was a choice stay as they were until you switch them.
+Ones kept "on this computer only" (Desktop app, below) go on working, and can be
+made Private.
+
+**In a Private mailbox:**
+
+- **Fetching:** the desktop app does it while it's open. The iPhone app does it
+  while it's open, and when iOS gives it a moment. The website does it while it's
+  open, for Gmail and Microsoft 365 (below).
+- **Sending, now or later:** the message waits on the server, encrypted. When it's
+  time the server says so to your devices, and the first one to answer sends it.
+  The server lets only one device try, so nobody gets it twice. If that device
+  loses its connection just as the mail server takes it, Chatter can't know
+  whether it went, says so, and leaves it to you.
+- **Vacation replies:** Gmail and Microsoft send their own, which your device sets
+  up there. Any other mailbox has to be Always on for as long as the reply is, so
+  the server can see who to answer: Chatter asks first, and switches back after.
+- **Rules** run on the device that brings a message in. **Rules that ask the local
+  AI** run in the desktop app, with a model on that computer. Mail that comes in
+  elsewhere waits for it, for up to 30 days.
 
 **How:** a mail key pair (X25519 + ML-KEM-1024) is derived from the history key
 on each device. The server gets the public half, signed by your account's
-identity, and seals each message and file to it as it files them, with
-AES-256-GCM under a key of its own. The code is in `shared/e2ee/mail.ts`,
-`app/services/mail/mail_seal.ts` and `frontend/mail/lib/sealed.ts`.
+identity. Each message and file is sealed to it, by the device for Private
+mailboxes and by the server for the others, with AES-256-GCM under a key of its
+own. The code is in `shared/e2ee/mail.ts`, `shared/mail/device/` (what devices
+do), `app/services/mail/mail_seal.ts` and `frontend/mail/lib/sealed.ts`. A device
+brings mail in with a key of its own that can't open any
+(`app/services/mail/mail_device_service.ts`, `courier_service.ts`).
 
-**What the server can't read once mail is stored:** who a message is from and
-to, its subject, text, Message-ID and other headers, and its files' names,
-types and contents. Also not in its backups made since.
+**What the server can't read of a Private mailbox:** its sign-in, who a message
+is from and to, its subject, text, Message-ID and other headers, and its files'
+names, types and contents. Nor of an Always on one, once its mail is stored.
 
-**What it still sees:**
+**What it knows either way:**
 
-- **Each message as it passes through:** when it arrives, while you write a
-  draft (it's saved as you type) and when you send one. Rules, the local AI and
-  the vacation reply run then, in memory.
-- **A message you ask it to work on:** your device sends that one message's key
-  along when you send, reply to or forward it, save it as an .eml file, answer
-  its invite, unsubscribe, or try the AI on it. The server doesn't keep the key.
-- **A message waiting to go out** (send later, or the seconds to undo a send):
-  its key is kept, encrypted with `APP_KEY`, until it's sent or called back.
-  Then it's sealed again under a new one.
 - **About each message:** when it came, its size, its folder, labels and flags,
-  which mailbox it's in, how many files it has, and which messages belong
-  together. Message-IDs, and the addresses you've written to, are kept as keyed
-  hashes: someone with `APP_KEY` can check a guess, but not read them back.
-- **What you type into settings:** rules (a blocked sender is one), templates,
-  signatures, trusted senders, and the names of folders and labels.
-- **Pictures from elsewhere,** when you show them: it fetches them for you, so
-  the sender doesn't see your device's address.
-- **Your mailboxes themselves.** It keeps each one's sign-in, to fetch and send
-  while your devices are off. Whoever runs the server could use that to fetch the
-  mail again. For mail it must never see, keep the mailbox on your computer
-  (Desktop app, below).
+  whether it's read, how many files it has, which messages belong together, and
+  when one is to be sent. Message-IDs are kept as keyed hashes, so mail isn't
+  brought in twice. For a Private mailbox only your devices have the key. For an
+  Always on one the server does, and keeps the addresses you've written to the same
+  way: it can check a guess, but not read them back.
+- **What you type into settings:** each mailbox's address and name, rules (a
+  blocked sender is one) and which messages they matched, templates, signatures,
+  trusted senders, and the names of folders and labels.
+- **Pictures from elsewhere,** when you show them: it fetches them for you, so the
+  sender doesn't see your device's address, but it sees theirs.
+- **When your devices ask it for something,** and from which network address.
+
+**What it also sees of an Always on mailbox:**
+
+- **Its sign-in,** encrypted with `APP_KEY`. Whoever runs the server could use
+  that to read the mail at your provider.
+- **Each message as it passes through,** in memory: when it arrives, while you
+  write a draft and when you send one. Rules, the local AI and the vacation reply
+  run then.
+- **A message you ask it to work on:** your device sends that one message's key
+  along when you send, reply to or forward it, save it as an .eml file, answer its
+  invite, unsubscribe, or try the AI on it. The server doesn't keep the key.
+- **A message waiting to go out:** its key is kept, encrypted with `APP_KEY`, until
+  it's sent or called back. Then it's sealed again under a new one.
+
+**On the website** you also trust the server with the page itself: like any web
+app, whoever runs it could change what the page does. The iPhone and desktop apps
+carry their own copy.
 
 **What's different for you:** search and address suggestions come from a copy on
 each device, so the website keeps one too (deleted when you log out). "Run now"
-and trying a rule happen on your device, and can't ask the local AI. Searching a
-Proton mailbox by sender or subject from another mail app finds only mail that
-came since the server last started.
+and trying a rule happen on your device. In a Private mailbox, replies don't join
+conversations from before a switch, and unsubscribing sends an email or opens the
+list's page.
+
+**Mail from before encryption** stays as it was until you press **Encrypt my
+stored mail** in Settings → Email → Accounts. **Update the iPhone and desktop apps
+first:** older ones can't open it. It can't be turned off again. With sign-in off
+(`AUTH_ENABLED`) there are no keys, so every mailbox is Always on and stored as it
+is.
+
+#### Signing in to Gmail and Microsoft 365
+
+Private mailboxes there sign in with OAuth from each device, so each needs its own
+registration. None of these ids is a secret. What isn't registered isn't offered.
+
+| Where   | Google                                                            | Microsoft (one app for all)                     | Set                                                                                                                          |
+| ------- | ----------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| iPhone  | iOS client, bundle id `app.tochatter.chatter`                     | iOS / macOS platform, same bundle id            | `CHATTER_IOS_GOOGLE_CLIENT_ID`, `CHATTER_APPS_MICROSOFT_CLIENT_ID` when building                                             |
+| Desktop | Desktop app client (its "secret" ships in the app, and isn't one) | Mobile and desktop platform, `http://localhost` | `CHATTER_DESKTOP_GOOGLE_CLIENT_ID`, `CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET`, `CHATTER_APPS_MICROSOFT_CLIENT_ID` when building |
+| Website | Web application client, redirect `APP_URL/mail-signed-in.html`    | Single-page application platform, same redirect | `GOOGLE_WEBSITE_MAIL_CLIENT_ID`, `MICROSOFT_WEBSITE_MAIL_CLIENT_ID` on the server                                            |
+
+- **Google:** enable the Gmail API. Scopes: `https://mail.google.com/`, and
+  `https://www.googleapis.com/auth/gmail.settings.basic` for vacation replies.
+  While the project is in "Testing", sign-ins end after 7 days.
+- **Microsoft,** delegated: `IMAP.AccessAsUser.All` and `SMTP.Send` (Exchange
+  Online) for the apps; Microsoft Graph `Mail.ReadWrite` and `Mail.Send` for the
+  website, and `MailboxSettings.ReadWrite` for vacation replies.
+
+**On the website** the page talks to Gmail's and Microsoft's own web services and
+keeps the sign-in in its tab, for about an hour at a time. It looks at the newest
+200 or so messages of the Inbox. It doesn't notice mail that another app moved, and
+deletes only as far as the provider's Trash: a phone or computer does the rest.
 
 **If you reset your encryption** or lose every way to unlock it, nobody can open
 the stored mail. Chatter offers to fetch it again from your mail accounts.
@@ -402,8 +464,8 @@ templates, snooze, send later, undo send, vacation replies and calendar invites.
 Mail always goes out through your own account's server. HTML mail is cleaned,
 drawn in a sandboxed frame that can't run scripts, and shows pictures from
 elsewhere only when you ask. The apps search a copy kept on the device, which
-logging out deletes. Rules can ask a small AI model that runs on this server;
-nothing is sent to anyone else.
+logging out deletes. Rules can ask a small AI model that runs on this server, or
+in the desktop app for Private mailboxes; nothing is sent to anyone else.
 
 **Each mailbox has two switches** in Settings → Email → Accounts, both on to
 begin with and the same on all your devices:
@@ -419,14 +481,15 @@ begin with and the same on all your devices:
   on each other: a mailbox left out of the Inbox can still notify. The iPhone
   shows no notifications for mail.
 
-**On the iPhone, new mail is there when the app opens.** While it's closed, the
-server checks the mail accounts of people who use the app every 5 minutes
+**On the iPhone, new mail is there when the app opens.** For Always on mailboxes,
+the server checks the accounts of people who use the app every 5 minutes
 (`EMAIL_CHECK_MINUTES`). When something new reaches the unified Inbox, it wakes
 the phone with a silent notification that says nothing about it, at most every
 20 minutes (Apple asks for no more than two or three an hour). The phone then
 fetches the Inbox's first page and its 30 newest messages whole, though not big ones or
 attachments. It also fetches when you leave the app, and whenever iOS gives it a
-moment (Background App Refresh).
+moment (Background App Refresh). Private mailboxes it fetches from the provider
+itself at those moments, with nobody to wake it for new mail.
 
 - **iOS decides.** It delays or skips these in Low Power Mode, with Background
   App Refresh off, or for an app that's rarely opened. After you swipe the app
@@ -468,14 +531,19 @@ pnpm desktop:dist    # installers: .dmg (on a Mac), .exe (on Windows), AppImage 
 pnpm test:desktop    # its own tests
 ```
 
-Mailboxes can be kept on the computer instead of the server: untick "Store
-encrypted on the Chatter server" when adding one. The app then runs the Chatter
-server itself as its mail engine (`desktop/src/engine.ts`), on 127.0.0.1 with a
-token that changes each launch, in a mail-only mode (`config/local_mail.ts`).
-Its mail, passwords and Proton sessions stay in the app's data folder, and the
-Chatter server never hears of them. The Email tab shows both side by side;
-settings such as labels and rules stay on the server and are copied to the
-engine. These mailboxes sync only while the app is open.
+It fetches and sends Private mailboxes itself (`desktop/mail_worker/`), and keeps
+their sign-ins with the system's keychain.
+
+It can also run the Chatter server itself as its mail engine
+(`desktop/src/engine.ts`), on 127.0.0.1 with a token that changes each launch, in
+a mail-only mode (`config/local_mail.ts`). It does that for two things:
+
+- **The local AI,** for rules on Private mailboxes. A model is downloaded only when
+  you pick one in Settings → Email → Local AI.
+- **Mailboxes kept "on this computer only",** from before there were Private ones.
+  New ones can't be added this way. Their mail and passwords stay in the app's data
+  folder, and the Chatter server never hears of them. Settings such as labels and
+  rules stay on the server and are copied to the engine.
 
 Its pages run sandboxed and can ask the app for only a few things
 (`desktop/src/preload.ts`). The session is kept with the system's keychain. Mail
