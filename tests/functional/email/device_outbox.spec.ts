@@ -9,6 +9,7 @@ import Message from '#models/mail/message'
 import PushRegistration from '#models/push_registration'
 import MailSeal from '#services/mail/mail_seal'
 import Scheduler from '#services/mail/scheduler'
+import { sqlTime } from '#services/database'
 import PushService, { NEW_MAIL, READY_TO_SEND } from '#services/push_service'
 import type { Chatter } from '#shared/mail/device/courier_api'
 import { type OutgoingDraft, runMailJob } from '#shared/mail/device/jobs'
@@ -455,7 +456,9 @@ test.group('Mail that people’s devices send', (group) => {
 
     // Three hours late, the phone's owner taps it as the laptop opens.
     const due = DateTime.now().minus({ hours: 3 })
-    await Message.query().where('id', id).update({ sendAt: due.toSQL() })
+    await Message.query()
+      .where('id', id)
+      .update({ sendAt: sqlTime(due) })
     const laptop = await device()
     const states = await Promise.all([phone.send(held), laptop.send(held)])
     assert.sameMembers(

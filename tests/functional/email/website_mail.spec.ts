@@ -1,8 +1,8 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
-import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import MailAccount from '#models/mail/mail_account'
+import MailDevice from '#models/mail/mail_device'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import { drainBackground } from '#services/mail/background'
@@ -347,9 +347,9 @@ test.group('Private mailboxes on the website', (group) => {
     const query = db.from('mail_devices').where('user_id', user.id)
     const [device] = await query.clone()
     assert.isTrue(Boolean(device.website))
-    const ends = DateTime.fromSQL(device.expires_at)
-    assert.isBelow(ends.diffNow('hours').hours, 2.1)
-    await query.update({ expires_at: '2020-01-01 00:00:00.000 +00:00' })
+    const { expiresAt } = await MailDevice.findOrFail(device.id)
+    assert.isBelow(expiresAt.diffNow('hours').hours, 2.1)
+    await query.update({ expires_at: '2020-01-01 00:00:00' })
     await assert.rejects(() => sync(), /signed out/)
   })
 })

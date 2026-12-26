@@ -7,6 +7,7 @@ import Message from '#models/mail/message'
 import PushRegistration from '#models/push_registration'
 import User from '#models/user'
 import { NATIVE_ORIGIN } from '#services/client_request'
+import { sqlTime } from '#services/database'
 import { drainBackground } from '#services/mail/background'
 import { storeRawMessage } from '#services/mail/mail_store'
 import MailSyncService from '#services/mail/mail_sync_service'
@@ -203,7 +204,7 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
     const keyless = await client.get('/api/mail/ready')
     keyless.assertStatus(401)
     // Opening the app again keeps the same key going.
-    await MailDevice.query().update({ expiresAt: DateTime.now().plus({ days: 1 }).toSQL() })
+    await MailDevice.query().update({ expiresAt: sqlTime(DateTime.now().plus({ days: 1 })) })
     const reopened = await phone.open(true)
     assert.isNull(reopened.key)
     const renewed = await MailDevice.firstOrFail()
