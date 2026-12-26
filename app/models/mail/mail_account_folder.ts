@@ -23,6 +23,14 @@ export default class MailAccountFolder extends BaseModel {
   @column({ consume: (value) => (value === null ? null : Number(value)) })
   declare lastUid: number | null
 
+  /** The lowest UID brought in: fetching older mail carries on below it (MailSyncService.backfill). */
+  @column({ consume: (value) => (value === null ? null : Number(value)) })
+  declare oldestUid: number | null
+
+  /** Nothing older is left in the folder to bring in. */
+  @column({ consume: Boolean })
+  declare backfilled: boolean
+
   /** With folder "custom": the Chatter folder this IMAP folder is. */
   @column()
   declare customFolderId: number | null

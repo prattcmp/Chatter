@@ -62,7 +62,7 @@ test.group('Syncing with an IMAP server', (group) => {
     state.assertBodyContains({ mail: { canFetch: true } })
   })
 
-  test('synced mail stops at the cap, and resumes in order once there’s room', async ({
+  test('synced mail stops at the cap, newest first, and goes further back once there’s room', async ({
     client,
     assert,
     cleanup,
@@ -79,6 +79,7 @@ test.group('Syncing with an IMAP server', (group) => {
     cleanup(() => imap.close())
     await connect(client, imap.port)
 
+    // The newest two: mail comes in newest first.
     const first = await client.post('/api/mail/sync').withCsrfToken()
     first.assertBodyContains({ fetched: 2 })
     assert.match(first.body().error, /synced mail and yours is full/)
@@ -86,19 +87,19 @@ test.group('Syncing with an IMAP server', (group) => {
       const stored = await Message.query().where('userId', user.id).orderBy('imapUid')
       return stored.map((m) => m.subject)
     }
-    assert.deepEqual(await subjects(), ['Outside message 1', 'Outside message 2'])
+    assert.deepEqual(await subjects(), ['Outside message 2', 'Outside message 3'])
     assert.equal(await MailQuota.used(user.id), size * 2)
 
-    // Still full: nothing new, nothing skipped.
+    // Still full: nothing more.
     const again = await client.post('/api/mail/sync').withCsrfToken()
     again.assertBodyContains({ fetched: 0 })
 
-    // Deleting one makes room for the next.
-    const oldest = await Message.query().where('subject', 'Outside message 1').firstOrFail()
-    await oldest.delete()
+    // Deleting one here makes room for the next older one.
+    const newest = await Message.query().where('subject', 'Outside message 3').firstOrFail()
+    await newest.delete()
     const after = await client.post('/api/mail/sync').withCsrfToken()
     after.assertBodyContains({ fetched: 1, error: null })
-    assert.deepEqual(await subjects(), ['Outside message 2', 'Outside message 3'])
+    assert.deepEqual(await subjects(), ['Outside message 1', 'Outside message 2'])
   })
 
   test('the desktop app’s local engine has no cap', async ({ assert, cleanup }) => {

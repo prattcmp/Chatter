@@ -430,7 +430,7 @@ export class MailAccountFolderSchema extends BaseModel {
 }
 
 export class MailAccountSchema extends BaseModel {
-  static $columns = ['createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
+  static $columns = ['createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'isDefault', 'lastSyncError', 'lastSyncedAt', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
   $columns = MailAccountSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
@@ -451,15 +451,11 @@ export class MailAccountSchema extends BaseModel {
   @column()
   declare imapUsername: string | null
   @column()
-  declare inUnifiedInbox: boolean
-  @column()
   declare isDefault: boolean
   @column()
   declare lastSyncError: string | null
   @column.dateTime()
   declare lastSyncedAt: DateTime | null
-  @column()
-  declare notify: boolean
   @column()
   declare oauthAccessToken: string | null
   @column.dateTime()
@@ -585,7 +581,7 @@ export class MailMessageLabelSchema extends BaseModel {
 }
 
 export class MailMessageSchema extends BaseModel {
-  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'rawSize', 'references', 'replyTo', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
+  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'references', 'replyTo', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
   $columns = MailMessageSchema.$columns
   @column()
   declare bcc: string
@@ -635,8 +631,6 @@ export class MailMessageSchema extends BaseModel {
   declare messageId: string | null
   @column()
   declare previousFolder: string | null
-  @column()
-  declare rawSize: bigint | number
   @column()
   declare references: string | null
   @column()

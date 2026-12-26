@@ -21,6 +21,22 @@ test.group('What counts as new mail', () => {
     assert.deepEqual(ids(newMail.look(mail(901, 900, -5))), [901])
   })
 
+  test('older mail coming in from a mailbox’s history isn’t new, though its ids are', ({
+    assert,
+  }) => {
+    const newMail = new NewMail()
+    const at = (id: number, day: number) => ({
+      id,
+      isRead: false,
+      date: new Date(Date.UTC(2026, 11, day)).toISOString(),
+    })
+    newMail.look([at(2, 20), at(1, 19)])
+    // Back-filled: higher ids, older dates.
+    assert.deepEqual(newMail.look([at(2, 20), at(1, 19), at(3, 2), at(4, 1)]), [])
+    // Really new: a higher id and a newer date.
+    assert.deepEqual(ids(newMail.look([at(5, 21), at(2, 20)])), [5])
+  })
+
   test('starting over makes what’s there now old', ({ assert }) => {
     const newMail = new NewMail()
     newMail.look(mail(1))

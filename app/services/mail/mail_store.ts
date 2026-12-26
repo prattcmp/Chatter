@@ -27,6 +27,11 @@ export type StoreOptions = {
   rawSize?: number
   /** New mail in the Inbox goes through the user's rules (default: yes). */
   runRules?: boolean
+  /**
+   * Older mail brought in from the server's history (MailSyncService.backfill):
+   * not new, so no rules and, above all, no vacation reply to old senders.
+   */
+  history?: boolean
 }
 
 /**
@@ -196,6 +201,8 @@ export async function storeParsedMessage(
     ImapWriter.queueSync(stored, { moved: true })
     return stored
   }
+  // Older mail from the server's history isn't new: it goes through nothing.
+  if (options.history) return stored
   if (options.folder === 'inbox' && options.runRules !== false) RulesService.queue(stored)
   // After the rules (background jobs run in order): a rule may move it out of the Inbox.
   if (options.folder === 'inbox' && options.source !== 'composed') {

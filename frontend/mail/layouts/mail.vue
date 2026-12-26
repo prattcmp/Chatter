@@ -87,6 +87,10 @@ const router = useRouter()
 const { openDraft } = useOpen()
 
 const folder = computed(() => route.params.folder as ListFolder)
+/** Older mail still coming in for some account (the list fills as batches land, watch_mail.ts). */
+const olderMailComing = computed(() =>
+  Boolean(appState.mail?.accounts.some((account) => account.backfilling))
+)
 /** The label listed (/mail/label-12), or null for a folder. */
 const listLabel = computed(() => labelOfList(folder.value))
 /** What the list is called: the folder's name, or the label's. */
@@ -633,6 +637,13 @@ onBeforeUnmount(() => {
         >
           Empty
         </button>
+        <span
+          v-if="olderMailComing"
+          class="text-px-12 whitespace-nowrap text-muted max-[520px]:hidden"
+          data-testid="older-mail"
+        >
+          Fetching older mail…
+        </span>
         <button
           type="button"
           :class="iconButton"
@@ -641,7 +652,10 @@ onBeforeUnmount(() => {
           data-testid="refresh"
           @click="checkMail()"
         >
-          <RefreshCw :size="15" :class="store.syncing || store.loading ? 'animate-spin' : ''" />
+          <RefreshCw
+            :size="15"
+            :class="(store.syncing || store.loading) && !store.quiet ? 'animate-spin' : ''"
+          />
         </button>
         <!-- Phone: write from the list too (the drawer is a tap away). -->
         <button

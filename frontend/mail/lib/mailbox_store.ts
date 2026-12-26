@@ -52,6 +52,8 @@ type Store = {
   loading: boolean
   failed: boolean
   syncing: boolean
+  /** A reload nobody asked for (older mail coming in): the refresh button doesn't spin for it. */
+  quiet: boolean
   /** Where the results shown were searched: on this device, or on the server. */
   searchedOn: 'device' | 'server' | null
 }
@@ -69,6 +71,7 @@ export const store = reactive<Store>({
   loading: false,
   failed: false,
   syncing: false,
+  quiet: false,
   searchedOn: null,
 })
 
@@ -246,6 +249,17 @@ export function refresh() {
   forgetLocalResults()
   void syncLocalSearch()
   return Promise.all([loadFolder(), loadCounts()])
+}
+
+/** The list and counts again, without the refresh button spinning (older mail coming in). */
+export async function refreshQuietly() {
+  if (store.syncing || store.loading) return
+  store.quiet = true
+  try {
+    await Promise.all([loadFolder(), loadCounts()])
+  } finally {
+    store.quiet = false
+  }
 }
 
 /** Syncs every mail account with its server (if any are set up), then reloads. */

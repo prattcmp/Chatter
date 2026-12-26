@@ -6,12 +6,13 @@
  * kept on this computer, by the app's mail engine (lib/local_engine.ts):
  * the server never hears of those.
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { Monitor, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import ConnectAccount from '~/mail/components/settings/connect_account.vue'
+import KeepCountField from '~/mail/components/settings/keep_count_field.vue'
 import { ApiError } from '~/mail/lib/http'
 import {
   PROVIDER_LABELS,
@@ -49,7 +50,11 @@ const mailApps = ref<MailAppSettings | null>(null)
 const busy = ref('')
 const errors = ref<Record<string, string>>({})
 
-const blank = (): MailAccountForm & { imapPassword: string; smtpPassword: string } => ({
+const blank = (): MailAccountForm & {
+  imapPassword: string
+  smtpPassword: string
+  keepCount: number | null
+} => ({
   emailAddress: '',
   displayName: '',
   signature: '',
@@ -66,8 +71,47 @@ const blank = (): MailAccountForm & { imapPassword: string; smtpPassword: string
   smtpSecure: false,
   smtpUsername: '',
   smtpPassword: '',
+  keepCount: 1000,
 })
 const form = reactive(blank())
+
+/* ------------------------- How far each has come in ------------------------- */
+
+const storage = computed(() => appState.mail?.storage ?? null)
+/** Bytes per message kept through the server so far, for the size estimate. */
+const averageBytes = computed(() => {
+  const kept = list.value.filter((a) => !a.local).reduce((sum, a) => sum + (a.kept ?? 0), 0)
+  return storage.value && kept ? storage.value.used / kept : null
+})
+const backfilling = computed(() => list.value.some((a) => a.backfilling))
+// While older mail comes in, the counts here keep up.
+let poll: ReturnType<typeof setInterval> | null = null
+watch(
+  backfilling,
+  (on) => {
+    if (poll) clearInterval(poll)
+    poll = on
+      ? setInterval(
+          () => void Promise.all([load(), refreshAppState().catch(() => undefined)]),
+          4000
+        )
+      : null
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => poll && clearInterval(poll))
+
+const number = (n: number) => n.toLocaleString()
+const day = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : ''
+function sizeOf(bytes: number) {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`
+  return `${Math.round(bytes / 1e3)} KB`
+}
+/** How much of what it keeps has come in (0–1), while it's coming in toward a number. */
+const share = (account: MailAccount) =>
+  account.keepCount && account.kept !== null ? Math.min(1, account.kept / account.keepCount) : null
 const saved = reactive({ imap: false, smtp: false })
 /** Where the account set up by hand goes. */
 const newHome = ref<AccountHome>('server')
@@ -159,6 +203,7 @@ function edit(account: MailAccount | null) {
       smtpUsername: account.smtpUsername ?? '',
       imapPassword: '',
       smtpPassword: '',
+      keepCount: account.keepCount,
     })
     saved.imap = account.hasImapPassword
     saved.smtp = account.hasSmtpPassword
@@ -174,6 +219,15 @@ const port = (value: unknown) => (value === '' || value === null ? null : Number
 const orNull = (value: string | null) => (value && value.trim() ? value.trim() : null)
 
 async function save() {
+  // Keeping fewer than it has: the oldest go from Chatter (never from the mail server).
+  const kept = current.value?.kept ?? 0
+  if (form.keepCount !== null && form.keepCount < kept) {
+    const extra = kept - form.keepCount
+    const sure = window.confirm(
+      `Remove the ${number(extra)} oldest message${extra === 1 ? '' : 's'} from Chatter? They stay on your mail server, and come back if you keep more later.`
+    )
+    if (!sure) return
+  }
   busy.value = 'save'
   errors.value = {}
   const payload: MailAccountForm = {
@@ -193,6 +247,7 @@ async function save() {
     smtpSecure: form.smtpSecure,
     smtpUsername: orNull(form.smtpUsername),
     smtpPassword: form.smtpPassword || null,
+    keepCount: form.keepCount,
   }
   try {
     const account =
@@ -314,13 +369,32 @@ const check = 'size-4 accent-[var(--btn)]'
             <template v-if="account.provider !== 'imap'"
               >{{ PROVIDER_LABELS[account.provider] }} ·
             </template>
-            <template v-if="account.canFetch">Synced {{ lastSync(account) }}</template>
-            <template v-else>Sending only</template>
+            <template v-if="!account.canFetch">Sending only</template>
+            <template v-else-if="account.backfilling">
+              Fetching older mail…
+              {{ number(account.kept ?? 0) }} of
+              {{ account.keepCount === null ? 'all' : number(account.keepCount) }}
+            </template>
+            <template v-else-if="account.kept !== null"> {{ number(account.kept) }} kept </template>
+            <template v-else>Synced {{ lastSync(account) }}</template>
+            <template v-if="account.canFetch && account.oldestKept">
+              · back to {{ day(account.oldestKept) }}</template
+            >
             <template v-if="account.inUnifiedInbox === false"> · Not in the Inbox</template>
             <template v-if="account.notify === false"> · No notifications</template>
             <span v-if="account.lastSyncError" class="text-danger">
               · {{ account.lastSyncError }}</span
             >
+          </span>
+          <span
+            v-if="account.backfilling && share(account) !== null"
+            class="mt-1.5 block h-1 overflow-hidden rounded-full bg-line"
+            data-testid="backfill-progress"
+          >
+            <span
+              class="block h-full rounded-full bg-[var(--btn)] transition-[width]"
+              :style="{ width: `${Math.round(share(account)! * 100)}%` }"
+            />
           </span>
         </button>
         <button
@@ -335,6 +409,13 @@ const check = 'size-4 accent-[var(--btn)]'
         </button>
       </li>
     </ul>
+    <p
+      v-if="editing === null && storage?.limit"
+      class="mt-2 text-px-12.5 text-muted"
+      data-testid="mail-storage"
+    >
+      Synced mail: {{ sizeOf(storage.used) }} of {{ sizeOf(storage.limit) }}
+    </p>
 
     <ConnectAccount
       v-else-if="editing === 'connect'"
@@ -460,6 +541,13 @@ const check = 'size-4 accent-[var(--btn)]'
           </p>
         </div>
       </fieldset>
+
+      <KeepCountField
+        v-if="managed || form.imapHost"
+        v-model="form.keepCount"
+        :average-bytes="averageBytes"
+        :cap-bytes="current?.local || newHome === 'local' ? null : (storage?.limit ?? null)"
+      />
 
       <template v-if="!managed">
         <h3 class="mt-2 text-px-13 font-semibold text-ink-2">Incoming (IMAP)</h3>
