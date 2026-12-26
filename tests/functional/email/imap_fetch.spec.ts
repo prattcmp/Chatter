@@ -4,6 +4,8 @@ import { drainBackground } from '#services/mail/background'
 import { freshMail, localUser } from '#tests/email_helpers'
 import { rawMessage, startImapServer } from '#tests/imap'
 import { startSmtpServer } from '#tests/smtp'
+import { overrideConfig } from '#tests/helpers'
+import MailQuota from '#services/mail/mail_quota'
 
 /** Adds a mail account synced with the local IMAP server. */
 async function connect(client: any, port: number, extra: Record<string, unknown> = {}) {
@@ -58,6 +60,50 @@ test.group('Syncing with an IMAP server', (group) => {
 
     const state = await client.get('/api/mail/state')
     state.assertBodyContains({ mail: { canFetch: true } })
+  })
+
+  test('synced mail stops at the cap, and resumes in order once there’s room', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const user = await localUser({ account: false })
+    const size = Buffer.byteLength(rawMessage(1))
+    // Room for two messages, not three.
+    cleanup(overrideConfig('chatter.storage.mailSyncMaxBytes', size * 2 + size / 2))
+    const imap = await startImapServer([
+      { raw: rawMessage(1) },
+      { raw: rawMessage(2) },
+      { raw: rawMessage(3) },
+    ])
+    cleanup(() => imap.close())
+    await connect(client, imap.port)
+
+    const first = await client.post('/api/mail/sync').withCsrfToken()
+    first.assertBodyContains({ fetched: 2 })
+    assert.match(first.body().error, /synced mail and yours is full/)
+    const subjects = async () => {
+      const stored = await Message.query().where('userId', user.id).orderBy('imapUid')
+      return stored.map((m) => m.subject)
+    }
+    assert.deepEqual(await subjects(), ['Outside message 1', 'Outside message 2'])
+    assert.equal(await MailQuota.used(user.id), size * 2)
+
+    // Still full: nothing new, nothing skipped.
+    const again = await client.post('/api/mail/sync').withCsrfToken()
+    again.assertBodyContains({ fetched: 0 })
+
+    // Deleting one makes room for the next.
+    const oldest = await Message.query().where('subject', 'Outside message 1').firstOrFail()
+    await oldest.delete()
+    const after = await client.post('/api/mail/sync').withCsrfToken()
+    after.assertBodyContains({ fetched: 1, error: null })
+    assert.deepEqual(await subjects(), ['Outside message 2', 'Outside message 3'])
+  })
+
+  test('the desktop app’s local engine has no cap', async ({ assert, cleanup }) => {
+    cleanup(overrideConfig('local_mail.enabled', true))
+    assert.equal(MailQuota.limit, Number.POSITIVE_INFINITY)
   })
 
   test('the server’s other folders sync into the matching ones', async ({

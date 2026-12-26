@@ -110,6 +110,12 @@ const chatterConfig = {
 
     /** New uploads are refused while the database's disk has less free than this. */
     minFreeBytes: env.get('STORAGE_MIN_FREE_BYTES', 5_000_000_000),
+
+    /**
+     * Mail one person's accounts may bring in through this server, together.
+     * The desktop app's local engine has no cap. See MailQuota.
+     */
+    mailSyncMaxBytes: env.get('MAIL_SYNC_MAX_BYTES', 5_000_000_000),
   },
 
   /**
