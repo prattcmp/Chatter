@@ -142,6 +142,24 @@ export default class Message extends BaseModel {
   @column()
   declare sendError: string | null
 
+  /** 'devices': one of its owner's devices sends it (SealedOutbox), not this server. */
+  @column()
+  declare sendBy: 'devices' | null
+
+  /** The attempt at sending it, if one began. */
+  @column({ serializeAs: null })
+  declare sendClaim: string | null
+
+  @column.dateTime()
+  declare sendClaimedAt: DateTime | null
+
+  /** That attempt never said how it ended, or couldn't tell. */
+  @column.dateTime()
+  declare sendUnsureAt: DateTime | null
+
+  @column.dateTime()
+  declare sendNotifiedAt: DateTime | null
+
   /** In Snoozed: when it comes back to the Inbox. */
   @column.dateTime()
   declare snoozedUntil: DateTime | null

@@ -26,7 +26,8 @@ import {
   freshLogin,
   startSignIn,
 } from './oauth.js'
-import { SendUnknownError, checkSmtp, sendMail } from './smtp.js'
+import { type Attempt, type Report, type Waiting, attempt, tell } from './outbox.js'
+import { checkSmtp, openSmtp } from './smtp.js'
 import { type SyncOutcome, syncMailbox } from './sync.js'
 import { writeMessage } from './write_message.js'
 
@@ -43,6 +44,8 @@ export type MailboxAccess = {
 type Open = MailboxAccess & { login: Login }
 
 export type OutgoingDraft = {
+  /** With its angle brackets. Made once, before the first attempt. */
+  messageId: string
   from: Address
   to: Address[]
   cc: Address[]
@@ -79,22 +82,17 @@ export type MailJob =
       until?: number
       older?: boolean
     }
+  /** One attempt at sending a message that waits for it (outbox.ts). */
   | {
       kind: 'send'
       access: MailboxAccess
+      message: Waiting
       draft: OutgoingDraft
       /** The mailbox's Sent folder, if it's known. */
       sentFolder: string | null
     }
-
-export type Sent = {
-  /** With its angle brackets. */
-  messageId: string
-  /** ISO 8601. */
-  date: string
-  /** Where the copy on the mail server is, if there's one and it said. */
-  uid: number | null
-}
+  /** Says how an earlier attempt went, if the Chatter server couldn't be told then. */
+  | { kind: 'report'; id: number; report: Report }
 
 export type JobResults = {
   startSignIn: SignInStart
@@ -102,8 +100,8 @@ export type JobResults = {
   finishSignIn: { access: MailboxAccess; address: string } | null
   check: { problem: string | null }
   sync: SyncOutcome
-  /** `unknown`: it may have gone, so sending it again could send it twice. */
-  send: { sent: Sent } | { problem: string; unknown: boolean }
+  send: Attempt
+  report: Attempt
 }
 
 /** Gmail and Microsoft 365 file what's sent through them themselves (MailAccount.keepsSentCopy). */
@@ -123,6 +121,10 @@ export async function runMailJob<J extends MailJob>(
     const result = await signIn(host, apps, job)
     return { result: result as JobResults[J['kind']], refreshToken: null }
   }
+  if (job.kind === 'report') {
+    const result = await tell(chatter, job.id, job.report)
+    return { result: result as JobResults[J['kind']], refreshToken: null }
+  }
   const { access } = job
   let refreshToken: string | null = null
   let result: JobResults[MailJob['kind']]
@@ -134,7 +136,10 @@ export async function runMailJob<J extends MailJob>(
     // The provider's sign-in failed, before the mail server was asked anything.
     if (!(error instanceof MailServerError)) throw error
     const problem = mailProblem(error, job.kind === 'send' ? 'outgoing' : 'incoming')
-    result = { fetched: 0, busy: false, more: false, unknown: false, problem }
+    result =
+      job.kind === 'send'
+        ? { state: 'waiting', problem }
+        : { fetched: 0, busy: false, more: false, problem }
   }
   return { result: result as JobResults[J['kind']], refreshToken }
 }
@@ -156,11 +161,11 @@ async function signIn(
 async function withAccess(
   host: Host,
   chatter: Chatter,
-  job: Exclude<MailJob, { kind: 'startSignIn' | 'finishSignIn' }>,
+  job: Extract<MailJob, { access: MailboxAccess }>,
   access: Open
 ) {
   if (job.kind === 'check') return check(host, access)
-  if (job.kind === 'send') return send(host, access, job.draft, job.sentFolder)
+  if (job.kind === 'send') return attempt(chatter, job.message, () => ready(host, access, job))
   const { accountId, publicKey, hashKey, until, older } = job
   return syncMailbox(
     host,
@@ -186,45 +191,44 @@ async function check(host: Host, access: Open) {
   return { problem: null }
 }
 
-async function send(
+/** Signed in at the outgoing server, with the message written out. */
+async function ready(
   host: Host,
   access: Open,
-  draft: OutgoingDraft,
-  sentFolder: string | null
-): Promise<JobResults['send']> {
-  const domain = draft.from.address.split('@')[1] || 'chatter.invalid'
-  const messageId = `<${toB64(randomBytes(18))}@${domain}>`
-  const date = new Date()
-  const raw = writeMessage(
-    {
-      ...draft,
-      replyTo: [],
-      messageId,
-      date,
-      files: draft.files.map((file) => ({ ...file, content: fromBase64(ascii(file.content)) })),
+  { draft, sentFolder }: Extract<MailJob, { kind: 'send' }>
+) {
+  const session = await openSmtp(host, access.outgoing, access.outgoingLogin ?? access.login)
+  return {
+    close: () => session.close(),
+    send: async (last: () => void) => {
+      const date = new Date()
+      const raw = writeMessage(
+        {
+          ...draft,
+          replyTo: [],
+          date,
+          files: draft.files.map((file) => ({ ...file, content: fromBase64(ascii(file.content)) })),
+        },
+        () => toB64(randomBytes(18))
+      )
+      const to = new Map(
+        [...draft.to, ...draft.cc, ...draft.bcc].map(({ address }) => [
+          address.toLowerCase(),
+          address,
+        ])
+      )
+      await session.send({ from: draft.from.address, to: [...to.values()] }, raw, last)
+      const files = sentFolder && !KEEPS_COPY.test(access.incoming.host)
+      const copy = async () => (files ? keepCopy(host, access, sentFolder, raw) : undefined)
+      return { date, keepCopy: copy }
     },
-    () => toB64(randomBytes(18))
-  )
-  const to = new Map(
-    [...draft.to, ...draft.cc, ...draft.bcc].map((one) => [one.address.toLowerCase(), one.address])
-  )
-  try {
-    const envelope = { from: draft.from.address, to: [...to.values()] }
-    await sendMail(host, access.outgoing, access.outgoingLogin ?? access.login, envelope, raw)
-  } catch (error) {
-    const unknown = error instanceof SendUnknownError
-    return { problem: mailProblem(error, 'outgoing'), unknown }
   }
-  // It has gone, whatever happens to the copy.
-  const files = sentFolder && !KEEPS_COPY.test(access.incoming.host)
-  const uid = files ? await keepCopy(host, access, sentFolder, raw).catch(() => null) : null
-  return { sent: { messageId, date: date.toISOString(), uid } }
 }
 
 async function keepCopy(host: Host, access: Open, folder: string, raw: Uint8Array) {
   const client = await ImapClient.open(host, access.incoming, access.login)
   try {
-    return await client.append(folder, raw, ['\\Seen'])
+    await client.append(folder, raw, ['\\Seen'])
   } finally {
     await client.logout()
   }

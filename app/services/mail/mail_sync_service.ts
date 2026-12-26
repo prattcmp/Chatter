@@ -63,6 +63,11 @@ export default class MailSyncService {
     return sync
   }
 
+  /** Once whatever is syncing an account now is done. */
+  static async settled(accountId: number) {
+    await running.get(accountId)?.catch(() => undefined)
+  }
+
   /** Whether older mail is still being brought in for an account (for Settings and the Inbox). */
   static backfilling(accountId: number) {
     return backfillQueued.has(accountId)

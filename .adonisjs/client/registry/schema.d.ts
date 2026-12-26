@@ -1139,6 +1139,58 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['show']>>>
     }
   }
+  'mail.courier.outbox.claim': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/outbox/:id/claim'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['claim']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['claim']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['claim']>>>
+    }
+  }
+  'mail.courier.outbox.release': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/outbox/:id/release'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['release']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['release']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['release']>>>
+    }
+  }
+  'mail.courier.outbox.unsure': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/outbox/:id/unsure'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['unsure']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['unsure']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['unsure']>>>
+    }
+  }
+  'mail.courier.outbox.sent': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/outbox/:id/sent'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['sent']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['sent']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['sent']>>>
+    }
+  }
   'mail.courier.begin': {
     methods: ["POST"]
     pattern: '/api/mail/courier/:account/begin'
@@ -1880,17 +1932,56 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['attach']>>>
     }
   }
-  'mail.sealed_drafts.sent': {
+  'mail.outbox.schedule': {
     methods: ["POST"]
-    pattern: '/api/mail/sealed-drafts/:id/sent'
+    pattern: '/api/mail/sealed-drafts/:id/schedule'
     types: {
       body: {}
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
       query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['sent']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['sent']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['sent']>>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['schedule']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['schedule']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['schedule']>>>
+    }
+  }
+  'mail.outbox.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/outbox'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['index']>>>
+    }
+  }
+  'mail.outbox.went': {
+    methods: ["POST"]
+    pattern: '/api/mail/outbox/:id/went'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['went']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['went']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['went']>>>
+    }
+  }
+  'mail.outbox.again': {
+    methods: ["POST"]
+    pattern: '/api/mail/outbox/:id/again'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['again']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['again']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['again']>>>
     }
   }
   'mail.sealed_drafts.answered': {

@@ -50,13 +50,23 @@ export type Engine = {
   /** Keeps a sign-in for a mailbox. */
   keep(options: { ticket: string; account: number; mailbox: number }): Promise<void>
   forget(options: { mailbox?: number }): Promise<void>
-  /** Both answer with JSON (JobResults). */
+  /** Answers with JSON (JobResults). */
   sync(options: { mailbox: number; older: boolean }): Promise<{ result: string }>
-  send(options: {
+  /**
+   * Mail that waits to go, for the engine to send in `in` milliseconds, also
+   * if no window shows by then. It keeps it in memory only. The Chatter server
+   * says at each attempt whether this device may (shared/mail/device/outbox.ts).
+   */
+  hold(options: {
+    message: number
+    salt: string
     mailbox: number
+    in: number
     draft: string
     sentFolder: string | null
-  }): Promise<{ result: string }>
+  }): Promise<void>
+  letGo(options: { message: number }): Promise<void>
+  held(): Promise<{ messages: { message: number; salt: string; problem: string | null }[] }>
 }
 
 const engine: Engine | null =
@@ -198,7 +208,32 @@ export async function syncAllHere() {
   }
 }
 
-export async function sendHere(id: number, draft: OutgoingDraft, sentFolder: string | null) {
-  const { result } = await engine!.send({ mailbox: id, draft: JSON.stringify(draft), sentFolder })
-  return JSON.parse(result) as JobResults['send']
+/** Hands over mail to send, in `after` milliseconds. */
+export async function holdHere(
+  message: { id: number; salt: string; mailbox: number },
+  draft: OutgoingDraft,
+  after: number,
+  sentFolder: string | null
+) {
+  const { id, salt, mailbox } = message
+  await engine!.hold({
+    message: id,
+    salt,
+    mailbox,
+    in: after,
+    draft: JSON.stringify(draft),
+    sentFolder,
+  })
+}
+
+/** What the engine has to send, and why something hasn't gone yet. */
+export async function heldHere() {
+  if (!engine) return []
+  const { messages } = await engine.held()
+  return messages
+}
+
+/** Called back, or changed: not from here. */
+export async function letGoHere(id: number) {
+  await engine?.letGo({ message: id }).catch(() => undefined)
 }

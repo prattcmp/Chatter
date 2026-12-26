@@ -29,6 +29,18 @@ router
 | Mailboxes people's own devices fetch: what the device brings in, sealed, and
 | the changes it's to make on the mail server. By the device's key too.
 */
+// Sending from a device, too. Before the group below, which would take these paths.
+router
+  .group(() => {
+    router.post('claim', [controllers.mail.Outbox, 'claim']).as('claim')
+    router.post('release', [controllers.mail.Outbox, 'release']).as('release')
+    router.post('unsure', [controllers.mail.Outbox, 'unsure']).as('unsure')
+    router.post('sent', [controllers.mail.Outbox, 'sent']).as('sent')
+  })
+  .prefix('api/mail/courier/outbox/:id')
+  .as('mail.courier.outbox')
+  .use(mailCourierThrottle)
+
 router
   .group(() => {
     const at = 'folders/:folder'
@@ -177,9 +189,13 @@ router
         router
           .post('sealed-drafts/:id/files', [controllers.mail.SealedDrafts, 'attach'])
           .as('mail.sealed_drafts.attach')
+        // One of the devices sends each (SealedOutbox).
         router
-          .post('sealed-drafts/:id/sent', [controllers.mail.SealedDrafts, 'sent'])
-          .as('mail.sealed_drafts.sent')
+          .post('sealed-drafts/:id/schedule', [controllers.mail.Outbox, 'schedule'])
+          .as('mail.outbox.schedule')
+        router.get('outbox', [controllers.mail.Outbox, 'index']).as('mail.outbox.index')
+        router.post('outbox/:id/went', [controllers.mail.Outbox, 'went']).as('mail.outbox.went')
+        router.post('outbox/:id/again', [controllers.mail.Outbox, 'again']).as('mail.outbox.again')
         router
           .put('messages/:id/invite-response', [controllers.mail.SealedDrafts, 'answered'])
           .as('mail.sealed_drafts.answered')

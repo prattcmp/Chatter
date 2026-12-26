@@ -47,6 +47,7 @@ import {
 } from './paths'
 import {
   type OAuthApps,
+  finishSending,
   registerDeviceMailIpc,
   startDeviceMail,
   stopDeviceMail,
@@ -454,7 +455,13 @@ if (!app.requestSingleInstanceLock()) {
     app.on('activate', () => ensureMainWindow())
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    // An email sent a moment ago still waits for its Undo to run out.
+    const sending = finishSending()
+    if (sending) {
+      event.preventDefault()
+      return void sending.then(() => app.quit())
+    }
     stopHandback()
     stopDeviceMail()
     quitting = true

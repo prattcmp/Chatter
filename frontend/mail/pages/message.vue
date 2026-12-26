@@ -449,6 +449,22 @@ async function cancelScheduled(edit: boolean) {
   }
 }
 
+/** Its owner has looked whether it went. If it didn't, it's a draft again. */
+async function settle(went: boolean) {
+  try {
+    await mail.settleSent(id, went)
+    dropListed(id)
+    void loadCounts()
+    announceChange()
+    if (went) {
+      toast.success('Moved to Sent.')
+      done()
+    } else await openDraft(id, inWindow() ? undefined : 'main')
+  } catch (error) {
+    toast.error((error as Error).message)
+  }
+}
+
 /* --------------------------- Pictures from elsewhere --------------------------- */
 
 const showingImages = ref(false)
@@ -1058,9 +1074,39 @@ onKeys({
       >
         <CalendarClock :size="15" class="text-muted" />
         <span class="mr-auto">
-          {{ message.sendAt ? `Sends ${whenLabel(message.sendAt)}` : 'Sending now…' }}
+          <template v-if="message.sending === 'unsure'">
+            <strong class="font-semibold">Chatter can’t tell whether this went.</strong>
+            The connection to the mail server broke off just then. Look in your mailbox’s Sent
+            folder. Nothing more is sent until you’ve answered.
+          </template>
+          <template v-else-if="message.sending === 'sending' || !message.sendAt"
+            >Sending now…</template
+          >
+          <template v-else-if="message.sending && Date.parse(message.sendAt) < Date.now()">
+            Waiting for one of your devices to send it. It was to go
+            {{ whenLabel(message.sendAt) }}.
+          </template>
+          <template v-else>Sends {{ whenLabel(message.sendAt) }}</template>
         </span>
-        <template v-if="message.sendAt">
+        <template v-if="message.sending === 'unsure'">
+          <button
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="sent-yes"
+            @click="settle(true)"
+          >
+            It was sent
+          </button>
+          <button
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="sent-no"
+            @click="settle(false)"
+          >
+            It wasn’t sent
+          </button>
+        </template>
+        <template v-else-if="message.sendAt && message.sending !== 'sending'">
           <button
             type="button"
             :class="button({ variant: 'secondary', size: 'sm' })"
@@ -1079,6 +1125,15 @@ onKeys({
           </button>
         </template>
       </div>
+      <p
+        v-if="message.folder === 'sent' && message.sendAt"
+        class="mt-4 flex items-center gap-2 rounded-ui border border-line bg-card px-3 py-2 text-px-13"
+        data-testid="late-banner"
+      >
+        <Clock :size="15" class="text-muted" />
+        This was to go {{ whenLabel(message.sendAt) }}. It went when one of your devices next had
+        Chatter open.
+      </p>
       <p
         v-if="message.folder === 'snoozed' && message.snoozedUntil"
         class="mt-4 flex items-center gap-2 rounded-ui border border-line bg-card px-3 py-2 text-px-13"

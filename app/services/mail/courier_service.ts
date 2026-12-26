@@ -24,6 +24,7 @@ import ImapWriter from '#services/mail/imap_writer'
 import MailQuota from '#services/mail/mail_quota'
 import MailSeal from '#services/mail/mail_seal'
 import MailSyncService from '#services/mail/mail_sync_service'
+import SealedOutbox from '#services/mail/sealed_outbox'
 import RulesService from '#services/mail/rules_service'
 
 /** Changes handed out at a time. */
@@ -315,6 +316,16 @@ export default class CourierService {
       .first()
     if (here) return { id: here.id, files: await this.missing(here.id) }
     if (!upload.messageId) return null
+    if (row.folder === 'sent') {
+      const at = {
+        date: upload.date ? DateTime.fromISO(upload.date) : DateTime.now(),
+        path: row.path,
+        uid: upload.uid,
+      }
+      if (await SealedOutbox.turnedUp(account.userId, upload.messageId, at)) {
+        return { id: null, files: [] }
+      }
+    }
     const query = Message.query()
       .where('userId', account.userId)
       .where('folder', row.folder)
@@ -406,6 +417,27 @@ export default class CourierService {
       })
     }
     return changes
+  }
+
+  /** This server fetches the mailbox from now on: it makes the changes no device has made yet. */
+  static async handBack(accountId: number) {
+    const rows = await db.from('mail_changes').where('mail_account_id', accountId).orderBy('id')
+    for (const row of rows) {
+      const message = row.message_id ? await Message.find(row.message_id) : null
+      if (message) ImapWriter.queueSync(message, { moved: Boolean(row.moved) })
+      else if (!row.message_id) {
+        ImapWriter.queueDelete({
+          mailAccountId: accountId,
+          imapPath: row.imap_path,
+          imapUid: Number(row.imap_uid),
+        })
+      }
+    }
+    await db.from('mail_changes').where('mail_account_id', accountId).delete()
+    await db
+      .from('mail_accounts')
+      .where('id', accountId)
+      .update({ courier_id: null, courier_until: null })
   }
 
   /** Where a message that was moved here goes on the mail server. Null: nowhere there. */

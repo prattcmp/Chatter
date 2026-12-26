@@ -3,15 +3,15 @@
  * mailbox that only devices fetch (the server refuses to open its mail, even
  * with keys): answering an invite, unsubscribing, the .eml file.
  */
+import { formatAddressList } from '@shared/mail/addresses'
 import { inviteReply, type InviteAnswer } from '@shared/mail/ical'
-import type { OutgoingDraft } from '@shared/mail/device/jobs'
 import { writeMessage } from '@shared/mail/device/write_message'
 import { inviteIn, shownInside } from '@shared/mail/present'
 import { parseListUnsubscribe } from '@shared/mail/unsubscribe'
 import { randomBytes, toB64, utf8 } from '@shared/e2ee/bytes'
 import { appState as app } from '~/lib/app_state'
 import { appState } from '~/mail/lib/app_state'
-import { sendHere, signedInHere } from '~/mail/lib/device_mail'
+import { sendWritten } from '~/mail/lib/device_drafts'
 import { api } from '~/mail/lib/http'
 import { openedFileContent, openedParts } from '~/mail/lib/sealed'
 
@@ -19,36 +19,6 @@ const ANSWERED: Record<InviteAnswer, string> = {
   accepted: 'Accepted',
   tentative: 'Tentatively accepted',
   declined: 'Declined',
-}
-
-/** Sends something Chatter writes itself, from the mailbox a message came to. No copy is kept. */
-async function sendFrom(
-  id: number | null,
-  message: Pick<OutgoingDraft, 'to' | 'subject' | 'text' | 'inReplyTo' | 'files'>
-) {
-  const account = appState.mail?.accounts.find((one) => one.id === id)
-  if (!account?.emailAddress || !signedInHere(account.id)) {
-    throw new Error(
-      `${account?.label ?? 'That mailbox'} isn’t signed in on this device. Sign in to it in Settings → Email → Accounts.`
-    )
-  }
-  const { textToHtml } = await import('@shared/mail/message_html')
-  const outcome = await sendHere(
-    account.id,
-    {
-      from: {
-        name: account.displayName || app.user?.fullName || '',
-        address: account.emailAddress,
-      },
-      cc: [],
-      bcc: [],
-      references: message.inReplyTo,
-      html: textToHtml(message.text),
-      ...message,
-    },
-    null
-  )
-  if ('problem' in outcome) throw new Error(outcome.problem)
 }
 
 const me = () =>
@@ -74,20 +44,22 @@ export async function answerInvite(id: number, answer: InviteAnswer) {
   }
   const verb = ANSWERED[answer]
   const reply = inviteReply(invite, attendee, answer)
-  await sendFrom(message.mailAccountId, {
-    to: [invite.organizer],
-    subject: `${verb}: ${invite.summary || message.head.subject}`,
-    text: `${attendee.name || attendee.address} ${verb.toLowerCase()} this invitation.`,
-    inReplyTo: message.body.messageId,
-    files: [
+  await sendWritten(
+    message.mailAccountId!,
+    {
+      to: formatAddressList([invite.organizer]),
+      subject: `${verb}: ${invite.summary || message.head.subject}`,
+      text: `${attendee.name || attendee.address} ${verb.toLowerCase()} this invitation.`,
+      inReplyTo: message.body.messageId,
+    },
+    [
       {
         filename: 'invite.ics',
         contentType: 'text/calendar; charset=utf-8; method=REPLY',
-        contentId: null,
-        content: btoa(String.fromCharCode(...utf8(reply))),
+        content: utf8(reply),
       },
-    ],
-  })
+    ]
+  )
   return api.put<{ response: string }>(`/api/mail/messages/${id}/invite-response`, {
     response: answer,
   })
@@ -98,12 +70,11 @@ export async function leaveList(id: number) {
   const message = await openedParts(id)
   const { email } = parseListUnsubscribe(message.body.listUnsubscribe)
   if (!email) throw new Error('This message has no way to unsubscribe by mail.')
-  await sendFrom(message.mailAccountId, {
-    to: [{ name: '', address: email.address }],
+  await sendWritten(message.mailAccountId!, {
+    to: email.address,
     subject: email.subject,
     text: email.body || 'unsubscribe',
     inReplyTo: null,
-    files: [],
   })
   return { method: 'email' as const, done: true, to: email.address }
 }

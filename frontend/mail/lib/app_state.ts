@@ -134,12 +134,12 @@ export async function refreshAppState(timeoutMs?: number) {
   }
 }
 
-/** Mailboxes only devices fetch: this one does what it's signed in to. */
+/** Mailboxes only devices fetch: this one, if it's signed in. Any can send, through one that is. */
 function withDeviceMailboxes(next: State): State {
   if (!next.mail) return next
   const accounts = next.mail.accounts.map((account) =>
     account.fetchedBy === 'devices'
-      ? { ...account, canFetch: signedInHere(account.id), canSend: signedInHere(account.id) }
+      ? { ...account, canFetch: signedInHere(account.id), canSend: true }
       : account
   )
   deviceMailboxes.value = new Set(

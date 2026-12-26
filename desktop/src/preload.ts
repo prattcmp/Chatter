@@ -66,9 +66,8 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
    * As the iPhone's MailEngine plugin (frontend/mail/lib/device_mail.ts).
    */
   deviceMail: Object.fromEntries(
-    ['status', 'useKeys', 'signIn', 'keep', 'forget', 'sync', 'send'].map((name) => [
-      name,
-      (options?: unknown) => ipcRenderer.invoke(`device-mail:${name}`, options),
-    ])
+    ['status', 'useKeys', 'signIn', 'keep', 'forget', 'sync', 'hold', 'letGo', 'held'].map(
+      (name) => [name, (options?: unknown) => ipcRenderer.invoke(`device-mail:${name}`, options)]
+    )
   ),
 })

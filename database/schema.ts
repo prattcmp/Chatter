@@ -436,14 +436,20 @@ export class MailAccountFolderSchema extends BaseModel {
 }
 
 export class MailAccountSchema extends BaseModel {
-  static $columns = ['createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'keepCount', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
+  static $columns = ['courierId', 'courierUntil', 'createdAt', 'displayName', 'emailAddress', 'fetchedBy', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'keepCount', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
   $columns = MailAccountSchema.$columns
+  @column()
+  declare courierId: number | null
+  @column.dateTime()
+  declare courierUntil: DateTime | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
   declare displayName: string | null
   @column()
   declare emailAddress: string | null
+  @column()
+  declare fetchedBy: string
   @column({ isPrimary: true })
   declare id: number
   @column()
@@ -521,6 +527,27 @@ export class MailAttachmentSchema extends BaseModel {
   declare sealedMeta: string | null
   @column()
   declare size: number
+}
+
+export class MailChangeSchema extends BaseModel {
+  static $columns = ['createdAt', 'id', 'imapPath', 'imapUid', 'mailAccountId', 'messageId', 'moved', 'version'] as const
+  $columns = MailChangeSchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare imapPath: string
+  @column()
+  declare imapUid: bigint | number
+  @column()
+  declare mailAccountId: number
+  @column()
+  declare messageId: number | null
+  @column()
+  declare moved: boolean
+  @column()
+  declare version: number
 }
 
 export class MailContactSchema extends BaseModel {
@@ -616,7 +643,7 @@ export class MailMessageLabelSchema extends BaseModel {
 }
 
 export class MailMessageSchema extends BaseModel {
-  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'rawSize', 'references', 'releasedKeys', 'replyTo', 'sealKey', 'sealSalt', 'sealedBody', 'sealedHead', 'sealedText', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
+  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'rawSize', 'references', 'releasedKeys', 'replyTo', 'sealKey', 'sealSalt', 'sealedBody', 'sealedHead', 'sealedText', 'sendAt', 'sendBy', 'sendClaim', 'sendClaimedAt', 'sendError', 'sendNotifiedAt', 'sendUnsureAt', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
   $columns = MailMessageSchema.$columns
   @column()
   declare bcc: string
@@ -687,7 +714,17 @@ export class MailMessageSchema extends BaseModel {
   @column.dateTime()
   declare sendAt: DateTime | null
   @column()
+  declare sendBy: string | null
+  @column()
+  declare sendClaim: string | null
+  @column.dateTime()
+  declare sendClaimedAt: DateTime | null
+  @column()
   declare sendError: string | null
+  @column.dateTime()
+  declare sendNotifiedAt: DateTime | null
+  @column.dateTime()
+  declare sendUnsureAt: DateTime | null
   @column()
   declare snippet: string
   @column.dateTime()

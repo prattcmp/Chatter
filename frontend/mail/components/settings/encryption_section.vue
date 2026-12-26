@@ -10,11 +10,18 @@ import MailGate from '~/mail/components/mail_gate.vue'
 import { appState } from '~/mail/lib/app_state'
 import { encryption, mailLock } from '~/mail/lib/encryption_state'
 import { refresh } from '~/mail/lib/mailbox_store'
+import { modeOf } from '~/mail/lib/mailbox_modes'
 import { refreshEncryption } from '~/mail/lib/sealed'
 import { button } from '~/styles'
 
 const turningOn = ref(false)
 const stored = computed(() => Boolean(appState.mail?.accounts.some((account) => account.id > 0)))
+const modes = computed(
+  () => new Set((appState.mail?.accounts ?? []).filter(({ local }) => !local).map(modeOf))
+)
+const priv = computed(() => modes.value.has('private'))
+const alwaysOn = computed(() => modes.value.has('always-on') || !priv.value)
+const onlyAlwaysOn = computed(() => !priv.value)
 
 function turnedOn() {
   turningOn.value = false
@@ -58,14 +65,21 @@ onBeforeUnmount(() => clearInterval(timer))
     </p>
     <ul class="mt-3 flex list-disc flex-col gap-1 pl-5 text-px-13 text-muted">
       <li>
-        The server still sees each message as it arrives and as you write or send one, so rules and
-        vacation replies keep working.
+        The server can always see dates, sizes, folders, labels, flags and what's been read, your
+        mailboxes' addresses, and your rules, templates and signatures.
+      </li>
+      <li v-if="alwaysOn">
+        {{ onlyAlwaysOn ? 'It' : 'For mailboxes that are Always on, it' }} also keeps the mailbox's
+        sign-in and sees each message as it arrives and as you write or send one. A message you
+        schedule can be read there until it's sent.
+      </li>
+      <li v-if="priv">
+        For mailboxes that are Private, it never gets the sign-in, or a message it could read.
       </li>
       <li>
-        It can always see dates, sizes, folders, labels and flags, and it keeps each mailbox's
-        sign-in to fetch and send for you.
+        When a message shows pictures from the web, the server fetches them for you, so it sees
+        their addresses.
       </li>
-      <li>A message you schedule can be read there until it's sent.</li>
       <li>
         Search and address suggestions come from a copy on each device, and the local AI can only be
         asked about new mail.

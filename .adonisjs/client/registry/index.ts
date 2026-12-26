@@ -530,6 +530,30 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"ready"]],
     types: placeholder as Registry['mail.ready']['types'],
   },
+  'mail.courier.outbox.claim': {
+    methods: ["POST"],
+    pattern: '/api/mail/courier/outbox/:id/claim',
+    tokens: [[0,"api"],[0,"mail"],[0,"courier"],[0,"outbox"],[1,"id"],[0,"claim"]],
+    types: placeholder as Registry['mail.courier.outbox.claim']['types'],
+  },
+  'mail.courier.outbox.release': {
+    methods: ["POST"],
+    pattern: '/api/mail/courier/outbox/:id/release',
+    tokens: [[0,"api"],[0,"mail"],[0,"courier"],[0,"outbox"],[1,"id"],[0,"release"]],
+    types: placeholder as Registry['mail.courier.outbox.release']['types'],
+  },
+  'mail.courier.outbox.unsure': {
+    methods: ["POST"],
+    pattern: '/api/mail/courier/outbox/:id/unsure',
+    tokens: [[0,"api"],[0,"mail"],[0,"courier"],[0,"outbox"],[1,"id"],[0,"unsure"]],
+    types: placeholder as Registry['mail.courier.outbox.unsure']['types'],
+  },
+  'mail.courier.outbox.sent': {
+    methods: ["POST"],
+    pattern: '/api/mail/courier/outbox/:id/sent',
+    tokens: [[0,"api"],[0,"mail"],[0,"courier"],[0,"outbox"],[1,"id"],[0,"sent"]],
+    types: placeholder as Registry['mail.courier.outbox.sent']['types'],
+  },
   'mail.courier.begin': {
     methods: ["POST"],
     pattern: '/api/mail/courier/:account/begin',
@@ -872,11 +896,29 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"sealed-drafts"],[1,"id"],[0,"files"]],
     types: placeholder as Registry['mail.sealed_drafts.attach']['types'],
   },
-  'mail.sealed_drafts.sent': {
+  'mail.outbox.schedule': {
     methods: ["POST"],
-    pattern: '/api/mail/sealed-drafts/:id/sent',
-    tokens: [[0,"api"],[0,"mail"],[0,"sealed-drafts"],[1,"id"],[0,"sent"]],
-    types: placeholder as Registry['mail.sealed_drafts.sent']['types'],
+    pattern: '/api/mail/sealed-drafts/:id/schedule',
+    tokens: [[0,"api"],[0,"mail"],[0,"sealed-drafts"],[1,"id"],[0,"schedule"]],
+    types: placeholder as Registry['mail.outbox.schedule']['types'],
+  },
+  'mail.outbox.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/outbox',
+    tokens: [[0,"api"],[0,"mail"],[0,"outbox"]],
+    types: placeholder as Registry['mail.outbox.index']['types'],
+  },
+  'mail.outbox.went': {
+    methods: ["POST"],
+    pattern: '/api/mail/outbox/:id/went',
+    tokens: [[0,"api"],[0,"mail"],[0,"outbox"],[1,"id"],[0,"went"]],
+    types: placeholder as Registry['mail.outbox.went']['types'],
+  },
+  'mail.outbox.again': {
+    methods: ["POST"],
+    pattern: '/api/mail/outbox/:id/again',
+    tokens: [[0,"api"],[0,"mail"],[0,"outbox"],[1,"id"],[0,"again"]],
+    types: placeholder as Registry['mail.outbox.again']['types'],
   },
   'mail.sealed_drafts.answered': {
     methods: ["PUT"],

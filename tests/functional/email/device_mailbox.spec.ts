@@ -1,21 +1,17 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
-import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
-import type User from '#models/user'
 import { drainBackground } from '#services/mail/background'
 import PhoneMail, { WAKE_EVERY_MS } from '#services/mail/phone_mail'
 import PushRegistration from '#models/push_registration'
 import PushService, { NEW_MAIL } from '#services/push_service'
 import MailSeal from '#services/mail/mail_seal'
 import MailSyncService from '#services/mail/mail_sync_service'
-import MailDevice from '#models/mail/mail_device'
+import { randomBytes } from 'node:crypto'
 import { openBytes } from '#shared/e2ee/mail'
-import { createHash, randomBytes } from 'node:crypto'
-import type { Chatter } from '#shared/mail/device/courier_api'
 import { type SyncOptions, type SyncOutcome, syncMailbox } from '#shared/mail/device/sync'
 import type { SealedFile } from '#shared/mail/sealed'
 import { nodeHost } from '#tests/device_host'
@@ -25,7 +21,7 @@ import { overrideConfig } from '#tests/helpers'
 import { rawMessage, startImapServer as startServer } from '#tests/imap'
 import { phoneEngine } from '#tests/phone_engine'
 import { toB64 } from '#shared/e2ee/bytes'
-import { Phone, leaked, secretMail } from '#tests/mail_phone'
+import { Phone, chatterWith, deviceKey, leaked, secretMail } from '#tests/mail_phone'
 
 type Folders = Parameters<typeof startServer>[1]
 
@@ -33,37 +29,6 @@ const startImapServer = (messages: Parameters<typeof startServer>[0], folders: F
   startServer(messages, folders, { tls: true })
 
 type ImapServer = Awaited<ReturnType<typeof startImapServer>>
-
-/** The key a phone fetches with (MailDeviceService.keep hands these out). */
-async function deviceKey(user: User) {
-  const key = randomBytes(32).toString('base64url')
-  await MailDevice.create({
-    userId: user.id,
-    keyHash: createHash('sha256').update(key).digest('hex'),
-    expiresAt: DateTime.now().plus({ days: 90 }),
-  })
-  return key
-}
-
-/** What the iPhone app asks Chatter with: only the key, nothing of the session. */
-function chatterWith(client: ApiClient, key: string): Chatter {
-  return {
-    async request(method, path, body) {
-      const verb = method.toLowerCase() as 'get' | 'post' | 'put'
-      const request = client[verb](path).header('authorization', `Bearer ${key}`).accept('json')
-      const response = await (body === undefined ? request : request.json(body as object))
-      return { status: response.status(), body: response.body() }
-    },
-    async upload(path, bytes) {
-      const response = await client
-        .post(path)
-        .header('authorization', `Bearer ${key}`)
-        .accept('json')
-        .file('file', Buffer.from(bytes), { filename: 'file' })
-      return { status: response.status(), body: response.body() }
-    },
-  }
-}
 
 const fetched = async (turn: Promise<SyncOutcome>) => {
   const outcome = await turn
@@ -417,5 +382,79 @@ test.group('Mailboxes people’s devices fetch', (group) => {
     const opened = await phone.open(await phone.show(client, listed.id))
     assert.include(opened.html, 'der Schatz für dich')
     assert.equal(opened.files[0].filename, 'map-of-the-garden.txt')
+  })
+
+  test('a mailbox the server fetched becomes Private: its sign-in goes, its mail stays', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const imap = await startImapServer(
+      range(1, 3).map((n) => ({ raw: rawMessage(n) })),
+      { Archive: { specialUse: '\\Archive' } }
+    )
+    cleanup(() => imap.close())
+    const { user, account, turn, list } = await ada(client, imap)
+    await MailAccount.query().where('id', account.id).delete()
+    const plain = await startServer(range(1, 3).map((n) => ({ raw: rawMessage(n) })))
+    cleanup(() => plain.close())
+    const mine = await MailAccount.create({
+      id: account.id,
+      userId: user.id,
+      emailAddress: 'ada@example.com',
+      isDefault: true,
+      imapHost: '127.0.0.1',
+      imapPort: plain.port,
+      imapSecure: false,
+      imapUsername: 'testuser',
+      imapPassword: 'testpass',
+      smtpHost: '127.0.0.1',
+      smtpPassword: 'other-pass',
+    })
+    await MailSyncService.sync(await MailAccount.findOrFail(mine.id))
+    await drainBackground()
+    assert.lengthOf(await Message.all(), 3)
+    const path = `/api/mail/accounts/${mine.id}`
+    const change = { emailAddress: 'ada@example.com', fetchedBy: 'devices' }
+
+    // Not while something waits to go out from it: only the server could send that.
+    const waiting = await Message.firstOrFail()
+    await waiting.merge({ folder: 'scheduled' }).save()
+    const refused = await call(client, user, null, 'put', path, change)
+    refused.assertStatus(409)
+    await waiting.merge({ folder: 'inbox' }).save()
+
+    const switched = await call(client, user, null, 'put', path, change)
+    switched.assertStatus(200)
+    assert.equal(switched.body().account.fetchedBy, 'devices')
+    const [row] = await db.from('mail_accounts').where('id', mine.id)
+    for (const column of ['imap_password', 'smtp_password', 'imap_host', 'imap_username']) {
+      assert.isNull(row[column], column)
+    }
+    assert.notInclude(JSON.stringify(row), 'testuser')
+    // A device goes on from where the server was: the same mail, once, and what's new.
+    imap.deliver(rawMessage(4))
+    assert.equal(await fetched(turn({ older: true })), 1)
+    assert.lengthOf(await list('inbox'), 4)
+
+    // And back. What no device had done yet, the server does.
+    const [newest] = await list('inbox')
+    await call(client, user, null, 'patch', `/api/mail/messages/${newest.id}`, { isRead: true })
+    await drainBackground()
+    assert.lengthOf(await db.from('mail_changes'), 1)
+    const back = await call(client, user, null, 'put', path, {
+      emailAddress: 'ada@example.com',
+      fetchedBy: 'server',
+      imapHost: '127.0.0.1',
+      imapPort: plain.port,
+      imapSecure: false,
+      imapPassword: 'testpass',
+    })
+    back.assertStatus(200)
+    assert.equal(back.body().account.fetchedBy, 'server')
+    assert.isTrue(back.body().account.canFetch)
+    assert.lengthOf(await db.from('mail_changes'), 0)
+    await drainBackground()
+    assert.isNotEmpty(await db.from('mail_account_folders').where('mail_account_id', mine.id))
   })
 })

@@ -2,28 +2,21 @@ import { readFile, unlink } from 'node:fs/promises'
 import { DateTime } from 'luxon'
 import type { HttpContext } from '@adonisjs/core/http'
 import vine from '@vinejs/vine'
+import db from '@adonisjs/lucid/services/db'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { MAX_FILE } from '#shared/mail/courier'
 import type { Seal } from '#shared/e2ee/mail'
 import Attachment from '#models/mail/attachment'
 import MailAccount from '#models/mail/mail_account'
-import MailAccountFolder from '#models/mail/mail_account_folder'
 import Message from '#models/mail/message'
 import { loadFiles } from '#services/mail/mailbox_view'
 import { fullMessage, sealedFile } from '#services/mail/message_presenter'
 import MailSeal from '#services/mail/mail_seal'
-import { fileMeta, hash, instant, parts, seal } from '#validators/mail/sealed'
+import { fileMeta, parts, seal } from '#validators/mail/sealed'
 
 const from = () => vine.number().withoutDecimals().positive().nullable()
 
 const draftValidator = vine.create({ ...parts(), from: from() })
-const sentValidator = vine.create({
-  ...parts(),
-  messageId: hash(),
-  threadKey: hash(),
-  date: instant(),
-  /** The copy on the mail server, if the device filed one. */
-  uid: vine.number().withoutDecimals().positive().max(0xffffffff).nullable(),
-})
 const fileValidator = vine.create({ seal: vine.string().maxLength(3000), meta: fileMeta() })
 const sealShape = vine.create({ seal: seal() })
 const answerValidator = vine.create({
@@ -39,7 +32,7 @@ type Parts = { seal: Seal; head: string; text: string; body: string }
  * Drafts that a device seals before they're saved here, for people with a
  * mailbox that only their devices fetch and send from: this server never has
  * what they write in readable form. Such a device also sends them itself
- * (shared/mail/device/jobs.ts), and says so here (`sent`).
+ * (OutboxController).
  *
  * The sealed parts are as MailSeal makes them, so everything that reads a
  * draft, on the device or here with its keys, does as with any other.
@@ -64,10 +57,15 @@ export default class SealedDraftsController {
 
   async update({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
-    const draft = await this.find(user.id, params.id)
-    const { from: account, ...sealed } = await request.validateUsing(draftValidator)
+    const { from: fromId, ...sealed } = await request.validateUsing(draftValidator)
     if (!(await this.ours(user.id, sealed.seal))) return response.conflict(KEYS_CHANGED)
-    await this.write(draft, sealed, await this.accountOf(user.id, account))
+    const account = await this.accountOf(user.id, fromId)
+    // Not one that another device is just sending: what goes is what it has.
+    const draft = await db.transaction(async (trx) => {
+      const locked = await this.find(user.id, params.id, trx)
+      await this.write(locked, sealed, account)
+      return locked
+    })
     return { message: await this.shown(draft) }
   }
 
@@ -109,46 +107,6 @@ export default class SealedDraftsController {
     }
   }
 
-  /** The device has sent it: it's the Sent copy now, saying what went out. */
-  async sent({ auth, params, request, response }: HttpContext) {
-    const user = auth.getUserOrFail()
-    const draft = await this.find(user.id, params.id)
-    const { messageId, threadKey, date, uid, ...sealed } =
-      await request.validateUsing(sentValidator)
-    if (!(await this.ours(user.id, sealed.seal))) return response.conflict(KEYS_CHANGED)
-    const account = await this.accountOf(user.id, draft.mailAccountId)
-    if (!account?.byDevices) {
-      return response.conflict({ error: 'This server sends that mailbox’s mail.' })
-    }
-    const at = uid
-      ? await MailAccountFolder.query()
-          .where('mailAccountId', account.id)
-          .where('folder', 'sent')
-          .orderBy('id', 'desc')
-          .first()
-      : null
-    // Synced back from the mail server already, before this was said: one copy is enough.
-    const synced = messageId
-      ? await Message.query()
-          .where('userId', user.id)
-          .where('folder', 'sent')
-          .where('messageId', messageId)
-          .first()
-      : null
-    await synced?.delete()
-    draft.merge({
-      folder: 'sent',
-      sendError: null,
-      messageId,
-      threadKey,
-      date: DateTime.fromISO(date),
-      imapPath: synced?.imapPath ?? at?.path ?? null,
-      imapUid: synced?.imapUid ?? (at ? uid : null),
-    })
-    await this.write(draft, sealed, account, false)
-    return { message: await this.shown(draft) }
-  }
-
   /** The device answered an invite itself: this server only keeps what the answer was. */
   async answered({ auth, params, request }: HttpContext) {
     const { response: answer } = await request.validateUsing(answerValidator)
@@ -161,7 +119,7 @@ export default class SealedDraftsController {
     return { response: answer }
   }
 
-  private async write(draft: Message, sealed: Parts, account: MailAccount | null, now = true) {
+  private async write(draft: Message, sealed: Parts, account: MailAccount | null) {
     MailSeal.accept(draft).merge({
       ...EMPTY,
       mailAccountId: account?.id ?? null,
@@ -170,7 +128,7 @@ export default class SealedDraftsController {
       sealedHead: sealed.head,
       sealedText: sealed.text,
       sealedBody: sealed.body,
-      ...(now && { date: DateTime.now() }),
+      date: DateTime.now(),
     })
     await draft.save()
   }
@@ -189,17 +147,20 @@ export default class SealedDraftsController {
     return MailAccount.query().where('userId', userId).where('id', id).firstOrFail()
   }
 
-  private find(userId: number, id: unknown) {
-    return Message.query()
+  /** Within a transaction, nothing else changes it until that ends. */
+  private find(userId: number, id: unknown, client?: TransactionClientContract) {
+    const query = Message.query({ client })
       .where('userId', userId)
       .where('id', Number(id))
       .where('folder', 'drafts')
-      .firstOrFail()
+    return (client ? query.forUpdate() : query).firstOrFail()
   }
 }
 
 /** The columns that hold what a message says, in one that's sealed. */
 const EMPTY = {
+  // A new one when it's sent: this isn't what went out before, if anything did.
+  messageId: null,
   inReplyTo: null,
   references: null,
   fromName: null,
@@ -214,7 +175,7 @@ const EMPTY = {
   snippet: '',
 }
 
-const KEYS_CHANGED = {
+export const KEYS_CHANGED = {
   code: 'E_MAIL_KEYS',
   error: 'Your encryption keys changed. Open Chatter again on this device.',
 }

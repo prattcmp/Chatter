@@ -1,5 +1,8 @@
+import { createHash } from 'node:crypto'
 import type { ApiClient } from '@japa/api-client'
 import db from '@adonisjs/lucid/services/db'
+import { DateTime } from 'luxon'
+import MailDevice from '#models/mail/mail_device'
 import type User from '#models/user'
 import { randomBytes, toB64 } from '#shared/e2ee/bytes'
 import {
@@ -16,6 +19,7 @@ import {
   openJson,
   signMailKey,
 } from '#shared/e2ee/mail'
+import type { Chatter } from '#shared/mail/device/courier_api'
 import type { SealingKeys } from '#shared/mail/device/seal_message'
 import type { SealedFile, SealedMessage } from '#shared/mail/sealed'
 import { TestDevice, call } from '#tests/e2ee_helpers'
@@ -168,5 +172,36 @@ export class Phone {
     const response = await call(client, this.user, null, 'get', `/api/mail/messages/${id}`)
     response.assertStatus(200)
     return response.body().message
+  }
+}
+
+/** The key a phone fetches with (MailDeviceService.keep hands these out). */
+export async function deviceKey(user: User) {
+  const key = toB64(randomBytes(32))
+  await MailDevice.create({
+    userId: user.id,
+    keyHash: createHash('sha256').update(key).digest('hex'),
+    expiresAt: DateTime.now().plus({ days: 90 }),
+  })
+  return key
+}
+
+/** What the iPhone app asks Chatter with: only the key, nothing of the session. */
+export function chatterWith(client: ApiClient, key: string): Chatter {
+  return {
+    async request(method, path, body) {
+      const verb = method.toLowerCase() as 'get' | 'post' | 'put'
+      const request = client[verb](path).header('authorization', `Bearer ${key}`).accept('json')
+      const response = await (body === undefined ? request : request.json(body as object))
+      return { status: response.status(), body: response.body() }
+    },
+    async upload(path, bytes) {
+      const response = await client
+        .post(path)
+        .header('authorization', `Bearer ${key}`)
+        .accept('json')
+        .file('file', Buffer.from(bytes), { filename: 'file' })
+      return { status: response.status(), body: response.body() }
+    },
   }
 }

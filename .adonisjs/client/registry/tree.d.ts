@@ -131,6 +131,12 @@ export interface ApiDefinition {
   mail: typeof routes['mail'] & {
     ready: typeof routes['mail.ready']
     courier: {
+      outbox: {
+        claim: typeof routes['mail.courier.outbox.claim']
+        release: typeof routes['mail.courier.outbox.release']
+        unsure: typeof routes['mail.courier.outbox.unsure']
+        sent: typeof routes['mail.courier.outbox.sent']
+      }
       begin: typeof routes['mail.courier.begin']
       end: typeof routes['mail.courier.end']
       folders: typeof routes['mail.courier.folders']
@@ -215,8 +221,13 @@ export interface ApiDefinition {
       store: typeof routes['mail.sealed_drafts.store']
       update: typeof routes['mail.sealed_drafts.update']
       attach: typeof routes['mail.sealed_drafts.attach']
-      sent: typeof routes['mail.sealed_drafts.sent']
       answered: typeof routes['mail.sealed_drafts.answered']
+    }
+    outbox: {
+      schedule: typeof routes['mail.outbox.schedule']
+      index: typeof routes['mail.outbox.index']
+      went: typeof routes['mail.outbox.went']
+      again: typeof routes['mail.outbox.again']
     }
     attachments: {
       store: typeof routes['mail.attachments.store']

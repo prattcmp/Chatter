@@ -161,6 +161,8 @@ type FileSource = { filename: string; contentType: string; size: number; content
 /** What a message says, all of it, straight from its sealed parts. */
 export type OpenedParts = {
   id: number
+  /** Changes with what the message says. */
+  salt: string
   folder: Folder
   date: string
   mailAccountId: number | null
@@ -182,7 +184,8 @@ export async function openedParts(id: number): Promise<OpenedParts> {
     openJson<SealedBody>(item, 'body', sealed.body),
     Promise.all(sealed.files.map(openFile)),
   ])
-  return { id, folder, date, mailAccountId: mailAccountId ?? null, head, text, body, files }
+  const { salt } = sealed
+  return { id, salt, folder, date, mailAccountId: mailAccountId ?? null, head, text, body, files }
 }
 
 export const openedFileContent = (file: { id: number; item: Bytes }) =>

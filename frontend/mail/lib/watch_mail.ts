@@ -8,7 +8,7 @@ import { watch } from 'vue'
 import { setBadge } from '~/lib/areas'
 import { appState as app } from '~/lib/app_state'
 import { appState, ensureAppState, listWith, refreshAppState } from '~/mail/lib/app_state'
-import { mailLock } from '~/mail/lib/encryption_state'
+import { deviceMailboxes, mailLock } from '~/mail/lib/encryption_state'
 import { folderState } from '~/mail/lib/folders_store'
 import { labelState } from '~/mail/lib/labels_store'
 import { mail } from '~/mail/lib/mail'
@@ -27,6 +27,9 @@ import { listenForMainWindowRequests } from '~/mail/lib/windows'
 import { router } from '~/router'
 
 const CHECK_EVERY_MS = 3 * 60_000
+
+/** Mail written on another device that this one may have to send. */
+const OUTBOX_EVERY_MS = 60_000
 
 let timer: ReturnType<typeof setInterval> | undefined
 let checkedAt = 0
@@ -75,8 +78,18 @@ export function watchMail() {
   onMailChecked(() => void lookForNew())
   timer = setInterval(() => void check(), CHECK_EVERY_MS)
   if (fetchesMailWhileClosed) document.addEventListener('visibilitychange', onReturn)
+  // Also while the window is hidden: that's when a computer sends what waits.
+  setInterval(() => void lookAtOutbox(), OUTBOX_EVERY_MS)
   void check()
 }
+
+async function lookAtOutbox() {
+  if (!app.user || !deviceMailboxes.value.size || mailLock.value !== 'ready') return
+  const { holdWaiting } = await import('~/mail/lib/device_drafts')
+  await holdWaiting().catch(() => undefined)
+}
+// Once this device's keys are unlocked, or it has signed in to such a mailbox.
+watch([mailLock, deviceMailboxes], () => void lookAtOutbox())
 
 watch(
   () => store.counts?.inbox?.unread ?? 0,

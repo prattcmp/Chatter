@@ -98,3 +98,6 @@ export type SealedUpload = {
 
 /** `files`: which of its files the server still needs, by place in the list. */
 export type Stored = { id: number | null; files: { index: number; id: number }[] }
+
+/** How long a device has for one attempt at sending, from when it claimed the message (SealedOutbox). */
+export const SEND_WITHIN_MS = 8 * 60_000

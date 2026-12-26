@@ -7,6 +7,7 @@ import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mai
 import ImapWriter from '#services/mail/imap_writer'
 import PhoneMail from '#services/mail/phone_mail'
 import MailSeal from '#services/mail/mail_seal'
+import SealedOutbox from '#services/mail/sealed_outbox'
 
 /** How often due messages are looked for (undo send waits a few seconds, so this is short). */
 const EVERY_MS = 1000
@@ -62,6 +63,7 @@ export default class Scheduler {
   static async runDue(now = DateTime.now()) {
     await this.recoverStuck(now)
     const sent = await this.sendDue(now)
+    await SealedOutbox.watch(now)
     const woken = await this.wakeDue(now)
     return { sent, woken }
   }
@@ -71,6 +73,8 @@ export default class Scheduler {
     const due = await query
       .where('folder', 'scheduled')
       .whereNotNull('sendAt')
+      // One of its owner's devices sends it (SealedOutbox).
+      .whereNull('sendBy')
       .where('sendAt', '<=', sqlTime(query, now))
       .orderBy('sendAt', 'asc')
       .limit(20)
@@ -118,6 +122,7 @@ export default class Scheduler {
     await query
       .where('folder', 'scheduled')
       .whereNull('sendAt')
+      .whereNull('sendBy')
       .where('updatedAt', '<', sqlTime(query, now.minus({ minutes: 10 })))
       .update({
         folder: 'drafts',

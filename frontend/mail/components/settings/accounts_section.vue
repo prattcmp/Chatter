@@ -9,10 +9,11 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { Monitor, Plus, RefreshCw, Smartphone, Trash2 } from '@lucide/vue'
+import { Monitor, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import ConnectAccount from '~/mail/components/settings/connect_account.vue'
+import SwitchMode from '~/mail/components/settings/switch_mode.vue'
 import KeepCountField from '~/mail/components/settings/keep_count_field.vue'
 import { ApiError } from '~/mail/lib/http'
 import {
@@ -25,7 +26,7 @@ import {
 } from '~/mail/lib/mail'
 import { encryption } from '~/mail/lib/encryption_state'
 import { connectHere, disconnectHere, fetchesMail } from '~/mail/lib/device_mail'
-import { localMailOffered } from '~/mail/lib/local_engine'
+import { MODES, modeName, modeOf } from '~/mail/lib/mailbox_modes'
 import { device } from '~/mail/lib/platform'
 import type { MailboxAccess } from '@shared/mail/device/jobs'
 import { localMail, recheckEngine } from '~/mail/lib/sources'
@@ -49,6 +50,10 @@ const current = computed(() =>
 const managed = computed(() =>
   Boolean(current.value && (current.value.provider !== 'imap' || byDevices(current.value)))
 )
+const modeIcon = (account: MailAccount) => {
+  const mode = modeOf(account)
+  return mode === 'this-computer' ? Monitor : MODES[mode].icon
+}
 const byDevices = (account: MailAccount) => account.fetchedBy === 'devices'
 const offersProviders = computed(() => {
   const providers = appState.mail?.providers
@@ -154,9 +159,7 @@ onMounted(() => {
 
 function add() {
   // The choice also turns on encryption first, where mail would be stored without it.
-  const encryptFirst = encryption.available && !encryption.keyId
-  if (offersProviders.value || localMailOffered || fetchesMail || encryptFirst)
-    editing.value = 'connect'
+  if (offersProviders.value || encryption.available) editing.value = 'connect'
   else edit(null)
 }
 
@@ -229,6 +232,13 @@ async function signedInTo(account: MailAccount) {
   await reloadAll()
   toast.success(`Signed in to ${account.label} on this ${device}.`)
   void sync({ ...account, canFetch: true })
+}
+
+async function switched() {
+  editing.value = null
+  await reloadAll()
+  announceChange()
+  await refresh()
 }
 
 async function signOutHere(account: MailAccount) {
@@ -463,16 +473,18 @@ const check = 'size-4 accent-[var(--btn)]'
             >
           </span>
           <span class="flex items-center gap-1 truncate text-px-12.5 text-muted">
-            <template v-if="account.local">
-              <Monitor :size="12" class="shrink-0" /> On this computer ·
+            <template v-if="account.local || encryption.available">
+              <component :is="modeIcon(account)" :size="12" class="shrink-0" />
+              {{ modeName(account) }} ·
+              <template v-if="modeOf(account) === 'always-on' && !encryption.keyId"
+                >Not encrypted yet ·
+              </template>
+              <template v-if="byDevices(account) && !account.canFetch"
+                >Not signed in on this {{ device }} ·
+              </template>
             </template>
             <template v-if="account.provider !== 'imap'"
               >{{ PROVIDER_LABELS[account.provider] }} ·
-            </template>
-            <template v-if="byDevices(account)">
-              <Smartphone :size="12" class="shrink-0" />
-              {{ account.canFetch ? 'Fetched by your devices' : `Not signed in on this ${device}` }}
-              ·
             </template>
             <template v-if="!account.canFetch && !byDevices(account)">Sending only</template>
             <template v-else-if="account.backfilling">
@@ -538,11 +550,9 @@ const check = 'size-4 accent-[var(--btn)]'
         <p class="font-medium">{{ current.emailAddress }}</p>
         <p class="mt-1 text-muted">
           <template v-if="byDevices(current)">
-            Your own devices fetch and send this mailbox's mail. The Chatter server stores encrypted
-            copies it can't read, and doesn't have the sign-in.
             {{
               !fetchesMail
-                ? 'To send from it, use the iPhone app.'
+                ? 'To send from it, use the iPhone or computer app.'
                 : current.canFetch
                   ? `This ${device} is signed in.`
                   : `This ${device} isn't signed in, so it can't send from it or look for new mail.`
@@ -615,6 +625,12 @@ const check = 'size-4 accent-[var(--btn)]'
           <dd class="font-mono break-all">{{ mailApps.password }}</dd>
         </dl>
       </div>
+      <SwitchMode
+        v-if="current && (current.local || encryption.available)"
+        :key="current.id"
+        :account="current"
+        @switched="switched"
+      />
       <TextField
         v-if="!managed"
         v-model="form.emailAddress"

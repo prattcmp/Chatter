@@ -170,6 +170,87 @@ async function sync(mailbox: number, older: boolean): Promise<Done> {
   return turn
 }
 
+/* --------------------------------- Sending -------------------------------- */
+
+/**
+ * Mail that waits to go, as the page handed it over: only while the app runs,
+ * and only in this process's memory. Whether this computer is the one that
+ * sends it is settled with the Chatter server at each attempt
+ * (shared/mail/device/outbox.ts), so having it twice, or here and on a phone,
+ * does no harm.
+ */
+type Held = {
+  salt: string
+  mailbox: number
+  draft: unknown
+  sentFolder: string | null
+  /** When to try (ms since 1970). */
+  at: number
+  /** Why it hasn't gone yet. */
+  problem: string | null
+  /** How an attempt went that the server couldn't be told of: said first, before anything else. */
+  report: object | null
+  going: boolean
+}
+type Attempt = { state: string; problem?: string | null; report?: object }
+
+const held = new Map<number, Held>()
+const RETRY_MS = 30_000
+/** Longer than this, and a computer that slept would wake up to a timer that slept too. */
+const LOOK_MS = 10_000
+let alarm: ReturnType<typeof setTimeout> | null = null
+
+function lookAgain() {
+  if (alarm) clearTimeout(alarm)
+  alarm = null
+  const waits = [...held.values()].filter(({ going }) => !going).map(({ at }) => at - Date.now())
+  if (waits.length) {
+    alarm = setTimeout(sendDue, Math.min(Math.max(0, Math.min(...waits)), LOOK_MS))
+  }
+}
+
+function sendDue() {
+  for (const [id, message] of held) {
+    if (!message.going && message.at <= Date.now()) void go(id, message)
+  }
+  lookAgain()
+}
+
+async function go(id: number, message: Held) {
+  message.going = true
+  const { salt, mailbox, draft, sentFolder, report } = message
+  const { result, problem } = report
+    ? await run({ kind: 'report', id, report })
+    : await runOn(mailbox, { kind: 'send', message: { id, salt }, draft, sentFolder })
+  message.going = false
+  const { state, ...said } = (result ?? { state: 'waiting', problem }) as Attempt
+  if (state === 'waiting' || state === 'unreported') {
+    message.report = said.report ?? null
+    message.problem = said.problem ?? null
+    message.at = Date.now() + RETRY_MS
+  } else if (held.get(id) === message) held.delete(id)
+  lookAgain()
+}
+
+/** Whether anything goes within a minute, or is just going. Not what couldn't go lately. */
+const sendsSoon = () =>
+  [...held.values()].some(
+    ({ going, report, problem, at }) => going || report || (!problem && at <= Date.now() + 60_000)
+  )
+let waitedAt = 0
+
+/** For quitting: what was just sent goes first. Null: there's nothing to wait for, or it waited. */
+export function finishSending(): Promise<void> | null {
+  if (!sendsSoon() || Date.now() - waitedAt < 5000) return null
+  const until = Date.now() + 75_000
+  return (async () => {
+    while (sendsSoon() && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    waitedAt = Date.now()
+  })()
+}
+
 let timer: ReturnType<typeof setInterval> | null = null
 
 /** Goes on fetching while the app runs, if this computer has any mailbox. */
@@ -184,6 +265,7 @@ export function startDeviceMail(config: { server: string; apps?: OAuthApps }) {
 
 export function stopDeviceMail() {
   if (timer) clearInterval(timer)
+  if (alarm) clearTimeout(alarm)
   worker?.kill()
 }
 
@@ -307,9 +389,31 @@ export function registerDeviceMailIpc(fromApp: (event: IpcMainInvokeEvent) => bo
     if (!isId(mailbox)) throw new Error('Which mailbox?')
     return answered(await sync(mailbox, older !== false))
   })
-  handle('send', async ({ mailbox, draft, sentFolder }) => {
-    if (!isId(mailbox) || !text(draft)) throw new Error('Which mailbox?')
-    const job = { kind: 'send', draft: JSON.parse(text(draft)!), sentFolder: text(sentFolder) }
-    return answered(await runOn(mailbox, job))
+  /** `in`: how long until it goes (ms), so this computer's clock doesn't matter. */
+  handle('hold', ({ message, salt, mailbox, draft, sentFolder, ...options }) => {
+    if (!isId(message) || !isId(mailbox) || !text(salt) || !text(draft)) {
+      throw new Error('Which message?')
+    }
+    const now = held.get(message)
+    // The same again, or one that's just going: nothing new.
+    if (now && (now.salt === salt || now.going || now.report)) return
+    held.set(message, {
+      salt: text(salt)!,
+      mailbox,
+      draft: JSON.parse(text(draft)!),
+      sentFolder: text(sentFolder),
+      at: Date.now() + Math.max(0, Number(options.in) || 0),
+      problem: null,
+      report: null,
+      going: false,
+    })
+    lookAgain()
   })
+  handle('letGo', ({ message }) => {
+    const now = isId(message) ? held.get(message) : null
+    if (now && !now.going && !now.report) held.delete(Number(message))
+  })
+  handle('held', () => ({
+    messages: [...held].map(([message, { salt, problem }]) => ({ message, salt, problem })),
+  }))
 }

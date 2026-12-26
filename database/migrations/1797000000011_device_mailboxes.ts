@@ -41,9 +41,26 @@ export default class extends BaseSchema {
       table.bigInteger('imap_uid').notNullable()
       table.timestamp('created_at').notNullable()
     })
+
+    // Scheduled mail that one of its owner's devices sends (SealedOutbox).
+    this.schema.alterTable('mail_messages', (table) => {
+      // "devices", or null: this server sends it.
+      table.string('send_by', 8).nullable()
+      // The one attempt that may send it. Never handed to another by itself.
+      table.string('send_claim', 64).nullable()
+      table.timestamp('send_claimed_at').nullable()
+      // Nobody can tell whether it went: its owner is asked.
+      table.timestamp('send_unsure_at').nullable()
+      // Its owner's phones were told that it's waiting for them.
+      table.timestamp('send_notified_at').nullable()
+    })
   }
 
   async down() {
+    this.schema.alterTable('mail_messages', (table) => {
+      table.dropColumns('send_by', 'send_claim', 'send_claimed_at', 'send_unsure_at')
+      table.dropColumn('send_notified_at')
+    })
     this.schema.dropTable('mail_changes')
     this.schema.alterTable('mail_accounts', (table) => {
       table.dropColumns('fetched_by', 'courier_id', 'courier_until')

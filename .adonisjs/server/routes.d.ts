@@ -91,6 +91,10 @@ export type ScannedRoutes = {
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
     'mail.ready': { paramsTuple?: []; params?: {} }
+    'mail.courier.outbox.claim': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.courier.outbox.release': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.courier.outbox.unsure': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.courier.outbox.sent': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.courier.begin': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
     'mail.courier.end': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
     'mail.courier.folders': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
@@ -148,7 +152,10 @@ export type ScannedRoutes = {
     'mail.sealed_drafts.store': { paramsTuple?: []; params?: {} }
     'mail.sealed_drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.sealed_drafts.attach': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
-    'mail.sealed_drafts.sent': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.outbox.schedule': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.outbox.index': { paramsTuple?: []; params?: {} }
+    'mail.outbox.went': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.outbox.again': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.sealed_drafts.answered': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.store': { paramsTuple?: []; params?: {} }
     'mail.drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -277,6 +284,7 @@ export type ScannedRoutes = {
     'mail.labels.index': { paramsTuple?: []; params?: {} }
     'mail.search.changes': { paramsTuple?: []; params?: {} }
     'mail.search.ids': { paramsTuple?: []; params?: {} }
+    'mail.outbox.index': { paramsTuple?: []; params?: {} }
     'mail.attachments.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.contacts.index': { paramsTuple?: []; params?: {} }
     'mail.templates.index': { paramsTuple?: []; params?: {} }
@@ -355,6 +363,7 @@ export type ScannedRoutes = {
     'mail.labels.index': { paramsTuple?: []; params?: {} }
     'mail.search.changes': { paramsTuple?: []; params?: {} }
     'mail.search.ids': { paramsTuple?: []; params?: {} }
+    'mail.outbox.index': { paramsTuple?: []; params?: {} }
     'mail.attachments.show': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.contacts.index': { paramsTuple?: []; params?: {} }
     'mail.templates.index': { paramsTuple?: []; params?: {} }
@@ -421,6 +430,10 @@ export type ScannedRoutes = {
     'session.destroy': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.courier.outbox.claim': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.courier.outbox.release': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.courier.outbox.unsure': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.courier.outbox.sent': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.courier.begin': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
     'mail.courier.end': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
     'mail.courier.seen': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
@@ -445,7 +458,9 @@ export type ScannedRoutes = {
     'mail.messages.bulk': { paramsTuple?: []; params?: {} }
     'mail.sealed_drafts.store': { paramsTuple?: []; params?: {} }
     'mail.sealed_drafts.attach': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
-    'mail.sealed_drafts.sent': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.outbox.schedule': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.outbox.went': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.outbox.again': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.store': { paramsTuple?: []; params?: {} }
     'mail.drafts.send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.attachments.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }

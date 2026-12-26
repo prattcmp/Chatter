@@ -16,12 +16,14 @@ import {
 } from '@shared/mail/compose'
 import { textToComposedHtml } from '@shared/mail/compose_html'
 import type { SealedBody } from '@shared/e2ee/mail'
+import { randomBytes, toB64 } from '@shared/e2ee/bytes'
+import type { OutgoingDraft } from '@shared/mail/device/jobs'
 import { Sealer } from '@shared/mail/device/seal_message'
 import type { SealedFile } from '@shared/mail/sealed'
 import { appState as app } from '~/lib/app_state'
 import { appState, type AccountSummary } from '~/mail/lib/app_state'
-import { sendHere, signedInHere } from '~/mail/lib/device_mail'
-import { mailKeys } from '~/mail/lib/encryption_state'
+import { heldHere, holdHere, letGoHere, signedInHere } from '~/mail/lib/device_mail'
+import { mailKeys, mailLock } from '~/mail/lib/encryption_state'
 import { ApiError, api, request } from '~/mail/lib/http'
 import { type OpenedParts, openReply, openedFileContent, openedParts } from '~/mail/lib/sealed'
 import type { AttachmentInfo, DraftFields, FullMessage, ReplyMode } from '~/mail/lib/mail'
@@ -241,73 +243,131 @@ const inBase64 = (bytes: Uint8Array) => {
   return btoa(binary)
 }
 
-/**
- * Sends a draft from this device. When this throws, nobody got it, unless the
- * error says it may have gone.
- */
-export async function sendDraftHere(id: number, fields: Partial<DraftFields>) {
-  const account = byId(fields.from)
-  if (!account || !signedInHere(account.id)) throw new Error(NOT_SIGNED_IN(account?.label))
-  const thread = await threadOf(id)
-  const draft = await contents(fields, thread, null)
-  if (![...draft.head.to, ...draft.head.cc, ...draft.head.bcc].length) {
-    throw new ApiError(422, { errors: [{ field: 'to', message: 'Add at least one recipient.' }] })
-  }
-  // Saved first, as it goes out: if anything stops here, nothing written is lost.
-  await saveSealedDraft(id, fields)
-  const { files } = await openedParts(id)
+const messageId = (from: string) =>
+  `<${toB64(randomBytes(18))}@${from.split('@')[1] || 'chatter.invalid'}>`
+
+/** For the engine: the message as it'll go out. */
+async function outgoing(message: OpenedParts): Promise<OutgoingDraft> {
+  const { head, text, body, files } = message
   const { composedHtmlForSending } = await import('@shared/mail/message_html')
-  const outcome = await sendHere(
-    account.id,
-    {
-      from: draft.head.from!,
-      to: draft.head.to,
-      cc: draft.head.cc,
-      bcc: draft.head.bcc,
-      subject: draft.head.subject,
-      text: draft.text.text,
-      html: composedHtmlForSending(draft.body.html),
-      ...thread,
-      files: await Promise.all(
-        files.map(async (file) => ({
-          filename: file.filename,
-          contentType: file.contentType,
-          contentId: file.contentId,
-          content: inBase64(await openedFileContent(file)),
-        }))
-      ),
-    },
-    account.sentFolder ?? null
-  )
-  if ('problem' in outcome) {
-    const why = outcome.problem.charAt(0).toUpperCase() + outcome.problem.slice(1)
-    throw new Error(
-      outcome.unknown
-        ? `${why} The message may have gone: look in your mailbox before you send it again.`
-        : why
-    )
+  return {
+    messageId: body.messageId!,
+    from: head.from!,
+    to: head.to,
+    cc: head.cc,
+    bcc: head.bcc,
+    subject: head.subject,
+    text: text.text,
+    html: composedHtmlForSending(body.html ?? ''),
+    inReplyTo: body.inReplyTo,
+    references: body.references,
+    files: await Promise.all(
+      files.map(async (file) => ({
+        filename: file.filename,
+        contentType: file.contentType,
+        contentId: file.contentId,
+        content: inBase64(await openedFileContent(file)),
+      }))
+    ),
   }
-  const { messageId, date, uid } = outcome.sent
-  const parts = await seal().parts(draft.head, draft.text, { ...draft.body, messageId })
-  await saySent(id, { ...parts, ...seal().ids({ messageId, ...thread }), date, uid })
-  threads.delete(id)
 }
 
-const NOT_SIGNED_IN = (label = 'That mailbox') =>
-  `${label} isn’t signed in on this device. Sign in to it in Settings → Email → Accounts.`
+/**
+ * Sends a draft, in `delay` seconds or at `sendAt`: it waits on the server,
+ * sealed, and one of this person's devices sends it (this one, if it's signed
+ * in to the mailbox). Its Message-ID is made now, once, so whatever happens
+ * from here on, it can be told whether it went.
+ */
+export async function sendDraft(
+  id: number,
+  fields: Partial<DraftFields>,
+  when: { delay?: number; sendAt?: string } = {}
+) {
+  const account = byId(fields.from)
+  if (!account?.emailAddress) throw new Error('Choose which mailbox it’s from.')
+  const thread = await threadOf(id)
+  const made = messageId(account.emailAddress)
+  const { head, text, body } = await contents(fields, thread, made)
+  if (![...head.to, ...head.cc, ...head.bcc].length) {
+    throw new ApiError(422, { errors: [{ field: 'to', message: 'Add at least one recipient.' }] })
+  }
+  // Saved as a draft of that mailbox first: From may have changed since.
+  await saveSealedDraft(id, fields)
+  const parts = await seal().parts(head, text, body)
+  const ids = seal().ids({ messageId: made, ...thread })
+  await api.post(`/api/mail/sealed-drafts/${id}/schedule`, { ...parts, ...ids, ...when })
+  threads.delete(id)
+  // It waits now, whether or not this device can take it on right away.
+  await holdWaiting().catch(() => undefined)
+}
 
-/** It has gone: the draft mustn't look unsent because the connection dropped just then. */
-async function saySent(id: number, sent: object) {
-  for (let attempt = 0; ; attempt++) {
+type WaitingMessage = {
+  id: number
+  salt: string
+  account: number | null
+  /** Milliseconds until it's due. */
+  in: number
+  state: 'waiting' | 'sending' | 'unsure'
+}
+
+/** Further off than this, it's handed over later: a device needn't have it in memory for weeks. */
+const AHEAD_MS = 2 * 24 * 60 * 60_000
+
+let holding: Promise<void> | null = null
+let again = false
+
+/**
+ * Hands this device's engine everything that waits and it could send. Only the
+ * page can open it, so whatever was written on another device gets here with
+ * this (watch_mail.ts asks every minute).
+ */
+export function holdWaiting(): Promise<void> {
+  if (holding) {
+    again = true
+    return holding
+  }
+  holding = (async () => {
+    do {
+      again = false
+      await holdAll()
+    } while (again)
+  })().finally(() => (holding = null))
+  return holding
+}
+
+async function holdAll() {
+  if (mailLock.value !== 'ready' || !accounts().some(({ id }) => signedInHere(id))) return
+  const { messages } = await api.get<{ messages: WaitingMessage[] }>('/api/mail/outbox')
+  const mine = await heldHere()
+  const held = new Map(mine.map((one) => [one.message, one.salt]))
+  for (const [id, salt] of held) {
+    if (!messages.some((one) => one.id === id && one.salt === salt)) await letGoHere(id)
+  }
+  for (const { id, salt, account, state, in: after } of messages) {
+    if (state !== 'waiting' || after > AHEAD_MS || held.get(id) === salt) continue
+    if (!account || !signedInHere(account)) continue
     try {
-      await api.post(`/api/mail/sealed-drafts/${id}/sent`, sent)
-      return
-    } catch (error) {
-      if (error instanceof ApiError && error.status < 500) throw error
-      if (attempt === 4) {
-        throw new Error('It was sent, but Chatter couldn’t save that. Its draft is still here.')
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt))
+      const message = await openedParts(id)
+      if (message.folder !== 'scheduled') continue
+      const mailbox = { id, salt: message.salt, mailbox: account }
+      await holdHere(mailbox, await outgoing(message), after, byId(account)?.sentFolder ?? null)
+    } catch {
+      // Changed just now, or Chatter wasn't reached: the next look sees.
     }
   }
+}
+
+/** Something Chatter writes itself: an answer to an invite, leaving a list. */
+export async function sendWritten(
+  from: number,
+  message: { to: string; subject: string; text: string; inReplyTo: string | null },
+  files: { filename: string; contentType: string; content: Uint8Array }[] = []
+) {
+  const { to, subject, text, inReplyTo } = message
+  const fields = { from, to, cc: '', bcc: '', subject, html: textToComposedHtml(text) }
+  const draft = await newDraft(fields, { inReplyTo, references: inReplyTo })
+  for (const { content, ...file } of files) {
+    await attachSealed(draft.id, { ...file, contentId: null }, content)
+  }
+  await sendDraft(draft.id, fields)
 }

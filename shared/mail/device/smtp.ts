@@ -44,10 +44,8 @@ export async function sendMail(
   envelope: Envelope,
   raw: Uint8Array
 ) {
-  const session = new Session(await host.connect(endpoint, CONNECT_MS))
+  const session = await openSmtp(host, endpoint, login)
   try {
-    await session.start(endpoint.secure)
-    if (login) await session.signIn(login)
     await session.send(envelope, raw)
   } finally {
     session.close()
@@ -56,12 +54,20 @@ export async function sendMail(
 
 /** Connects and signs in, sending nothing: to check a mailbox's settings. */
 export async function checkSmtp(host: Host, endpoint: Endpoint, login: Login | null) {
+  const session = await openSmtp(host, endpoint, login)
+  session.close()
+}
+
+/** Connects and signs in. Whoever asks closes it. */
+export async function openSmtp(host: Host, endpoint: Endpoint, login: Login | null) {
   const session = new Session(await host.connect(endpoint, CONNECT_MS))
   try {
     await session.start(endpoint.secure)
     if (login) await session.signIn(login)
-  } finally {
+    return session
+  } catch (error) {
     session.close()
+    throw error
   }
 }
 
@@ -164,7 +170,8 @@ class Session {
     throw new MailServerError('said', reply.lines.join(' '), reply.code)
   }
 
-  async send(envelope: Envelope, raw: Uint8Array) {
+  /** `last` runs right before the server could take the message, and may throw to stop that. */
+  async send(envelope: Envelope, raw: Uint8Array, last?: () => void) {
     const names = [envelope.from, ...envelope.to]
     for (const address of names) {
       if (/[\s<>]/.test(address)) throw new MailServerError('said', `Not an address: ${address}`)
@@ -185,9 +192,13 @@ class Session {
     await this.ask(['MAIL FROM:', `<${envelope.from}>`, ...options.map((o) => ` ${o}`)].join(''), 2)
     for (const to of envelope.to) await this.ask(`RCPT TO:<${to}>`, 2)
     await this.ask('DATA', 3)
-    // From here the server may have it all, even if its answer never comes.
+    const all = stuffed(raw)
+    // Without its end, the server can't take it (RFC 5321, 4.1.1.4).
+    await this.socket.write(all.slice(0, -END))
+    last?.()
+    // From here it may have, even if its answer never comes.
     try {
-      await this.socket.write(stuffed(raw))
+      await this.socket.write(all.slice(-END))
       this.reader = this.reader.waiting ? this.reader : new Reader(this.socket, ACCEPT_MS)
       await this.expect(2)
     } catch (error) {
@@ -198,6 +209,9 @@ class Session {
     }
   }
 }
+
+/** The dot and line break that end a message. */
+const END = 3
 
 /** Lines that start with a dot get one more, and a lone dot ends it (RFC 5321, 4.5.2). */
 export function stuffed(raw: Uint8Array) {

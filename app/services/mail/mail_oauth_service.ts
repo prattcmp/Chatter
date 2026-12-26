@@ -5,6 +5,8 @@ import encryption from '@adonisjs/core/services/encryption'
 import env from '#start/env'
 import MailAccount, { type OAuthProvider } from '#models/mail/mail_account'
 import LocalMailMode from '#services/local_mail_mode'
+import CourierService from '#services/mail/courier_service'
+import SealedOutbox from '#services/mail/sealed_outbox'
 import { OAUTH_PROVIDERS } from '#shared/mail/oauth_providers'
 
 export { OAUTH_PROVIDERS }
@@ -237,9 +239,15 @@ export default class MailOAuthService {
         .where('emailAddress', email)
         .first()) ?? new MailAccount()
     const isNew = !account.$isPersisted
+    const wasPrivate = !isNew && account.byDevices
+    if (wasPrivate && (await SealedOutbox.holds(account.id))) {
+      throw new Error('Mail is scheduled to go from this mailbox. Send it or cancel it first.')
+    }
     account.merge({
       userId,
       provider,
+      // Signed in here: a Private mailbox its owner is making Always on.
+      fetchedBy: 'server',
       emailAddress: email,
       displayName: account.displayName ?? connected.name,
       // Shown in Settings; connections use OAUTH_PROVIDERS.
@@ -263,6 +271,7 @@ export default class MailOAuthService {
       account.isDefault = !others
     }
     await account.save()
+    if (wasPrivate) await CourierService.handBack(account.id)
     return account
   }
 

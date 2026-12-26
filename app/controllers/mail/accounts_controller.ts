@@ -5,6 +5,9 @@ import Message from '#models/mail/message'
 import { DateTime } from 'luxon'
 import { sqlTime } from '#services/mail/scheduler'
 import MailSealing, { NOT_ENCRYPTED } from '#services/mail/mail_sealing'
+import CourierService from '#services/mail/courier_service'
+import LocalMailMode from '#services/local_mail_mode'
+import SealedOutbox from '#services/mail/sealed_outbox'
 import MailSyncService from '#services/mail/mail_sync_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { mailAccountValidator } from '#validators/mail/message'
@@ -124,16 +127,30 @@ export default class MailAccountsController {
 
   async update({ auth, params, request, response }: HttpContext) {
     const account = await this.find(auth.getUserOrFail().id, params.id)
-    if (request.input('fetchedBy') === 'devices' && !account.byDevices) {
+    const goes = request.input('fetchedBy')
+    if (goes && (goes === 'devices') !== account.byDevices) {
+      // Whoever was to send it couldn't any more: the server never has a
+      // Private mailbox's mail, and lets go of the sign-in of an Always on one.
+      if (await SealedOutbox.holds(account.id)) {
+        const error = 'Mail is scheduled to go from this mailbox. Send it or cancel it first.'
+        return response.conflict({ error })
+      }
+    }
+    if (goes === 'devices' && !account.byDevices) {
       if (account.provider === 'proton') {
         return response.unprocessableEntity({
           error: 'Proton Mail can’t be fetched by your devices.',
         })
       }
       if (!(await MailSealing.on(account.userId))) return response.conflict(NOT_ENCRYPTED)
+      // It may be in the middle of a sync, with the sign-in that's about to go.
+      await MailSyncService.settled(account.id)
+      await account.refresh()
     }
+    const wasPrivate = account.byDevices
     const keptBefore = account.keepCount
     await this.fill(account, request)
+    if (wasPrivate && !account.byDevices) await CourierService.handBack(account.id)
     await this.keepChanged(account, keptBefore)
     const progress = await progressOf([account.id])
     return { account: accountJson(account, progress.get(account.id)) }
@@ -158,8 +175,13 @@ export default class MailAccountsController {
    * at Proton too. If it was left out of the unified Inbox, what was in its
    * own Inbox goes to Archive, or it would all turn up in the unified one.
    */
-  async destroy({ auth, params }: HttpContext) {
+  async destroy({ auth, params, request }: HttpContext) {
     const account = await this.find(auth.getUserOrFail().id, params.id)
+    // On its owner's own computer, going Private: the devices fetch its mail
+    // again from its mail server, so the copies here would show it twice.
+    if (LocalMailMode.enabled && request.input('copies') === 'true') {
+      await Message.query().where('mailAccountId', account.id).whereNotNull('imapUid').delete()
+    }
     await ProtonBridgeService.removeFor(account)
     if (!account.inUnifiedInbox) {
       const archive = Message.query()
@@ -215,6 +237,9 @@ export default class MailAccountsController {
         account.provider = input.provider ?? 'imap'
       }
     }
+    if (input.fetchedBy === 'server' && account.byDevices && account.provider === 'imap') {
+      account.fetchedBy = 'server'
+    }
     if (account.byDevices || (account.$isPersisted && account.provider !== 'imap')) {
       // Its devices know the servers and the sign-in, or (Gmail, Microsoft 365
       // and Proton) they're the provider's.
@@ -234,6 +259,8 @@ export default class MailAccountsController {
     // A different server or login starts syncing over.
     if (
       account.$isPersisted &&
+      // Its devices had it until now: this server goes on from where they were.
+      account.imapHost &&
       ((rest.imapHost !== undefined && rest.imapHost !== account.imapHost) ||
         (rest.imapUsername !== undefined && rest.imapUsername !== account.imapUsername))
     ) {

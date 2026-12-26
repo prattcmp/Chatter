@@ -42,6 +42,7 @@ import {
   disconnectHere,
   signedInHere,
   syncAllHere,
+  letGoHere,
   syncHere,
 } from '~/mail/lib/device_mail'
 import { deviceMailboxes, mailLock } from '~/mail/lib/encryption_state'
@@ -52,6 +53,7 @@ import { ruleMatches, type RuleAction, type RuleCondition } from '@shared/mail/r
 import type { Folder } from '@shared/mail/folders'
 import type { FlagColor } from '@shared/mail/flags'
 import { inviteFile } from '@shared/mail/files'
+import type { MailboxAccess } from '@shared/mail/device/jobs'
 import type { MailProviders } from '~/mail/lib/app_state'
 
 export type MessageSummary = {
@@ -76,6 +78,8 @@ export type MessageSummary = {
   sendAt: string | null
   /** Back in Drafts because a scheduled send failed: why. */
   sendError: string | null
+  /** Scheduled, for one of its owner's devices to send: how far that is. */
+  sending?: 'waiting' | 'sending' | 'unsure'
   /** Snoozed: when it comes back to the Inbox. */
   snoozedUntil: string | null
   isMuted: boolean
@@ -487,10 +491,12 @@ export const mail = {
     )
   },
 
-  cancelSend: (id: number) =>
-    on<{ message: FullMessage }>(id, 'POST', (n) => `/api/mail/messages/${n}/cancel-send`, {}).then(
-      (r) => r.message
-    ),
+  cancelSend: async (id: number) => {
+    const path = (n: number) => `/api/mail/messages/${n}/cancel-send`
+    const { message } = await on<{ message: FullMessage }>(id, 'POST', path, {})
+    await letGoHere(id)
+    return message
+  },
 
   contacts: async (q: string) => {
     const path = `/api/mail/contacts?q=${encodeURIComponent(q)}`
@@ -550,21 +556,30 @@ export const mail = {
     return message
   },
 
-  /** Sends a draft from this device, now (its mailbox is one that only devices send from). */
-  sendHere: async (id: number, fields: Partial<DraftFields>) => {
-    const { sendDraftHere } = await deviceDrafts()
-    return sendDraftHere(id, fields)
-  },
-
   /** Now, after `delay` seconds (to undo), or at `sendAt`. */
-  send: (id: number, fields: Partial<DraftFields> & { delay?: number; sendAt?: string }) =>
-    onOpened<{ message: FullMessage; scheduled?: boolean }>(
+  send: async (
+    id: number,
+    fields: Partial<DraftFields> & { delay?: number; sendAt?: string }
+  ): Promise<unknown> => {
+    const { delay, sendAt, ...draft } = fields
+    // One of this person's devices sends it, not the server.
+    if (id > 0 && onlyOnDevices(fields.from)) {
+      const { sendDraft } = await deviceDrafts()
+      return sendDraft(id, draft, { delay, sendAt })
+    }
+    return onOpened<{ message: FullMessage; scheduled?: boolean }>(
       id,
       'POST',
       (n) => `/api/mail/drafts/${n}/send`,
       fields,
       { files: true }
-    ),
+    )
+  },
+
+  /** Nobody could tell whether it went, and its owner has looked. */
+  settleSent: async (id: number, went: boolean) => {
+    await api.post(`/api/mail/outbox/${id}/${went ? 'went' : 'again'}`, {})
+  },
 
   editAsNew: async (id: number) => {
     if (id > 0 && sealsDrafts()) {
@@ -955,6 +970,35 @@ const promised = (home: AccountHome) =>
 /** The server's calls, or this computer's engine's. */
 const at = (home: AccountHome) => (home === 'local' ? local : api)
 
+type TypedServers = { user: string; password: string; imapHost: string; smtpHost: string }
+
+/** An account's servers and what was typed, as a device signs in. */
+function accessOf(account: MailAccount, typed: TypedServers): MailboxAccess {
+  const { imapPort, imapSecure, imapUsername, smtpPort, smtpSecure, smtpUsername } = account
+  const { password } = typed
+  const user = typed.user.trim() || account.emailAddress
+  // The server forgets a Private mailbox's servers: then, the usual ports.
+  const known = Boolean(account.imapHost)
+  const incoming = {
+    host: typed.imapHost.trim(),
+    port: imapPort ?? (known && !imapSecure ? 143 : 993),
+    secure: known ? imapSecure : true,
+  }
+  const outgoing = {
+    host: typed.smtpHost.trim(),
+    port: smtpPort ?? (known && !smtpSecure ? 587 : 465),
+    secure: known ? smtpSecure : true,
+  }
+  const login = { user, password }
+  const other = smtpUsername && smtpUsername !== imapUsername
+  return {
+    incoming,
+    outgoing,
+    login,
+    ...(other && { outgoingLogin: { user: smtpUsername, password } }),
+  }
+}
+
 export const accounts = {
   /** Both places' (this computer's have negative ids and `local`). */
   list: async () => {
@@ -964,7 +1008,7 @@ export const accounts = {
     )
     const listed = server.accounts.map((account) =>
       account.fetchedBy === 'devices'
-        ? { ...account, canFetch: signedInHere(account.id), canSend: signedInHere(account.id) }
+        ? { ...account, canFetch: signedInHere(account.id), canSend: true }
         : account
     )
     return [...listed, ...(here?.accounts ?? [])]
@@ -973,6 +1017,63 @@ export const accounts = {
     at(home)
       .post<{ account: MailAccount }>('/api/mail/accounts', { ...form, ...promised(home) })
       .then((r) => r.account),
+  /**
+   * An existing mailbox, from now on fetched by this person's devices. This
+   * one signs in first; only then does the server let go of its own sign-in
+   * (or the computer of its copy). False if the person closed the sign-in.
+   */
+  makePrivate: async (account: MailAccount, typed: TypedServers) => {
+    const { emailAddress, provider } = account
+    const how =
+      provider === 'google' || provider === 'microsoft'
+        ? { provider, address: emailAddress }
+        : { access: accessOf(account, typed) }
+    if (account.local) {
+      const { displayName, signature, isDefault, inUnifiedInbox, notify, keepCount } = account
+      const about = { displayName, signature, isDefault, inUnifiedInbox, notify, keepCount }
+      const made = await accounts.addHere(how, { ...about, emailAddress })
+      if (!made) return false
+      // Its mail is on the mail server, and comes in again; what's only here (drafts) stays.
+      await local.delete(`/api/mail/accounts/${engineId(account.id)}?copies=true`)
+      return true
+    }
+    const id = await connectHere(how, async (address) => {
+      if (address && address.toLowerCase() !== emailAddress.toLowerCase()) {
+        throw new Error(`That’s ${address}. Sign in as ${emailAddress}.`)
+      }
+      await api.put(`/api/mail/accounts/${account.id}`, { emailAddress, fetchedBy: 'devices' })
+      return account.id
+    })
+    return id !== null
+  },
+
+  /** And back: the server signs in, and fetches and sends from now on. */
+  makeAlwaysOn: async (account: MailAccount, typed: TypedServers) => {
+    const { id, emailAddress, provider } = account
+    if (provider === 'google' || provider === 'microsoft') {
+      const result = await accounts.connect(provider, 'server')
+      if (result === null) return false
+    } else {
+      const { incoming, outgoing } = accessOf(account, typed)
+      await api.put(`/api/mail/accounts/${id}`, {
+        emailAddress,
+        fetchedBy: 'server',
+        imapHost: incoming.host,
+        imapPort: incoming.port,
+        imapSecure: incoming.secure,
+        imapUsername: typed.user.trim() || null,
+        imapPassword: typed.password,
+        smtpHost: outgoing.host,
+        smtpPort: outgoing.port,
+        smtpSecure: outgoing.secure,
+        smtpUsername: typed.user.trim() || null,
+        smtpPassword: typed.password,
+      })
+    }
+    await disconnectHere(id)
+    return true
+  },
+
   update: (id: number, form: MailAccountForm) =>
     on<{ account: MailAccount }>(id, 'PUT', (n) => `/api/mail/accounts/${n}`, form).then(
       (r) => r.account
@@ -1006,7 +1107,8 @@ export const accounts = {
       made = reply.account
       return made.id
     })
-    return made as MailAccount | null
+    const account = made as MailAccount | null
+    return account && { ...account, canFetch: true, canSend: true }
   },
 
   /** Gmail and Microsoft 365: the address to open in a browser to connect. */

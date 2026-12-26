@@ -189,7 +189,9 @@ export default class DraftsController {
       .where('id', id)
       .where('folder', 'scheduled')
       .whereNotNull('sendAt')
-      .update({ folder: 'drafts', sendAt: null, releasedKeys: null })
+      // A device has begun sending it.
+      .whereNull('sendClaim')
+      .update({ folder: 'drafts', sendAt: null, releasedKeys: null, sendBy: null })
     if (!Number(Array.isArray(changed) ? changed[0] : changed)) {
       const message = await Message.query().where('userId', user.id).where('id', id).firstOrFail()
       await loadFiles(message)
@@ -198,8 +200,10 @@ export default class DraftsController {
         message: fullMessage(message),
       })
     }
-    waiting.merge({ folder: 'drafts', sendAt: null })
-    if (waiting.sealKey) {
+    const ownDevices = waiting.sendBy === 'devices'
+    waiting.merge({ folder: 'drafts', sendAt: null, sendBy: null })
+    // Sealed by a device, and never opened here: it goes back as it is.
+    if (waiting.sealKey && !ownDevices) {
       // Under new keys: this server had the ones it was waiting with.
       await MailSeal.openHeld(waiting)
       await MailSeal.openFiles(waiting)

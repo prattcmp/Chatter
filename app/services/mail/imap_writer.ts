@@ -28,7 +28,7 @@ export default class ImapWriter {
   }
 
   /** Deleting for good: the message is already gone here, so what's needed is copied first. */
-  static queueDelete(message: Message) {
+  static queueDelete(message: Pick<Message, 'mailAccountId' | 'imapPath' | 'imapUid'>) {
     if (!message.mailAccountId || !message.imapPath || !message.imapUid) return
     const { mailAccountId, imapPath, imapUid } = message
     CourierChanges.queueDelete(mailAccountId, imapPath, imapUid)
