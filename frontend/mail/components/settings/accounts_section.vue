@@ -318,18 +318,9 @@ const check = 'size-4 accent-[var(--btn)]'
     <div class="flex items-start justify-between gap-3">
       <div>
         <h2 class="font-semibold">Mail accounts</h2>
-        <p class="mt-1 text-px-13.5 text-muted">
-          Your own addresses, kept in sync with their mail servers: reading, starring, moving and
-          deleting here happens there too. Mailboxes synced through the Chatter server keep their
-          mail and sign-in there. Mail isn't end-to-end encrypted like your chats, so the server can
-          read it.
-          <template v-if="localMailOffered">
-            A mailbox you keep on this computer never goes through the server.</template
-          >
-        </p>
       </div>
       <button
-        v-if="editing === null"
+        v-if="editing === null && list.length"
         type="button"
         :class="button({ variant: 'secondary', size: 'sm' })"
         data-testid="add-account"
@@ -342,8 +333,18 @@ const check = 'size-4 accent-[var(--btn)]'
     <p v-if="!loaded" class="mt-4 text-sm text-muted">Loading…</p>
     <ul v-else-if="editing === null" class="mt-4 flex flex-col divide-y divide-line">
       <li v-if="!list.length" class="py-2 text-px-13.5 text-muted">
-        None yet. Add one to read and send its mail here.
+        <p>None yet. Add one to read and send its mail here.</p>
+        <button
+          type="button"
+          class="mt-2"
+          :class="button({ variant: 'secondary', size: 'sm' })"
+          data-testid="add-account"
+          @click="add"
+        >
+          <Plus :size="15" /> Add
+        </button>
       </li>
+
       <li
         v-for="account in list"
         :key="account.id"
