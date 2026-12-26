@@ -128,17 +128,17 @@ const routes = {
     tokens: [[0,"auth"],[1,"provider"],[0,"app"]],
     types: placeholder as Registry['social.app_redirect']['types'],
   },
-  'app_sign_in.callback': {
-    methods: ["GET","HEAD"],
-    pattern: '/auth/app-callback',
-    tokens: [[0,"auth"],[0,"app-callback"]],
-    types: placeholder as Registry['app_sign_in.callback']['types'],
-  },
   'app_sign_in.handoff': {
     methods: ["POST"],
     pattern: '/auth/app-handoff',
     tokens: [[0,"auth"],[0,"app-handoff"]],
     types: placeholder as Registry['app_sign_in.handoff']['types'],
+  },
+  'app_sign_in.callback': {
+    methods: ["GET","HEAD"],
+    pattern: '/auth/app-callback',
+    tokens: [[0,"auth"],[0,"app-callback"]],
+    types: placeholder as Registry['app_sign_in.callback']['types'],
   },
   'invites.show': {
     methods: ["GET","HEAD"],
@@ -698,6 +698,12 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"vacation"]],
     types: placeholder as Registry['mail.vacation.update']['types'],
   },
+  'mail.mirror.update': {
+    methods: ["PUT"],
+    pattern: '/api/mail/mirror',
+    tokens: [[0,"api"],[0,"mail"],[0,"mirror"]],
+    types: placeholder as Registry['mail.mirror.update']['types'],
+  },
   'mail.custom_folders.index': {
     methods: ["GET","HEAD"],
     pattern: '/api/mail/custom-folders',
@@ -896,6 +902,12 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"oauth"],[1,"provider"],[0,"start"]],
     types: placeholder as Registry['mail.oauth.start']['types'],
   },
+  'mail.oauth.claim': {
+    methods: ["POST"],
+    pattern: '/api/mail/oauth/claim',
+    tokens: [[0,"api"],[0,"mail"],[0,"oauth"],[0,"claim"]],
+    types: placeholder as Registry['mail.oauth.claim']['types'],
+  },
   'mail.proton.begin': {
     methods: ["POST"],
     pattern: '/api/mail/proton/login',
@@ -919,6 +931,12 @@ const routes = {
     pattern: '/api/mail/accounts/:id/mail-apps',
     tokens: [[0,"api"],[0,"mail"],[0,"accounts"],[1,"id"],[0,"mail-apps"]],
     types: placeholder as Registry['mail.proton.mail_apps']['types'],
+  },
+  'mail.proton.adopt': {
+    methods: ["POST"],
+    pattern: '/api/mail/proton/adopt',
+    tokens: [[0,"api"],[0,"mail"],[0,"proton"],[0,"adopt"]],
+    types: placeholder as Registry['mail.proton.adopt']['types'],
   },
   'mail.rules.index': {
     methods: ["GET","HEAD"],

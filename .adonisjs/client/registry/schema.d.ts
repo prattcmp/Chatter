@@ -268,19 +268,6 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/social_controller').default['appRedirect']>>>
     }
   }
-  'app_sign_in.callback': {
-    methods: ["GET","HEAD"]
-    pattern: '/auth/app-callback'
-    types: {
-      body: {}
-      paramsTuple: []
-      params: {}
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['callback']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['callback']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['callback']>>>
-    }
-  }
   'app_sign_in.handoff': {
     methods: ["POST"]
     pattern: '/auth/app-handoff'
@@ -292,6 +279,19 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['handoff']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['handoff']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['handoff']>>>
+    }
+  }
+  'app_sign_in.callback': {
+    methods: ["GET","HEAD"]
+    pattern: '/auth/app-callback'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['callback']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['callback']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/app_sign_in_controller').default['callback']>>>
     }
   }
   'invites.show': {
@@ -1503,6 +1503,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'mail.mirror.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/mirror'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mirror_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mirror_controller').default['update']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mirror_controller').default['update']>>>
+    }
+  }
   'mail.custom_folders.index': {
     methods: ["GET","HEAD"]
     pattern: '/api/mail/custom-folders'
@@ -1932,6 +1945,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['start']>>>
     }
   }
+  'mail.oauth.claim': {
+    methods: ["POST"]
+    pattern: '/api/mail/oauth/claim'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['claim']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['claim']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['claim']>>>
+    }
+  }
   'mail.proton.begin': {
     methods: ["POST"]
     pattern: '/api/mail/proton/login'
@@ -1982,6 +2008,19 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['mailApps']>>>
+    }
+  }
+  'mail.proton.adopt': {
+    methods: ["POST"]
+    pattern: '/api/mail/proton/adopt'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['adopt']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['adopt']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/proton_controller').default['adopt']>>>
     }
   }
   'mail.rules.index': {
