@@ -13,6 +13,9 @@ import { freshMail, localUser } from '#tests/email_helpers'
 import { overrideConfig } from '#tests/helpers'
 import { FakeProton } from '#tests/proton_fake'
 
+/** What a browser asks for when it opens a page: the app would answer, were these not the server's. */
+const BROWSER = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+
 test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
   freshMail(group)
   group.each.teardown(() => ProtonBridgeService.stop())
@@ -226,7 +229,10 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       .withCsrfToken()
     start.assertStatus(200)
     const goUrl = new URL(start.body().url)
-    const go = await client.get(`${goUrl.pathname}${goUrl.search}`).redirects(0)
+    const go = await client
+      .get(`${goUrl.pathname}${goUrl.search}`)
+      .header('accept', BROWSER)
+      .redirects(0)
     go.assertStatus(302)
     const authorize = new URL(go.header('location')!)
     assert.equal(authorize.origin + authorize.pathname, 'https://accounts.example/auth')
@@ -236,7 +242,10 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     const cookies = go.cookies()
 
     // The ticket starts one flow only.
-    const again = await client.get(`${goUrl.pathname}${goUrl.search}`).redirects(0)
+    const again = await client
+      .get(`${goUrl.pathname}${goUrl.search}`)
+      .header('accept', BROWSER)
+      .redirects(0)
     again.assertStatus(400)
 
     // Without the starting browser's cookie, the callback refuses.
@@ -244,6 +253,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       .get(
         `/mail/oauth/google/callback?code=abc&state=${encodeURIComponent(authorize.searchParams.get('state')!)}`
       )
+      .header('accept', BROWSER)
       .redirects(0)
     stolen.assertStatus(400)
 
@@ -251,6 +261,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       .get(
         `/mail/oauth/google/callback?code=abc&state=${encodeURIComponent(authorize.searchParams.get('state')!)}`
       )
+      .header('accept', BROWSER)
       .cookie('mail_oauth_nonce', cookies.mail_oauth_nonce.value)
       .encryptedCookie('mail_oauth_nonce_client', 'web')
       .redirects(0)
@@ -287,6 +298,44 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     assert.isFalse(revoked.canFetch)
   }).timeout(30_000)
 
+  test('Connect Microsoft 365 opens Microsoft in the browser, not the app', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    await localUser({ account: false })
+    cleanup(
+      overrideConfig('email.oauth.microsoft', {
+        clientId: 'client-id',
+        clientSecret: 'client-secret',
+        tenant: 'common',
+      })
+    )
+    const start = await client
+      .post('/api/mail/oauth/microsoft/start')
+      .json({ client: 'desktop' })
+      .withCsrfToken()
+    const opened = new URL(start.body().url)
+    const go = await client
+      .get(`${opened.pathname}${opened.search}`)
+      .header('accept', BROWSER)
+      .redirects(0)
+    go.assertStatus(302)
+    const microsoft = new URL(go.header('location')!)
+    assert.equal(
+      microsoft.origin + microsoft.pathname,
+      'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+    )
+    // Where Microsoft sends the browser back to is the server's page too.
+    const back = new URL(microsoft.searchParams.get('redirect_uri')!)
+    assert.equal(back.pathname, '/mail/oauth/microsoft/callback')
+    const declined = await client
+      .get(`${back.pathname}?error=access_denied`)
+      .header('accept', BROWSER)
+      .redirects(0)
+    assert.include(declined.text(), 'Microsoft 365 wasn’t connected')
+  })
+
   test('a ticket opened in another browser asks whose account it is', async ({
     client,
     assert,
@@ -297,6 +346,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     const ticket = MailOAuthService.ticket(user.id + 1000, 'google')
     const page = await client
       .get(`/mail/oauth/google/go?ticket=${encodeURIComponent(ticket)}&client=ios`)
+      .header('accept', BROWSER)
       .redirects(0)
     page.assertStatus(200)
     assert.include(page.text(), 'Only continue if that')
