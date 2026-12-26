@@ -14,7 +14,7 @@ import { mail } from '~/mail/lib/mail'
 import {
   checkMail,
   loadCounts,
-  onFolderLoaded,
+  onMailChecked,
   resetStore,
   showReadyMail,
   store,
@@ -67,7 +67,8 @@ export function watchMail() {
   if (timer) return
   // "Open in the main window", from a message in a window of its own.
   listenForMainWindowRequests(router)
-  onFolderLoaded(() => void lookForNew())
+  // After each check, not each folder opened: opening one fetches nothing new.
+  onMailChecked(() => void lookForNew())
   timer = setInterval(() => void check(), CHECK_EVERY_MS)
   if (fetchesMailWhileClosed) document.addEventListener('visibilitychange', onReturn)
   void check()

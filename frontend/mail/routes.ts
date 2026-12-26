@@ -30,8 +30,8 @@ export const mailRoutes: RouteRecordRaw[] = [
     beforeEnter: ensureAppState,
     children: [
       { path: '', name: 'folder', component: () => import('~/mail/pages/empty.vue') },
-      { path: 'compose/:draftId(\\d+)?', name: 'compose', component: ComposePane },
-      { path: ':id(\\d+)', name: 'message', component: MessagePane },
+      { path: 'compose/:draftId(-?\\d+)?', name: 'compose', component: ComposePane },
+      { path: ':id(-?\\d+)', name: 'message', component: MessagePane },
     ],
   },
   {
@@ -40,8 +40,8 @@ export const mailRoutes: RouteRecordRaw[] = [
     meta: { own: true, window: true },
     beforeEnter: ensureAppState,
     children: [
-      { path: 'compose/:draftId(\\d+)?', name: 'window-compose', component: ComposePane },
-      { path: 'messages/:id(\\d+)', name: 'window-message', component: MessagePane },
+      { path: 'compose/:draftId(-?\\d+)?', name: 'window-compose', component: ComposePane },
+      { path: 'messages/:id(-?\\d+)', name: 'window-message', component: MessagePane },
     ],
   },
   {
