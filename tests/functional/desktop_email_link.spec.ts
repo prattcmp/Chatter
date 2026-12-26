@@ -130,12 +130,20 @@ test.group('Desktop app: emailed sign-in links', (group) => {
       .form({ email: 'ada@example.com', app_challenge: CHALLENGE })
       .withCsrfToken()
       .redirects(0)
-    const pasted = await client
-      .post(links.lastPath())
+    // The app's session travels in X-Chatter-Session, with its own CSRF token.
+    const first = await client
+      .get('/app-state')
       .header('origin', 'app://chatter')
       .header('x-chatter-session', '{}')
       .accept('json')
-      .withCsrfToken()
+    const jar = JSON.parse(first.header('x-chatter-session') ?? '{}')
+    const pasted = await client
+      .post(links.lastPath())
+      .header('origin', 'app://chatter')
+      .header('x-chatter-session', JSON.stringify(jar))
+      .header('x-xsrf-token', decodeURIComponent(jar['XSRF-TOKEN']))
+      .accept('json')
+    pasted.assertStatus(200)
     assert.equal(pasted.header('x-chatter-next'), '/chats')
     assert.lengthOf(await AppSignIn.all(), 0)
   })
