@@ -965,9 +965,12 @@ export type MailAppSettings = {
   password: string
 }
 
-/** With a new account: refused if its mail wouldn't be kept encrypted on the server. */
+/**
+ * With a new account that the server signs in to: that its owner picked that,
+ * and that it's refused if its mail wouldn't be kept encrypted there.
+ */
 const promised = (home: AccountHome) =>
-  home !== 'local' && mailLock.value !== 'off' ? { encrypted: true } : {}
+  home === 'local' ? {} : { alwaysOn: true, ...(mailLock.value !== 'off' && { encrypted: true }) }
 
 /** The server's calls, or this computer's engine's. */
 const at = (home: AccountHome) => (home === 'local' ? local : api)
@@ -1129,12 +1132,13 @@ export const accounts = {
     client: 'web' | 'ios' | 'desktop',
     home: AccountHome = 'server',
     challenge: string | null = null,
-    handback: number | null = null
+    handback: number | null = null,
+    again = false
   ) =>
     at(home)
       .post<{ url: string }>(`/api/mail/oauth/${provider}/start`, {
         client,
-        ...promised(home),
+        ...(!again && promised(home)),
         ...(challenge && { challenge }),
         ...(handback && { handback }),
       })
@@ -1155,14 +1159,16 @@ export const accounts = {
    */
   connect: async (
     provider: 'google' | 'microsoft',
-    home: AccountHome = 'server'
+    home: AccountHome = 'server',
+    /** Only signs in again, to a mailbox that's Always on already. */
+    again = false
   ): Promise<MailAccount | 'opened' | null> => {
     const client = clientKind()
     if (home === 'server' && client !== 'web') {
       const { verifier, challenge } = await verifierAndChallenge()
       // The desktop app takes the token back on 127.0.0.1 (desktop/src/handback.ts).
       const handback = client === 'desktop' ? await handbackPort() : null
-      const url = await accounts.oauthStart(provider, client, home, challenge, handback)
+      const url = await accounts.oauthStart(provider, client, home, challenge, handback, again)
       const token = await connectAndWait(url)
       if (!token) return null
       const claimed = await api.post<{ account: MailAccount }>('/api/mail/oauth/claim', {
@@ -1171,7 +1177,7 @@ export const accounts = {
       })
       return claimed.account
     }
-    await openConnectPage(await accounts.oauthStart(provider, client, home))
+    await openConnectPage(await accounts.oauthStart(provider, client, home, null, null, again))
     return 'opened'
   },
 

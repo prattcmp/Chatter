@@ -1,12 +1,17 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
+import MailAccount from '#models/mail/mail_account'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
-import MailSealing, { NOT_ENCRYPTED } from '#services/mail/mail_sealing'
+import MailSealing, { NOT_CHOSEN, NOT_ENCRYPTED } from '#services/mail/mail_sealing'
 import MailSyncService from '#services/mail/mail_sync_service'
 import { runInBackground } from '#services/mail/background'
-import MailOAuthService, { NONCE_COOKIE, OAUTH_PROVIDERS } from '#services/mail/mail_oauth_service'
+import MailOAuthService, {
+  NONCE_COOKIE,
+  NotConnectedError,
+  OAUTH_PROVIDERS,
+} from '#services/mail/mail_oauth_service'
 import type { OAuthProvider } from '#models/mail/mail_account'
 import { appChallenge, handbackPath, handbackPort } from '#services/app_sign_in_service'
 import { accountJson } from '#controllers/mail/accounts_controller'
@@ -63,6 +68,16 @@ export default class MailOAuthController {
   async start(ctx: HttpContext) {
     const provider = this.provider(ctx)
     if (!provider) return
+    // Without that word it can only be signed in to again, one that's Always on already.
+    const alwaysOn = ctx.request.input('alwaysOn') === true
+    if (MailSealing.mustChoose(alwaysOn)) {
+      const already = await MailAccount.query()
+        .where('userId', ctx.auth.getUserOrFail().id)
+        .where('provider', provider)
+        .where('fetchedBy', 'server')
+        .first()
+      if (!already) return ctx.response.conflict(NOT_CHOSEN)
+    }
     if (ctx.request.input('encrypted') && !(await MailSealing.on(ctx.auth.getUserOrFail().id))) {
       return ctx.response.conflict(NOT_ENCRYPTED)
     }
@@ -77,7 +92,8 @@ export default class MailOAuthController {
       ctx.auth.getUserOrFail().id,
       provider,
       challenge,
-      handback
+      handback,
+      alwaysOn
     )
     const url = new URL(`/mail/oauth/${provider}/go`, env.get('APP_URL'))
     url.searchParams.set('ticket', ticket)
@@ -222,7 +238,13 @@ export default class MailOAuthController {
    */
   async claim({ auth, request, response }: HttpContext) {
     const { token, verifier } = await request.validateUsing(claimValidator)
-    const account = await MailOAuthService.claim(auth.getUserOrFail().id, token, verifier)
+    const account = await MailOAuthService.claim(auth.getUserOrFail().id, token, verifier).catch(
+      (error) => {
+        if (error instanceof NotConnectedError) return error
+        throw error
+      }
+    )
+    if (account instanceof NotConnectedError) return response.conflict({ error: account.message })
     if (!account) {
       return response.notFound({ error: 'This sign-in expired. Connect the account again.' })
     }

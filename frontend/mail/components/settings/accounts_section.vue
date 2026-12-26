@@ -185,7 +185,7 @@ async function reconnect(account: MailAccount) {
   if (account.provider !== 'google' && account.provider !== 'microsoft') return
   try {
     const home: AccountHome = account.local ? 'local' : 'server'
-    const result = await accounts.connect(account.provider, home)
+    const result = await accounts.connect(account.provider, home, true)
     if (result && result !== 'opened') toast.success(`${result.label} is connected again.`)
     if (result !== 'opened' || clientKind() === 'ios') await reloadAll()
   } catch (error) {

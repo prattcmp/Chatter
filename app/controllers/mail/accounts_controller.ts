@@ -4,7 +4,7 @@ import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import { DateTime } from 'luxon'
 import { sqlTime } from '#services/mail/scheduler'
-import MailSealing, { NOT_ENCRYPTED } from '#services/mail/mail_sealing'
+import MailSealing, { NOT_CHOSEN, NOT_ENCRYPTED } from '#services/mail/mail_sealing'
 import CourierService from '#services/mail/courier_service'
 import LocalMailMode from '#services/local_mail_mode'
 import SealedOutbox from '#services/mail/sealed_outbox'
@@ -99,6 +99,12 @@ export default class MailAccountsController {
 
   async store({ auth, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
+    if (
+      request.input('fetchedBy') !== 'devices' &&
+      MailSealing.mustChoose(request.input('alwaysOn'))
+    ) {
+      return response.conflict(NOT_CHOSEN)
+    }
     const promised = request.input('encrypted') || request.input('fetchedBy') === 'devices'
     if (promised && !(await MailSealing.on(user.id))) {
       return response.conflict(NOT_ENCRYPTED)
@@ -237,8 +243,9 @@ export default class MailAccountsController {
       return this.saveWithDefault(account, input.isDefault)
     }
 
-    const { imapPassword, smtpPassword, isDefault, privateAgainAt: _until, ...rest } = input
+    const { imapPassword, smtpPassword, isDefault, privateAgainAt: until, ...rest } = input
     // Dealt with already, or not something an account keeps.
+    void until
     delete rest.encrypted
     delete rest.fetchedBy
     delete rest.provider

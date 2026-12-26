@@ -42,7 +42,12 @@ const emit = defineEmits<{
 }>()
 
 const providers = computed(() => appState.mail?.providers)
-const mode = ref<Mode>(encryption.available ? 'private' : 'always-on')
+const picked = ref<Mode>('private')
+/** Private until the person picks the other. With sign-in off, only the server could: it says so. */
+const mode = computed<Mode>({
+  get: () => (encryption.available ? picked.value : 'always-on'),
+  set: (now) => (picked.value = now),
+})
 const home = computed<AccountHome>(() => (mode.value === 'private' ? 'device' : 'server'))
 const choosing = ref<'pick' | 'proton'>('pick')
 const busy = ref(false)
@@ -202,8 +207,20 @@ const option =
 <template>
   <div class="mt-5" data-testid="connect-account">
     <EncryptFirst v-if="next" @done="encrypted" @cancel="next = null" />
+    <!-- Not before the server has said what it can do: nothing is Always on by default. -->
+    <p v-else-if="!appState.mail" class="text-px-13.5 text-muted" data-testid="connect-loading">
+      Loading…
+    </p>
     <div v-else-if="choosing === 'pick'" class="flex flex-col gap-2">
       <MailboxMode v-if="encryption.available" v-model="mode" class="mb-2" />
+      <p
+        v-if="!encryption.available"
+        class="mb-2 rounded-lg bg-paper px-4 py-3 text-px-13"
+        data-testid="only-always-on"
+      >
+        Sign-in is off on this Chatter server, so your devices have no keys to encrypt with.
+        Mailboxes here are Always on: the server signs in to them and can read their mail.
+      </p>
       <p
         v-if="mode === 'private' && !fetchesMail"
         class="mb-2 rounded-lg bg-paper px-4 py-3 text-px-13"

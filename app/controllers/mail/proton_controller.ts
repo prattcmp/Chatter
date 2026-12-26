@@ -2,7 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import vine from '@vinejs/vine'
 import env from '#start/env'
 import MailAccount from '#models/mail/mail_account'
-import MailSealing, { NOT_ENCRYPTED } from '#services/mail/mail_sealing'
+import MailSealing, { NOT_CHOSEN, NOT_ENCRYPTED } from '#services/mail/mail_sealing'
 import ProtonBridgeService, { ProtonLoginError } from '#services/mail/proton_bridge_service'
 import { accountJson } from '#controllers/mail/accounts_controller'
 import LocalMailMode from '#services/local_mail_mode'
@@ -43,6 +43,9 @@ export default class ProtonController {
   async begin(ctx: HttpContext) {
     if (!ProtonBridgeService.enabled)
       return ctx.response.notFound({ error: 'Proton Mail isn’t offered here.' })
+    if (MailSealing.mustChoose(ctx.request.input('alwaysOn'))) {
+      return ctx.response.conflict(NOT_CHOSEN)
+    }
     if (ctx.request.input('encrypted') && !(await MailSealing.on(ctx.auth.getUserOrFail().id))) {
       return ctx.response.conflict(NOT_ENCRYPTED)
     }

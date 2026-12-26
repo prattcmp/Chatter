@@ -6,6 +6,7 @@ import env from '#start/env'
 import MailAccount, { type OAuthProvider } from '#models/mail/mail_account'
 import LocalMailMode from '#services/local_mail_mode'
 import CourierService from '#services/mail/courier_service'
+import MailSealing, { NOT_CHOSEN } from '#services/mail/mail_sealing'
 import SealedOutbox from '#services/mail/sealed_outbox'
 import { OAUTH_PROVIDERS } from '#shared/mail/oauth_providers'
 
@@ -21,7 +22,15 @@ export const NONCE_COOKIE = 'mail_oauth_nonce'
  * app instead of being saved where the browser ends up (see park and claim).
  */
 /** `h`: the desktop app's handback port on 127.0.0.1, when it gave one (handbackPort). */
-type Ticket = { u: number; p: OAuthProvider; id: string; c?: string; h?: number }
+type Ticket = {
+  u: number
+  p: OAuthProvider
+  id: string
+  c?: string
+  h?: number
+  /** They picked Always on for it. */
+  a?: boolean
+}
 type State = {
   u: number
   p: OAuthProvider
@@ -30,6 +39,12 @@ type State = {
   w: boolean
   c?: string
   h?: number
+  a?: boolean
+}
+
+/** Signed in at the provider, but its mailbox can't be added (or changed) that way. */
+export class NotConnectedError extends Error {
+  name = 'NotConnectedError'
 }
 
 /** What signing in at the provider gave: the address and the tokens for it. */
@@ -40,6 +55,8 @@ type Connected = {
   refreshToken: string
   accessToken: string
   expiresIn: number
+  /** Its owner picked Always on, for this sign-in. Without it, only a mailbox that is already is signed in to again. */
+  alwaysOn: boolean
 }
 
 /** How long the app has to pick a result up. */
@@ -105,11 +122,13 @@ export default class MailOAuthService {
     userId: number,
     provider: OAuthProvider,
     challenge: string | null = null,
-    handback: number | null = null
+    handback: number | null = null,
+    alwaysOn = false
   ) {
     const ticket: Ticket = { u: userId, p: provider, id: b64url(randomBytes(12)) }
     if (challenge) ticket.c = challenge
     if (challenge && handback) ticket.h = handback
+    if (alwaysOn) ticket.a = true
     return encryption.encrypt(ticket, '10 minutes', TICKET_PURPOSE)
   }
 
@@ -134,6 +153,7 @@ export default class MailOAuthService {
     const state: State = { u: ticket.u, p: ticket.p, n: nonce, v: verifier, w: sameSession }
     if (ticket.c) state.c = ticket.c
     if (ticket.h) state.h = ticket.h
+    if (ticket.a) state.a = true
     const params = new URLSearchParams({
       client_id: this.credentials(ticket.p).clientId,
       redirect_uri: this.redirectUri(ticket.p),
@@ -225,6 +245,7 @@ export default class MailOAuthService {
       refreshToken: tokens.refresh_token,
       accessToken: tokens.access_token!,
       expiresIn: tokens.expires_in ?? 3000,
+      alwaysOn: state.a === true,
     }
   }
 
@@ -240,8 +261,13 @@ export default class MailOAuthService {
         .first()) ?? new MailAccount()
     const isNew = !account.$isPersisted
     const wasPrivate = !isNew && account.byDevices
+    if ((isNew || wasPrivate) && MailSealing.mustChoose(connected.alwaysOn)) {
+      throw new NotConnectedError(NOT_CHOSEN.error)
+    }
     if (wasPrivate && (await SealedOutbox.holds(account.id))) {
-      throw new Error('Mail is scheduled to go from this mailbox. Send it or cancel it first.')
+      throw new NotConnectedError(
+        'Mail is scheduled to go from this mailbox. Send it or cancel it first.'
+      )
     }
     account.merge({
       userId,

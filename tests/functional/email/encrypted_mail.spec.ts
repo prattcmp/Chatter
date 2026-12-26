@@ -577,6 +577,7 @@ test.group('Mail kept encrypted', (group) => {
         emailAddress: 'second@example.com',
         smtpHost: '127.0.0.1',
         smtpPort: 25,
+        alwaysOn: true,
         encrypted: true,
       })
     const early = await add()

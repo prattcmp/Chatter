@@ -35,6 +35,18 @@ export const NOT_ENCRYPTED = {
   error: 'Turn on encryption for your mail first.',
 }
 
+/**
+ * A mailbox that this server would sign in to and read, without its owner
+ * having picked that (`alwaysOn`). Private is what they get otherwise, so
+ * whatever adds one has to say so. An app from before there was a choice
+ * doesn't, and can't add any.
+ */
+export const NOT_CHOSEN = {
+  code: 'E_MAIL_NOT_CHOSEN',
+  error:
+    'Choose first whether this mailbox is Private or Always on. If Chatter doesn’t ask you, update it.',
+}
+
 /** Messages sealed per background job, so other mail work runs in between. */
 const AT_ONCE = 20
 
@@ -49,6 +61,11 @@ const working = new Set<number>()
 export default class MailSealing {
   static get available() {
     return !LocalMailMode.enabled && !DefaultUserService.isActive()
+  }
+
+  /** Whether adding a mailbox for this server to read needs its owner's word for it. */
+  static mustChoose(alwaysOn: unknown) {
+    return this.available && alwaysOn !== true
   }
 
   static async on(userId: number) {
