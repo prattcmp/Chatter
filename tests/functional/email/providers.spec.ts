@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from '@japa/runner'
@@ -334,6 +335,94 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       .header('accept', BROWSER)
       .redirects(0)
     assert.include(declined.text(), 'Microsoft 365 wasn’t connected')
+  })
+
+  test('from the apps: straight to Google, and the result goes back to the app that started it', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const user = await localUser({ account: false })
+    await fakeTokens(cleanup)
+
+    /** One connection from the desktop app, as far as the browser goes: its handed-back token. */
+    async function signInInBrowser(challenge: string) {
+      const start = await client
+        .post('/api/mail/oauth/google/start')
+        .json({ client: 'desktop', challenge })
+        .withCsrfToken()
+      start.assertStatus(200)
+      const opened = new URL(start.body().url)
+      const go = await client
+        .get(`${opened.pathname}${opened.search}`)
+        .header('accept', BROWSER)
+        .redirects(0)
+      go.assertStatus(302)
+      const authorize = new URL(go.header('location')!)
+      assert.equal(authorize.origin, 'https://accounts.example')
+      const back = await client
+        .get(
+          `/mail/oauth/google/callback?code=abc&state=${encodeURIComponent(authorize.searchParams.get('state')!)}`
+        )
+        .header('accept', BROWSER)
+        .cookie('mail_oauth_nonce', go.cookies().mail_oauth_nonce.value)
+        .encryptedCookie('mail_oauth_nonce_client', 'desktop')
+        .redirects(0)
+      back.assertStatus(302)
+      const handed = new URL(back.header('location')!, 'http://localhost')
+      assert.equal(handed.pathname, '/auth/app-callback')
+      return handed.searchParams.get('token')!
+    }
+    const pair = () => {
+      const verifier = randomBytes(32).toString('base64url')
+      return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+    }
+    const claim = (token: string, verifier: string) =>
+      client.post('/api/mail/oauth/claim').json({ token, verifier }).withCsrfToken()
+
+    // Nothing is saved where the browser ended up.
+    const first = pair()
+    const token = await signInInBrowser(first.challenge)
+    assert.lengthOf(await MailAccount.all(), 0)
+
+    // Another account can't claim it, even with the verifier; and a claim is once only.
+    assert.isNull(await MailOAuthService.claim(user.id + 1, token, first.verifier))
+    const burnt = await claim(token, first.verifier)
+    burnt.assertStatus(404)
+
+    // Without the verifier (someone else's app, or a leaked link): nothing.
+    const second = pair()
+    const stolen = await claim(await signInInBrowser(second.challenge), pair().verifier)
+    stolen.assertStatus(404)
+    assert.lengthOf(await MailAccount.all(), 0)
+
+    // The app that started it, with its verifier: the account.
+    const third = pair()
+    const mine = await signInInBrowser(third.challenge)
+    const claimed = await claim(mine, third.verifier)
+    claimed.assertStatus(200)
+    assert.equal(claimed.body().account.emailAddress, 'ada@example.com')
+    assert.equal(claimed.body().account.provider, 'google')
+    const again = await claim(mine, third.verifier)
+    again.assertStatus(404)
+  })
+
+  test('an app’s ticket goes straight to the provider, whoever’s browser opens it', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const user = await localUser({ account: false })
+    await fakeTokens(cleanup)
+    const challenge = createHash('sha256').update('verifier').digest('base64url')
+    // Someone else's account: on the web this would ask first (see below).
+    const ticket = MailOAuthService.ticket(user.id + 1000, 'google', challenge)
+    const go = await client
+      .get(`/mail/oauth/google/go?ticket=${encodeURIComponent(ticket)}&client=desktop`)
+      .header('accept', BROWSER)
+      .redirects(0)
+    go.assertStatus(302)
+    assert.equal(new URL(go.header('location')!).origin, 'https://accounts.example')
   })
 
   test('a ticket opened in another browser asks whose account it is', async ({

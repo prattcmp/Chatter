@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { DateTime } from 'luxon'
 import config from '@adonisjs/core/services/config'
 import encryption from '@adonisjs/core/services/encryption'
@@ -55,8 +55,31 @@ const TICKET_PURPOSE = 'mail-oauth-ticket'
 const STATE_PURPOSE = 'mail-oauth-state'
 export const NONCE_COOKIE = 'mail_oauth_nonce'
 
-type Ticket = { u: number; p: OAuthProvider; id: string }
-type State = { u: number; p: OAuthProvider; n: string; v: string; w: boolean }
+/**
+ * `c`: the app's challenge (sha256 of a verifier only that app holds), when
+ * the iOS or desktop app started it. Its result is then handed back to that
+ * app instead of being saved where the browser ends up (see park and claim).
+ */
+type Ticket = { u: number; p: OAuthProvider; id: string; c?: string }
+type State = { u: number; p: OAuthProvider; n: string; v: string; w: boolean; c?: string }
+
+/** What signing in at the provider gave: the address and the tokens for it. */
+type Connected = {
+  provider: OAuthProvider
+  email: string
+  name: string | null
+  refreshToken: string
+  accessToken: string
+  expiresIn: number
+}
+
+/** How long the app has to pick a result up. */
+const PARKED_FOR_MS = 5 * 60_000
+
+/** Results waiting for the app that started them, by the hash of their one-time token. */
+const parked = new Map<string, { u: number; c: string; connected: Connected; at: number }>()
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest()
 
 export class MailAuthExpired extends Error {
   constructor(provider: OAuthProvider) {
@@ -109,8 +132,9 @@ export default class MailOAuthService {
    * A single-use ticket that starts a connection for this user, from any
    * browser (the website, the iOS sign-in sheet, the desktop's browser).
    */
-  static ticket(userId: number, provider: OAuthProvider) {
+  static ticket(userId: number, provider: OAuthProvider, challenge: string | null = null) {
     const ticket: Ticket = { u: userId, p: provider, id: b64url(randomBytes(12)) }
+    if (challenge) ticket.c = challenge
     return encryption.encrypt(ticket, '10 minutes', TICKET_PURPOSE)
   }
 
@@ -133,6 +157,7 @@ export default class MailOAuthService {
     const nonce = b64url(randomBytes(16))
     const verifier = b64url(randomBytes(32))
     const state: State = { u: ticket.u, p: ticket.p, n: nonce, v: verifier, w: sameSession }
+    if (ticket.c) state.c = ticket.c
     const params = new URLSearchParams({
       client_id: this.credentials(ticket.p).clientId,
       redirect_uri: this.redirectUri(ticket.p),
@@ -192,6 +217,11 @@ export default class MailOAuthService {
    * are read without checking its signature.
    */
   static async connect(state: State, code: string) {
+    return this.save(state.u, await this.exchange(state, code))
+  }
+
+  /** The callback's code, exchanged for the address and its tokens. */
+  static async exchange(state: State, code: string): Promise<Connected> {
     const tokens = await this.token(state.p, {
       grant_type: 'authorization_code',
       code,
@@ -212,20 +242,32 @@ export default class MailOAuthService {
     if (!email.includes('@')) throw new Error('The provider didn’t say which address this is.')
     if (!tokens.refresh_token)
       throw new Error('The provider didn’t allow offline access. Try connecting again.')
+    return {
+      provider: state.p,
+      email,
+      name: claims.name ?? null,
+      refreshToken: tokens.refresh_token,
+      accessToken: tokens.access_token!,
+      expiresIn: tokens.expires_in ?? 3000,
+    }
+  }
 
-    const info = OAUTH_PROVIDERS[state.p]
+  /** Makes (or brings up to date) the mail account for what signing in gave. */
+  static async save(userId: number, connected: Connected) {
+    const { provider, email } = connected
+    const info = OAUTH_PROVIDERS[provider]
     const account =
       (await MailAccount.query()
-        .where('userId', state.u)
-        .where('provider', state.p)
+        .where('userId', userId)
+        .where('provider', provider)
         .where('emailAddress', email)
         .first()) ?? new MailAccount()
     const isNew = !account.$isPersisted
     account.merge({
-      userId: state.u,
-      provider: state.p,
+      userId,
+      provider,
       emailAddress: email,
-      displayName: account.displayName ?? claims.name ?? null,
+      displayName: account.displayName ?? connected.name,
       // Shown in Settings; connections use OAUTH_PROVIDERS.
       imapHost: info.imap.host,
       imapPort: info.imap.port,
@@ -237,17 +279,52 @@ export default class MailOAuthService {
       smtpSecure: info.smtp.secure,
       smtpUsername: email,
       smtpPassword: null,
-      oauthRefreshToken: tokens.refresh_token,
-      oauthAccessToken: tokens.access_token!,
-      oauthExpiresAt: DateTime.now().plus({ seconds: tokens.expires_in ?? 3000 }),
+      oauthRefreshToken: connected.refreshToken,
+      oauthAccessToken: connected.accessToken,
+      oauthExpiresAt: DateTime.now().plus({ seconds: connected.expiresIn }),
       lastSyncError: null,
     })
     if (isNew) {
-      const others = await MailAccount.query().where('userId', state.u).first()
+      const others = await MailAccount.query().where('userId', userId).first()
       account.isDefault = !others
     }
     await account.save()
     return account
+  }
+
+  /* --------------------- Handing a result back to an app -------------------- */
+
+  /**
+   * From the iOS or desktop app, the browser that signs in isn't signed in
+   * to Chatter, so the result can't simply be saved there: a ticket link
+   * someone else sent you would put your mailbox in their account. Instead
+   * it waits here, briefly, under a one-time token the browser hands back
+   * to the app (through /auth/app-callback, like social sign-in), and only
+   * the app holding the verifier behind the ticket's challenge can claim it.
+   * A link from someone else ends on your own computer, where their app
+   * isn't, so they never get the token.
+   */
+  static park(state: State, connected: Connected) {
+    const now = Date.now()
+    for (const [key, entry] of parked) if (now - entry.at > PARKED_FOR_MS) parked.delete(key)
+    const token = b64url(randomBytes(32))
+    parked.set(sha256(token).toString('hex'), { u: state.u, c: state.c!, connected, at: now })
+    return token
+  }
+
+  /**
+   * The app's claim: its token and verifier, under the session of the
+   * account that started it. Once only. The account, or null.
+   */
+  static async claim(userId: number, token: string, verifier: string) {
+    const key = sha256(token).toString('hex')
+    const entry = parked.get(key)
+    parked.delete(key)
+    if (!entry || Date.now() - entry.at > PARKED_FOR_MS || entry.u !== userId) return null
+    const given = sha256(verifier)
+    const expected = Buffer.from(entry.c, 'base64url')
+    if (expected.length !== given.length || !timingSafeEqual(given, expected)) return null
+    return this.save(userId, entry.connected)
   }
 
   /** An access token for IMAP/SMTP, refreshed when it's about to expire. */

@@ -24,7 +24,7 @@ import {
 import { localMailOffered } from '~/mail/lib/local_engine'
 import { localMail, recheckEngine } from '~/mail/lib/sources'
 import { appState, refreshAppState } from '~/mail/lib/app_state'
-import { clientKind, openConnectPage } from '~/lib/native'
+import { clientKind } from '~/lib/native'
 import { button, field } from '~/styles'
 
 const list = ref<MailAccount[]>([])
@@ -120,8 +120,9 @@ async function reconnect(account: MailAccount) {
   if (account.provider !== 'google' && account.provider !== 'microsoft') return
   try {
     const home: AccountHome = account.local ? 'local' : 'server'
-    await openConnectPage(await accounts.oauthStart(account.provider, clientKind(), home))
-    if (clientKind() === 'ios') await load()
+    const result = await accounts.connect(account.provider, home)
+    if (result && result !== 'opened') toast.success(`${result.label} is connected again.`)
+    if (result !== 'opened' || clientKind() === 'ios') await reloadAll()
   } catch (error) {
     toast.error((error as Error).message)
   }
