@@ -159,8 +159,11 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
 test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
   freshMail(group)
 
-  /** A token endpoint like Google's and Microsoft's. */
-  async function fakeTokens(cleanup: (fn: () => void | Promise<void>) => void) {
+  /** A token endpoint like Google's and Microsoft's, standing in for `provider`'s. */
+  async function fakeTokens(
+    cleanup: (fn: () => void | Promise<void>) => void,
+    provider: 'google' | 'microsoft' = 'google'
+  ) {
     const requests: URLSearchParams[] = []
     let refreshes = 0
     const idToken = (claims: object) =>
@@ -196,18 +199,23 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/token`
-    const before = { ...OAUTH_PROVIDERS.google }
-    OAUTH_PROVIDERS.google.tokenUrl = url
-    OAUTH_PROVIDERS.google.authorizeUrl = 'https://accounts.example/auth'
-    // No real Google: a port nothing listens on, so the first sync fails at once.
-    OAUTH_PROVIDERS.google.imap = { host: '127.0.0.1', port: 9, secure: true }
-    OAUTH_PROVIDERS.google.smtp = { host: '127.0.0.1', port: 9, secure: true }
+    const info = OAUTH_PROVIDERS[provider]
+    const before = { ...info }
+    info.tokenUrl = url
+    info.authorizeUrl = 'https://accounts.example/auth'
+    // No real provider: a port nothing listens on, so the first sync fails at once.
+    info.imap = { host: '127.0.0.1', port: 9, secure: true }
+    info.smtp = { host: '127.0.0.1', port: 9, secure: true }
     cleanup(() => {
-      Object.assign(OAUTH_PROVIDERS.google, before)
+      Object.assign(info, before)
       server.close()
     })
     cleanup(
-      overrideConfig('email.oauth.google', { clientId: 'client-id', clientSecret: 'client-secret' })
+      overrideConfig(`email.oauth.${provider}`, {
+        clientId: 'client-id',
+        clientSecret: 'client-secret',
+        tenant: 'common',
+      })
     )
     return { requests }
   }
@@ -406,6 +414,57 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     const again = await claim(mine, third.verifier)
     again.assertStatus(404)
   })
+
+  test('{$self} from the desktop app: back to Chatter on a page like the app, then the account')
+    .with(['google', 'microsoft'] as const)
+    .run(async ({ client, assert, cleanup }, provider) => {
+      await localUser({ account: false })
+      await fakeTokens(cleanup, provider)
+      const verifier = randomBytes(32).toString('base64url')
+      const challenge = createHash('sha256').update(verifier).digest('base64url')
+
+      const start = await client
+        .post(`/api/mail/oauth/${provider}/start`)
+        .json({ client: 'desktop', challenge })
+        .withCsrfToken()
+      const opened = new URL(start.body().url)
+      const go = await client
+        .get(`${opened.pathname}${opened.search}`)
+        .header('accept', BROWSER)
+        .redirects(0)
+      go.assertStatus(302)
+      const state = new URL(go.header('location')!).searchParams.get('state')!
+      const back = await client
+        .get(`/mail/oauth/${provider}/callback?code=abc&state=${encodeURIComponent(state)}`)
+        .header('accept', BROWSER)
+        .cookie('mail_oauth_nonce', go.cookies().mail_oauth_nonce.value)
+        .encryptedCookie('mail_oauth_nonce_client', 'desktop')
+        .redirects(0)
+      const handed = new URL(back.header('location')!, 'http://localhost')
+      assert.equal(handed.pathname, '/auth/app-callback')
+      const token = handed.searchParams.get('token')!
+
+      // The page the browser lands on: the app's look, and the link back into the app.
+      const page = await client.get(`/auth/app-callback?token=${token}`).header('accept', BROWSER)
+      assert.include(page.text(), '--paper:light-dark(')
+      assert.match(page.text(), /<style nonce="[^"]+">/)
+      assert.include(page.text(), `chatter://auth/app-callback?token=${token}`)
+
+      const claimed = await client
+        .post('/api/mail/oauth/claim')
+        .json({ token, verifier })
+        .withCsrfToken()
+      claimed.assertStatus(200)
+      assert.equal(claimed.body().account.provider, provider)
+
+      // Declining at the provider: the same look, saying so.
+      const declined = await client
+        .get(`/mail/oauth/${provider}/callback?error=access_denied`)
+        .header('accept', BROWSER)
+        .redirects(0)
+      assert.include(declined.text(), 'wasn’t connected')
+      assert.match(declined.text(), /<style nonce="[^"]+">[^<]*--paper/)
+    })
 
   test('an app’s ticket goes straight to the provider, whoever’s browser opens it', async ({
     client,

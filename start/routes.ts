@@ -124,10 +124,18 @@ router
     // The iOS app's social sign-in (see AppSignInService): the sign-in sheet
     // starts on /app, ends on app-callback, then the WebView redeems the result.
     router.get('auth/:provider/app', [controllers.Social, 'appRedirect']).as('social.app_redirect')
-    router.get('auth/app-callback', [controllers.AppSignIn, 'callback']).as('app_sign_in.callback')
     router.post('auth/app-handoff', [controllers.AppSignIn, 'handoff']).as('app_sign_in.handoff')
   })
   .use([middleware.authEnabled(), middleware.guest()])
+
+/**
+ * Where the iOS sheet or the desktop's browser hands a result back to the
+ * app: a sign-in, or a Gmail/Microsoft 365 account connected (#74). Open to
+ * any browser: one signed in to the website (guest() would send it away) and
+ * with sign-in off too (a mail account still comes back). It only shows a
+ * link with the token, which is useless without the app's verifier.
+ */
+router.get('auth/app-callback', [controllers.AppSignIn, 'callback']).as('app_sign_in.callback')
 
 /**
  * Silencing invite emails (the link in one, for people without an account).

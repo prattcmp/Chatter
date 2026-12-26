@@ -7,7 +7,7 @@ import { SUGGESTED_NAME_KEY } from '#controllers/start_controller'
 import { AUTH_EMAIL_KEY } from '#controllers/auth_entry_controller'
 import MagicLinkService from '#services/magic_link_service'
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+import { plainPage } from '#services/plain_page'
 
 /**
  * The iOS and desktop apps' half of social sign-in (see AppSignInService).
@@ -19,12 +19,19 @@ export default class AppSignInController {
    * where this page opens the app with a chatter:// link. The token in it is
    * useless without the verifier that app kept (see AppSignInService).
    */
-  async callback({ request, response }: HttpContext) {
+  async callback(ctx: HttpContext) {
+    const { request, response } = ctx
     response.header('Cache-Control', 'no-store')
     response.header('Referrer-Policy', 'no-referrer')
+    response.type('html')
     const token = String(request.input('token') ?? '')
     if (!/^[\w-]{20,100}$/.test(token)) {
-      return response.send('Return to the Chatter app to finish signing in.')
+      return response.send(
+        plainPage(ctx, {
+          title: 'Back to Chatter',
+          body: '<p>Return to the Chatter app to finish.</p>',
+        })
+      )
     }
     const link = `chatter://auth/app-callback?token=${token}`
     /**
@@ -32,14 +39,17 @@ export default class AppSignInController {
      * this browser (MagicLinkController): `next` is where it goes from here.
      */
     const next = MagicLinkService.safeRedirect(request.input('next'))
-    const here = next ? `<p><a href="${escapeHtml(next)}">Or continue in this browser</a></p>` : ''
-    response.type('html')
     return response.send(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Chatter</title>` +
-        `<meta name="viewport" content="width=device-width, initial-scale=1" />` +
-        `<meta http-equiv="refresh" content="0;url=${link}" /></head>` +
-        `<body><p>You can go back to Chatter now.</p>` +
-        `<p><a href="${link}">Open Chatter</a></p>${here}</body></html>`
+      plainPage(ctx, {
+        title: 'Back to Chatter',
+        body: '<p>You can go back to Chatter now; it finishes there.</p>',
+        actions: [
+          { label: 'Open Chatter', href: link },
+          ...(next ? [{ label: 'Continue in this browser', href: next, secondary: true }] : []),
+        ],
+        note: 'If nothing happens, open the Chatter app yourself.',
+        refreshTo: link,
+      })
     )
   }
 
