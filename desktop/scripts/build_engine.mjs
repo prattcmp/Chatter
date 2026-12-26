@@ -5,21 +5,15 @@
  * Run by `pnpm desktop:build`; electron-builder ships the folder as a resource.
  *
  * Like a deploy (deploy/deploy.sh, release.sh), minus what the engine never
- * uses: the frontend's packages and local AI (llama.cpp, about 650 MB, only
- * ever imported on demand). Build on each OS for its own installer, as the
+ * uses: the frontend's packages, and the builds of llama.cpp (local AI for
+ * rules) for graphics cards, about 600 MB. The one that stays is this
+ * platform's plain build, which uses the GPU on Apple silicon. No model is
+ * shipped: people download one if they want it. Build on each OS for its own installer, as the
  * dependencies' native parts are chosen for the machine they're installed on.
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import {
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-} from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -30,13 +24,11 @@ const root = fileURLToPath(new URL('../..', import.meta.url))
 const out = join(root, 'desktop', 'engine')
 
 /**
- * Packages the engine never loads: the frontend's, local AI's (imported on
- * demand only), and build tools (Vite is only imported by the dev server).
+ * Packages the engine never loads: the frontend's, and build tools (Vite is
+ * only imported by the dev server).
  * The smoke test at the end boots the engine without them.
  */
 const UNUSED = [
-  /^node-llama-cpp@/,
-  /^@node-llama-cpp\+/,
   /^vue@/,
   /^vue-router@/,
   /^vue-sonner@/,
@@ -58,6 +50,14 @@ const UNUSED = [
   /^@types\+/,
   /^typescript@/,
 ]
+
+/** The one build of llama.cpp that stays. */
+const LLAMA = `@node-llama-cpp+${
+  {
+    darwin: process.arch === 'arm64' ? 'mac-arm64-metal' : 'mac-x64',
+    win32: `win-${process.arch}`,
+  }[process.platform] ?? `linux-${process.arch}`
+}@`
 
 const run = (command, args, cwd = root, env = {}) =>
   execFileSync(command, args, {
@@ -87,6 +87,18 @@ function trimSqlite(store) {
     const keep = `${process.platform}-${process.arch}.node`
     for (const file of readdirSync(join(pkg, 'prebuilds'))) {
       if (file !== keep) rmSync(join(pkg, 'prebuilds', file))
+    }
+  }
+}
+
+/** node-llama-cpp ships llama.cpp's sources, to build it from. The engine never does. */
+function trimLlama(store) {
+  for (const name of readdirSync(store)) {
+    if (name.startsWith('@node-llama-cpp+') && !name.startsWith(LLAMA)) {
+      rmSync(join(store, name), { recursive: true, force: true })
+    } else if (name.startsWith('node-llama-cpp@')) {
+      const llama = join(store, name, 'node_modules', 'node-llama-cpp', 'llama')
+      rmSync(join(llama, 'gitRelease.bundle'), { force: true })
     }
   }
 }
@@ -124,6 +136,9 @@ async function smokeTest() {
     DB_DATABASE: join(data, 'mail.sqlite3'),
     CHATTER_LOCAL_MAIL: 'true',
     LOCAL_MAIL_TOKEN: token,
+    LOCAL_AI_ENABLED: 'true',
+    LOCAL_AI_DOWNLOADS: 'true',
+    LOCAL_AI_MODELS_PATH: join(data, 'models'),
     PROTON_BRIDGE_IMAP_PORT: String(await freePort()),
     PROTON_BRIDGE_SMTP_PORT: String(await freePort()),
   }
@@ -139,14 +154,23 @@ async function smokeTest() {
       let healthy = false
       for (let i = 0; i < 100 && !healthy; i++) {
         await new Promise((resolve) => setTimeout(resolve, 200))
-        healthy = await fetch(`${base}/health`).then((r) => r.ok, () => false)
+        healthy = await fetch(`${base}/health`).then(
+          (r) => r.ok,
+          () => false
+        )
       }
       if (!healthy) throw new Error('The engine never answered /health')
       const state = await fetch(`${base}/api/mail/state`, {
         headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
       })
       if (!state.ok) throw new Error(`/api/mail/state answered ${state.status}`)
-      const refused = await fetch(`${base}/api/mail/state`, { headers: { accept: 'application/json' } })
+      const ai = await fetch(`${base}/api/mail/ai/models`, {
+        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+      }).then((r) => r.json())
+      if (!ai.runtime || !ai.downloadsAllowed) throw new Error('Local AI does not run in it')
+      const refused = await fetch(`${base}/api/mail/state`, {
+        headers: { accept: 'application/json' },
+      })
       if (refused.status !== 401) throw new Error(`Without the token: ${refused.status}`)
     } finally {
       // Asked to stop, then made to (as the app does on quit).
@@ -197,6 +221,7 @@ for (const name of readdirSync(store)) {
     rmSync(join(store, name), { recursive: true, force: true })
   }
 }
+trimLlama(store)
 removeBrokenLinks(join(out, 'node_modules'))
 for (const name of readdirSync(store)) {
   const modules = join(store, name, 'node_modules')

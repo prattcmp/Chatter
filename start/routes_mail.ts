@@ -294,6 +294,8 @@ router
         router.post('rules/preview', [controllers.mail.Rules, 'preview']).as('mail.rules.preview')
         // For mail kept encrypted, which only a device can match a rule to.
         router.get('rules/inbox', [controllers.mail.Rules, 'inbox']).as('mail.rules.inbox')
+        router.get('rules/waiting', [controllers.mail.Rules, 'waiting']).as('mail.rules.waiting')
+        router.post('rules/waiting/:id', [controllers.mail.Rules, 'settle']).as('mail.rules.settle')
         router.post('rules/:id/apply', [controllers.mail.Rules, 'apply']).as('mail.rules.apply')
         router.post('rules/reorder', [controllers.mail.Rules, 'reorder']).as('mail.rules.reorder')
         router.put('rules/:id', [controllers.mail.Rules, 'update']).as('mail.rules.update')
@@ -310,6 +312,8 @@ router
           .post('ai/models/:key/try', [controllers.mail.Ai, 'try'])
           .as('mail.ai.try')
           .use(mailSyncThrottle)
+        // The desktop app's mail engine only: mail that no server can read.
+        router.post('ai/models/:key/ask', [controllers.mail.Ai, 'ask']).as('mail.ai.ask')
       })
       .prefix('api/mail')
   })

@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon'
 import type { Folder } from '#shared/mail/folders'
 import { formatAddressList } from '#shared/mail/addresses'
 import { ruleMatches, type RuleAction, type RuleSubject } from '#shared/mail/rules'
@@ -8,7 +9,11 @@ import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import ImapWriter from '#services/mail/imap_writer'
 import { runInBackground } from '#services/mail/background'
+import { sqlTime } from '#services/database'
 import MailSeal from '#services/mail/mail_seal'
+
+/** How long new mail waits for the local AI on its owner's computer. */
+const WAITS_DAYS = 30
 
 type RuleLike = Pick<Rule, 'match' | 'conditions' | 'actions' | 'stopProcessing'> & {
   id?: number
@@ -182,6 +187,58 @@ export default class RulesService {
       }
     }
     return { changed }
+  }
+
+  /** The rules a device found a message matches. What they do needs none of its text. */
+  static async applyMatched(message: Message, ids: number[]) {
+    if (!ids.length) return false
+    const rules = await Rule.query()
+      .where('userId', message.userId)
+      .where('enabled', true)
+      .whereIn('id', ids)
+    const byId = new Map(rules.map((rule) => [rule.id, rule]))
+    let changed = false
+    for (const id of ids) {
+      const rule = byId.get(id)
+      if (!rule || message.folder !== 'inbox') continue
+      if (!(await this.apply(rule.actions, message))) continue
+      changed = true
+      if (!message.filteredByRuleId) {
+        message.filteredByRuleId = rule.id
+        await message.save()
+      }
+    }
+    return changed
+  }
+
+  /**
+   * New mail that a phone brought in, still to be shown to the local AI: only
+   * the person's desktop app can (the mail is sealed, and it has the models).
+   * Newest first. Not what they've since moved, or what has waited too long
+   * for sorting it to be anything but a surprise.
+   */
+  static async waiting(userId: number) {
+    const messages = await Message.query()
+      .where('userId', userId)
+      .where('folder', 'inbox')
+      .whereNotNull('rulesWaiting')
+      .where('createdAt', '>', sqlTime(DateTime.now().minus({ days: WAITS_DAYS })))
+      .orderBy('date', 'desc')
+      .orderBy('id', 'desc')
+      .limit(500)
+    return messages.map(({ id, rulesWaiting }) => ({ id, rules: rulesWaiting! }))
+  }
+
+  /** What the local AI found, on the desktop app: which it could check, and which of those match. */
+  static async settle(userId: number, id: number, checked: number[], matched: number[]) {
+    const message = await Message.query().where('userId', userId).where('id', id).first()
+    const waiting = message?.rulesWaiting
+    // Another computer was first, or it's gone.
+    if (!message || !waiting) return { changed: false }
+    const left = waiting.filter((rule) => !checked.includes(rule))
+    await message.merge({ rulesWaiting: left.length ? left : null }).save()
+    const found = waiting.filter((rule) => checked.includes(rule) && matched.includes(rule))
+    return { changed: await this.applyMatched(message, found) }
   }
 
   /** Runs one rule on everything in a folder now. */

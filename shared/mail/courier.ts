@@ -93,6 +93,11 @@ export type SealedUpload = {
   history: boolean
   /** The person's rules that it matches, in order. */
   rules: number[]
+  /**
+   * Those it may match: they ask the local AI, which only the desktop app
+   * runs. That one says later (RulesService.settle).
+   */
+  waiting: number[]
   files: { seal: Seal; meta: string; size: number }[]
 }
 

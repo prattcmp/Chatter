@@ -46,10 +46,11 @@ import {
   syncHere,
 } from '~/mail/lib/device_mail'
 import { deviceMailboxes, mailLock } from '~/mail/lib/encryption_state'
+import { matchesHere, tryHere, type AiInfo } from '~/mail/lib/ai_here'
 import { searchHere, suggestPeople } from '~/mail/lib/local_search'
 import type { Seal } from '@shared/e2ee/mail'
-import { formatAddressList, type Address } from '@shared/mail/addresses'
-import { ruleMatches, type RuleAction, type RuleCondition } from '@shared/mail/rules'
+import type { Address } from '@shared/mail/addresses'
+import type { RuleAction, RuleCondition } from '@shared/mail/rules'
 import type { Folder } from '@shared/mail/folders'
 import type { FlagColor } from '@shared/mail/flags'
 import { inviteFile } from '@shared/mail/files'
@@ -1235,25 +1236,6 @@ const inboxPage = async (page: number) => {
   return { ...reply, messages: await openWithText(reply.messages) }
 }
 
-const matchesHere = (rule: Pick<RuleForm, 'match' | 'conditions'>, message: InboxMessage) =>
-  ruleMatches(
-    rule,
-    {
-      from: formatAddressList(message.from ? [message.from] : []),
-      to: formatAddressList(message.to),
-      cc: formatAddressList(message.cc),
-      subject: message.subject,
-      body: message.text,
-      hasAttachments: message.hasAttachments,
-      accountId: message.mailAccountId,
-    },
-    async () => {
-      throw new Error(
-        'The local AI only sees new mail as it arrives. Your stored mail is encrypted, so it can’t be asked about it.'
-      )
-    }
-  )
-
 /** How many of the Inbox's newest messages a rule is tried on. */
 const PREVIEWED = 25
 
@@ -1342,19 +1324,23 @@ export type AiModel = {
   error: string | null
 }
 
+/** The local AI on the Chatter server, or on this computer (lib/ai_here.ts). */
+export type AiHome = 'server' | 'here'
+
 export const ai = {
-  models: () =>
-    api.get<{ enabled: boolean; downloadsAllowed: boolean; runtime: boolean; models: AiModel[] }>(
-      '/api/mail/ai/models'
-    ),
-  download: (key: string) => api.post(`/api/mail/ai/models/${key}/download`),
-  remove: (key: string) => api.delete(`/api/mail/ai/models/${key}`),
-  try: (key: string, question: string, messageId: number) =>
-    withItemKeys(messageId, { files: false }, (keys) =>
-      api.post<{ answer: boolean; ms: number }>(`/api/mail/ai/models/${key}/try`, {
-        question,
-        messageId,
-        ...(keys && { keys }),
-      })
-    ),
+  models: () => api.get<AiInfo>('/api/mail/ai/models'),
+  download: (key: string, home: AiHome) => aiAt(home).post(`/api/mail/ai/models/${key}/download`),
+  remove: (key: string, home: AiHome) => aiAt(home).delete(`/api/mail/ai/models/${key}`),
+  try: (key: string, question: string, messageId: number, home: AiHome) =>
+    home === 'here'
+      ? tryHere(messageId, question, key)
+      : withItemKeys(messageId, { files: false }, (keys) =>
+          api.post<{ answer: boolean; ms: number }>(`/api/mail/ai/models/${key}/try`, {
+            question,
+            messageId,
+            ...(keys && { keys }),
+          })
+        ),
 }
+
+const aiAt = (home: AiHome) => (home === 'here' ? local : api)

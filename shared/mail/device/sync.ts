@@ -323,7 +323,7 @@ class Turn {
       size: info.size,
       marks: marksOf(info),
       history,
-      rules: isNew ? await this.matching(message) : [],
+      ...(isNew ? await this.matching(message) : { rules: [], waiting: [] }),
     })
     for (const { index, id } of stored.files) await this.api.storeFile(id, files[index])
     this.bytesLeft -= info.size
@@ -331,18 +331,27 @@ class Turn {
     if (stored.id !== null) this.fetched++
   }
 
-  /** The person's rules that a message matches, in order. One that asks the server's AI can't be. */
+  /**
+   * The person's rules that a message matches, in order, and those that wait:
+   * their question for the local AI is asked later, by the desktop app.
+   */
   private async matching(message: Parameters<typeof ruleSubject>[0]) {
-    if (!this.rules.length) return []
+    const rules: number[] = []
+    const waiting: number[] = []
+    if (!this.rules.length) return { rules, waiting }
     const subject = ruleSubject(message, this.mailbox.accountId)
-    const matched: number[] = []
     for (const rule of this.rules) {
-      const cantAsk = () => Promise.reject(new Error('No AI on this device'))
-      if (!(await ruleMatches(rule, subject, cantAsk).catch(() => false))) continue
-      matched.push(rule.id)
-      if (rule.stopProcessing) break
+      let asks = false
+      const later = async () => {
+        asks = true
+        return false
+      }
+      const matches = await ruleMatches(rule, subject, later)
+      if (matches) rules.push(rule.id)
+      else if (asks) waiting.push(rule.id)
+      if (matches && rule.stopProcessing) break
     }
-    return matched
+    return { rules, waiting }
   }
 }
 

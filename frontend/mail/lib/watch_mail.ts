@@ -7,6 +7,7 @@
 import { watch } from 'vue'
 import { setBadge } from '~/lib/areas'
 import { appState as app } from '~/lib/app_state'
+import { sortWaiting } from '~/mail/lib/ai_here'
 import { appState, ensureAppState, listWith, refreshAppState } from '~/mail/lib/app_state'
 import { deviceMailboxes, mailLock } from '~/mail/lib/encryption_state'
 import { folderState } from '~/mail/lib/folders_store'
@@ -30,6 +31,9 @@ const CHECK_EVERY_MS = 3 * 60_000
 
 /** Mail written on another device that this one may have to send. */
 const OUTBOX_EVERY_MS = 60_000
+
+/** Mail another device brought in, which waits for this computer's AI. */
+const AI_EVERY_MS = 60_000
 
 let timer: ReturnType<typeof setInterval> | undefined
 let checkedAt = 0
@@ -76,10 +80,12 @@ export function watchMail() {
   listenForMainWindowRequests(router)
   // After each check, not each folder opened: opening one fetches nothing new.
   onMailChecked(() => void lookForNew())
+  onMailChecked(() => void askAboutMail())
   timer = setInterval(() => void check(), CHECK_EVERY_MS)
   if (fetchesMailWhileClosed) document.addEventListener('visibilitychange', onReturn)
   // Also while the window is hidden: that's when a computer sends what waits.
   setInterval(() => void lookAtOutbox(), OUTBOX_EVERY_MS)
+  setInterval(() => void askAboutMail(), AI_EVERY_MS)
   void check()
 }
 
@@ -88,8 +94,17 @@ async function lookAtOutbox() {
   const { holdWaiting } = await import('~/mail/lib/device_drafts')
   await holdWaiting().catch(() => undefined)
 }
+
+/** New mail that a rule asks AI about, whichever device brought it in. Only the desktop app can. */
+async function askAboutMail() {
+  if (!app.user || !deviceMailboxes.value.size || mailLock.value !== 'ready') return
+  if (await sortWaiting().catch(() => false)) await refreshQuietly()
+}
 // Once this device's keys are unlocked, or it has signed in to such a mailbox.
-watch([mailLock, deviceMailboxes], () => void lookAtOutbox())
+watch([mailLock, deviceMailboxes], () => {
+  void lookAtOutbox()
+  void askAboutMail()
+})
 
 watch(
   () => store.counts?.inbox?.unread ?? 0,

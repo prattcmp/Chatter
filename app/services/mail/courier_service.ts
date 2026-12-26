@@ -300,7 +300,12 @@ export default class CourierService {
     })
 
     if (muted) ImapWriter.queueSync(message, { moved: true })
-    else if (row.folder === 'inbox' && !upload.history) await this.runRules(message, upload.rules)
+    else if (row.folder === 'inbox' && !upload.history) {
+      await RulesService.applyMatched(message, upload.rules)
+      if (upload.waiting.length && message.folder === 'inbox') {
+        await message.merge({ rulesWaiting: upload.waiting }).save()
+      }
+    }
     return { id: message.id, files: await this.missing(message.id) }
   }
 
@@ -349,24 +354,6 @@ export default class CourierService {
       .orderBy('id')
       .select('id', db.raw('length(content) as length'))
     return files.flatMap((file, index) => (Number(file.length) ? [] : [{ index, id: file.id }]))
-  }
-
-  /** The rules the device found it matches. What they do needs none of its text. */
-  private static async runRules(message: Message, ids: number[]) {
-    if (!ids.length) return
-    const rules = await Rule.query()
-      .where('userId', message.userId)
-      .where('enabled', true)
-      .whereIn('id', ids)
-    const byId = new Map(rules.map((rule) => [rule.id, rule]))
-    for (const id of ids) {
-      const rule = byId.get(id)
-      if (!rule || message.folder !== 'inbox') continue
-      if ((await RulesService.apply(rule.actions, message)) && !message.filteredByRuleId) {
-        message.filteredByRuleId = rule.id
-        await message.save()
-      }
-    }
   }
 
   /** The content of one of those files, sealed. */

@@ -71,6 +71,8 @@ export class MergedList<M extends Dated> {
   }
 
   async next(): Promise<Page<M>> {
+    // How much a page holds is only known once one has come.
+    await this.fill()
     const want = this.pageSize()
     const out: M[] = []
     while (out.length < want) {

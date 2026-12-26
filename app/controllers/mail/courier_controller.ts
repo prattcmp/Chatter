@@ -50,6 +50,7 @@ const messageValidator = vine.create({
   marks: vine.object(marks()),
   history: vine.boolean(),
   rules: vine.array(id()).maxLength(500),
+  waiting: vine.array(id()).maxLength(500),
   files: vine
     .array(vine.object({ seal: seal(), meta: fileMeta(), size: count().max(MAX_FILE) }))
     .maxLength(500),

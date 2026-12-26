@@ -55,13 +55,15 @@ export default class extends BaseSchema {
       table.timestamp('send_unsure_at').nullable()
       // Its owner's phones were told that it's waiting for them.
       table.timestamp('send_notified_at').nullable()
+      // New mail's rules that ask the local AI (their ids, JSON), until the desktop app has.
+      table.text('rules_waiting').nullable()
     })
   }
 
   async down() {
     this.schema.alterTable('mail_messages', (table) => {
       table.dropColumns('send_by', 'send_claim', 'send_claimed_at', 'send_unsure_at')
-      table.dropColumn('send_notified_at')
+      table.dropColumns('send_notified_at', 'rules_waiting')
     })
     this.schema.dropTable('mail_changes')
     this.schema.alterTable('mail_accounts', (table) => {

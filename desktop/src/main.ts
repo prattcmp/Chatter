@@ -364,8 +364,9 @@ function buildMenu() {
 /* ---------------------------------- Start --------------------------------- */
 
 /**
- * The page may talk to its server and nothing else (as config/shield.ts for
- * the website). Styles allow inline ones: Vue sets them, and nothing here
+ * The page may talk to its server and to the mail engine on this computer
+ * (engine.ts: a new port each launch), and nothing else (as config/shield.ts
+ * for the website). Styles allow inline ones: Vue sets them, and nothing here
  * can carry a nonce.
  */
 const CONTENT_SECURITY_POLICY = [
@@ -375,7 +376,7 @@ const CONTENT_SECURITY_POLICY = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "font-src 'self' data:",
-  `connect-src 'self' ${server}`,
+  `connect-src 'self' ${server} http://127.0.0.1:*`,
   "frame-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

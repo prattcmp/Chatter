@@ -2,7 +2,8 @@
  * The mail engine: the Chatter server itself, run by this app in local mail
  * mode (config/local_mail.ts on the server) for mailboxes kept on this
  * computer. Their mail, passwords and Proton sessions live in its database
- * here, and the Chatter server never hears of them.
+ * here, and the Chatter server never hears of them. It also runs the local
+ * AI for rules on mail that only this person's devices can read.
  *
  * - Built into engine/ by scripts/build_engine.mjs; shipped as a resource.
  * - Run with this app's own Node (ELECTRON_RUN_AS_NODE) on 127.0.0.1, on a
@@ -10,8 +11,8 @@
  *   get the token (engine:info, see fromApp in main.ts).
  * - Its APP_KEY, which encrypts the saved sign-ins, is kept encrypted with
  *   the system's keychain (safeStorage). Without one there's no local mail.
- * - Started at launch once there's a local mailbox, otherwise when the page
- *   first asks to add one. Restarted if it stops; stopped on quit.
+ * - Started at launch once it has been used, otherwise when the page first
+ *   asks to add a mailbox or to use the AI. Restarted if it stops; stopped on quit.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -172,8 +173,10 @@ async function start(): Promise<EngineInfo> {
     LOCAL_MAIL_ORIGIN: ORIGIN,
     PROTON_BRIDGE_IMAP_PORT: String(proton.imap),
     PROTON_BRIDGE_SMTP_PORT: String(proton.smtp),
-    // Local AI for rules isn't built in (its llama.cpp files are hundreds of MB).
-    LOCAL_AI_ENABLED: 'false',
+    // Rules' questions about mail that only this computer can read (or keeps).
+    LOCAL_AI_ENABLED: 'true',
+    LOCAL_AI_DOWNLOADS: 'true',
+    LOCAL_AI_MODELS_PATH: join(dataDir(), 'models'),
   }
 
   await ace(['migration:run', '--force'], env)

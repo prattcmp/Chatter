@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import Message from '#models/mail/message'
+import LocalAi from '#services/mail/local_ai'
 import MailOAuthService from '#services/mail/mail_oauth_service'
 import { overrideConfig } from '#tests/helpers'
 import { freshMail, localUser } from '#tests/email_helpers'
@@ -62,6 +63,39 @@ test.group('Local mail mode (the desktop app’s mail engine)', (group) => {
     calendar.assertStatus(404)
     const health = await client.get('/health')
     health.assertStatus(200)
+  })
+
+  test('its AI answers about an email the app sends along, which no Chatter server takes', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    cleanup(() => void (LocalAi.fake = null))
+    LocalAi.fake = (question, email) =>
+      question.includes('newsletter') && email.body === 'Unsubscribe'
+    const email = { from: 'a@example.org', to: '', subject: '', body: 'Unsubscribe' }
+    const ask = (authorization: string) =>
+      client
+        .post('/api/mail/ai/models/qwen3-0.6b/ask')
+        .accept('json')
+        .header('authorization', authorization)
+        .json({ question: 'Is it a newsletter?', email })
+    const answered = await ask(bearer)
+    answered.assertStatus(200)
+    assert.isTrue(answered.body().answer)
+    const refused = await ask('Bearer wrong')
+    refused.assertStatus(401)
+    LocalAi.fake = null
+    const missing = await ask(bearer)
+    missing.assertStatus(422)
+
+    cleanup(overrideConfig('local_mail', { enabled: false, token: '', origin: '', name: '' }))
+    await localUser()
+    const elsewhere = await client
+      .post('/api/mail/ai/models/qwen3-0.6b/ask')
+      .withCsrfToken()
+      .json({ question: 'Is it a newsletter?', email })
+    elsewhere.assertStatus(404)
   })
 
   test('makes its one user on first use, then adds and syncs a mailbox without CSRF', async ({

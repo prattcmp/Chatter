@@ -264,6 +264,90 @@ test.group('Mailboxes people’s devices fetch', (group) => {
     assert.lengthOf(imap.contents('INBOX'), 1)
   })
 
+  test('a rule that asks AI waits for its owner’s computer, and the server learns only whether it matched', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const imap = await startImapServer([], { Archive: { specialUse: '\\Archive' } })
+    cleanup(() => imap.close())
+    const { user, turn, list } = await ada(client, imap)
+    const ai = { field: 'ai', question: 'Is it a newsletter?', model: 'qwen3-0.6b' } as const
+    const make = (rule: Partial<Rule>) =>
+      Rule.create({
+        userId: user.id,
+        name: 'A rule',
+        enabled: true,
+        match: 'all',
+        stopProcessing: false,
+        position: 1,
+        ...rule,
+      })
+    const asks = await make({ conditions: [ai], actions: [{ type: 'move', folder: 'archive' }] })
+    const never = await make({
+      conditions: [{ field: 'subject', op: 'contains', value: 'nothing has this' }, ai],
+      actions: [{ type: 'move', folder: 'trash' }],
+      position: 2,
+    })
+    const plain = await make({
+      match: 'any',
+      conditions: [{ field: 'subject', op: 'contains', value: 'message 1' }, ai],
+      actions: [{ type: 'star' }],
+      position: 3,
+    })
+    await turn({ older: true })
+    imap.deliver(rawMessage(1))
+    imap.deliver(rawMessage(2))
+    assert.equal(await fetched(turn()), 2)
+    await drainBackground()
+
+    // What needs no AI is done. The rest shows in the Inbox until the computer has looked.
+    const inbox = await list('inbox')
+    const idOf = (n: number) => inbox.find((m) => m.subject === `Outside message ${n}`)!.id
+    const [one, two] = [idOf(1), idOf(2)]
+    assert.isTrue((await Message.findOrFail(one)).isStarred)
+    const waiting = async (as = user) => {
+      const reply = await call(client, as, null, 'get', '/api/mail/rules/waiting')
+      return reply.body().waiting as { id: number; rules: number[] }[]
+    }
+    assert.sameDeepMembers(await waiting(), [
+      { id: one, rules: [asks.id] },
+      { id: two, rules: [asks.id, plain.id] },
+    ])
+    const opened = await call(client, user, null, 'get', `/api/mail/rules/inbox?ids=${two}`)
+    const [sealed] = opened.body().messages
+    assert.equal(sealed.id, two)
+    assert.isString(sealed.sealed.text)
+
+    const settle = async (id: number, checked: number[], matched: number[], as = user) => {
+      const path = `/api/mail/rules/waiting/${id}`
+      const reply = await call(client, as, null, 'post', path, { checked, matched })
+      return reply.body().changed as boolean
+    }
+    // Nobody else's, and only the rules that wait for it.
+    const eve = await person('eve@example.com', 'Eve')
+    assert.isFalse(await settle(one, [asks.id], [asks.id], eve))
+    assert.deepEqual(await waiting(eve), [])
+    assert.isFalse(await settle(one, [never.id], [never.id]))
+    assert.lengthOf(await list('inbox'), 2)
+
+    assert.isTrue(await settle(one, [asks.id], [asks.id]))
+    assert.isFalse(await settle(two, [asks.id], []))
+    assert.deepEqual(await waiting(), [{ id: two, rules: [plain.id] }])
+    assert.lengthOf(await list('archive'), 1)
+    // Another computer says the same a moment later: it's done already.
+    assert.isFalse(await settle(one, [asks.id], [asks.id]))
+    await drainBackground()
+    await turn()
+    assert.lengthOf(imap.contents('Archive'), 1)
+
+    // Not what its owner has moved since.
+    await call(client, user, null, 'patch', `/api/mail/messages/${two}`, { folder: 'archive' })
+    assert.deepEqual(await waiting(), [])
+    await drainBackground()
+    assert.deepEqual(await leaked(), [])
+  })
+
   test('one device at a time, only its owner’s, and only while it’s encrypted', async ({
     client,
     assert,

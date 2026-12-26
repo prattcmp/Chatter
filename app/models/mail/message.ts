@@ -130,6 +130,14 @@ export default class Message extends BaseModel {
   @column()
   declare filteredByRuleId: number | null
 
+  /** Rules that ask the local AI, which its owner's desktop app has yet to (RulesService.settle). */
+  @column({
+    serializeAs: null,
+    prepare: (value: number[] | null) => (value?.length ? JSON.stringify(value) : null),
+    consume: (value) => (typeof value === 'string' ? JSON.parse(value) : (value ?? null)),
+  })
+  declare rulesWaiting: number[] | null
+
   /** Bytes it took to bring in from its mail server (0: written here). See MailQuota. */
   @column({ consume: (value) => Number(value ?? 0) })
   declare rawSize: number

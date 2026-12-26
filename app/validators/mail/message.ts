@@ -203,6 +203,24 @@ export const applyRuleValidator = vine.create({
   ids: vine.array(vine.number().positive().withoutDecimals()).maxLength(1000),
 })
 
+/** What the local AI on the person's computer found about a message that waited for it. */
+export const settleRulesValidator = vine.create({
+  checked: vine.array(vine.number().positive().withoutDecimals()).maxLength(500),
+  matched: vine.array(vine.number().positive().withoutDecimals()).maxLength(500),
+})
+
+/** A question about an email that's only on the device asking (the desktop app's engine). */
+export const aiAskValidator = vine.create({
+  question: vine.string().trim().minLength(1).maxLength(500),
+  // Empty text comes as null.
+  email: vine.object({
+    from: vine.string().maxLength(10_000).nullable(),
+    to: vine.string().maxLength(10_000).nullable(),
+    subject: vine.string().maxLength(10_000).nullable(),
+    body: vine.string().maxLength(10_000).nullable(),
+  }),
+})
+
 export const imagesValidator = vine.create({
   urls: vine
     .array(
