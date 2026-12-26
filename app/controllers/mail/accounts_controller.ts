@@ -2,6 +2,8 @@ import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
+import { DateTime } from 'luxon'
+import { sqlTime } from '#services/mail/scheduler'
 import MailSyncService from '#services/mail/mail_sync_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { mailAccountValidator } from '#validators/mail/message'
@@ -16,6 +18,8 @@ export function accountJson(account: MailAccount) {
     displayName: account.displayName,
     signature: account.signature,
     isDefault: account.isDefault,
+    inUnifiedInbox: account.inUnifiedInbox,
+    notify: account.notify,
     imapHost: account.imapHost,
     imapPort: account.imapPort,
     imapSecure: account.imapSecure,
@@ -68,10 +72,21 @@ export default class MailAccountsController {
     return { account: accountJson(account) }
   }
 
-  /** The account goes; its messages stay here. A Proton account is signed out at Proton too. */
+  /**
+   * The account goes; its messages stay here. A Proton account is signed out
+   * at Proton too. If it was left out of the unified Inbox, what was in its
+   * own Inbox goes to Archive, or it would all turn up in the unified one.
+   */
   async destroy({ auth, params }: HttpContext) {
     const account = await this.find(auth.getUserOrFail().id, params.id)
     await ProtonBridgeService.removeFor(account)
+    if (!account.inUnifiedInbox) {
+      const archive = Message.query()
+      await archive
+        .where('mailAccountId', account.id)
+        .where('folder', 'inbox')
+        .update({ folder: 'archive', updatedAt: sqlTime(archive, DateTime.now()) })
+    }
     await Message.query()
       .where('mailAccountId', account.id)
       .update({ mailAccountId: null, imapPath: null, imapUid: null })
@@ -117,6 +132,8 @@ export default class MailAccountsController {
       for (const key of PROVIDER_EDITABLE) {
         if (input[key] !== undefined) account[key] = input[key] ?? null
       }
+      if (input.inUnifiedInbox !== undefined) account.inUnifiedInbox = input.inUnifiedInbox
+      if (input.notify !== undefined) account.notify = input.notify
       return this.saveWithDefault(account, input.isDefault)
     }
 

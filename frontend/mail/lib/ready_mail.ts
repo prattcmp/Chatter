@@ -12,7 +12,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { appState as app } from '~/lib/app_state'
 import { api } from '~/mail/lib/http'
 import type { State } from '~/mail/lib/app_state'
-import type { FolderCounts, FullMessage, MessageSummary } from '~/mail/lib/mail'
+import type { FolderCounts, FullMessage, MailboxCounts, MessageSummary } from '~/mail/lib/mail'
 
 const ReadyMail = registerPlugin<{
   /** Whose mail this phone fetches, if anyone's. */
@@ -34,6 +34,8 @@ export type Ready = {
   at: number
   state: State
   folders: FolderCounts
+  /** Missing from an older server. */
+  mailboxes?: MailboxCounts
   inbox: { messages: MessageSummary[]; hasMore: boolean }
 }
 

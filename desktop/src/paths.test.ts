@@ -24,6 +24,8 @@ test('separate windows show only a message or the composer', () => {
 test('a separate window can only send mail pages to the main one', () => {
   assert.ok(isMainPath('/mail/inbox'))
   assert.ok(isMainPath('/mail/label-12/44'))
+  assert.ok(isMainPath('/mail/account-5/44'))
+  assert.ok(isMainPath('/mail/account--5'))
   assert.ok(isMainPath('/mail/drafts/compose/3'))
   assert.ok(isMainPath('/settings/email/rules'))
   assert.ok(!isMainPath('/settings/account/delete'))

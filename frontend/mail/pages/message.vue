@@ -61,6 +61,7 @@ import {
   windowPaths,
 } from '~/mail/lib/windows'
 import { canOpenWindows } from '~/mail/lib/platform'
+import { listWith } from '~/mail/lib/app_state'
 import { dropListed, loadCounts, patchListed } from '~/mail/lib/mailbox_store'
 import { useOpen } from '~/mail/composables/use_open'
 import { onKeys } from '~/mail/composables/use_shortcuts'
@@ -380,7 +381,7 @@ function toggleMute() {
       current.folder = summary.folder
       patchListed(summary)
     },
-    muted && route.params.folder === 'inbox' ? 'leave' : 'stay',
+    muted && /^(inbox$|account-)/.test(String(route.params.folder)) ? 'leave' : 'stay',
     muted ? 'Conversation muted. New replies will skip your Inbox.' : 'Conversation unmuted.'
   )
 }
@@ -519,7 +520,9 @@ async function openInWindow() {
 }
 
 function openInMain() {
-  void moveToMainWindow(mainPaths.message(folder.value, id))
+  void moveToMainWindow(
+    mainPaths.message(message.value ? listWith(message.value) : folder.value, id)
+  )
 }
 
 async function save(fileId: number, filename: string) {

@@ -14,7 +14,12 @@ import { api, API_ORIGIN, OfflineError } from '~/mail/lib/http'
 import { appState } from '~/mail/lib/app_state'
 import { platform } from '~/mail/lib/platform'
 import type { ListFilter, MessageSummary } from '~/mail/lib/mail'
-import { SearchIndex, type FeedPage, type IndexState } from '~/mail/lib/search_index'
+import {
+  SearchIndex,
+  type AccountScope,
+  type FeedPage,
+  type IndexState,
+} from '~/mail/lib/search_index'
 
 const OFF_KEY = 'chatter.mail.localSearch.off'
 const PAGE_SIZE = 50
@@ -129,13 +134,14 @@ export async function searchLocally(
   query: string,
   filter: ListFilter | null,
   page: number,
-  partial = false
+  partial = false,
+  accounts: AccountScope = {}
 ): Promise<Results | null> {
   const search = await ready()
   if (!search || (!search.current?.complete && !partial)) return null
-  const key = JSON.stringify([folder, query, filter])
+  const key = JSON.stringify([folder, query, filter, accounts])
   if (page === 1 || cached?.key !== key) {
-    const ids = await search.search(folder, query, filter)
+    const ids = await search.search(folder, query, filter, accounts)
     if (!ids) return null
     cached = { key, ids }
   }

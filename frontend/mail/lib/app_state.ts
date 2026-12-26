@@ -4,6 +4,7 @@
  * signed in comes from the app's own state (lib/app_state.ts).
  */
 import { reactive, watch } from 'vue'
+import type { Folder } from '@shared/mail/folders'
 import { appState as app } from '~/lib/app_state'
 import { request } from '~/mail/lib/http'
 import { localRequest } from '~/mail/lib/local_engine'
@@ -20,6 +21,10 @@ export type AccountSummary = {
   displayName: string | null
   signature: string | null
   isDefault: boolean
+  /** Its Inbox is part of the unified one (missing from an older server: it is). */
+  inUnifiedInbox?: boolean
+  /** New mail in it shows a notification, on devices that have those on. */
+  notify?: boolean
   canFetch: boolean
   canSend: boolean
   lastSyncError: string | null
@@ -52,6 +57,20 @@ export const appState = reactive({
     return state.ai
   },
 })
+
+/** The mailboxes left out of the unified Inbox: they're only under their own names. */
+export function leftOutOfInbox() {
+  const accounts = state.mail?.accounts ?? []
+  return accounts.filter((a) => a.inUnifiedInbox === false).map((a) => a.id)
+}
+
+/** The list a message is in: its folder, or its own mailbox if that isn't in the unified Inbox. */
+export function listWith(message: { folder: Folder; mailAccountId?: number | null }) {
+  const account = message.mailAccountId
+  return message.folder === 'inbox' && account && leftOutOfInbox().includes(account)
+    ? (`account-${account}` as const)
+    : message.folder
+}
 
 /** Opening the tab waits this long at most; then it opens with what it has. */
 const FIRST_WAIT_MS = 8000

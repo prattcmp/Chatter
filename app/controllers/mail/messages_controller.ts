@@ -14,7 +14,7 @@ import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import { withLabelIds } from '#services/mail/labels'
 import type { FlagColor } from '#shared/mail/flags'
-import { folderCounts, listPage, wholeMessage } from '#services/mail/mailbox_view'
+import { folderCounts, inboxOnly, listPage, wholeMessage } from '#services/mail/mailbox_view'
 import { listItem, unsubscribeOption } from '#services/mail/message_presenter'
 import { safeFetch } from '#services/mail/safe_fetch'
 import { futureTime, sqlTime } from '#services/mail/scheduler'
@@ -38,7 +38,7 @@ import {
 export default class MessagesController {
   /** Unread counts for the sidebar (Drafts counts everything in it). */
   async folders({ auth }: HttpContext) {
-    return { folders: await folderCounts(auth.getUserOrFail().id) }
+    return folderCounts(auth.getUserOrFail().id)
   }
 
   async index({ auth, request }: HttpContext) {
@@ -47,6 +47,8 @@ export default class MessagesController {
       folder,
       label,
       customFolder,
+      account,
+      notify,
       q,
       filter,
       page = 1,
@@ -56,6 +58,11 @@ export default class MessagesController {
     const query = Message.query().where('userId', user.id)
     if (folder === 'all') query.whereNotIn('folder', ['trash', 'junk'])
     else query.where('folder', folder)
+    if (account) query.where('mailAccountId', account)
+    else if (folder === 'inbox') {
+      const limit = await inboxOnly(user.id, notify ? 'notify' : 'inUnifiedInbox')
+      limit(query)
+    }
     if (folder === 'custom') query.where('customFolderId', customFolder ?? 0)
     if (label) query.whereHas('labels', (labels) => labels.where('mail_labels.id', label))
     // Waiting messages: the next to go (or come back) first.
@@ -279,21 +286,29 @@ export default class MessagesController {
     return { message: listItem(fresh) }
   }
 
-  /** Everything in a folder marked read (on IMAP servers too). */
-  async markAllRead({ auth, params }: HttpContext) {
+  /**
+   * Everything in a folder marked read (on IMAP servers too): just what its
+   * list shows, so the Inbox's leaves alone the mailboxes that aren't in it.
+   */
+  async markAllRead({ auth, params, request }: HttpContext) {
     const userId = auth.getUserOrFail().id
-    const { folder } = await folderValidator.validate({ folder: params.folder })
-    const unread = await Message.query()
-      .where('userId', userId)
-      .where('folder', folder)
-      .where('isRead', false)
+    const { folder, account } = await folderValidator.validate({
+      folder: params.folder,
+      account: request.qs().account,
+    })
+    const limit = folder === 'inbox' && !account && (await inboxOnly(userId, 'inUnifiedInbox'))
+    const listed = () => {
+      const query = Message.query()
+        .where('userId', userId)
+        .where('folder', folder)
+        .where('isRead', false)
+      if (account) query.where('mailAccountId', account)
+      return limit ? limit(query) : query
+    }
+    const unread = await listed()
     // Stamped as changed, so on-device search copies pick it up.
-    const mark = Message.query()
-    await mark
-      .where('userId', userId)
-      .where('folder', folder)
-      .where('isRead', false)
-      .update({ isRead: true, updatedAt: sqlTime(mark, DateTime.now()) })
+    const mark = listed()
+    await mark.update({ isRead: true, updatedAt: sqlTime(mark, DateTime.now()) })
     ImapWriter.queueMarkRead(unread)
     return { changed: unread.length }
   }

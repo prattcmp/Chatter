@@ -6,6 +6,7 @@ import Message from '#models/mail/message'
 import MailDeviceService from '#services/mail/mail_device_service'
 import MailSyncService from '#services/mail/mail_sync_service'
 import { runInBackground } from '#services/mail/background'
+import { inboxOnly } from '#services/mail/mailbox_view'
 import { sqlTime } from '#services/mail/scheduler'
 import PushService from '#services/push_service'
 
@@ -107,14 +108,14 @@ export default class PhoneMail {
     return accounts.length
   }
 
-  /** The newest message in someone's Inbox (by when it came here), to tell what's new after a sync. */
+  /**
+   * The newest message in someone's unified Inbox (by when it came here), to
+   * tell what's new after a sync. That Inbox is what a phone fetches, so mail
+   * in a mailbox left out of it wakes nobody.
+   */
   static async newestInInbox(userId: number) {
-    const newest = await Message.query()
-      .where('userId', userId)
-      .where('folder', 'inbox')
-      .orderBy('id', 'desc')
-      .select('id')
-      .first()
+    const limit = await inboxOnly(userId, 'inUnifiedInbox')
+    const newest = await limit(Message.query()).orderBy('id', 'desc').select('id').first()
     return newest?.id ?? 0
   }
 

@@ -69,6 +69,8 @@ export type IndexedAddress = { name?: string | null; address?: string | null }
 /** What a message is indexed from (the server's search feed sends this). */
 export type SearchSource = {
   folder: string
+  /** The mail account it came to, if any. */
+  mailAccountId?: number | null
   from: IndexedAddress | null
   to: IndexedAddress[]
   cc: IndexedAddress[]
@@ -86,11 +88,14 @@ const addressText = (list: (IndexedAddress | null)[]) =>
     .map((a) => `${a!.name ?? ''} ${a!.address ?? ''}`)
     .join(' ')
 
+/** The term for the mail account a message came to. No word typed starts with ":", so none finds it. */
+export const accountTerm = (id: number) => `:account:${id}`
+
 /**
  * Every term a message can be found by: its words (from anywhere), the
  * same words marked by where they are ("from:ada", "to:bob",
- * "subject:invoice"), its folder ("in:inbox") and its state ("is:unread",
- * "is:starred", "has:attachment"). Field marks contain ":", which a word
+ * "subject:invoice"), its folder ("in:inbox"), its mail account (":account:5")
+ * and its state ("is:unread", "is:starred", "has:attachment"). Field marks contain ":", which a word
  * never does, so they can't be confused with words.
  */
 export function messageTerms(source: SearchSource): string[] {
@@ -110,6 +115,7 @@ export function messageTerms(source: SearchSource): string[] {
   add('', source.text.slice(0, SEARCH_TEXT_LIMIT))
 
   terms.add(`in:${source.folder}`)
+  if (source.mailAccountId) terms.add(accountTerm(source.mailAccountId))
   terms.add(source.isRead ? 'is:read' : 'is:unread')
   if (source.isStarred) terms.add('is:starred')
   if (source.hasAttachments) terms.add('has:attachment')

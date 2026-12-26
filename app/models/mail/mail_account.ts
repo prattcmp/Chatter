@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon'
 import encryption from '@adonisjs/core/services/encryption'
-import { BaseModel, column, hasMany } from '@adonisjs/lucid/orm'
+import { BaseModel, beforeCreate, column, hasMany } from '@adonisjs/lucid/orm'
 import type { HasMany } from '@adonisjs/lucid/types/relations'
 import type { Address } from '#shared/mail/addresses'
 import MailAccountFolder from '#models/mail/mail_account_folder'
@@ -22,6 +22,13 @@ export type OAuthProvider = 'google' | 'microsoft'
 
 export default class MailAccount extends BaseModel {
   static table = 'mail_accounts'
+
+  /** Both switches are on until someone turns them off. */
+  @beforeCreate()
+  static switchesOn(account: MailAccount) {
+    account.inUnifiedInbox ??= true
+    account.notify ??= true
+  }
 
   @column({ isPrimary: true })
   declare id: number
@@ -59,6 +66,14 @@ export default class MailAccount extends BaseModel {
 
   @column({ consume: Boolean })
   declare isDefault: boolean
+
+  /** Whether its Inbox is part of the unified one. If not, it's only under its own name. */
+  @column({ consume: Boolean })
+  declare inUnifiedInbox: boolean
+
+  /** Whether new mail in its Inbox shows a notification, on devices that have those on. */
+  @column({ consume: Boolean })
+  declare notify: boolean
 
   @column()
   declare imapHost: string | null

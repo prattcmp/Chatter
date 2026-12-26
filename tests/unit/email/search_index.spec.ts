@@ -12,6 +12,7 @@ const MODULE = '../../../frontend/mail/lib/search_index.js'
 type Feed = {
   id: number
   folder: string
+  mailAccountId?: number
   subject: string
   text?: string
   from?: string
@@ -31,6 +32,7 @@ function fakeServer(initial: Feed[], pageSize = 2) {
   const toFeed = (m: Feed) => ({
     id: m.id,
     folder: m.folder,
+    mailAccountId: m.mailAccountId ?? null,
     from: { name: '', address: m.from ?? 'someone@example.com' },
     to: [],
     cc: [],
@@ -149,6 +151,54 @@ test.group('On-device search copy', () => {
     await index.patch({ ...summary, isStarred: true, folder: 'archive' })
     assert.deepEqual(await index.search('archive', 'invoice is:starred'), [1])
     assert.deepEqual(await index.search('inbox', 'march'), [])
+  })
+
+  test('looks at one mailbox, or at all but some', async ({ assert }) => {
+    const mail = MAIL.map((m) => ({ ...m, mailAccountId: { 1: 7, 2: 7, 4: 12 }[m.id] }))
+    const server = fakeServer(mail)
+    const index = await openIndex('g')
+    await index.sync(server.page, server.ids)
+    assert.deepEqual(await index.search('inbox', 'invoice', null, { only: 7 }), [1])
+    assert.deepEqual(await index.search('inbox', 'invoice', null, { except: [7] }), [4])
+    // Mail of no account is always in.
+    assert.deepEqual(await index.search('inbox', 'is:read', null, { except: [7, 12] }), [5])
+    // Marking it read here keeps its mailbox.
+    const [summary] = await index.summaries([1])
+    await index.patch({ ...summary, isRead: true })
+    assert.deepEqual(await index.search('inbox', 'invoice', null, { only: 7 }), [1])
+    // A word that looks like the mark finds nothing by it.
+    assert.deepEqual(await index.search('inbox', 'account'), [])
+  })
+
+  test('a copy from before mailboxes were noted is taken in again', async ({ assert }) => {
+    ;(globalThis as any).IDBKeyRange = IDBKeyRange
+    const { SearchIndex } = await import(MODULE)
+    const factory = new IDBFactory()
+    const first = new SearchIndex(factory, 'h')
+    await first.open('https://mail.example|1')
+    await first.sync(fakeServer(MAIL).page, async () => MAIL.map((m) => m.id))
+    // As the version before this one left it.
+    const meta = (first as any).db.transaction('meta', 'readwrite').objectStore('meta')
+    const state = first.current
+    await new Promise((resolve) => {
+      meta.put({ key: 'state', ...state }).onsuccess = resolve
+    })
+    first.close()
+
+    const second = new SearchIndex(factory, 'h')
+    const opened = await second.open('https://mail.example|1')
+    assert.isFalse(opened.complete)
+    assert.isNull(opened.cursor)
+    // Still searchable meanwhile (offline), and whole again after a sync.
+    assert.deepEqual(await second.search('inbox', 'invoice'), [4, 1])
+    const server = fakeServer(MAIL.map((m) => ({ ...m, mailAccountId: 7 })))
+    await second.sync(server.page, server.ids)
+    assert.isTrue(second.current.complete)
+    assert.deepEqual(await second.search('inbox', 'invoice', null, { only: 7 }), [4, 1])
+    second.close()
+    const third = new SearchIndex(factory, 'h')
+    const reopened = await third.open('https://mail.example|1')
+    assert.isTrue(reopened.complete)
   })
 
   test("another user's copy is emptied before it's used", async ({ assert }) => {

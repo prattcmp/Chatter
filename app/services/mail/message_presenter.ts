@@ -42,6 +42,7 @@ export function listItem(message: Message) {
   return {
     id: message.id,
     folder: message.folder,
+    mailAccountId: message.mailAccountId ?? null,
     from: message.from,
     to: message.to,
     subject: message.subject,
@@ -127,7 +128,6 @@ export function fullMessage(
     unsubscribe: message.folder === 'drafts' ? null : unsubscribeOption(message),
     invite: inviteOf(message),
     previousFolder: message.previousFolder,
-    mailAccountId: message.mailAccountId,
     inReplyTo: message.inReplyTo,
     // Files shown inside the message aren't listed again below it.
     attachments: attachments

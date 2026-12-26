@@ -36,6 +36,8 @@ import type { MailProviders } from '~/mail/lib/app_state'
 export type MessageSummary = {
   id: number
   folder: Folder
+  /** The mail account it came to (or was sent from), if it's still here. */
+  mailAccountId: number | null
   from: Address | null
   to: Address[]
   subject: string
@@ -105,7 +107,6 @@ export type AttachmentInfo = {
 }
 
 export type FullMessage = MessageSummary & {
-  mailAccountId: number | null
   thread?: MessageSummary[]
   filteredBy?: { id: number; name: string } | null
   account?: { id: number; label: string } | null
@@ -129,6 +130,8 @@ export type FullMessage = MessageSummary & {
 }
 
 export type FolderCounts = Record<Folder, { total: number; unread: number }>
+/** Each mailbox's own Inbox, by mail account id. */
+export type MailboxCounts = Record<number, { total: number; unread: number }>
 
 export type DraftFields = {
   from: number | null
@@ -196,11 +199,15 @@ function withMergedFolders<T>(reply: T): T {
 
 export const mail = {
   folders: async () => {
+    type Counts = { folders: FolderCounts; mailboxes?: MailboxCounts }
     const [server, here] = await both(
-      () => api.get<{ folders: FolderCounts }>('/api/mail/folders'),
-      () => local.get<{ folders: FolderCounts }>('/api/mail/folders')
+      () => api.get<Counts>('/api/mail/folders'),
+      () => local.get<Counts>('/api/mail/folders')
     )
-    return addCounts(server.folders, here?.folders ?? null)
+    const mailboxes: MailboxCounts = { ...server.mailboxes }
+    // Accounts kept on this computer have negative ids here.
+    for (const [id, count] of Object.entries(here?.mailboxes ?? {})) mailboxes[-Number(id)] = count
+    return { folders: addCounts(server.folders, here?.folders ?? null), mailboxes }
   },
 
   list: (
@@ -211,28 +218,39 @@ export const mail = {
       filter?: ListFilter | null
       label?: number | null
       customFolder?: number | null
+      /** One mailbox's messages only, wherever it's kept. */
+      account?: number | null
+      /** With "inbox": every mailbox that notifies, in the unified Inbox or not. */
+      notify?: boolean
     } = {}
   ) => {
     // One of your own folders has its own id on each side (or none there).
     const ids = options.customFolder ? customFolders.ids(options.customFolder) : null
+    const account = options.account ?? 0
+    const elsewhere = {
+      server: account < 0 || Boolean(ids && !ids.server),
+      local: account > 0 || Boolean(ids && !ids.local),
+    }
     const query = (page: number, customFolder: number | null | undefined) => {
       const qs = new URLSearchParams({ folder, page: String(page) })
       if (customFolder) qs.set('customFolder', String(customFolder))
       if (options.label) qs.set('label', String(options.label))
+      if (account) qs.set('account', String(Math.abs(account)))
+      if (options.notify) qs.set('notify', 'true')
       if (options.q) qs.set('q', options.q)
       if (options.filter) qs.set('filter', options.filter)
       return `/api/mail/messages?${qs}`
     }
     const none = (page: number): ListPage => ({ messages: [], page, hasMore: false, total: 0 })
     return mergedPage<MessageSummary>(
-      query(0, options.customFolder),
+      `${account < 0 ? 'here' : ''}${query(0, options.customFolder)}`,
       options.page ?? 1,
       (page) =>
-        ids && !ids.server
+        elsewhere.server
           ? Promise.resolve(none(page))
           : api.get<ListPage>(query(page, ids?.server)),
       (page) =>
-        ids && !ids.local
+        elsewhere.local
           ? Promise.resolve(none(page))
           : local.get<ListPage>(query(page, ids?.local)).then(withMergedFolders)
     )
@@ -319,10 +337,20 @@ export const mail = {
       labelIds,
     }).then((r) => r.message),
 
-  markAllRead: async (folder: Folder) => {
+  /** Everything in a folder, or in one mailbox's own part of it. */
+  markAllRead: async (folder: Folder, account: number | null = null) => {
+    const path = `/api/mail/folders/${folder}/read`
+    if (account) {
+      const its = `${path}?account=${Math.abs(account)}`
+      return where(
+        account,
+        () => api.post<{ changed: number }>(its),
+        () => local.post<{ changed: number }>(its)
+      )
+    }
     const [server, here] = await both(
-      () => api.post<{ changed: number }>(`/api/mail/folders/${folder}/read`),
-      () => local.post<{ changed: number }>(`/api/mail/folders/${folder}/read`)
+      () => api.post<{ changed: number }>(path),
+      () => local.post<{ changed: number }>(path)
     )
     return { changed: server.changed + (here?.changed ?? 0) }
   },
@@ -671,6 +699,10 @@ export type MailAccountForm = {
   displayName: string | null
   signature: string | null
   isDefault: boolean
+  /** Its Inbox is part of the unified one. */
+  inUnifiedInbox: boolean
+  /** New mail in it shows a notification, on devices that have those on. */
+  notify: boolean
   imapHost: string | null
   imapPort: number | null
   imapSecure: boolean
