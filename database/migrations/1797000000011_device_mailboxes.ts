@@ -39,9 +39,15 @@ export default class extends BaseSchema {
       table.boolean('moved').notNullable().defaultTo(false)
       // Goes up with every change, so one made while a device is at it isn't lost.
       table.integer('version').unsigned().notNullable().defaultTo(1)
-      table.string('imap_path', 500).notNullable()
-      table.bigInteger('imap_uid').notNullable()
+      // Null while no device has said where it is: the website brought it in (it knows no UIDs).
+      table.string('imap_path', 500).nullable()
+      table.bigInteger('imap_uid').nullable()
       table.timestamp('created_at').notNullable()
+    })
+
+    // The website open in a browser, for an hour or two. Not a phone that's always there.
+    this.schema.alterTable('mail_devices', (table) => {
+      table.boolean('website').notNullable().defaultTo(false)
     })
 
     // Scheduled mail that one of its owner's devices sends (SealedOutbox).
@@ -65,6 +71,7 @@ export default class extends BaseSchema {
       table.dropColumns('send_by', 'send_claim', 'send_claimed_at', 'send_unsure_at')
       table.dropColumns('send_notified_at', 'rules_waiting')
     })
+    this.schema.alterTable('mail_devices', (table) => table.dropColumn('website'))
     this.schema.dropTable('mail_changes')
     this.schema.alterTable('mail_accounts', (table) => {
       table.dropColumns('fetched_by', 'courier_id', 'courier_until', 'private_again_at')

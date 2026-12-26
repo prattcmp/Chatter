@@ -100,11 +100,14 @@ export default class MessagesController {
     return result
   }
 
-  /** One message. Opening it marks it read (not a draft: those are being written). */
+  /**
+   * One message. Opening it marks it read (not a draft: those are being
+   * written), unless it's the app that looks at it (`peek`), not the person.
+   */
   async show({ auth, params, request }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
-    const { images } = await request.validateUsing(showValidator, { data: request.qs() })
-    if (!message.isRead) {
+    const { images, peek } = await request.validateUsing(showValidator, { data: request.qs() })
+    if (!message.isRead && !peek) {
       message.isRead = true
       await message.save()
       // On its own server too, or the next sync would make it unread again.

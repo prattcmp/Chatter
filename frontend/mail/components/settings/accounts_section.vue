@@ -25,7 +25,7 @@ import {
   type MailAppSettings,
 } from '~/mail/lib/mail'
 import { encryption } from '~/mail/lib/encryption_state'
-import { connectHere, disconnectHere, fetchesMail } from '~/mail/lib/device_mail'
+import { canSignInHere, connectHere, disconnectHere, fetchesMail } from '~/mail/lib/device_mail'
 import { MODES, modeName, modeOf } from '~/mail/lib/mailbox_modes'
 import { device } from '~/mail/lib/platform'
 import type { MailboxAccess } from '@shared/mail/device/jobs'
@@ -197,15 +197,7 @@ async function reconnect(account: MailAccount) {
 async function signInHere(account: MailAccount) {
   if (account.provider === 'imap') return void (signingIn.value = true)
   try {
-    const provider = account.provider as 'google' | 'microsoft'
-    const address = account.emailAddress
-    const id = await connectHere({ provider, address }, async (signedIn) => {
-      if (signedIn && signedIn.toLowerCase() !== address.toLowerCase()) {
-        throw new Error(`That’s ${signedIn}. Sign in as ${address}.`)
-      }
-      return account.id
-    })
-    if (id) await signedInTo(account)
+    if (await accounts.signInHere(account)) await signedInTo(account)
   } catch (error) {
     toast.error((error as Error).message)
   }
@@ -551,10 +543,12 @@ const check = 'size-4 accent-[var(--btn)]'
         <p class="mt-1 text-muted">
           <template v-if="byDevices(current)">
             {{
-              !fetchesMail
-                ? 'To send from it, use the iPhone or computer app.'
+              !canSignInHere(current.provider)
+                ? 'Your iPhone or computer fetches its mail and sends from it. This website shows it.'
                 : current.canFetch
-                  ? `This ${device} is signed in.`
+                  ? fetchesMail
+                    ? `This ${device} is signed in.`
+                    : 'This website is signed in for about an hour, and fetches its mail while it’s open.'
                   : `This ${device} isn't signed in, so it can't send from it or look for new mail.`
             }}
           </template>
@@ -573,7 +567,7 @@ const check = 'size-4 accent-[var(--btn)]'
         </p>
         <div class="mt-3 flex flex-wrap gap-2">
           <button
-            v-if="byDevices(current) && fetchesMail && !signingIn"
+            v-if="byDevices(current) && canSignInHere(current.provider) && !signingIn"
             type="button"
             :class="button({ variant: 'secondary', size: 'sm' })"
             data-testid="sign-in-here"

@@ -56,6 +56,38 @@ export type CourierChange =
     }
   | { id: number; version: number; kind: 'delete'; path: string; uid: number }
 
+/**
+ * The same change, for the website: Gmail's and Microsoft's own services know
+ * no paths and UIDs. The page finds the message by its Message-ID, which only
+ * it can read (`message` is its id here).
+ */
+export type WebsiteChange = Pick<
+  Extract<CourierChange, { kind: 'update' }>,
+  'id' | 'version' | 'isRead' | 'isStarred'
+> & {
+  message: number
+  /** Where it is in Chatter, if it was moved. `path`: that folder's, if a device has listed it. */
+  movedTo: { folder: Folder; name: string | null; path: string | null } | null
+}
+
+/** What the website gets when it takes a mailbox on. */
+export type WebsiteStart = Omit<CourierStart, 'changes'> & {
+  changes: WebsiteChange[]
+  /** When the mailbox was added (ISO 8601): mail from before it isn't new. */
+  since: string
+}
+
+/** A message of the provider's Inbox that's here, found by its Message-ID's hash. */
+export type InboxMessage = Marks & {
+  id: number
+  messageId: string
+  /** Its marks here still have to get to the provider, or it isn't in the Inbox here. */
+  settled: boolean
+}
+
+/** What the website found in the provider's Inbox. It has no UID until another device sees it. */
+export type InboxUpload = Omit<SealedUpload, 'uid'>
+
 export type CourierRule = {
   id: number
   match: 'all' | 'any'

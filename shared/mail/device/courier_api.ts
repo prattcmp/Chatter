@@ -2,11 +2,14 @@
 import type {
   CourierFolder,
   CourierStart,
+  InboxMessage,
+  InboxUpload,
   Cursor,
   KnownMessage,
   Marks,
   SealedUpload,
   Stored,
+  WebsiteStart,
 } from '../courier.js'
 import type { ListedFolder } from './imap.js'
 
@@ -48,6 +51,26 @@ export class CourierApi {
     return this.ask<CourierStart>('POST', '/begin')
   }
 
+  /* The website, which only knows the provider's own service (website_sync.ts). */
+
+  beginWebsite() {
+    return this.ask<WebsiteStart>('POST', '/begin-website')
+  }
+
+  async inInbox(messageIds: string[]) {
+    const body = { messageIds }
+    const reply = await this.ask<{ messages: InboxMessage[] }>('POST', '/inbox/known', body)
+    return reply.messages
+  }
+
+  marked(changed: (Marks & { id: number })[]) {
+    return this.ask('POST', '/inbox/marks', { changed })
+  }
+
+  storeFound(message: InboxUpload) {
+    return this.ask<Stored>('POST', '/inbox/messages', message)
+  }
+
   end(problem: string | null) {
     return this.ask('POST', '/end', { problem })
   }
@@ -82,7 +105,7 @@ export class CourierApi {
     if (status >= 300) throw new CourierRefused(status, body)
   }
 
-  done(id: number, version: number, to: { path: string; uid: number | null } | null) {
+  done(id: number, version: number, to: { path: string | null; uid: number | null } | null) {
     return this.ask('POST', `/changes/${id}`, { version, to })
   }
 

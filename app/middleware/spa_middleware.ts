@@ -3,6 +3,7 @@ import app from '@adonisjs/core/services/app'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import { wantsHtml } from '#services/client_request'
+import { WEBSITE_MAIL } from '#services/mail/website_origins'
 import { isServerPage } from '#shared/server_pages'
 
 /**
@@ -18,7 +19,7 @@ const CSP = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "font-src 'self' data:",
-  dev ? "connect-src 'self' ws: wss:" : "connect-src 'self'",
+  ['connect-src', "'self'", ...WEBSITE_MAIL, ...(dev ? ['ws:', 'wss:'] : [])].join(' '),
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",

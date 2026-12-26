@@ -140,7 +140,13 @@ export default class SealedOutbox {
    * once nobody could tell. Where its copy on the mail server is comes with
    * the next sync (CourierService.store).
    */
-  static async sent(userId: number, id: number, claim: string | null, date?: DateTime) {
+  static async sent(
+    userId: number,
+    id: number,
+    claim: string | null,
+    date?: DateTime,
+    messageId?: string
+  ) {
     const row = await this.row(userId, id).select('send_at', 'send_claimed_at').first()
     const query = this.waiting(userId, id)
     if (claim) query.where('send_claim', claim)
@@ -150,6 +156,8 @@ export default class SealedOutbox {
         ...BACK,
         folder: 'sent',
         send_error: null,
+        // As its copy in the mailbox's Sent folder has it, so the two are known to be one.
+        ...(messageId && { message_id: messageId }),
         date: date ? sqlTime(date) : (row?.send_claimed_at ?? sqlTime(DateTime.now())),
         // Kept if it went late, to say so.
         ...(date && wentLate(row?.send_at, date) && { send_at: row.send_at }),

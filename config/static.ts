@@ -33,6 +33,9 @@ const staticServerConfig = defineConfig({
     '/theme.js',
     // Where an email's HTML is drawn (frontend/mail/lib/mail_frame.ts).
     '/mail-frame.html',
+    // Where a provider's sign-in on the website comes back to (frontend/mail/lib/website_mail.ts).
+    '/mail-signed-in.html',
+    '/mail-signed-in.js',
     // The website's offline copy (built by vite.config.ts).
     '/sw.js',
     // Lato for the pages the server shows itself (services/plain_page.ts).

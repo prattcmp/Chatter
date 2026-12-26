@@ -174,7 +174,7 @@ export type OpenedParts = {
 
 export async function openedParts(id: number): Promise<OpenedParts> {
   type Whole = Sealed<SealedMessage> & Pick<OpenedParts, 'folder' | 'date' | 'mailAccountId'>
-  const { message } = await request<{ message: Whole }>('GET', `/api/mail/messages/${id}`)
+  const { message } = await request<{ message: Whole }>('GET', `/api/mail/messages/${id}?peek=1`)
   if (!message.sealed) throw new Error('This message isn’t encrypted yet. Try again in a moment.')
   const { sealed, folder, date, mailAccountId } = message
   const item = keyFor(sealed)
@@ -360,7 +360,7 @@ async function keysOf(id: number, files: boolean, again: boolean): Promise<ItemK
   if (!have || again || (files && !have.whole)) {
     const { message } = await request<{ message: Sealed<SealedMessage> }>(
       'GET',
-      `/api/mail/messages/${id}`
+      `/api/mail/messages/${id}?peek=1`
     )
     if (!message.sealed) return undefined
     const opened = await Promise.all(message.sealed.files.map(openFile))

@@ -1,5 +1,6 @@
 import app from '@adonisjs/core/services/app'
 import { defineConfig } from '@adonisjs/shield'
+import { WEBSITE_MAIL } from '#services/mail/website_origins'
 import { isLocalMailRequest } from '#services/local_mail_requests'
 
 /**
@@ -38,7 +39,8 @@ const shieldConfig = defineConfig({
       // Videos too, played from the bytes decrypted in the page.
       mediaSrc: ["'self'", 'blob:'],
       fontSrc: ["'self'", 'data:'],
-      connectSrc: relaxedForVite ? ["'self'", 'ws:', 'wss:'] : ["'self'"],
+      // Gmail and Microsoft 365: the page fetches Private mailboxes itself (website_mail.ts).
+      connectSrc: ["'self'", ...WEBSITE_MAIL, ...(relaxedForVite ? ['ws:', 'wss:'] : [])],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
       formAction: ["'self'"],

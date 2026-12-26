@@ -72,7 +72,12 @@ export async function attempt(
   chatter: Chatter,
   { id, salt }: Waiting,
   connect: () => Promise<{
-    send(last: () => void): Promise<{ date: Date; keepCopy: () => Promise<void> }>
+    send(last: () => void): Promise<{
+      date: Date
+      keepCopy: () => Promise<void>
+      /** Hashed, if the provider gave it another than it was handed. */
+      messageId?: string
+    }>
     close(): void
   }>
 ): Promise<Attempt> {
@@ -114,7 +119,11 @@ export async function attempt(
     }
     const told = await tell(chatter, id, {
       say: 'sent',
-      body: { claim, date: sent.date.toISOString() },
+      body: {
+        claim,
+        date: sent.date.toISOString(),
+        ...(sent.messageId && { messageId: sent.messageId }),
+      },
     })
     // It has gone, whatever happens to the copy.
     await sent.keepCopy().catch(() => undefined)

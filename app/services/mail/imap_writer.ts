@@ -21,9 +21,9 @@ import CourierChanges from '#services/mail/courier_changes'
  */
 export default class ImapWriter {
   static queueSync(message: Message, options: { moved?: boolean } = {}) {
+    CourierChanges.queueUpdate(message, options.moved ?? false)
     if (!message.mailAccountId || !message.imapPath || !message.imapUid) return
     const id = message.id
-    CourierChanges.queueUpdate(message, options.moved ?? false)
     runInBackground(`imap sync for message ${id}`, () => this.sync(id, options.moved ?? false))
   }
 
@@ -52,8 +52,8 @@ export default class ImapWriter {
   static queueMarkRead(messages: Message[]) {
     const groups = new Map<string, { accountId: number; path: string; uids: number[] }>()
     for (const message of messages) {
-      if (!message.mailAccountId || !message.imapPath || !message.imapUid) continue
       CourierChanges.queueUpdate(message, false)
+      if (!message.mailAccountId || !message.imapPath || !message.imapUid) continue
       const key = `${message.mailAccountId}:${message.imapPath}`
       const group = groups.get(key) ?? {
         accountId: message.mailAccountId,

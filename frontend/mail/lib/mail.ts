@@ -1110,6 +1110,18 @@ export const accounts = {
    * address and name, never its servers or the sign-in. Null if the person
    * closed the provider's page.
    */
+  /** Signs in here at the provider, to a mailbox that's Private already. False: the person closed the page. */
+  signInHere: async (account: { id: number; emailAddress: string | null; provider: string }) => {
+    const provider = account.provider as 'google' | 'microsoft'
+    const address = account.emailAddress ?? undefined
+    const id = await connectHere({ provider, address }, async (signedIn) => {
+      if (signedIn && signedIn.toLowerCase() !== address?.toLowerCase()) {
+        throw new Error(`That’s ${signedIn}. Sign in as ${address}.`)
+      }
+      return account.id
+    })
+    return Boolean(id)
+  },
   addHere: async (how: Parameters<typeof connectHere>[0], form: Partial<MailAccountForm> = {}) => {
     let made: MailAccount | null = null
     await connectHere(how, async (address) => {

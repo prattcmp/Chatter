@@ -5,6 +5,9 @@ import type User from '#models/user'
 import MailDevice from '#models/mail/mail_device'
 import { sqlTime } from '#services/mail/scheduler'
 
+/** How long the website may, before it asks again: its sign-in at the provider lasts an hour. */
+const WEBSITE_HOURS = 2
+
 /** Encrypted cookie naming this phone's row, so signing out can drop it. */
 const CURRENT_COOKIE = 'mail_device'
 
@@ -54,6 +57,21 @@ export default class MailDeviceService {
     return key
   }
 
+  /**
+   * A key for the website, while it's open: to bring in mail for a mailbox
+   * the person just signed in to there, and to send. Each tab has its own.
+   */
+  static async forWebsite(user: User) {
+    const key = randomBytes(32).toString('base64url')
+    await MailDevice.create({
+      userId: user.id,
+      keyHash: hashOf(key),
+      website: true,
+      expiresAt: DateTime.now().plus({ hours: WEBSITE_HOURS }),
+    })
+    return key
+  }
+
   /** The device whose key came with a request (Authorization: Bearer …). */
   static async fromRequest(request: HttpContext['request']) {
     const [, key] = /^Bearer ([\w-]{43})$/.exec(request.header('authorization') ?? '') ?? []
@@ -85,7 +103,10 @@ export default class MailDeviceService {
   /** The people with a phone that fetches, for a query on `user_id`. */
   static owners() {
     const query = MailDevice.query()
-    return query.where('expiresAt', '>', sqlTime(query, DateTime.now())).select('userId')
+    return query
+      .where('website', false)
+      .where('expiresAt', '>', sqlTime(query, DateTime.now()))
+      .select('userId')
   }
 
   static async pruneExpired() {

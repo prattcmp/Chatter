@@ -9,7 +9,7 @@ import MailSeal from '#services/mail/mail_seal'
 import { futureTime } from '#services/mail/scheduler'
 import SealedOutbox from '#services/mail/sealed_outbox'
 import { b64 } from '#validators/e2ee'
-import { hash, instant, parts } from '#validators/mail/sealed'
+import { HASH, hash, instant, parts } from '#validators/mail/sealed'
 
 const claim = () => b64(32)
 
@@ -28,7 +28,12 @@ const releaseValidator = vine.create({
   error: vine.string().maxLength(1000).nullable(),
 })
 const unsureValidator = vine.create({ claim: claim() })
-const sentValidator = vine.create({ claim: claim(), date: instant() })
+const sentValidator = vine.create({
+  claim: claim(),
+  date: instant(),
+  // The provider gave it another Message-ID than it was handed.
+  messageId: vine.string().regex(HASH).optional(),
+})
 
 const LATE = { code: 'E_TOO_LATE', error: 'This message changed on another device.' }
 
@@ -112,8 +117,9 @@ export default class OutboxController {
 
   sent(ctx: HttpContext) {
     return this.as(ctx, async (userId, id) => {
-      const { claim: by, date } = await ctx.request.validateUsing(sentValidator)
-      return this.done(ctx.response, SealedOutbox.sent(userId, id, by, DateTime.fromISO(date)))
+      const { claim: by, date, messageId } = await ctx.request.validateUsing(sentValidator)
+      const at = DateTime.fromISO(date)
+      return this.done(ctx.response, SealedOutbox.sent(userId, id, by, at, messageId))
     })
   }
 

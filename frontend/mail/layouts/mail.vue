@@ -60,6 +60,7 @@ import ProviderIcon from '~/mail/components/provider_icon.vue'
 import AskDialog from '~/mail/components/ask_dialog.vue'
 import MailGate from '~/mail/components/mail_gate.vue'
 import MessageList from '~/mail/components/message_list.vue'
+import SignInHere from '~/mail/components/sign_in_here.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { whenLabel } from '~/mail/lib/when'
 import { appState, type AccountSummary } from '~/mail/lib/app_state'
@@ -882,7 +883,10 @@ onBeforeUnmount(() => {
           Add a mail account
         </RouterLink>
       </div>
-      <MessageList v-else />
+      <template v-else>
+        <SignInHere v-if="store.folder === 'inbox'" />
+        <MessageList />
+      </template>
     </section>
 
     <section

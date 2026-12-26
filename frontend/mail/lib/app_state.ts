@@ -3,6 +3,7 @@
  * whether rules can ask a local AI model (GET /api/mail/state). Who is
  * signed in comes from the app's own state (lib/app_state.ts).
  */
+import type { WebsiteApps } from '~/mail/lib/website_mail'
 import { reactive, watch } from 'vue'
 import type { Folder } from '@shared/mail/folders'
 import { appState as app } from '~/lib/app_state'
@@ -64,6 +65,8 @@ export type State = {
     accounts: AccountSummary[]
     providers?: MailProviders
     storage?: MailStorage
+    /** The website's client ids at the providers, for Private mailboxes there. */
+    website?: WebsiteApps
     /** Whether the server keeps its mail encrypted (missing from an older one). */
     encryption?: EncryptionStatus
   } | null
@@ -128,7 +131,7 @@ export async function refreshAppState(timeoutMs?: number) {
     }
   }
   setEncryption(next.mail?.encryption)
-  await loadDeviceMailboxes().catch(() => undefined)
+  await loadDeviceMailboxes(next.mail?.website).catch(() => undefined)
   Object.assign(state, withDeviceMailboxes(next))
   // Always on now, or gone: this device's sign-in to it goes too.
   if (next.mail) {

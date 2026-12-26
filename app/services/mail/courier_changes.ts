@@ -13,7 +13,8 @@ export default class CourierChanges {
   /** The message was read, flagged or moved. */
   static queueUpdate(message: Message, moved: boolean) {
     const { id, mailAccountId, imapPath, imapUid } = message
-    if (!mailAccountId || !imapPath || !imapUid) return
+    // Written here, and not seen on its server yet: there's nothing to change there.
+    if (!mailAccountId || (!imapPath && message.source !== 'imap')) return
     this.queue(mailAccountId, async () => {
       // Once moved, always moved, until that's done.
       const changed = await db
@@ -23,7 +24,7 @@ export default class CourierChanges {
       if (Number(Array.isArray(changed) ? changed[0] : changed)) return
       // Deleted meanwhile: queueDelete says so.
       if (!(await db.from('mail_messages').where('id', id).select('id').first())) return
-      await this.add(mailAccountId, { message_id: id, moved, path: imapPath, uid: imapUid })
+      await this.add(mailAccountId, { message_id: id, moved, path: imapPath, uid: imapUid ?? null })
     })
   }
 
@@ -48,7 +49,7 @@ export default class CourierChanges {
 
   private static async add(
     mailAccountId: number,
-    change: { message_id: number | null; moved: boolean; path: string; uid: number }
+    change: { message_id: number | null; moved: boolean; path: string | null; uid: number | null }
   ) {
     await db.table('mail_changes').insert({
       mail_account_id: mailAccountId,

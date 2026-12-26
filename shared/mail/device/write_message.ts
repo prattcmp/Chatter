@@ -16,6 +16,8 @@ export type Outgoing = {
   from: Address
   to: Address[]
   cc: Address[]
+  /** Only for a provider that takes who gets it from the message itself, and removes this line. */
+  bcc?: Address[]
   replyTo: Address[]
   subject: string
   text: string
@@ -33,11 +35,12 @@ const CRLF = '\r\n'
 
 /** `boundary` makes the lines that keep parts apart: something no text has in it. */
 export function writeMessage(message: Outgoing, boundary: () => string): Uint8Array {
-  // Bcc is never written: the people in it only go in the envelope.
+  // Bcc isn't written: the people in it only go in the envelope (`bcc` says when it is).
   const headers = [
     ['From', addressList([message.from])],
     ['To', addressList(message.to)],
     ['Cc', addressList(message.cc)],
+    ['Bcc', addressList(message.bcc ?? [])],
     ['Reply-To', addressList(message.replyTo)],
     ['Subject', encodeText(clean(message.subject), 'Subject: '.length)],
     ['Message-ID', clean(message.messageId)],

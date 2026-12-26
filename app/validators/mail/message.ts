@@ -130,6 +130,8 @@ export const muteValidator = vine.create({
 export const showValidator = vine.create({
   /** Show pictures from elsewhere this time. */
   images: vine.boolean().optional(),
+  /** Not opened by the person: it stays unread. */
+  peek: vine.boolean().optional(),
 })
 
 export const folderValidator = vine.create({
@@ -269,4 +271,7 @@ export const rsvpValidator = vine.create({
 })
 
 /** An iPhone asking for its key: whether it still has the one it got. */
-export const mailDeviceValidator = vine.create({ renew: vine.boolean().optional() })
+export const mailDeviceValidator = vine.create({
+  renew: vine.boolean().optional(),
+  website: vine.boolean().optional(),
+})

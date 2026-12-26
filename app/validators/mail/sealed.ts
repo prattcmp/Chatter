@@ -17,11 +17,8 @@ export const seal = () =>
   })
 
 /** Hashes the device made (deviceHash). */
-export const hash = () =>
-  vine
-    .string()
-    .regex(/^h:[\w-]{43}$/)
-    .nullable()
+export const HASH = /^h:[\w-]{43}$/
+export const hash = () => vine.string().regex(HASH).nullable()
 
 export const instant = () =>
   vine

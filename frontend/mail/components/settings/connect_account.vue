@@ -28,7 +28,7 @@ import {
 } from '~/mail/lib/mail'
 import { appState } from '~/mail/lib/app_state'
 import { encryption } from '~/mail/lib/encryption_state'
-import { deviceProviders, fetchesMail } from '~/mail/lib/device_mail'
+import { canSignInHere, deviceProviders, fetchesMail } from '~/mail/lib/device_mail'
 import type { MailboxMode as Mode } from '~/mail/lib/mailbox_modes'
 import { clientKind, openConnectPage } from '~/lib/native'
 import { button, field } from '~/styles'
@@ -72,8 +72,7 @@ function encrypted() {
 /** Whether a provider can't be chosen where the box says. */
 function unavailable(provider: MailProvider) {
   if (home.value === 'server') return provider !== 'imap' && !providers.value?.[provider]
-  if (!fetchesMail || provider === 'proton') return true
-  return provider !== 'imap' && !deviceProviders.value.includes(provider)
+  return !canSignInHere(provider)
 }
 
 /** Why, in a line. */
@@ -226,8 +225,15 @@ const option =
         class="mb-2 rounded-lg bg-paper px-4 py-3 text-px-13"
         data-testid="private-needs-app"
       >
-        The website can't sign in to a mailbox itself. Add this one in Chatter's iPhone or computer
-        app, and its mail shows here too. Or choose Always on.
+        <template v-if="deviceProviders.length">
+          This website can fetch it and send from it while it's open, about an hour for each
+          sign-in. Sign in on your phone or computer too, and it goes on without the website. Any
+          other provider has to be added there.
+        </template>
+        <template v-else>
+          The website can't sign in to a mailbox itself. Add this one in Chatter's iPhone or
+          computer app, and its mail shows here too. Or choose Always on.
+        </template>
       </p>
 
       <button

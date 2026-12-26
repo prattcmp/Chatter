@@ -115,6 +115,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   GOOGLE_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
   MICROSOFT_MAIL_CLIENT_ID: Env.schema.string.optional(),
   MICROSOFT_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
+  GOOGLE_WEBSITE_MAIL_CLIENT_ID: Env.schema.string.optional(),
+  MICROSOFT_WEBSITE_MAIL_CLIENT_ID: Env.schema.string.optional(),
   /** The Proton bridge built into this server (config/email.ts, proton/). */
   PROTON_BRIDGE_IMAP_PORT: Env.schema.number.optional(),
   PROTON_BRIDGE_SMTP_PORT: Env.schema.number.optional(),

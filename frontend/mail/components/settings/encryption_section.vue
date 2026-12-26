@@ -19,8 +19,9 @@ const stored = computed(() => Boolean(appState.mail?.accounts.some((account) => 
 const modes = computed(
   () => new Set((appState.mail?.accounts ?? []).filter(({ local }) => !local).map(modeOf))
 )
-const priv = computed(() => modes.value.has('private'))
-const alwaysOn = computed(() => modes.value.has('always-on') || !priv.value)
+const alwaysOn = computed(() => modes.value.has('always-on'))
+/** Private is what a new mailbox is. */
+const priv = computed(() => modes.value.has('private') || !alwaysOn.value)
 const onlyAlwaysOn = computed(() => !priv.value)
 
 function turnedOn() {

@@ -12,7 +12,10 @@ export default class ReadyController {
    * doesn't stay ("Keep me signed in" off): mail mustn't outlast it.
    */
   async keep(ctx: HttpContext) {
-    const { renew } = await ctx.request.validateUsing(mailDeviceValidator)
+    const { renew, website } = await ctx.request.validateUsing(mailDeviceValidator)
+    if (website) {
+      return { allowed: true, key: await MailDeviceService.forWebsite(ctx.auth.getUserOrFail()) }
+    }
     if (!SessionVersionService.isRemembered(ctx)) {
       await MailDeviceService.forgetCurrent(ctx)
       return { allowed: false, key: null }
@@ -24,7 +27,8 @@ export default class ReadyController {
   /** The mail itself, for the phone whose key this is. 401 tells it to delete what it has. */
   async show({ request, response }: HttpContext) {
     const device = await MailDeviceService.fromRequest(request)
-    if (!device) return response.unauthorized({ error: 'This phone is signed out.' })
+    if (!device || device.website)
+      return response.unauthorized({ error: 'This phone is signed out.' })
 
     const body = JSON.stringify(await readyMail(device.userId))
     // The same as last time: nothing to send.

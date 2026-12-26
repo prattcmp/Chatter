@@ -6,8 +6,8 @@
  * mobile/ios/App/App/MailEngine.swift): it keeps each mailbox's sign-in, which
  * the page can't get back, talks to the mail servers, and goes on fetching
  * while the app is closed. The page says when to look, hands over what to send,
- * and shows what came. The website has none of this, and shows what the
- * others brought in.
+ * and shows what came. On the website the page does what it can itself, while
+ * it's open (lib/website_mail.ts), and shows what the others brought in.
  */
 import { computed, reactive } from 'vue'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -19,6 +19,7 @@ import { appState as app } from '~/lib/app_state'
 import { desktop } from '~/lib/desktop'
 import { deviceMailboxes, mailKeys } from '~/mail/lib/encryption_state'
 import { api } from '~/mail/lib/http'
+import { setWebsiteApps, websiteEngine, type WebsiteApps } from '~/mail/lib/website_mail'
 
 export type OAuthProvider = 'google' | 'microsoft'
 
@@ -78,14 +79,24 @@ export type Engine = {
   held(): Promise<{ messages: { message: number; salt: string; problem: string | null }[] }>
 }
 
-const engine: Engine | null =
+const inApp: Engine | null =
   desktop?.deviceMail ??
   (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('MailEngine')
     ? registerPlugin<Engine>('MailEngine')
     : null)
 
-/** Whether this device can fetch and send mail itself. */
-export const fetchesMail = engine !== null
+/** An older app has none: its page has another address than the website's. */
+const onWebsite = !inApp && !desktop && !Capacitor.isNativePlatform()
+
+/** This device's: the app's own, or on the website the page's. */
+const engine: Engine | null = inApp ?? (onWebsite ? websiteEngine : null)
+
+/** Whether this is an app, which can fetch and send for any mailbox itself. */
+export const fetchesMail = inApp !== null
+
+/** Whether this device can sign in to a provider's mailboxes itself. */
+export const canSignInHere = (provider: 'imap' | 'google' | 'microsoft' | 'proton') =>
+  provider === 'imap' ? fetchesMail : provider !== 'proton' && state.providers.includes(provider)
 
 const state = reactive<{ mailboxes: number[]; providers: OAuthProvider[] }>({
   mailboxes: [],
@@ -97,7 +108,8 @@ export const signedInHere = (id: number) => state.mailboxes.includes(id)
 export const deviceProviders = computed(() => state.providers)
 
 /** Looks at what this device is signed in to. Another person's sign-ins aren't theirs: they go. */
-export async function loadDeviceMailboxes() {
+export async function loadDeviceMailboxes(website?: WebsiteApps) {
+  if (onWebsite) setWebsiteApps(website)
   const user = app.user?.id
   if (!engine || !user) return
   const { account, mailboxes, providers } = await engine.status()
@@ -132,7 +144,8 @@ let keptAt = 0
  */
 async function keepKey() {
   const user = app.user?.id
-  if (!engine || !user) return
+  // The page asks for its own when it needs one.
+  if (!engine || !user || onWebsite) return
   if (!desktop) {
     const { keepMailReady } = await import('~/mail/lib/ready_mail')
     return keepMailReady(true)

@@ -7,21 +7,15 @@
  * It can be stopped at any point (iOS gives about 30 seconds in the
  * background): how far it got is saved after every message.
  */
-import {
-  type CourierFolder,
-  type CourierRule,
-  MAX_FILE,
-  MAX_SOURCE,
-  type Marks,
-} from '../courier.js'
+import { type CourierFolder, type CourierRule, MAX_SOURCE, type Marks } from '../courier.js'
 import { FLAG_BIT_KEYWORDS, colorFromKeywords, flagKeywords } from '../flags.js'
-import { ruleMatches } from '../rules.js'
+import { noteOn, rulesFor } from './bring_in.js'
 import { BACKFILL_ORDER, backfillBatch } from '../server_folders.js'
 import { CourierApi, CourierRefused, type Chatter } from './courier_api.js'
 import { type Endpoint, type Host, type Login, mailProblem } from './host.js'
 import { type Fetched, ImapClient } from './imap.js'
 import { readMessage } from './read_message.js'
-import { Sealer, type SealingKeys, ruleSubject } from './seal_message.js'
+import { Sealer, type SealingKeys } from './seal_message.js'
 
 export type Mailbox = { accountId: number; incoming: Endpoint; login: Login }
 
@@ -323,35 +317,14 @@ class Turn {
       size: info.size,
       marks: marksOf(info),
       history,
-      ...(isNew ? await this.matching(message) : { rules: [], waiting: [] }),
+      ...(isNew
+        ? await rulesFor(this.rules, message, this.mailbox.accountId)
+        : { rules: [], waiting: [] }),
     })
     for (const { index, id } of stored.files) await this.api.storeFile(id, files[index])
     this.bytesLeft -= info.size
     folder.held++
     if (stored.id !== null) this.fetched++
-  }
-
-  /**
-   * The person's rules that a message matches, in order, and those that wait:
-   * their question for the local AI is asked later, by the desktop app.
-   */
-  private async matching(message: Parameters<typeof ruleSubject>[0]) {
-    const rules: number[] = []
-    const waiting: number[] = []
-    if (!this.rules.length) return { rules, waiting }
-    const subject = ruleSubject(message, this.mailbox.accountId)
-    for (const rule of this.rules) {
-      let asks = false
-      const later = async () => {
-        asks = true
-        return false
-      }
-      const matches = await ruleMatches(rule, subject, later)
-      if (matches) rules.push(rule.id)
-      else if (asks) waiting.push(rule.id)
-      if (matches && rule.stopProcessing) break
-    }
-    return { rules, waiting }
   }
 }
 
@@ -362,15 +335,4 @@ const marksOf = ({ flags }: Fetched): Marks => {
     isStarred,
     flagColor: isStarred ? (colorFromKeywords(flags) ?? 'red') : null,
   }
-}
-
-/** What was left on the mail server, said at the end of the text. */
-function noteOn(files: { filename: string | null; size: number }[], large: boolean) {
-  if (large) {
-    return '\n\n[This message is over 40 MB. Chatter brought in only its beginning, without its files.]'
-  }
-  const left = files.filter((file) => file.size > MAX_FILE)
-  if (!left.length) return ''
-  const names = left.map((file) => file.filename ?? 'unnamed').join(', ')
-  return `\n\n[Chatter left out ${left.length === 1 ? 'a file' : `${left.length} files`} over 25 MB: ${names}]`
 }

@@ -63,6 +63,17 @@ const emailConfig = {
   },
 
   /**
+   * The website, for Private mailboxes: people sign in to Gmail or Microsoft
+   * 365 in their browser, which fetches and sends their mail itself
+   * (frontend/mail/lib/website_mail.ts). Only a client id each, no secret.
+   * The return address is APP_URL/mail-signed-in.html.
+   */
+  website: {
+    google: env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ?? null,
+    microsoft: env.get('MICROSOFT_WEBSITE_MAIL_CLIENT_ID') ?? null,
+  },
+
+  /**
    * The Proton bridge (proton/, services/mail/proton_bridge_service.ts).
    * The Email tab reaches it on loopback ports; with a public host and a
    * TLS certificate, people's own mail apps can use it too.

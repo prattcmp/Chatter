@@ -8,6 +8,7 @@ import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import TrustedSender from '#models/mail/trusted_sender'
 import { withLabelIds } from '#services/mail/labels'
+import config from '@adonisjs/core/services/config'
 import LocalAi from '#services/mail/local_ai'
 import MailOAuthService from '#services/mail/mail_oauth_service'
 import MailQuota from '#services/mail/mail_quota'
@@ -66,6 +67,8 @@ export async function mailState(userId: number) {
         proton: ProtonBridgeService.enabled,
         protonMailApps: ProtonBridgeService.publicEndpoints() !== null,
       },
+      /** For Private mailboxes on the website: its client ids. They're no secret. */
+      website: config.get<{ google: string | null; microsoft: string | null }>('email.website'),
       /** Synced mail kept here, against the cap (null: no cap, the desktop app's engine). */
       storage: {
         used: await MailQuota.used(userId),

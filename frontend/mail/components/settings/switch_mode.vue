@@ -9,7 +9,7 @@ import { toast } from 'vue-sonner'
 import EncryptFirst from '~/mail/components/settings/encrypt_first.vue'
 import TextField from '~/mail/components/text_field.vue'
 import { accounts, PROVIDER_LABELS, type MailAccount } from '~/mail/lib/mail'
-import { deviceProviders, fetchesMail } from '~/mail/lib/device_mail'
+import { canSignInHere, fetchesMail } from '~/mail/lib/device_mail'
 import { encryption } from '~/mail/lib/encryption_state'
 import { MODES, modeName, modeOf } from '~/mail/lib/mailbox_modes'
 import { device } from '~/mail/lib/platform'
@@ -43,8 +43,9 @@ const blocked = computed(() => {
     return 'Proton Mail can’t be Private yet: it needs a bridge that decrypts your mail.'
   }
   if (other.value !== 'private') return null
+  if (canSignInHere(props.account.provider)) return null
   if (!fetchesMail) return 'To make it Private, open Chatter’s iPhone or computer app.'
-  if (oauth.value && !deviceProviders.value.includes(oauth.value)) {
+  if (oauth.value) {
     return `Private isn't set up for ${PROVIDER_LABELS[oauth.value]} in this app yet.`
   }
   return null

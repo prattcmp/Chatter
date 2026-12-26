@@ -7,7 +7,7 @@ import CourierService, { CourierError } from '#services/mail/courier_service'
 import MailDeviceService from '#services/mail/mail_device_service'
 import type MailAccount from '#models/mail/mail_account'
 import type MailDevice from '#models/mail/mail_device'
-import { fileMeta, hash, instant, parts, seal } from '#validators/mail/sealed'
+import { HASH, fileMeta, hash, instant, parts, seal } from '#validators/mail/sealed'
 
 const count = () => vine.number().withoutDecimals().min(0).max(Number.MAX_SAFE_INTEGER)
 const id = () => vine.number().withoutDecimals().positive()
@@ -40,13 +40,12 @@ const seenValidator = vine.create({
   changed: vine.array(vine.object({ id: id(), ...marks() })).maxLength(1000),
   gone: vine.array(id()).maxLength(1000),
 })
-const messageValidator = vine.create({
+const uploadParts = () => ({
   ...parts(),
   messageId: hash(),
   threadKey: hash(),
   date: instant().nullable(),
   size: count(),
-  uid: uid(),
   marks: vine.object(marks()),
   history: vine.boolean(),
   rules: vine.array(id()).maxLength(500),
@@ -55,9 +54,19 @@ const messageValidator = vine.create({
     .array(vine.object({ seal: seal(), meta: fileMeta(), size: count().max(MAX_FILE) }))
     .maxLength(500),
 })
+const messageValidator = vine.create({ ...uploadParts(), uid: uid() })
+/* The website: what it finds in the provider's own Inbox (WebsiteStart). */
+const inboxUploadValidator = vine.create(uploadParts())
+const inInboxValidator = vine.create({
+  messageIds: vine.array(vine.string().regex(HASH)).maxLength(100),
+})
+const markedValidator = vine.create({
+  changed: vine.array(vine.object({ id: id(), ...marks() })).maxLength(100),
+})
 const doneValidator = vine.create({
   version: count(),
-  to: vine.object({ path: path(), uid: uid().nullable() }).nullable(),
+  // The website may not know the path.
+  to: vine.object({ path: path().nullable(), uid: uid().nullable() }).nullable(),
 })
 const endValidator = vine.create({ problem: vine.string().maxLength(1000).nullable() })
 
@@ -81,7 +90,8 @@ export default class CourierController {
     try {
       const account = await CourierService.account(device, Number(params.account))
       // Beginning takes the mailbox on. Everything after only goes on with it.
-      if (ctx.route?.name !== 'mail.courier.begin') await CourierService.take(device, account)
+      if (!ctx.route?.name?.startsWith('mail.courier.begin'))
+        await CourierService.take(device, account)
       return (await work(account, device)) ?? { ok: true }
     } catch (error) {
       if (!(error instanceof CourierError)) throw error
@@ -91,6 +101,31 @@ export default class CourierController {
 
   begin(ctx: HttpContext) {
     return this.as(ctx, (account, device) => CourierService.begin(device, account))
+  }
+
+  /** The website, while it's open: it only looks at the Inbox, through the provider's own service. */
+  beginWebsite(ctx: HttpContext) {
+    return this.as(ctx, (account, device) => CourierService.beginWebsite(device, account))
+  }
+
+  inInbox(ctx: HttpContext) {
+    return this.as(ctx, async (account) => {
+      const { messageIds } = await ctx.request.validateUsing(inInboxValidator)
+      return { messages: await CourierService.inInbox(account, messageIds) }
+    })
+  }
+
+  marked(ctx: HttpContext) {
+    return this.as(ctx, async (account) => {
+      const { changed } = await ctx.request.validateUsing(markedValidator)
+      await CourierService.marked(account, changed)
+    })
+  }
+
+  storeFound(ctx: HttpContext) {
+    return this.as(ctx, async (account) =>
+      CourierService.storeFound(account, await ctx.request.validateUsing(inboxUploadValidator))
+    )
   }
 
   end(ctx: HttpContext) {

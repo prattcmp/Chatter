@@ -305,7 +305,8 @@ test.group('Mailboxes people’s devices fetch', (group) => {
     const inbox = await list('inbox')
     const idOf = (n: number) => inbox.find((m) => m.subject === `Outside message ${n}`)!.id
     const [one, two] = [idOf(1), idOf(2)]
-    assert.isTrue((await Message.findOrFail(one)).isStarred)
+    const starred = await Message.findOrFail(one)
+    assert.isTrue(starred.isStarred)
     const waiting = async (as = user) => {
       const reply = await call(client, as, null, 'get', '/api/mail/rules/waiting')
       return reply.body().waiting as { id: number; rules: number[] }[]

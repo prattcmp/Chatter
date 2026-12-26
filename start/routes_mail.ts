@@ -45,6 +45,10 @@ router
   .group(() => {
     const at = 'folders/:folder'
     router.post('begin', [controllers.mail.Courier, 'begin']).as('begin')
+    router.post('begin-website', [controllers.mail.Courier, 'beginWebsite']).as('begin_website')
+    router.post('inbox/known', [controllers.mail.Courier, 'inInbox']).as('in_inbox')
+    router.post('inbox/marks', [controllers.mail.Courier, 'marked']).as('marked')
+    router.post('inbox/messages', [controllers.mail.Courier, 'storeFound']).as('store_found')
     router.post('end', [controllers.mail.Courier, 'end']).as('end')
     router.put('folders', [controllers.mail.Courier, 'folders']).as('folders')
     router.put(`${at}/cursor`, [controllers.mail.Courier, 'cursor']).as('cursor')

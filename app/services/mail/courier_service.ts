@@ -6,10 +6,14 @@ import {
   type CourierFolder,
   type CourierStart,
   type Cursor,
+  type InboxMessage,
+  type InboxUpload,
   type KnownMessage,
   type Marks,
   type SealedUpload,
   type Stored,
+  type WebsiteChange,
+  type WebsiteStart,
 } from '#shared/mail/courier'
 import { FLAG_WINDOW, type Listed } from '#shared/mail/server_folders'
 import Attachment from '#models/mail/attachment'
@@ -29,6 +33,13 @@ import RulesService from '#services/mail/rules_service'
 
 /** Changes handed out at a time. */
 const CHANGES_AT_ONCE = 200
+
+/** Where a message came from: one of the mailbox's folders. */
+type Place = Pick<MailAccountFolder, 'path' | 'folder' | 'customFolderId'>
+const INBOX: Place = { path: 'INBOX', folder: 'inbox', customFolderId: null }
+
+/** `uid`: null from the website, which knows none. */
+type StoredUpload = Omit<SealedUpload, 'uid'> & { uid: number | null }
 
 /** What a device is told, in words, when it can't go on. */
 export class CourierError extends Error {
@@ -85,13 +96,20 @@ export default class CourierService {
 
   static async begin(device: MailDevice, account: MailAccount): Promise<CourierStart> {
     await this.take(device, account)
+    return {
+      changes: await this.changes(account),
+      ...(await this.terms(account)),
+    }
+  }
+
+  /** What a device goes by when it brings mail in. */
+  private static async terms(account: MailAccount): Promise<Omit<CourierStart, 'changes'>> {
     const rules = await Rule.query()
       .where('userId', account.userId)
       .where('enabled', true)
       .orderBy('position')
       .orderBy('id')
     return {
-      changes: await this.changes(account),
       rules: rules.map(({ id, match, conditions, stopProcessing }) => ({
         id,
         match,
@@ -99,6 +117,15 @@ export default class CourierService {
         stopProcessing,
       })),
       room: await this.room(account),
+    }
+  }
+
+  static async beginWebsite(device: MailDevice, account: MailAccount): Promise<WebsiteStart> {
+    await this.take(device, account)
+    return {
+      changes: await this.websiteChanges(account),
+      ...(await this.terms(account)),
+      since: account.createdAt.toISO()!,
     }
   }
 
@@ -229,11 +256,7 @@ export default class CourierService {
    * Files a message a device fetched and sealed. One that's here already isn't
    * added again: what comes back then says which of its files never arrived.
    */
-  static async store(
-    account: MailAccount,
-    row: MailAccountFolder,
-    upload: SealedUpload
-  ): Promise<Stored> {
+  static async store(account: MailAccount, row: Place, upload: StoredUpload): Promise<Stored> {
     const seals = [upload.seal, ...upload.files.map((file) => file.seal)]
     if (!(await MailSeal.sealedToOwn(account.userId, seals))) {
       throw new CourierError('Your encryption keys changed.', 409, 'E_MAIL_KEYS')
@@ -311,9 +334,14 @@ export default class CourierService {
 
   private static async existing(
     account: MailAccount,
-    row: MailAccountFolder,
-    upload: SealedUpload
+    row: Place,
+    upload: StoredUpload
   ): Promise<Stored | null> {
+    if (upload.uid === null) {
+      const [same] = await this.withMessageIds(account, [upload.messageId!])
+      return same ? { id: same.id, files: await this.missing(same.id) } : null
+    }
+    const { uid } = upload
     const here = await Message.query()
       .where('mailAccountId', account.id)
       .where('imapPath', row.path)
@@ -321,11 +349,22 @@ export default class CourierService {
       .first()
     if (here) return { id: here.id, files: await this.missing(here.id) }
     if (!upload.messageId) return null
+    // The website brought it in, wherever it has been moved here since.
+    const found = await Message.query()
+      .where('mailAccountId', account.id)
+      .where('imapPath', row.path)
+      .whereNull('imapUid')
+      .where('messageId', upload.messageId)
+      .first()
+    if (found) {
+      await this.locate(found, row.path, uid)
+      return { id: found.id, files: await this.missing(found.id) }
+    }
     if (row.folder === 'sent') {
       const at = {
         date: upload.date ? DateTime.fromISO(upload.date) : DateTime.now(),
         path: row.path,
-        uid: upload.uid,
+        uid,
       }
       if (await SealedOutbox.turnedUp(account.userId, upload.messageId, at)) {
         return { id: null, files: [] }
@@ -340,10 +379,109 @@ export default class CourierService {
     if (!same) return null
     // Sent or moved here from Chatter: now it's known where it is on its server too.
     if (!same.imapUid) {
-      same.merge({ mailAccountId: account.id, imapPath: row.path, imapUid: upload.uid })
-      await same.save()
+      same.mailAccountId = account.id
+      await this.locate(same, row.path, uid)
     }
     return { id: null, files: [] }
+  }
+
+  /** Now it's known where a message is on the mail server: also for what's still to be done to it. */
+  private static async locate(message: Message, path: string, uid: number) {
+    await message.merge({ imapPath: path, imapUid: uid }).save()
+    await db
+      .from('mail_changes')
+      .where('message_id', message.id)
+      .whereNull('imap_uid')
+      .update({ imap_path: path, imap_uid: uid })
+  }
+
+  /* -------------------------------- The website ------------------------------- */
+
+  /** Received mail of an account, by its Message-IDs' hashes. */
+  private static withMessageIds(account: MailAccount, messageIds: string[]) {
+    return Message.query()
+      .where('mailAccountId', account.id)
+      .where('source', 'imap')
+      .whereNot('folder', 'sent')
+      .whereIn('messageId', messageIds)
+  }
+
+  /** Which of the messages in the provider's Inbox are here, with all their files. */
+  static async inInbox(account: MailAccount, messageIds: string[]): Promise<InboxMessage[]> {
+    const messages = await this.withMessageIds(account, messageIds)
+    const ids = messages.map(({ id }) => id)
+    const partly = await db
+      .from('mail_attachments')
+      .whereIn('message_id', ids)
+      .whereRaw('length(content) = 0')
+      .distinct('message_id')
+    const waiting = await db.from('mail_changes').whereIn('message_id', ids).select('message_id')
+    const missing = new Set(partly.map((file) => Number(file.message_id)))
+    const changing = new Set(waiting.map((change) => Number(change.message_id)))
+    return messages
+      .filter(({ id }) => !missing.has(id))
+      .map((message) => ({
+        id: message.id,
+        messageId: message.messageId!,
+        isRead: message.isRead,
+        isStarred: message.isStarred,
+        flagColor: message.flagColor ?? null,
+        settled: message.folder === 'inbox' && !changing.has(message.id),
+      }))
+  }
+
+  /** Read or flagged in another mail app. */
+  static async marked(account: MailAccount, changed: (Marks & { id: number })[]) {
+    for (const { id, isRead, isStarred, flagColor } of changed) {
+      const message = await Message.query()
+        .where('mailAccountId', account.id)
+        .where('folder', 'inbox')
+        .where('id', id)
+        .first()
+      await message?.merge({ isRead, isStarred, flagColor }).save()
+    }
+  }
+
+  /** Mail the website found in the provider's Inbox. */
+  static async storeFound(account: MailAccount, upload: InboxUpload) {
+    if (!upload.messageId) throw new CourierError('It has no Message-ID.', 422, 'E_NO_ID')
+    // What IMAP calls every Inbox. A device that fetches the mailbox finds it there.
+    return this.store(account, INBOX, { ...upload, uid: null })
+  }
+
+  /** What was changed here, but not deleted for good: without its Message-ID, it can't be found. */
+  private static async websiteChanges(account: MailAccount): Promise<WebsiteChange[]> {
+    const rows = await db
+      .from('mail_changes')
+      .where('mail_account_id', account.id)
+      .whereNotNull('message_id')
+      .orderBy('id')
+      .limit(CHANGES_AT_ONCE)
+    const found = await Message.query().whereIn(
+      'id',
+      rows.map((row) => row.message_id)
+    )
+    const messages = new Map(found.map((message) => [message.id, message]))
+    const changes: WebsiteChange[] = []
+    for (const row of rows) {
+      const message = messages.get(Number(row.message_id))
+      // The server doesn't open one to look: the page does.
+      if (!message?.sealKey) continue
+      const { id, folder, isRead, isStarred } = message
+      const place = row.moved ? await this.destination(account, message) : null
+      const custom = message.customFolderId ? await CustomFolder.find(message.customFolderId) : null
+      changes.push({
+        id: Number(row.id),
+        version: Number(row.version),
+        message: id,
+        isRead,
+        isStarred,
+        movedTo: row.moved
+          ? { folder, name: custom?.name ?? null, path: place?.path ?? null }
+          : null,
+      })
+    }
+    return changes
   }
 
   /** Files of a message that are still to come, by their place in it. */
@@ -375,6 +513,8 @@ export default class CourierService {
     const rows = await db
       .from('mail_changes')
       .where('mail_account_id', account.id)
+      // The others are still to be found there (see locate).
+      .whereNotNull('imap_uid')
       .orderBy('id')
       .limit(CHANGES_AT_ONCE)
     const ids = rows.map((row) => row.message_id).filter(Boolean)
@@ -498,7 +638,7 @@ export default class CourierService {
     account: MailAccount,
     id: number,
     version: number,
-    to: { path: string; uid: number | null } | null
+    to: { path: string | null; uid: number | null } | null
   ) {
     const row = await db
       .from('mail_changes')
@@ -508,7 +648,7 @@ export default class CourierService {
     if (!row) return
     const message = row.message_id ? await Message.find(row.message_id) : null
     if (message && to) {
-      if (message.folder === 'custom' && message.customFolderId) {
+      if (to.path && message.folder === 'custom' && message.customFolderId) {
         await MailAccountFolder.updateOrCreate(
           { mailAccountId: account.id, path: to.path },
           { folder: 'custom', customFolderId: message.customFolderId, ignored: false }
@@ -517,7 +657,7 @@ export default class CourierService {
       await message.merge({ imapPath: to.path, imapUid: to.uid }).save()
     }
     // Changed again meanwhile: that's still to be done, from where it is now.
-    if (Number(row.version) !== version && !(to && !to.uid)) {
+    if (Number(row.version) !== version) {
       if (to) {
         await db
           .from('mail_changes')
