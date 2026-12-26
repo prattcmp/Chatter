@@ -8,6 +8,7 @@
  */
 import { api, download, request } from '~/mail/lib/http'
 import { fetchFile } from '~/lib/download'
+import { saveFile } from '~/lib/images'
 import { handbackPort } from '~/lib/desktop'
 import { clientKind, connectAndWait, openConnectPage, verifierAndChallenge } from '~/lib/native'
 import {
@@ -27,10 +28,23 @@ import {
   split,
   where,
 } from '~/mail/lib/sources'
-import type { Address } from '@shared/mail/addresses'
-import type { RuleAction, RuleCondition } from '@shared/mail/rules'
+import {
+  forgetTrustedSenders,
+  openReply,
+  openWithText,
+  openedFile,
+  rememberFile,
+  withItemKeys,
+  type Pictures,
+} from '~/mail/lib/sealed'
+import { mailLock } from '~/mail/lib/encryption_state'
+import { searchHere, suggestPeople } from '~/mail/lib/local_search'
+import type { Seal } from '@shared/e2ee/mail'
+import { formatAddressList, type Address } from '@shared/mail/addresses'
+import { ruleMatches, type RuleAction, type RuleCondition } from '@shared/mail/rules'
 import type { Folder } from '@shared/mail/folders'
 import type { FlagColor } from '@shared/mail/flags'
+import { inviteFile } from '@shared/mail/files'
 import type { MailProviders } from '~/mail/lib/app_state'
 
 export type MessageSummary = {
@@ -172,15 +186,34 @@ async function folderFor(messageId: number, folderId: number | undefined) {
 
 /**
  * A call on one message: asked of the server, or of this computer's engine
- * (with its own id) when that's where it lives.
+ * (with its own id) when that's where it lives. A message the server keeps
+ * encrypted is opened here (lib/sealed.ts).
  */
-function on<T>(id: number, method: string, path: (id: number) => string, body?: unknown) {
+function on<T>(
+  id: number,
+  method: string,
+  path: (id: number) => string,
+  body?: unknown,
+  pictures?: Pictures
+) {
   return where<T>(
     id,
-    () => request<T>(method, path(id), body),
+    () => request<T>(method, path(id), body).then((reply) => openReply(reply, { pictures })),
     () => localRequest<T>(method, path(engineId(id)), body).then(withMergedFolders)
   )
 }
+
+/**
+ * The same for what the server can only do by reading the message: its keys
+ * go along, if it's kept encrypted (and `files`: its files' keys too).
+ */
+const onOpened = <T>(
+  id: number,
+  method: string,
+  path: (id: number) => string,
+  body: object,
+  options: { files: boolean } = { files: false }
+) => withItemKeys(id, options, (keys) => on<T>(id, method, path, keys ? { ...body, keys } : body))
 
 /** The engine's folder ids on its messages, as the Email tab numbers folders. */
 function withMergedFolders<T>(reply: T): T {
@@ -248,7 +281,15 @@ export const mail = {
       (page) =>
         elsewhere.server
           ? Promise.resolve(none(page))
-          : api.get<ListPage>(query(page, ids?.server)),
+          : options.q && mailLock.value !== 'off'
+            ? // The server can't search what it can't read: the copy on this device is.
+              searchHere(folder, options.q, page, {
+                filter: options.filter,
+                label: options.label,
+                customFolder: ids?.server,
+                account,
+              })
+            : api.get<ListPage>(query(page, ids?.server)).then((reply) => openReply(reply)),
       (page) =>
         elsewhere.local
           ? Promise.resolve(none(page))
@@ -260,7 +301,9 @@ export const mail = {
     on<{ message: FullMessage }>(
       id,
       'GET',
-      (n) => `/api/mail/messages/${n}${options.images ? '?images=true' : ''}`
+      (n) => `/api/mail/messages/${n}${options.images ? '?images=true' : ''}`,
+      undefined,
+      options.images ? 'always' : 'trusted'
     ).then((r) => r.message),
 
   update: (
@@ -371,7 +414,7 @@ export const mail = {
     }).then((r) => r.message),
 
   unsubscribe: (id: number) =>
-    on<{ method: UnsubscribeOption['method']; done: boolean; to?: string; url?: string }>(
+    onOpened<{ method: UnsubscribeOption['method']; done: boolean; to?: string; url?: string }>(
       id,
       'POST',
       (n) => `/api/mail/messages/${n}/unsubscribe`,
@@ -384,9 +427,12 @@ export const mail = {
    * same rule is made on the server (first, as the engine put it), whose
    * copy then comes back here.
    */
-  block: async (id: number) => {
+  block: async (id: number, sender?: string) => {
     type Blocked = { rule: { id: number; name: string } | null; message?: MessageSummary }
-    const reply = await on<Blocked>(id, 'POST', (n) => `/api/mail/messages/${n}/block`, {})
+    const reply = await on<Blocked>(id, 'POST', (n) => `/api/mail/messages/${n}/block`, {
+      // The rule needs to know whom to look out for, which the server can't read here.
+      ...(mailLock.value !== 'off' && sender && { address: sender }),
+    })
     const address = reply.message?.from?.address?.toLowerCase()
     if (id > 0 || !reply.rule || !address) return reply
     const rule = await rules.create({
@@ -406,7 +452,13 @@ export const mail = {
   },
 
   rsvp: (id: number, response: 'accepted' | 'tentative' | 'declined') =>
-    on<{ response: string }>(id, 'POST', (n) => `/api/mail/messages/${n}/rsvp`, { response }),
+    onOpened<{ response: string }>(
+      id,
+      'POST',
+      (n) => `/api/mail/messages/${n}/rsvp`,
+      { response },
+      { files: true }
+    ),
 
   cancelSend: (id: number) =>
     on<{ message: FullMessage }>(id, 'POST', (n) => `/api/mail/messages/${n}/cancel-send`, {}).then(
@@ -416,7 +468,11 @@ export const mail = {
   contacts: async (q: string) => {
     const path = `/api/mail/contacts?q=${encodeURIComponent(q)}`
     const [server, here] = await both(
-      () => api.get<{ contacts: Address[] }>(path),
+      // From mail the server can't read, the suggestions are made here.
+      () =>
+        mailLock.value === 'off'
+          ? api.get<{ contacts: Address[] }>(path)
+          : suggestPeople(q).then((contacts) => ({ contacts })),
       () => local.get<{ contacts: Address[] }>(path)
     )
     const seen = new Set(server.contacts.map((c) => c.address.toLowerCase()))
@@ -433,41 +489,56 @@ export const mail = {
   createDraft: (fields: Partial<DraftFields> & { replyTo?: number; mode?: ReplyMode } = {}) => {
     const noFrom = fields.from === undefined || fields.from === null
     const here = (fields.from ?? 0) < 0 || (noFrom && (fields.replyTo ?? 0) < 0)
-    return (
-      here
-        ? local.post<{ message: FullMessage }>('/api/mail/drafts', fields)
-        : api.post<{ message: FullMessage }>('/api/mail/drafts', fields)
-    ).then((r) => r.message)
+    if (here) {
+      return local.post<{ message: FullMessage }>('/api/mail/drafts', fields).then((r) => r.message)
+    }
+    const create = (keys?: object) =>
+      api
+        .post<{ message: FullMessage }>('/api/mail/drafts', { ...fields, ...(keys && { keys }) })
+        .then((reply) => openReply(reply))
+        .then((r) => r.message)
+    // Quoting (or forwarding) a message kept encrypted: the server gets its keys for that.
+    return fields.replyTo
+      ? withItemKeys(fields.replyTo, { files: fields.mode === 'forward' }, create)
+      : create()
   },
 
   saveDraft: (id: number, fields: Partial<DraftFields>) =>
-    on<{ message: FullMessage }>(id, 'PUT', (n) => `/api/mail/drafts/${n}`, fields).then(
+    onOpened<{ message: FullMessage }>(id, 'PUT', (n) => `/api/mail/drafts/${n}`, fields).then(
       (r) => r.message
     ),
 
   /** Now, after `delay` seconds (to undo), or at `sendAt`. */
   send: (id: number, fields: Partial<DraftFields> & { delay?: number; sendAt?: string }) =>
-    on<{ message: FullMessage; scheduled?: boolean }>(
+    onOpened<{ message: FullMessage; scheduled?: boolean }>(
       id,
       'POST',
       (n) => `/api/mail/drafts/${n}/send`,
-      fields
+      fields,
+      { files: true }
     ),
 
   editAsNew: (id: number) =>
-    on<{ message: FullMessage }>(id, 'POST', (n) => `/api/mail/messages/${n}/edit-as-new`, {}).then(
-      (r) => r.message
-    ),
+    onOpened<{ message: FullMessage }>(
+      id,
+      'POST',
+      (n) => `/api/mail/messages/${n}/edit-as-new`,
+      {},
+      { files: true }
+    ).then((r) => r.message),
 
   attach: (draftId: number, file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return on<{ attachment: AttachmentInfo }>(
+    return on<{ attachment: AttachmentInfo & { sealed?: Seal | null } }>(
       draftId,
       'POST',
       (n) => `/api/mail/drafts/${n}/attachments`,
       form
-    ).then((r) => r.attachment)
+    ).then(({ attachment }) => {
+      rememberFile(draftId, attachment, attachment.sealed)
+      return attachment
+    })
   },
 
   detach: (attachmentId: number) => on(attachmentId, 'DELETE', (n) => `/api/mail/attachments/${n}`),
@@ -489,23 +560,48 @@ export const mail = {
 
 /* ------------------------- Files, from where they are ------------------------ */
 
-/** A message's own file (its .eml, an invite's .ics), from where the message lives. */
-export function messageFile(id: number, file: 'eml' | 'invite.ics') {
-  return id < 0
-    ? fetchLocalFile(`/api/mail/messages/${-id}/${file}`)
-    : fetchFile(`/api/mail/messages/${id}/${file}`)
+/**
+ * A message's own file (its .eml, an invite's .ics), from where the message
+ * lives. For one kept encrypted, the server makes the .eml with its keys, and
+ * the invite (`attachments`) is opened here.
+ */
+export async function messageFile(
+  id: number,
+  file: 'eml' | 'invite.ics',
+  attachments: AttachmentInfo[] = []
+): Promise<Blob> {
+  if (id < 0) return fetchLocalFile(`/api/mail/messages/${-id}/${file}`)
+  if (mailLock.value !== 'off') {
+    const invite = file === 'invite.ics' ? inviteFile(attachments) : null
+    if (invite) {
+      const opened = await openedFile(invite.id)
+      if (opened) return opened
+    } else {
+      return withItemKeys(id, { files: true }, (keys) =>
+        fetchFile(`/api/mail/messages/${id}/${file}`, keys && { keys })
+      )
+    }
+  }
+  return fetchFile(`/api/mail/messages/${id}/${file}`)
 }
 
-export function downloadMessageFile(id: number, file: 'eml' | 'invite.ics', filename: string) {
-  return id < 0
-    ? downloadLocal(`/api/mail/messages/${-id}/${file}`, filename)
-    : download(`/api/mail/messages/${id}/${file}`, filename)
+const save = (blob: Blob, filename: string) =>
+  saveFile(new File([blob], filename, { type: blob.type || 'application/octet-stream' }))
+
+export async function downloadMessageFile(
+  id: number,
+  file: 'eml' | 'invite.ics',
+  filename: string
+) {
+  if (id < 0) return downloadLocal(`/api/mail/messages/${-id}/${file}`, filename)
+  await save(await messageFile(id, file), filename)
 }
 
-export function downloadAttachment(id: number, filename: string) {
-  return id < 0
-    ? downloadLocal(`/api/mail/attachments/${-id}`, filename)
-    : download(`/api/mail/attachments/${id}`, filename)
+export async function downloadAttachment(id: number, filename: string) {
+  if (id < 0) return downloadLocal(`/api/mail/attachments/${-id}`, filename)
+  const opened = await openedFile(id)
+  if (opened) await save(opened, filename)
+  else await download(`/api/mail/attachments/${id}`, filename)
 }
 
 /* ----------------------------- Folders of your own ---------------------------- */
@@ -687,9 +783,12 @@ export const templates = {
 
 export const trustedSenders = {
   list: () => api.get<{ senders: string[] }>('/api/mail/trusted-senders').then((r) => r.senders),
-  add: (address: string) => mirrored(api.post('/api/mail/trusted-senders', { address })),
+  add: (address: string) =>
+    mirrored(api.post('/api/mail/trusted-senders', { address })).finally(forgetTrustedSenders),
   remove: (address: string) =>
-    mirrored(api.delete(`/api/mail/trusted-senders?address=${encodeURIComponent(address)}`)),
+    mirrored(
+      api.delete(`/api/mail/trusted-senders?address=${encodeURIComponent(address)}`)
+    ).finally(forgetTrustedSenders),
 }
 
 /* -------------------------------- Accounts -------------------------------- */
@@ -770,6 +869,10 @@ export type MailAppSettings = {
   password: string
 }
 
+/** With a new account: refused if its mail wouldn't be kept encrypted on the server. */
+const promised = (home: AccountHome) =>
+  home === 'server' && mailLock.value !== 'off' ? { encrypted: true } : {}
+
 /** The server's calls, or this computer's engine's. */
 const at = (home: AccountHome) => (home === 'local' ? local : api)
 
@@ -784,7 +887,7 @@ export const accounts = {
   },
   create: (form: MailAccountForm, home: AccountHome = 'server') =>
     at(home)
-      .post<{ account: MailAccount }>('/api/mail/accounts', form)
+      .post<{ account: MailAccount }>('/api/mail/accounts', { ...form, ...promised(home) })
       .then((r) => r.account),
   update: (id: number, form: MailAccountForm) =>
     on<{ account: MailAccount }>(id, 'PUT', (n) => `/api/mail/accounts/${n}`, form).then(
@@ -805,6 +908,7 @@ export const accounts = {
     at(home)
       .post<{ url: string }>(`/api/mail/oauth/${provider}/start`, {
         client,
+        ...promised(home),
         ...(challenge && { challenge }),
         ...(handback && { handback }),
       })
@@ -847,7 +951,11 @@ export const accounts = {
 
   /** Proton Mail, signed in a step at a time through the server's bridge or this computer's. */
   protonLogin: (username: string, password: string, home: AccountHome = 'server') =>
-    at(home).post<ProtonStep>('/api/mail/proton/login', { username, password }),
+    at(home).post<ProtonStep>('/api/mail/proton/login', {
+      username,
+      password,
+      ...promised(home),
+    }),
   protonContinue: (loginId: string, input: ProtonContinue, home: AccountHome = 'server') =>
     at(home).post<ProtonStep>(`/api/mail/proton/login/${encodeURIComponent(loginId)}`, input),
   protonCancel: (loginId: string, home: AccountHome = 'server') =>
@@ -884,6 +992,69 @@ const conditionsHere = (form: RuleForm): RuleForm => ({
   ),
 })
 
+/* Rules on mail the server can't read: matched here, and it does what they say. */
+
+type InboxMessage = MessageSummary & { cc: Address[]; text: string }
+
+const inboxPage = async (page: number) => {
+  const reply = await api.get<{ messages: InboxMessage[]; hasMore: boolean }>(
+    `/api/mail/rules/inbox?page=${page}`
+  )
+  return { ...reply, messages: await openWithText(reply.messages) }
+}
+
+const matchesHere = (rule: Pick<RuleForm, 'match' | 'conditions'>, message: InboxMessage) =>
+  ruleMatches(
+    rule,
+    {
+      from: formatAddressList(message.from ? [message.from] : []),
+      to: formatAddressList(message.to),
+      cc: formatAddressList(message.cc),
+      subject: message.subject,
+      body: message.text,
+      hasAttachments: message.hasAttachments,
+      accountId: message.mailAccountId,
+    },
+    async () => {
+      throw new Error(
+        'The local AI only sees new mail as it arrives. Your stored mail is encrypted, so it can’t be asked about it.'
+      )
+    }
+  )
+
+/** How many of the Inbox's newest messages a rule is tried on. */
+const PREVIEWED = 25
+
+async function previewHere(form: RuleForm): Promise<Preview> {
+  const newest = await inboxPage(1)
+  const messages = newest.messages.slice(0, PREVIEWED)
+  const matches: MessageSummary[] = []
+  try {
+    for (const message of messages) if (await matchesHere(form, message)) matches.push(message)
+  } catch (error) {
+    return { checked: 1, error: (error as Error).message, matches: [] }
+  }
+  return { checked: messages.length, error: null, matches }
+}
+
+async function runHere(id: number) {
+  const all = await rules.list()
+  const rule = all.find((r) => r.id === id)
+  if (!rule) throw new Error('That rule is gone.')
+  const ids: number[] = []
+  let checked = 0
+  for (let page = 1, more = true; more; page++) {
+    const { messages, hasMore } = await inboxPage(page)
+    for (const message of messages) if (await matchesHere(rule, message)) ids.push(message.id)
+    checked += messages.length
+    more = hasMore
+  }
+  const { changed } = ids.length
+    ? await api.post<{ changed: number }>(`/api/mail/rules/${id}/apply`, { ids })
+    : { changed: 0 }
+  return { checked, changed }
+}
+
 export const rules = {
   list: () => api.get<{ rules: Rule[] }>('/api/mail/rules').then((r) => r.rules),
   create: (form: RuleForm) =>
@@ -896,7 +1067,10 @@ export const rules = {
   /** What it would match, here and on the server. */
   preview: async (form: RuleForm) => {
     const [server, here] = await both(
-      () => api.post<Preview>('/api/mail/rules/preview', form),
+      () =>
+        mailLock.value === 'off'
+          ? api.post<Preview>('/api/mail/rules/preview', form)
+          : previewHere(form),
       () => local.post<Preview>('/api/mail/rules/preview', conditionsHere(form))
     )
     if (!here) return server
@@ -911,7 +1085,7 @@ export const rules = {
     if (mirrorTimer) await mirrorSettings()
     type Run = { checked: number; changed: number }
     const [server, here] = await both(
-      () => api.post<Run>(`/api/mail/rules/${id}/run`),
+      () => (mailLock.value === 'off' ? api.post<Run>(`/api/mail/rules/${id}/run`) : runHere(id)),
       () => local.post<Run>(`/api/mail/rules/${id}/run`)
     )
     return {
@@ -944,8 +1118,11 @@ export const ai = {
   download: (key: string) => api.post(`/api/mail/ai/models/${key}/download`),
   remove: (key: string) => api.delete(`/api/mail/ai/models/${key}`),
   try: (key: string, question: string, messageId: number) =>
-    api.post<{ answer: boolean; ms: number }>(`/api/mail/ai/models/${key}/try`, {
-      question,
-      messageId,
-    }),
+    withItemKeys(messageId, { files: false }, (keys) =>
+      api.post<{ answer: boolean; ms: number }>(`/api/mail/ai/models/${key}/try`, {
+        question,
+        messageId,
+        ...(keys && { keys }),
+      })
+    ),
 }

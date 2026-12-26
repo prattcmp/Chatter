@@ -330,12 +330,71 @@ Beside Messages, the app has an **Email** and a **Calendar** tab: along the
 bottom on phones, in the header everywhere else. Each tab reopens where you left
 it. One sign-in covers all three.
 
-**They aren't end-to-end encrypted.** Ordinary email isn't anywhere, and the
-server has to read both to do its work: it fetches and sends your mail, runs your
-rules, reads calendars you subscribe to and serves the ones you share. So whoever
-runs the server can read the mail and events kept there. Your mail servers'
-passwords are encrypted with `APP_KEY`. Nothing about this changes for chats:
-their keys and requests stay separate, as described above.
+**Neither is end-to-end encrypted, but stored mail can be kept so the server
+can't read it.** Ordinary email isn't end-to-end encrypted anywhere, and the
+server has to handle both to do its work: it fetches and sends your mail, runs
+your rules, reads calendars you subscribe to and serves the ones you share. The
+events it keeps can be read there. The mail it keeps can too, until it's
+encrypted for your devices (next section). Your mail servers' passwords are
+encrypted with `APP_KEY`. Nothing about this changes for chats.
+
+### Mail stored encrypted
+
+Adding a mailbox stores its mail encrypted: only your devices can open it, with
+the same keys as your chats (it asks for them first if they're locked, or not
+set up). Mail from before stays as it was until you press **Encrypt my stored
+mail** in Settings → Email → Accounts. **Update the iPhone and desktop apps
+first:** older ones can't open it. It can't be turned off again.
+
+**How:** a mail key pair (X25519 + ML-KEM-1024) is derived from the history key
+on each device. The server gets the public half, signed by your account's
+identity, and seals each message and file to it as it files them, with
+AES-256-GCM under a key of its own. The code is in `shared/e2ee/mail.ts`,
+`app/services/mail/mail_seal.ts` and `frontend/mail/lib/sealed.ts`.
+
+**What the server can't read once mail is stored:** who a message is from and
+to, its subject, text, Message-ID and other headers, and its files' names,
+types and contents. Also not in its backups made since.
+
+**What it still sees:**
+
+- **Each message as it passes through:** when it arrives, while you write a
+  draft (it's saved as you type) and when you send one. Rules, the local AI and
+  the vacation reply run then, in memory.
+- **A message you ask it to work on:** your device sends that one message's key
+  along when you send, reply to or forward it, save it as an .eml file, answer
+  its invite, unsubscribe, or try the AI on it. The server doesn't keep the key.
+- **A message waiting to go out** (send later, or the seconds to undo a send):
+  its key is kept, encrypted with `APP_KEY`, until it's sent or called back.
+  Then it's sealed again under a new one.
+- **About each message:** when it came, its size, its folder, labels and flags,
+  which mailbox it's in, how many files it has, and which messages belong
+  together. Message-IDs, and the addresses you've written to, are kept as keyed
+  hashes: someone with `APP_KEY` can check a guess, but not read them back.
+- **What you type into settings:** rules (a blocked sender is one), templates,
+  signatures, trusted senders, and the names of folders and labels.
+- **Pictures from elsewhere,** when you show them: it fetches them for you, so
+  the sender doesn't see your device's address.
+- **Your mailboxes themselves.** It keeps each one's sign-in, to fetch and send
+  while your devices are off. Whoever runs the server could use that to fetch the
+  mail again. For mail it must never see, keep the mailbox on your computer
+  (Desktop app, below).
+
+**What's different for you:** search and address suggestions come from a copy on
+each device, so the website keeps one too (deleted when you log out). "Run now"
+and trying a rule happen on your device, and can't ask the local AI. Searching a
+Proton mailbox by sender or subject from another mail app finds only mail that
+came since the server last started.
+
+**If you reset your encryption** or lose every way to unlock it, nobody can open
+the stored mail. Chatter offers to fetch it again from your mail accounts.
+Drafts, labels, snoozes and mail of accounts you've removed are lost.
+
+**Older copies:** backups made before you encrypted your mail still hold it as
+it was. Deploys keep 14 daily ones and 14 from before deploys: delete them in
+`/opt/chatter/backups` once you're happy, along with any copies elsewhere. On
+SQLite the old text is overwritten as it goes; MySQL may keep it in its binary
+logs until they expire.
 
 **Email** works with the accounts you add in Settings → Email, over IMAP and
 SMTP: folders, labels, conversations, search, formatting, attachments, rules,
@@ -409,8 +468,8 @@ pnpm desktop:dist    # installers: .dmg (on a Mac), .exe (on Windows), AppImage 
 pnpm test:desktop    # its own tests
 ```
 
-Mailboxes can be kept on the computer instead of the server: untick "Sync
-through the Chatter server" when adding one. The app then runs the Chatter
+Mailboxes can be kept on the computer instead of the server: untick "Store
+encrypted on the Chatter server" when adding one. The app then runs the Chatter
 server itself as its mail engine (`desktop/src/engine.ts`), on 127.0.0.1 with a
 token that changes each launch, in a mail-only mode (`config/local_mail.ts`).
 Its mail, passwords and Proton sessions stay in the app's data folder, and the

@@ -5,6 +5,7 @@ import { errors as shieldErrors } from '@adonisjs/shield'
 import { formatWait } from '#shared/wait'
 import { wantsJson } from '#services/client_request'
 import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mail/mail_errors'
+import { MailSealedError } from '#services/mail/mail_seal'
 
 export default class HttpExceptionHandler extends ExceptionHandler {
   /**
@@ -67,6 +68,10 @@ export default class HttpExceptionHandler extends ExceptionHandler {
     }
     if (error instanceof SendFailedError) {
       return ctx.response.badGateway({ error: error.message })
+    }
+    // Mail kept encrypted: the app didn't send the message's key, or has an old one.
+    if (error instanceof MailSealedError) {
+      return ctx.response.conflict({ code: error.code, error: error.message })
     }
     return super.handle(error, ctx)
   }

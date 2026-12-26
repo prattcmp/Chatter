@@ -4,9 +4,11 @@
  * page (OAuth), Proton Mail signs in here a step at a time; anything else
  * is set up by hand (the form in accounts_section.vue).
  *
- * In the desktop app, "Sync through the Chatter server" decides where the
- * mailbox lives. Checked (the default), the server syncs it, so it's on
- * every device. Unchecked, it's kept on this computer by the app's mail
+ * In the desktop app, "Store encrypted on the Chatter server" decides where
+ * the mailbox lives. Checked (the default), the server syncs it, so it's on
+ * every device, and keeps its mail so that only those can open it
+ * (lib/sealed.ts), which is turned on first if it isn't yet. (With sign-in
+ * off there are no keys: the box then only says that it syncs.) Unchecked, it's kept on this computer by the app's mail
  * engine (lib/local_engine.ts), and the server never hears of it. Gmail
  * and Microsoft can stay here when the engine has their sign-in apps.
  */
@@ -15,6 +17,7 @@ import { toast } from 'vue-sonner'
 import { ArrowLeft, ExternalLink } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
+import EncryptFirst from '~/mail/components/settings/encrypt_first.vue'
 import {
   accounts,
   type AccountHome,
@@ -24,6 +27,7 @@ import {
   type ProtonStep,
 } from '~/mail/lib/mail'
 import { appState, type MailProviders } from '~/mail/lib/app_state'
+import { encryption } from '~/mail/lib/encryption_state'
 import { localMailOffered, startLocalMail } from '~/mail/lib/local_engine'
 import { clientKind, openConnectPage } from '~/lib/native'
 import { button, field } from '~/styles'
@@ -43,6 +47,22 @@ const home = computed<AccountHome>(() => (onServer.value ? 'server' : 'local'))
 const choosing = ref<'pick' | 'proton'>('pick')
 const busy = ref(false)
 const error = ref('')
+
+/* -------------------------------- Encryption ------------------------------- */
+
+/** What was chosen, waiting for encryption to be on: nothing is stored before it is. */
+const next = ref<(() => void) | null>(null)
+
+function encryptedFirst(go: () => void) {
+  if (!onServer.value || !encryption.available || encryption.keyId) return go()
+  next.value = go
+}
+
+function encrypted() {
+  const go = next.value
+  next.value = null
+  go?.()
+}
 
 /* ------------------------------ This computer ----------------------------- */
 
@@ -202,14 +222,24 @@ const check = 'size-4 accent-[var(--btn)]'
 
 <template>
   <div class="mt-5" data-testid="connect-account">
-    <div v-if="choosing === 'pick'" class="flex flex-col gap-2">
+    <EncryptFirst v-if="next" @done="encrypted" @cancel="next = null" />
+    <div v-else-if="choosing === 'pick'" class="flex flex-col gap-2">
       <div v-if="canStayLocal" class="mb-2" data-testid="sync-with-server">
         <label class="flex items-center gap-2 text-px-13.5 font-medium">
-          <input v-model="onServer" type="checkbox" :class="check" /> Sync through the Chatter
-          server
+          <input v-model="onServer" type="checkbox" :class="check" />
+          {{
+            encryption.available
+              ? 'Store encrypted on the Chatter server'
+              : 'Sync through the Chatter server'
+          }}
         </label>
         <p :class="[field.hint, 'mt-1 ml-6']">
-          <template v-if="onServer">
+          <template v-if="onServer && encryption.available">
+            So it's on your phone and the web too. Only your devices can open what's stored. The
+            server sees each message as it arrives or is sent, and keeps this mailbox's sign-in.
+            Unchecked, its mail and sign-in stay on this computer, and the server never sees them.
+          </template>
+          <template v-else-if="onServer">
             So it's on your phone and the web too. Unchecked, its mail and sign-in stay on this
             computer, and the server never sees them.
           </template>
@@ -221,6 +251,14 @@ const check = 'size-4 accent-[var(--btn)]'
           </template>
         </p>
       </div>
+      <p
+        v-else-if="encryption.available"
+        :class="[field.hint, 'mb-2']"
+        data-testid="stored-encrypted"
+      >
+        Its mail is stored encrypted on the Chatter server, and only your devices can open it. The
+        server sees each message as it arrives or is sent, and keeps this mailbox's sign-in.
+      </p>
 
       <button
         v-if="providers?.google || localProviders?.google"
@@ -228,7 +266,7 @@ const check = 'size-4 accent-[var(--btn)]'
         :class="option"
         :disabled="busy || unavailable('google')"
         data-testid="connect-google"
-        @click="connect('google')"
+        @click="encryptedFirst(() => connect('google'))"
       >
         <ProviderIcon provider="google" />
         <span class="flex-1">
@@ -247,7 +285,7 @@ const check = 'size-4 accent-[var(--btn)]'
         :class="option"
         :disabled="busy || unavailable('microsoft')"
         data-testid="connect-microsoft"
-        @click="connect('microsoft')"
+        @click="encryptedFirst(() => connect('microsoft'))"
       >
         <ProviderIcon provider="microsoft" />
         <span class="flex-1">
@@ -268,7 +306,7 @@ const check = 'size-4 accent-[var(--btn)]'
         :class="option"
         :disabled="busy || unavailable('proton')"
         data-testid="connect-proton"
-        @click="chooseProton"
+        @click="encryptedFirst(chooseProton)"
       >
         <ProviderIcon provider="proton" />
         <span class="flex-1">
@@ -288,7 +326,7 @@ const check = 'size-4 accent-[var(--btn)]'
         :class="option"
         :disabled="unavailable('imap')"
         data-testid="connect-manual"
-        @click="emit('manual', home)"
+        @click="encryptedFirst(() => emit('manual', home))"
       >
         <ProviderIcon provider="imap" />
         <span class="flex-1">
@@ -322,9 +360,9 @@ const check = 'size-4 accent-[var(--btn)]'
         <ProviderIcon provider="proton" class="mt-0.5" />
         <span v-if="signingInAt === 'server'">
           Your Proton passwords are used once, on the Chatter server, to sign in and unlock your
-          keys; they aren't kept. From then on the server can read the account's mail, as with any
-          other account in the Email tab. Proton only lets some apps and plans use IMAP, so it may
-          say no.
+          keys; they aren't kept. From then on the server can fetch and decrypt the account's mail,
+          as with any other account in the Email tab. Proton only lets some apps and plans use IMAP,
+          so it may say no.
         </span>
         <span v-else>
           Your Proton passwords are used once, on this computer, to sign in and unlock your keys;

@@ -46,6 +46,14 @@ router
         // Your accounts, and what this server offers, for the tab to start with.
         router.get('state', [controllers.mail.State, 'show']).as('mail.state')
 
+        // Keeping mail so that only its owner's devices can read it.
+        router.get('encryption', [controllers.mail.Encryption, 'show']).as('mail.encryption.show')
+        router
+          .put('encryption', [controllers.mail.Encryption, 'update'])
+          .as('mail.encryption.update')
+          .use(mailAccountThrottle)
+        router.post('images', [controllers.mail.Messages, 'images']).as('mail.messages.images')
+
         // An iPhone asks for its key when the app opens.
         router.post('device', [controllers.mail.Ready, 'keep']).as('mail.device')
 
@@ -80,6 +88,9 @@ router
           .post('messages/:id/mute', [controllers.mail.Messages, 'mute'])
           .as('mail.messages.mute')
         router.get('messages/:id/eml', [controllers.mail.Messages, 'eml']).as('mail.messages.eml')
+        router
+          .post('messages/:id/eml', [controllers.mail.Messages, 'eml'])
+          .as('mail.messages.open_eml')
         router
           .post('messages/:id/unsubscribe', [controllers.mail.Messages, 'unsubscribe'])
           .as('mail.messages.unsubscribe')
@@ -222,6 +233,9 @@ router
         router.get('rules', [controllers.mail.Rules, 'index']).as('mail.rules.index')
         router.post('rules', [controllers.mail.Rules, 'store']).as('mail.rules.store')
         router.post('rules/preview', [controllers.mail.Rules, 'preview']).as('mail.rules.preview')
+        // For mail kept encrypted, which only a device can match a rule to.
+        router.get('rules/inbox', [controllers.mail.Rules, 'inbox']).as('mail.rules.inbox')
+        router.post('rules/:id/apply', [controllers.mail.Rules, 'apply']).as('mail.rules.apply')
         router.post('rules/reorder', [controllers.mail.Rules, 'reorder']).as('mail.rules.reorder')
         router.put('rules/:id', [controllers.mail.Rules, 'update']).as('mail.rules.update')
         router.delete('rules/:id', [controllers.mail.Rules, 'destroy']).as('mail.rules.destroy')

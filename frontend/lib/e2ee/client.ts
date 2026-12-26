@@ -38,6 +38,7 @@ import {
   wrapSecrets,
 } from '@shared/e2ee/backup'
 import type { HybridSig } from '@shared/e2ee/hybrid_sig'
+import { type MailKeys, deriveMailKeys, signMailKey } from '@shared/e2ee/mail'
 import {
   type LoginPublicKey,
   derivePasswordKeys,
@@ -551,6 +552,19 @@ export class E2eeClient {
     }
   }
 
+  /**
+   * The public key mail is sealed to on the server, signed by this account
+   * (shared/e2ee/mail.ts).
+   */
+  mailKeyRegistration() {
+    const account = this.requireAccount()
+    const { public: publicKey } = deriveMailKeys(account.historyKey)
+    return {
+      publicKey,
+      signature: signMailKey(account.identitySecrets, String(this.user.id), publicKey),
+    }
+  }
+
   private requireAccount() {
     if (!this.account) throw new Error('Encryption is locked on this browser')
     return this.account
@@ -579,6 +593,24 @@ export class E2eeClient {
       }
     })
   }
+}
+
+/**
+ * The keys to open mail kept encrypted, if this browser holds them: read from
+ * this device alone, so mail that's here already opens with no connection.
+ * Null while it's locked.
+ */
+export async function mailKeysOf(
+  userId: number,
+  client: E2eeClient | null
+): Promise<MailKeys | null> {
+  let account = client?.user.id === userId ? client.account : null
+  if (!account) {
+    const store = await Keystore.openExisting(userId)
+    if (!store || store.locked) return null
+    account = await store.get<LocalAccount>('account').catch(() => null)
+  }
+  return account ? deriveMailKeys(account.historyKey) : null
 }
 
 /** Revokes the device this browser registered before, if any. Never fails. */

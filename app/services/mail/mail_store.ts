@@ -5,11 +5,12 @@ import type { Address } from '#shared/mail/addresses'
 import type { Folder } from '#shared/mail/folders'
 import type { FlagColor } from '#shared/mail/flags'
 import Message, { type MessageSource } from '#models/mail/message'
-import { htmlToText, snippetOf } from '#services/mail/message_html'
+import { htmlToText, snippetOf } from '#shared/mail/message_html'
 import ContactsService from '#services/mail/contacts_service'
 import RulesService from '#services/mail/rules_service'
 import ImapWriter from '#services/mail/imap_writer'
 import VacationService from '#services/mail/vacation_service'
+import MailSeal from '#services/mail/mail_seal'
 
 export type StoreOptions = {
   folder: Folder
@@ -97,11 +98,15 @@ export async function storeParsedMessage(
   parsed: ParsedMail,
   options: StoreOptions
 ) {
+  // Kept encrypted, a message is only known by a hash of its Message-ID.
+  // While older mail is still being sealed, some are known by the ID itself.
+  const sealed = Boolean(await MailSeal.keyOf(userId))
+  const known = (value: string) => (sealed ? [value, MailSeal.hash(userId, value)] : [value])
   if (parsed.messageId) {
     const query = Message.query()
       .where('userId', userId)
       .where('folder', options.folder)
-      .where('messageId', parsed.messageId)
+      .whereIn('messageId', known(parsed.messageId))
     if (options.folder === 'custom') query.where('customFolderId', options.customFolderId ?? 0)
     const existing = await query.first()
     if (existing) {
@@ -136,7 +141,7 @@ export async function storeParsedMessage(
       ? Boolean(
           await Message.query()
             .where('userId', userId)
-            .where('threadKey', threadKey)
+            .whereIn('threadKey', known(threadKey))
             .where('isMuted', true)
             .first()
         )

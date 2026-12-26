@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import { canUnsubscribe, parseListUnsubscribe } from '#shared/mail/unsubscribe'
 import { isPrivateAddress } from '#services/public_net'
-import { remoteImageUrls, sanitizeMessageHtml } from '#services/mail/message_html'
+import { remoteImageUrls, sanitizeMessageHtml } from '#shared/mail/message_html'
 
 test.group('List-Unsubscribe', () => {
   test('finds the web page and the email', ({ assert }) => {

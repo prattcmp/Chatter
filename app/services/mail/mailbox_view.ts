@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import type { ModelQueryBuilderContract } from '@adonisjs/lucid/types/model'
 import { FOLDERS, type Folder } from '#shared/mail/folders'
+import Attachment from '#models/mail/attachment'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
@@ -10,8 +11,9 @@ import LocalAi from '#services/mail/local_ai'
 import MailOAuthService from '#services/mail/mail_oauth_service'
 import MailQuota from '#services/mail/mail_quota'
 import MailSyncService from '#services/mail/mail_sync_service'
-import { remoteImageUrls } from '#services/mail/message_html'
+import { remoteImageUrls } from '#shared/mail/message_html'
 import { fullMessage, listItem } from '#services/mail/message_presenter'
+import MailSealing from '#services/mail/mail_sealing'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { fetchRemoteImages } from '#services/mail/remote_images'
 
@@ -56,6 +58,8 @@ export async function mailState(userId: number) {
         used: await MailQuota.used(userId),
         limit: limit === Number.POSITIVE_INFINITY ? null : limit,
       },
+      /** Whether its mail is kept so that only its owner's devices can read it. */
+      encryption: await MailSealing.status(userId),
     },
     ai: { enabled: LocalAi.enabled(), downloadsAllowed: LocalAi.downloadsAllowed() },
   }
@@ -146,10 +150,24 @@ export async function listPage(
 }
 
 /**
+ * A message's files, for the app: without what's in them when they're kept
+ * encrypted (each is fetched as it's needed, and opened there).
+ */
+export async function loadFiles(message: Message) {
+  if (!message.sealKey) return message.load('attachments')
+  const files = await Attachment.query()
+    .where('messageId', message.id)
+    .select('id', 'messageId', 'size', 'sealKey', 'sealSalt', 'sealedMeta')
+    .orderBy('id')
+  message.$setRelated('attachments', files as never)
+}
+
+/**
  * One message with everything the reading pane shows: its conversation, what
  * filed it, and pictures from elsewhere when `images` asks for them, or
  * ('trusted') when its sender's are always shown. The caller loads its
- * attachments.
+ * attachments. One kept encrypted comes as it's kept: whether its sender is
+ * trusted, and its pictures, are then the app's to see to.
  */
 export async function wholeMessage(message: Message, images: 'always' | 'trusted' | 'never') {
   await withLabelIds([message])
@@ -168,16 +186,18 @@ export async function wholeMessage(message: Message, images: 'always' | 'trusted
   const rule = message.filteredByRuleId ? await Rule.find(message.filteredByRuleId) : null
   const account = message.mailAccountId ? await MailAccount.find(message.mailAccountId) : null
 
-  const trusted = message.fromAddress
-    ? Boolean(
-        await TrustedSender.query()
-          .where('userId', message.userId)
-          .where('address', message.fromAddress.toLowerCase())
-          .first()
-      )
-    : false
+  const trusted =
+    !message.sealKey && message.fromAddress
+      ? Boolean(
+          await TrustedSender.query()
+            .where('userId', message.userId)
+            .where('address', message.fromAddress.toLowerCase())
+            .first()
+        )
+      : false
   let remoteImages: Map<string, string> | undefined
   if (
+    !message.sealKey &&
     message.htmlBody &&
     !message.isDraft &&
     (images === 'always' || (images === 'trusted' && trusted))

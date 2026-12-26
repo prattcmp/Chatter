@@ -252,7 +252,7 @@ function inviteWhen(invite: NonNullable<FullMessage['invite']>) {
 
 async function addToCalendar() {
   try {
-    const file = await messageFile(id, 'invite.ics')
+    const file = await messageFile(id, 'invite.ics', message.value?.attachments)
     const { addInvite } = await import('~/calendar/lib/invites')
     await addInvite(await file.text())
   } catch (error) {
@@ -397,7 +397,7 @@ function block() {
     return
   return act(
     async () => {
-      const result = await mail.block(id)
+      const result = await mail.block(id, address)
       if (result.message) patchListed(result.message)
     },
     message.value?.folder === 'junk' ? 'stay' : 'leave',

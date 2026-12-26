@@ -8,7 +8,7 @@ import Message from '#models/mail/message'
 import type User from '#models/user'
 import MailAccount from '#models/mail/mail_account'
 import { threadKeyFor } from '#services/mail/mail_store'
-import { composedHtmlForSending, textToHtml } from '#services/mail/message_html'
+import { composedHtmlForSending, textToHtml } from '#shared/mail/message_html'
 import ContactsService from '#services/mail/contacts_service'
 import ImapWriter from '#services/mail/imap_writer'
 import { mailServerProblem } from '#services/mail/plain_errors'
@@ -17,6 +17,7 @@ import { withImap } from '#services/mail/imap_connection'
 import { type MailTarget, smtpTarget } from '#services/mail/mail_connection'
 import { runInBackground } from '#services/mail/background'
 import { MailAuthExpired } from '#services/mail/mail_oauth_service'
+import MailSeal from '#services/mail/mail_seal'
 
 /**
  * Sends a draft from the mail account in its From line, through that
@@ -27,6 +28,8 @@ import { MailAuthExpired } from '#services/mail/mail_oauth_service'
  *
  * Then the draft becomes the Sent copy. If the SMTP server refuses it,
  * nothing changes: the draft stays a draft and no one got it.
+ *
+ * A draft kept encrypted must have been opened first (MailSeal.release).
  */
 export default class MailDeliveryService {
   static async send(user: User, draft: Message) {
@@ -34,6 +37,7 @@ export default class MailDeliveryService {
     if (!recipients.length) throw new NoRecipientsError()
 
     await draft.load('attachments')
+    await MailSeal.openFiles(draft)
     const account = draft.mailAccountId
       ? await MailAccount.query().where('id', draft.mailAccountId).where('userId', user.id).first()
       : null

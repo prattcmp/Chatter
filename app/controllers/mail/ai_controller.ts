@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { formatAddressList } from '#shared/mail/addresses'
 import Message from '#models/mail/message'
 import LocalAi, { LocalAiError } from '#services/mail/local_ai'
+import MailSeal from '#services/mail/mail_seal'
 import { aiTryValidator } from '#validators/mail/message'
 
 /**
@@ -51,11 +52,12 @@ export default class AiController {
 
   /** Asks a model a question about one of your messages, and says how long it took. */
   async try({ auth, params, request, response }: HttpContext) {
-    const { question, messageId } = await request.validateUsing(aiTryValidator)
+    const { question, messageId, keys } = await request.validateUsing(aiTryValidator)
     const message = await Message.query()
       .where('userId', auth.getUserOrFail().id)
       .where('id', messageId)
       .firstOrFail()
+    await MailSeal.release(message, keys)
     const started = Date.now()
     try {
       const answer = await LocalAi.ask(String(params.key), question, {

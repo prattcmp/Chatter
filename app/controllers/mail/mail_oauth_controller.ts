@@ -3,6 +3,7 @@ import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
+import MailSealing, { NOT_ENCRYPTED } from '#services/mail/mail_sealing'
 import MailSyncService from '#services/mail/mail_sync_service'
 import { runInBackground } from '#services/mail/background'
 import MailOAuthService, { NONCE_COOKIE, OAUTH_PROVIDERS } from '#services/mail/mail_oauth_service'
@@ -62,6 +63,9 @@ export default class MailOAuthController {
   async start(ctx: HttpContext) {
     const provider = this.provider(ctx)
     if (!provider) return
+    if (ctx.request.input('encrypted') && !(await MailSealing.on(ctx.auth.getUserOrFail().id))) {
+      return ctx.response.conflict(NOT_ENCRYPTED)
+    }
     const client = (CLIENTS as readonly string[]).includes(ctx.request.input('client'))
       ? (ctx.request.input('client') as Client)
       : 'web'

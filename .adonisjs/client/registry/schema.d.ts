@@ -1230,6 +1230,45 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/state_controller').default['show']>>>
     }
   }
+  'mail.encryption.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/encryption'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/encryption_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/encryption_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/encryption_controller').default['show']>>>
+    }
+  }
+  'mail.encryption.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/encryption'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/encryption_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/encryption_controller').default['update']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/encryption_controller').default['update']>>>
+    }
+  }
+  'mail.messages.images': {
+    methods: ["POST"]
+    pattern: '/api/mail/images'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').imagesValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').imagesValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['images']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['images']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['images']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'mail.device': {
     methods: ["POST"]
     pattern: '/api/mail/device'
@@ -1325,13 +1364,13 @@ export interface Registry {
     methods: ["POST"]
     pattern: '/api/mail/messages/:id/edit-as-new'
     types: {
-      body: {}
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>>
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
-      query: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/drafts_controller').default['editAsNew']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'mail.messages.empty_trash': {
@@ -1406,36 +1445,49 @@ export interface Registry {
       body: {}
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
-      query: {}
+      query: ExtractQueryForGet<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.messages.open_eml': {
+    methods: ["POST"]
+    pattern: '/api/mail/messages/:id/eml'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['eml']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'mail.messages.unsubscribe': {
     methods: ["POST"]
     pattern: '/api/mail/messages/:id/unsubscribe'
     types: {
-      body: {}
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>>
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
-      query: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['unsubscribe']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'mail.messages.block': {
     methods: ["POST"]
     pattern: '/api/mail/messages/:id/block'
     types: {
-      body: {}
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').blockValidator)>>
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
-      query: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').blockValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/messages_controller').default['block']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'mail.messages.labels': {
@@ -1468,10 +1520,10 @@ export interface Registry {
     methods: ["POST"]
     pattern: '/api/mail/messages/:id/rsvp'
     types: {
-      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').rsvpValidator)>>
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>|InferInput<(typeof import('#validators/mail/message').rsvpValidator)>>
       paramsTuple: [ParamValue]
       params: { id: ParamValue }
-      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').rsvpValidator)>>
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').itemKeysValidator)>|InferInput<(typeof import('#validators/mail/message').rsvpValidator)>>
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['rsvp']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['rsvp']>>> | { status: 422; response: { errors: SimpleError[] } }
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/invites_controller').default['rsvp']>>> | { status: 422; response: { errors: SimpleError[] } }
@@ -2060,6 +2112,32 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['preview']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['preview']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['preview']>>>
+    }
+  }
+  'mail.rules.inbox': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/rules/inbox'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['inbox']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['inbox']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['inbox']>>>
+    }
+  }
+  'mail.rules.apply': {
+    methods: ["POST"]
+    pattern: '/api/mail/rules/:id/apply'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').applyRuleValidator)>>
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').applyRuleValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['apply']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['apply']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/rules_controller').default['apply']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'mail.rules.reorder': {

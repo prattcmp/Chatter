@@ -14,15 +14,26 @@ import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import { withLabelIds } from '#services/mail/labels'
 import type { FlagColor } from '#shared/mail/flags'
-import { folderCounts, inboxOnly, listPage, wholeMessage } from '#services/mail/mailbox_view'
+import {
+  folderCounts,
+  inboxOnly,
+  listPage,
+  loadFiles,
+  wholeMessage,
+} from '#services/mail/mailbox_view'
 import { listItem, unsubscribeOption } from '#services/mail/message_presenter'
+import MailSeal from '#services/mail/mail_seal'
+import { fetchRemoteImages } from '#services/mail/remote_images'
 import { safeFetch } from '#services/mail/safe_fetch'
 import { futureTime, sqlTime } from '#services/mail/scheduler'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { SendFailedError } from '#services/mail/mail_errors'
 import {
+  blockValidator,
   bulkValidator,
   folderValidator,
+  imagesValidator,
+  itemKeysValidator,
   listValidator,
   messageLabelsValidator,
   muteValidator,
@@ -72,6 +83,7 @@ export default class MessagesController {
     if (filter === 'unread') query.where('isRead', false)
     if (filter === 'starred') query.where('isStarred', true)
     if (filter === 'attachments') query.has('attachments')
+    // What's kept encrypted can't be searched here: the app searches its own copy.
     if (q) {
       // "!" escapes LIKE's wildcards the same way on SQLite and MySQL.
       const like = `%${q.replace(/[!%_]/g, (c) => `!${c}`)}%`
@@ -98,7 +110,7 @@ export default class MessagesController {
       // On its own server too, or the next sync would make it unread again.
       ImapWriter.queueSync(message)
     }
-    await message.load('attachments')
+    await loadFiles(message)
     // Pictures from elsewhere: when asked this time, or always for a trusted sender.
     return { message: await wholeMessage(message, images ? 'always' : 'trusted') }
   }
@@ -313,10 +325,26 @@ export default class MessagesController {
     return { changed: unread.length }
   }
 
-  /** The message as a standard .eml file, for saving or opening in another mail app. */
-  async eml({ auth, params, response }: HttpContext) {
+  /**
+   * Pictures from elsewhere, for a message only the app can read: fetched by
+   * this server, so the sender doesn't see the device's address. It learns
+   * the pictures' addresses, and nothing else about the message.
+   */
+  async images({ request }: HttpContext) {
+    const { urls } = await request.validateUsing(imagesValidator)
+    return { images: Object.fromEntries(await fetchRemoteImages(urls)) }
+  }
+
+  /**
+   * The message as a standard .eml file, for saving or opening in another
+   * mail app. For one kept encrypted, the app sends its keys (a POST).
+   */
+  async eml({ auth, params, request, response }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
+    const { keys } = await request.validateUsing(itemKeysValidator, { data: request.body() })
+    await MailSeal.release(message, keys)
     await message.load('attachments')
+    await MailSeal.openFiles(message)
     const own = message.folder === 'sent' || message.isDraft || message.folder === 'scheduled'
     const raw = new MailComposer({
       from: message.from ? formatAddress(message.from) : undefined,
@@ -357,9 +385,11 @@ export default class MessagesController {
    * account the message came to. A list that only gives a web page is
    * opened by the app, in the browser.
    */
-  async unsubscribe({ auth, params, response }: HttpContext) {
+  async unsubscribe({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const message = await this.find(user.id, params.id)
+    const { keys } = await request.validateUsing(itemKeysValidator)
+    await MailSeal.release(message, keys)
     const option = unsubscribeOption(message)
     const parsed = parseListUnsubscribe(message.listUnsubscribe)
     if (!option)
@@ -393,7 +423,7 @@ export default class MessagesController {
           'the account it came to has no outgoing (SMTP) server. Add one in Settings → Email → Accounts.'
         )
       }
-      const request = await Message.create({
+      const leaving = await Message.create({
         userId: user.id,
         folder: 'drafts',
         to: [{ name: '', address: email.address }],
@@ -410,9 +440,9 @@ export default class MessagesController {
         date: DateTime.now(),
       })
       try {
-        await MailDeliveryService.send(user, request)
+        await MailDeliveryService.send(user, leaving)
       } catch (error) {
-        await request.delete()
+        await leaving.delete()
         throw error
       }
       return { method: option.method, done: true, to: email.address }
@@ -424,12 +454,14 @@ export default class MessagesController {
   /**
    * Blocking a sender: a rule, at the top of the list, that moves their mail
    * to Junk (it's in Settings → Rules, where deleting it unblocks them).
-   * This message goes to Junk now.
+   * This message goes to Junk now. For one kept encrypted, the app says whose
+   * it is: a rule needs to know who to look out for.
    */
-  async block({ auth, params }: HttpContext) {
+  async block({ auth, params, request }: HttpContext) {
     const user = auth.getUserOrFail()
     const message = await this.find(user.id, params.id)
-    const address = message.fromAddress?.toLowerCase()
+    const { address: given } = await request.validateUsing(blockValidator)
+    const address = (message.sealKey ? given : message.fromAddress)?.toLowerCase()
     if (!address) return { rule: null }
     const first = await Rule.query().where('userId', user.id).min('position as min').first()
     const rule = await Rule.create({

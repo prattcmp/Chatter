@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * A message's body. HTML mail (already cleaned on the server, see
- * app/services/mail/message_html.ts) is drawn in a sandboxed frame that runs no
+ * A message's body. HTML mail (already cleaned, see
+ * shared/mail/message_html.ts) is drawn in a sandboxed frame that runs no
  * scripts and may load nothing from elsewhere: its own policy allows only
  * inline styles and pictures that came with the message. Links open in the
  * browser, never in this app.

@@ -13,12 +13,19 @@ import Message from '#models/mail/message'
 import MailAccount from '#models/mail/mail_account'
 import type User from '#models/user'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
+import { loadFiles } from '#services/mail/mailbox_view'
 import { fullMessage } from '#services/mail/message_presenter'
-import { composedHtmlToText, sanitizeComposedHtml, snippetOf } from '#services/mail/message_html'
+import { composedHtmlToText, sanitizeComposedHtml, snippetOf } from '#shared/mail/message_html'
 import { textToComposedHtml } from '#shared/mail/compose_html'
-import { draftValidator, newDraftValidator, sendValidator } from '#validators/mail/message'
+import {
+  draftValidator,
+  itemKeysValidator,
+  newDraftValidator,
+  sendValidator,
+} from '#validators/mail/message'
 import { NoRecipientsError, NoSenderError } from '#services/mail/mail_errors'
-import { futureTime, sqlTime } from '#services/mail/scheduler'
+import { futureTime } from '#services/mail/scheduler'
+import MailSeal from '#services/mail/mail_seal'
 
 type DraftFields = {
   from?: number | null
@@ -72,6 +79,8 @@ export default class DraftsController {
         .where('id', input.replyTo)
         .preload('attachments')
         .firstOrFail()
+      await MailSeal.release(original, input.keys)
+      if (input.mode === 'forward') await MailSeal.openFiles(original)
       await this.startFrom(draft, original, input.mode ?? 'reply', accounts)
     }
 
@@ -108,19 +117,20 @@ export default class DraftsController {
       }
     }
 
-    await draft.load('attachments')
+    await loadFiles(draft)
     return response.created({ message: fullMessage(draft) })
   }
 
   async update({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const draft = await this.find(user, params.id)
-    const input = await request.validateUsing(draftValidator)
+    const { keys, ...input } = await request.validateUsing(draftValidator)
+    await MailSeal.release(draft, keys)
     const errors = await this.apply(draft, input, user)
     if (errors) return response.unprocessableEntity({ errors })
     draft.date = DateTime.now()
     await draft.save()
-    await draft.load('attachments')
+    await loadFiles(draft)
     return { message: fullMessage(draft) }
   }
 
@@ -133,7 +143,8 @@ export default class DraftsController {
   async send({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const draft = await this.find(user, params.id)
-    const { sendAt, delay, ...input } = await request.validateUsing(sendValidator)
+    const { sendAt, delay, keys, ...input } = await request.validateUsing(sendValidator)
+    await MailSeal.release(draft, keys)
     const errors = await this.apply(draft, input, user)
     if (errors) return response.unprocessableEntity({ errors })
     draft.sendError = null
@@ -147,15 +158,22 @@ export default class DraftsController {
       }
       if (![...draft.to, ...draft.cc, ...draft.bcc].length) throw new NoRecipientsError()
       if (!draft.mailAccountId) throw new NoSenderError()
+      await draft.load('attachments')
+      // All of it has to open when it goes: better to find out now that it doesn't.
+      await MailSeal.openFiles(draft)
+      // Under keys known here, if it wasn't sealed until now.
+      if (!draft.sealKey) await MailSeal.reseal(draft)
+      await draft.save()
+      MailSeal.hold(draft)
       draft.merge({ folder: 'scheduled', sendAt: at })
       await draft.save()
-      await draft.load('attachments')
+      await loadFiles(draft)
       return { message: fullMessage(draft), scheduled: true }
     }
 
     await draft.save()
     await MailDeliveryService.send(user, draft)
-    await draft.load('attachments')
+    await loadFiles(draft)
     return { message: fullMessage(draft) }
   }
 
@@ -166,32 +184,48 @@ export default class DraftsController {
   async cancelSend({ auth, params, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const id = Number(params.id)
-    const cancel = Message.query()
-    const changed = await cancel
+    const waiting = await Message.query()
+      .where('userId', user.id)
+      .where('id', id)
+      .preload('attachments')
+      .firstOrFail()
+    const changed = await Message.query()
       .where('userId', user.id)
       .where('id', id)
       .where('folder', 'scheduled')
       .whereNotNull('sendAt')
-      .update({ folder: 'drafts', sendAt: null, updatedAt: sqlTime(cancel, DateTime.now()) })
+      .update({ folder: 'drafts', sendAt: null, releasedKeys: null })
     if (!Number(Array.isArray(changed) ? changed[0] : changed)) {
       const message = await Message.query().where('userId', user.id).where('id', id).firstOrFail()
+      await loadFiles(message)
       return response.conflict({
         error: message.folder === 'sent' ? 'It has already been sent.' : 'It’s being sent now.',
         message: fullMessage(message),
       })
     }
-    const draft = await Message.query().where('id', id).preload('attachments').firstOrFail()
-    return { message: fullMessage(draft) }
+    waiting.merge({ folder: 'drafts', sendAt: null })
+    if (waiting.sealKey) {
+      // Under new keys: this server had the ones it was waiting with.
+      await MailSeal.openHeld(waiting)
+      await MailSeal.openFiles(waiting)
+      await MailSeal.reseal(waiting)
+    }
+    await waiting.save()
+    await loadFiles(waiting)
+    return { message: fullMessage(waiting) }
   }
 
   /** A sent message (or any other) as a new draft, to change and send again. */
-  async editAsNew({ auth, params, response }: HttpContext) {
+  async editAsNew({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
+    const { keys } = await request.validateUsing(itemKeysValidator)
     const original = await Message.query()
       .where('userId', user.id)
       .where('id', Number(params.id))
       .preload('attachments')
       .firstOrFail()
+    await MailSeal.release(original, keys)
+    await MailSeal.openFiles(original)
     const draft = await Message.create({
       userId: user.id,
       folder: 'drafts',
@@ -224,7 +258,7 @@ export default class DraftsController {
         content: file.content,
       })
     }
-    await draft.load('attachments')
+    await loadFiles(draft)
     return response.created({ message: fullMessage(draft) })
   }
 

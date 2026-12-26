@@ -4,6 +4,7 @@ import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import { DateTime } from 'luxon'
 import { sqlTime } from '#services/mail/scheduler'
+import MailSealing, { NOT_ENCRYPTED } from '#services/mail/mail_sealing'
 import MailSyncService from '#services/mail/mail_sync_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { mailAccountValidator } from '#validators/mail/message'
@@ -91,6 +92,9 @@ export default class MailAccountsController {
 
   async store({ auth, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
+    if (request.input('encrypted') && !(await MailSealing.on(user.id))) {
+      return response.conflict(NOT_ENCRYPTED)
+    }
     const account = new MailAccount()
     account.userId = user.id
     await this.fill(account, request)
@@ -186,6 +190,8 @@ export default class MailAccountsController {
     }
 
     const { imapPassword, smtpPassword, isDefault, ...rest } = input
+    // What the box said (checked in store), not something an account keeps.
+    delete rest.encrypted
     // A different server or login starts syncing over.
     if (
       account.$isPersisted &&

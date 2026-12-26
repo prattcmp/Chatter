@@ -497,7 +497,7 @@ export class MailAccountSchema extends BaseModel {
 }
 
 export class MailAttachmentSchema extends BaseModel {
-  static $columns = ['content', 'contentId', 'contentType', 'createdAt', 'filename', 'id', 'messageId', 'size'] as const
+  static $columns = ['content', 'contentId', 'contentType', 'createdAt', 'filename', 'id', 'messageId', 'sealKey', 'sealSalt', 'sealedMeta', 'size'] as const
   $columns = MailAttachmentSchema.$columns
   @column()
   declare content: Buffer
@@ -513,6 +513,12 @@ export class MailAttachmentSchema extends BaseModel {
   declare id: number
   @column()
   declare messageId: number
+  @column()
+  declare sealKey: string | null
+  @column()
+  declare sealSalt: string | null
+  @column()
+  declare sealedMeta: string | null
   @column()
   declare size: number
 }
@@ -566,6 +572,23 @@ export class MailFolderSchema extends BaseModel {
   declare userId: number
 }
 
+export class MailKeySchema extends BaseModel {
+  static $columns = ['createdAt', 'keyId', 'publicKey', 'sealedAt', 'updatedAt', 'userId'] as const
+  $columns = MailKeySchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare keyId: string
+  @column()
+  declare publicKey: string
+  @column.dateTime()
+  declare sealedAt: DateTime | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column({ isPrimary: true })
+  declare userId: number
+}
+
 export class MailLabelSchema extends BaseModel {
   static $columns = ['color', 'createdAt', 'id', 'name', 'updatedAt', 'userId'] as const
   $columns = MailLabelSchema.$columns
@@ -593,7 +616,7 @@ export class MailMessageLabelSchema extends BaseModel {
 }
 
 export class MailMessageSchema extends BaseModel {
-  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'rawSize', 'references', 'replyTo', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
+  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'rawSize', 'references', 'releasedKeys', 'replyTo', 'sealKey', 'sealSalt', 'sealedBody', 'sealedHead', 'sealedText', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
   $columns = MailMessageSchema.$columns
   @column()
   declare bcc: string
@@ -648,7 +671,19 @@ export class MailMessageSchema extends BaseModel {
   @column()
   declare references: string | null
   @column()
+  declare releasedKeys: string | null
+  @column()
   declare replyTo: string
+  @column()
+  declare sealKey: string | null
+  @column()
+  declare sealSalt: string | null
+  @column()
+  declare sealedBody: string | null
+  @column()
+  declare sealedHead: string | null
+  @column()
+  declare sealedText: string | null
   @column.dateTime()
   declare sendAt: DateTime | null
   @column()

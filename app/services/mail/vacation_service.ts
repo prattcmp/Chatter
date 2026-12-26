@@ -9,6 +9,8 @@ import MailSettings from '#models/mail/mail_settings'
 import MailAccount from '#models/mail/mail_account'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { runInBackground } from '#services/mail/background'
+import ContactsService from '#services/mail/contacts_service'
+import MailSeal from '#services/mail/mail_seal'
 
 /** Each sender gets the auto-reply at most once in this many days (RFC 3834 suggests a few). */
 export const VACATION_REPEAT_DAYS = 4
@@ -37,11 +39,15 @@ const NO_REPLY =
 export default class VacationService {
   static queue(message: Message, headers: IncomingHeaders) {
     const id = message.id
-    runInBackground(`vacation reply for message ${id}`, () => this.consider(id, headers))
+    runInBackground(`vacation reply for message ${id}`, async () => {
+      const fresh = await Message.find(id)
+      // Its text is only here, in memory, if it's kept encrypted.
+      if (fresh && (await MailSeal.carry(message, fresh))) await this.consider(fresh, headers)
+    })
   }
 
-  static async consider(messageId: number, headers: IncomingHeaders, now = DateTime.now()) {
-    const message = await Message.find(messageId)
+  static async consider(of: Message | number, headers: IncomingHeaders, now = DateTime.now()) {
+    const message = typeof of === 'number' ? await Message.find(of) : of
     if (!message || message.folder !== 'inbox' || message.isMuted) return false
     const settings = await MailSettings.for(message.userId)
     if (!settings.vacationEnabled) return false
@@ -77,16 +83,21 @@ export default class VacationService {
 
     if (settings.vacationContactsOnly) {
       const like = `%${sender.address.toLowerCase().replace(/[!%_]/g, (c) => `!${c}`)}%`
-      const known = await db
-        .from('mail_messages')
-        .where('user_id', message.userId)
-        .where('folder', 'sent')
-        .whereRaw("lower(`to`) like ? escape '!'", [like])
-        .first()
+      const known = message.sealKey
+        ? await ContactsService.wroteTo(message.userId, sender.address)
+        : await db
+            .from('mail_messages')
+            .where('user_id', message.userId)
+            .where('folder', 'sent')
+            .whereRaw("lower(`to`) like ? escape '!'", [like])
+            .first()
       if (!known) return false
     }
 
-    const address = sender.address.toLowerCase()
+    // Kept encrypted, who got one is only kept as a hash.
+    const address = message.sealKey
+      ? MailSeal.hash(message.userId, sender.address.toLowerCase())
+      : sender.address.toLowerCase()
     const last = await db
       .from('mail_vacation_replies')
       .where('user_id', message.userId)
@@ -102,7 +113,7 @@ export default class VacationService {
     try {
       await this.send(settings, accounts, message, sender)
     } catch (error) {
-      logger.warn({ err: error, messageId }, 'Vacation reply failed')
+      logger.warn({ err: error, messageId: message.id }, 'Vacation reply failed')
       return false
     }
     const sentAt = now.toUTC().toFormat('yyyy-MM-dd HH:mm:ss')

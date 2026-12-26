@@ -572,6 +572,24 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"state"]],
     types: placeholder as Registry['mail.state']['types'],
   },
+  'mail.encryption.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/encryption',
+    tokens: [[0,"api"],[0,"mail"],[0,"encryption"]],
+    types: placeholder as Registry['mail.encryption.show']['types'],
+  },
+  'mail.encryption.update': {
+    methods: ["PUT"],
+    pattern: '/api/mail/encryption',
+    tokens: [[0,"api"],[0,"mail"],[0,"encryption"]],
+    types: placeholder as Registry['mail.encryption.update']['types'],
+  },
+  'mail.messages.images': {
+    methods: ["POST"],
+    pattern: '/api/mail/images',
+    tokens: [[0,"api"],[0,"mail"],[0,"images"]],
+    types: placeholder as Registry['mail.messages.images']['types'],
+  },
   'mail.device': {
     methods: ["POST"],
     pattern: '/api/mail/device',
@@ -655,6 +673,12 @@ const routes = {
     pattern: '/api/mail/messages/:id/eml',
     tokens: [[0,"api"],[0,"mail"],[0,"messages"],[1,"id"],[0,"eml"]],
     types: placeholder as Registry['mail.messages.eml']['types'],
+  },
+  'mail.messages.open_eml': {
+    methods: ["POST"],
+    pattern: '/api/mail/messages/:id/eml',
+    tokens: [[0,"api"],[0,"mail"],[0,"messages"],[1,"id"],[0,"eml"]],
+    types: placeholder as Registry['mail.messages.open_eml']['types'],
   },
   'mail.messages.unsubscribe': {
     methods: ["POST"],
@@ -955,6 +979,18 @@ const routes = {
     pattern: '/api/mail/rules/preview',
     tokens: [[0,"api"],[0,"mail"],[0,"rules"],[0,"preview"]],
     types: placeholder as Registry['mail.rules.preview']['types'],
+  },
+  'mail.rules.inbox': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/rules/inbox',
+    tokens: [[0,"api"],[0,"mail"],[0,"rules"],[0,"inbox"]],
+    types: placeholder as Registry['mail.rules.inbox']['types'],
+  },
+  'mail.rules.apply': {
+    methods: ["POST"],
+    pattern: '/api/mail/rules/:id/apply',
+    tokens: [[0,"api"],[0,"mail"],[0,"rules"],[1,"id"],[0,"apply"]],
+    types: placeholder as Registry['mail.rules.apply']['types'],
   },
   'mail.rules.reorder': {
     methods: ["POST"],

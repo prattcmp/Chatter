@@ -10,6 +10,8 @@ import { request } from '~/mail/lib/http'
 import { localRequest } from '~/mail/lib/local_engine'
 import { both } from '~/mail/lib/sources'
 import { readReadyMail } from '~/mail/lib/ready_mail'
+import { setEncryption, type EncryptionStatus } from '~/mail/lib/encryption_state'
+import { loadMailKeys } from '~/mail/lib/sealed'
 
 export type AccountSummary = {
   id: number
@@ -50,6 +52,8 @@ export type State = {
     accounts: AccountSummary[]
     providers?: MailProviders
     storage?: MailStorage
+    /** Whether the server keeps its mail encrypted (missing from an older one). */
+    encryption?: EncryptionStatus
   } | null
   ai: { enabled: boolean; downloadsAllowed: boolean } | null
 }
@@ -111,7 +115,9 @@ export async function refreshAppState(timeoutMs?: number) {
       ],
     }
   }
+  setEncryption(next.mail?.encryption)
   Object.assign(state, next)
+  await loadMailKeys()
   // Mail found here: its copies of the server's settings are brought up to date once.
   if (here && !mirroredOnce) {
     mirroredOnce = true

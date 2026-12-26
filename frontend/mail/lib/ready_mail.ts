@@ -12,6 +12,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { appState as app } from '~/lib/app_state'
 import { api } from '~/mail/lib/http'
 import type { State } from '~/mail/lib/app_state'
+import { mailLock, setEncryption } from '~/mail/lib/encryption_state'
+import { loadMailKeys, openReply } from '~/mail/lib/sealed'
 import type { FolderCounts, FullMessage, MailboxCounts, MessageSummary } from '~/mail/lib/mail'
 
 const ReadyMail = registerPlugin<{
@@ -55,8 +57,21 @@ export async function readReadyMail(): Promise<Ready | null> {
       messages: FullMessage[]
     }
     if (rest.account !== account) return null
+    // Kept encrypted, it's opened here, if this phone's keys are unlocked.
+    const sealed = rest.state.mail?.encryption
+    if (mailLock.value === 'off') setEncryption(sealed)
+    await loadMailKeys()
+    if (sealed?.keyId && mailLock.value !== 'ready') return null
+    rest.inbox = await openReply(rest.inbox)
+    const opened = await Promise.all(
+      messages.map(async (sealedOne) => {
+        const { message } = await openReply({ message: sealedOne }, { kept: true })
+        return message
+      })
+    )
+    if (app.user?.id !== account) return null
     current = { ...rest, at }
-    whole = new Map(messages.map((message) => [message.id, message]))
+    whole = new Map(opened.map((message) => [message.id, message]))
     return current
   } catch (error) {
     console.warn('Mail kept ready not read', error)

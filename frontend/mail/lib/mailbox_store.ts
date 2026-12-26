@@ -4,7 +4,7 @@
  * windows don't keep a list; they announce their changes (lib/windows.ts)
  * and every main window refreshes.
  */
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import {
   accountOfList,
@@ -28,6 +28,7 @@ import { localMail } from '~/mail/lib/sources'
 import { appState, leftOutOfInbox } from '~/mail/lib/app_state'
 import { OfflineError } from '~/mail/lib/http'
 import { patchReady, readReadyMail } from '~/mail/lib/ready_mail'
+import { mailLock } from '~/mail/lib/encryption_state'
 import {
   forgetLocalResults,
   onLocalSearchChanged,
@@ -118,6 +119,7 @@ async function listPage(
     return { ...result, on: query ? ('server' as const) : null }
   } catch (error) {
     if (query && error instanceof OfflineError) {
+      if (mailLock.value !== 'off') throw error
       const partial = await searchLocally(system, query, filter, page, true, scope).catch(
         () => null
       )
@@ -126,6 +128,11 @@ async function listPage(
     throw error
   }
 }
+
+// This device's keys were unlocked (or reset): the list can be read now.
+watch(mailLock, (now, before) => {
+  if (before !== 'off' && now === 'ready') void refresh()
+})
 
 // The copy on the device changed: a search on screen runs again.
 onLocalSearchChanged(() => {

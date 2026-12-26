@@ -58,11 +58,13 @@ import {
 import AppLayout from '~/layouts/app.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import AskDialog from '~/mail/components/ask_dialog.vue'
+import MailGate from '~/mail/components/mail_gate.vue'
 import MessageList from '~/mail/components/message_list.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { whenLabel } from '~/mail/lib/when'
 import { appState, type AccountSummary } from '~/mail/lib/app_state'
 import { onReselect } from '~/lib/areas'
+import { mailLock } from '~/mail/lib/encryption_state'
 import { mail, type ListFilter } from '~/mail/lib/mail'
 import {
   bulkChange,
@@ -87,6 +89,8 @@ const router = useRouter()
 const { openDraft } = useOpen()
 
 const folder = computed(() => route.params.folder as ListFolder)
+/** Mail is kept encrypted, and this device can't open it (yet). */
+const gated = computed(() => mailLock.value === 'locked' || mailLock.value === 'changed')
 /** Older mail still coming in for some account (the list fills as batches land, watch_mail.ts). */
 const olderMailComing = computed(() =>
   Boolean(appState.mail?.accounts.some((account) => account.backfilling))
@@ -412,6 +416,13 @@ onBeforeUnmount(() => {
     class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--tabs-space))] w-full overflow-hidden"
     data-testid="mail-layout"
   >
+    <div
+      v-if="gated"
+      class="absolute inset-0 z-40 flex flex-col overflow-y-auto bg-paper"
+      data-testid="mail-gate"
+    >
+      <MailGate />
+    </div>
     <!-- Phone: tap outside the drawer to close it. -->
     <div
       v-if="drawerOpen"
@@ -883,7 +894,7 @@ onBeforeUnmount(() => {
       ]"
       aria-label="Message"
     >
-      <RouterView :key="paneKey(route)" />
+      <RouterView v-if="!gated" :key="paneKey(route)" />
     </section>
     <AskDialog />
   </div>

@@ -10,10 +10,11 @@ import {
   newBridgePassword,
 } from '#proton/bridge'
 import type { AccountSecrets, AccountState } from '#proton/account'
-import { emptyState } from '#proton/account'
+import { emptyState, withoutContent } from '#proton/account'
 import { ProtonApiError } from '#proton/api'
 import { type LoginStep, ProtonLogin } from '#proton/login'
 import MailAccount from '#models/mail/mail_account'
+import MailSeal from '#services/mail/mail_seal'
 import ProtonAccountRow from '#models/mail/proton_account'
 
 type ProtonConfig = {
@@ -151,7 +152,8 @@ class ProtonBridgeService {
   private async saveState(id: number, state: AccountState) {
     const row = await ProtonAccountRow.find(id)
     if (!row) return
-    row.state = state
+    // Whose mail is kept encrypted: nothing here says what's in it either.
+    row.state = (await MailSeal.keyOf(row.userId)) ? withoutContent(state) : state
     row.email = state.primaryEmail || row.email
     await row.save()
   }

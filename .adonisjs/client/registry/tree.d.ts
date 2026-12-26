@@ -141,8 +141,12 @@ export interface ApiDefinition {
       tab: typeof routes['mail.settings.tab']
     }
     state: typeof routes['mail.state']
-    device: typeof routes['mail.device']
+    encryption: {
+      show: typeof routes['mail.encryption.show']
+      update: typeof routes['mail.encryption.update']
+    }
     messages: {
+      images: typeof routes['mail.messages.images']
       folders: typeof routes['mail.messages.folders']
       index: typeof routes['mail.messages.index']
       show: typeof routes['mail.messages.show']
@@ -155,11 +159,13 @@ export interface ApiDefinition {
       unsnooze: typeof routes['mail.messages.unsnooze']
       mute: typeof routes['mail.messages.mute']
       eml: typeof routes['mail.messages.eml']
+      openEml: typeof routes['mail.messages.open_eml']
       unsubscribe: typeof routes['mail.messages.unsubscribe']
       block: typeof routes['mail.messages.block']
       labels: typeof routes['mail.messages.labels']
       bulk: typeof routes['mail.messages.bulk']
     }
+    device: typeof routes['mail.device']
     drafts: {
       editAsNew: typeof routes['mail.drafts.edit_as_new']
       cancelSend: typeof routes['mail.drafts.cancel_send']
@@ -232,6 +238,8 @@ export interface ApiDefinition {
       index: typeof routes['mail.rules.index']
       store: typeof routes['mail.rules.store']
       preview: typeof routes['mail.rules.preview']
+      inbox: typeof routes['mail.rules.inbox']
+      apply: typeof routes['mail.rules.apply']
       reorder: typeof routes['mail.rules.reorder']
       update: typeof routes['mail.rules.update']
       destroy: typeof routes['mail.rules.destroy']

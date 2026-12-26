@@ -22,6 +22,7 @@ import {
   type MailAccountForm,
   type MailAppSettings,
 } from '~/mail/lib/mail'
+import { encryption } from '~/mail/lib/encryption_state'
 import { localMailOffered } from '~/mail/lib/local_engine'
 import { localMail, recheckEngine } from '~/mail/lib/sources'
 import { appState, refreshAppState } from '~/mail/lib/app_state'
@@ -142,7 +143,9 @@ onMounted(() => {
 })
 
 function add() {
-  if (offersProviders.value || localMailOffered) editing.value = 'connect'
+  // The choice also turns on encryption first, where mail would be stored without it.
+  const encryptFirst = encryption.available && !encryption.keyId
+  if (offersProviders.value || localMailOffered || encryptFirst) editing.value = 'connect'
   else edit(null)
 }
 

@@ -2,8 +2,10 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { checkRule } from '#shared/mail/rules'
 import Rule from '#models/mail/rule'
 import RulesService from '#services/mail/rules_service'
-import { listItem } from '#services/mail/message_presenter'
-import { reorderValidator, ruleValidator } from '#validators/mail/message'
+import { listItem, sealedSummary } from '#services/mail/message_presenter'
+import Message from '#models/mail/message'
+import MailSealing from '#services/mail/mail_sealing'
+import { applyRuleValidator, reorderValidator, ruleValidator } from '#validators/mail/message'
 
 function ruleJson(rule: Rule) {
   return {
@@ -16,6 +18,12 @@ function ruleJson(rule: Rule) {
     actions: rule.actions,
     stopProcessing: rule.stopProcessing,
   }
+}
+
+/** For apps from before mail could be kept encrypted. */
+const ON_DEVICE = {
+  code: 'E_MAIL_SEALED',
+  error: 'Your mail is encrypted, so this runs on your device. Update Chatter to use it.',
 }
 
 /**
@@ -71,10 +79,44 @@ export default class RulesController {
     return this.index({ auth } as HttpContext)
   }
 
+  /**
+   * The Inbox's newest messages with their text, a page at a time, for a
+   * device to try a rule on: only it can read them (preview and run do this
+   * here for mail that isn't kept encrypted).
+   */
+  async inbox({ auth, request }: HttpContext) {
+    const page = Math.min(Math.max(1, Number(request.qs().page) || 1), 20)
+    const result = await Message.query()
+      .where('userId', auth.getUserOrFail().id)
+      .where('folder', 'inbox')
+      .withCount('attachments')
+      .orderBy('date', 'desc')
+      .orderBy('id', 'desc')
+      .paginate(page, 50)
+    return {
+      messages: result.all().map((message) => ({
+        ...listItem(message),
+        ...(message.sealKey
+          ? { sealed: sealedSummary(message, { text: true }) }
+          : { cc: message.cc, text: message.textBody }),
+      })),
+      hasMore: result.hasMorePages && page < 20,
+    }
+  }
+
+  /** Does what a rule says to the messages a device found it matches. */
+  async apply({ auth, params, request }: HttpContext) {
+    const user = auth.getUserOrFail()
+    const rule = await this.find(user.id, params.id)
+    const { ids } = await request.validateUsing(applyRuleValidator)
+    return RulesService.applyTo(user.id, rule, ids)
+  }
+
   /** What a rule (saved or not) would catch among the newest Inbox messages, changing nothing. */
   async preview({ auth, request, response }: HttpContext) {
     const input = await this.validated(request)
     if ('error' in input) return response.unprocessableEntity({ error: input.error })
+    if (await MailSealing.on(auth.getUserOrFail().id)) return response.conflict(ON_DEVICE)
     const { messages, results } = await RulesService.preview(auth.getUserOrFail().id, {
       ...input,
       stopProcessing: input.stopProcessing ?? false,
@@ -91,6 +133,7 @@ export default class RulesController {
   async run({ auth, params, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const rule = await this.find(user.id, params.id)
+    if (await MailSealing.on(user.id)) return response.conflict(ON_DEVICE)
     try {
       return await RulesService.runNow(user.id, rule)
     } catch (error) {

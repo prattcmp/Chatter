@@ -6,7 +6,7 @@ import ProtonBridgeService from '#services/mail/proton_bridge_service'
 /**
  * Settings → Email → Accounts: one list, and adding a mailbox starts with
  * a choice of provider, each with its own mark. On the website there's no
- * "Sync through the Chatter server" box: only the desktop app can keep a
+ * "Store encrypted on the Chatter server" box: only the desktop app can keep a
  * mailbox on the computer.
  */
 test.group('Browser: adding a mail account', (group) => {

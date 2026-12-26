@@ -8,6 +8,7 @@ import { watch } from 'vue'
 import { setBadge } from '~/lib/areas'
 import { appState as app } from '~/lib/app_state'
 import { appState, ensureAppState, listWith, refreshAppState } from '~/mail/lib/app_state'
+import { mailLock } from '~/mail/lib/encryption_state'
 import { folderState } from '~/mail/lib/folders_store'
 import { labelState } from '~/mail/lib/labels_store'
 import { mail } from '~/mail/lib/mail'
@@ -46,6 +47,8 @@ async function check() {
 /** A notification for each new message, in the mailboxes that notify, if they're on for this device. */
 async function lookForNew() {
   const account = app.user?.id
+  // Not until this device can say what's in it.
+  if (!['off', 'ready'].includes(mailLock.value)) return
   if (!notificationsOn.value || !account || !appState.mail?.accounts.length) return
   // Not reached: the next check asks again.
   const newest = await mail.list('inbox', { notify: true }).catch(() => null)

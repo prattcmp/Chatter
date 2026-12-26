@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { inviteReply, parseInvite } from '#services/mail/ical'
+import { inviteReply, parseInvite } from '#shared/mail/ical'
 
 function calendar(...lines: string[]) {
   return [

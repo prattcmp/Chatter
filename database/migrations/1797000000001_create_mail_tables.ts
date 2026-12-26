@@ -17,7 +17,8 @@ function owner(table: Table) {
  * The Email tab: people's own mail accounts, and the mail this server keeps
  * for them. Unlike chats, it isn't end-to-end encrypted (mail never is on
  * its way, and the server fetches, files and searches it). Mail account
- * passwords are encrypted with APP_KEY.
+ * passwords are encrypted with APP_KEY. (Stored mail can be, for its owner's
+ * devices, since 1797000000010.)
  */
 export default class extends BaseSchema {
   async up() {
