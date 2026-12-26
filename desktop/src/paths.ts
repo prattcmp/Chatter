@@ -19,7 +19,7 @@ export function isWindowPath(path: unknown): path is string {
 export function isMainPath(path: unknown): path is string {
   return (
     typeof path === 'string' &&
-    /^\/(mail\/[a-z]+(-\d+)?(\/(\d+|compose(\/\d+)?))?|settings\/email(\/[a-z]+)?)$/.test(path)
+    /^\/(mail\/[a-z]+(--?\d+)?(\/(\d+|compose(\/\d+)?))?|settings\/email(\/[a-z]+)?)$/.test(path)
   )
 }
 

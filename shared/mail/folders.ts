@@ -41,10 +41,17 @@ export function isFolder(value: unknown): value is SystemFolder {
 }
 
 /**
- * What the app's list can show: a folder, or a label's messages
- * ("label-12": every folder but Trash and Junk).
+ * What the app's list can show: a folder, a label's messages ("label-12":
+ * every folder but Trash and Junk), or one mailbox's own Inbox
+ * ("account-5", or "account--5" for a mailbox kept on this computer).
  */
-export type ListFolder = SystemFolder | `label-${number}` | `folder-${number}`
+export type ListFolder = SystemFolder | `label-${number}` | `folder-${number}` | `account-${number}`
+
+/** The mail account whose own Inbox a list shows, or null. */
+export function accountOfList(list: string): number | null {
+  const match = /^account-(-?\d+)$/.exec(list)
+  return match ? Number(match[1]) : null
+}
 
 /** The folder of your own a list shows ("folder-3"), or null. */
 export function customFolderOfList(list: string): number | null {

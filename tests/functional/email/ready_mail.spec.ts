@@ -378,6 +378,33 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     assert.lengthOf(push.sent, 0)
   })
 
+  test('a mailbox left out of the unified Inbox wakes nobody, and isn’t fetched', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const user = await localUser({ account: false })
+    const imap = await startImapServer([{ raw: rawMessage(1) }])
+    cleanup(() => imap.close())
+    const push = PushService.fake()
+    cleanup(push.restore)
+    const account = await imapAccount(user, imap.port, { inUnifiedInbox: false })
+    await PushRegistration.create({ userId: user.id, apnsToken: PHONE })
+    const phone = iphone(client)
+    const { key } = await phone.open()
+
+    // It's still checked, so it's up to date when it's opened.
+    assert.equal(await PhoneMail.checkDue(), 1)
+    await drainBackground()
+    assert.lengthOf(await Message.all(), 1)
+    assert.lengthOf(push.sent, 0)
+    const ready = await readyOn(phone, key)
+    assert.lengthOf(ready.inbox.messages, 0)
+    assert.lengthOf(ready.messages, 0)
+    assert.deepEqual(ready.folders.inbox, { total: 0, unread: 0 })
+    assert.deepEqual(ready.mailboxes, { [account.id]: { total: 1, unread: 1 } })
+  })
+
   test('two syncs at once bring each message in once', async ({ assert, cleanup }) => {
     const user = await localUser({ account: false })
     const imap = await startImapServer([{ raw: rawMessage(1) }, { raw: rawMessage(2) }])

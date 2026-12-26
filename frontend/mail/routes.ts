@@ -23,8 +23,8 @@ const ComposePane = () => import('~/mail/pages/compose.vue')
 export const mailRoutes: RouteRecordRaw[] = [
   { path: '/mail', redirect: '/mail/inbox' },
   {
-    // A folder, one of your own, or a label's messages (/mail/label-12).
-    path: `/mail/:folder(${FOLDERS.join('|')}|label-\\d+|folder-\\d+)`,
+    // A folder, one of your own, a label's messages (/mail/label-12), or a mailbox's own Inbox.
+    path: `/mail/:folder(${FOLDERS.join('|')}|label-\\d+|folder-\\d+|account--?\\d+)`,
     component: () => import('~/mail/layouts/mail.vue'),
     meta: { own: true },
     beforeEnter: ensureAppState,

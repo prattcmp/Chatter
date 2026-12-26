@@ -1,7 +1,13 @@
 import config from '@adonisjs/core/services/config'
 import Attachment from '#models/mail/attachment'
 import Message from '#models/mail/message'
-import { folderCounts, listPage, mailState, wholeMessage } from '#services/mail/mailbox_view'
+import {
+  folderCounts,
+  inboxOnly,
+  listPage,
+  mailState,
+  wholeMessage,
+} from '#services/mail/mailbox_view'
 import { inviteFile, isInlineImage } from '#services/mail/message_presenter'
 
 /** How many of the Inbox's newest messages come whole, so they open at once. */
@@ -14,7 +20,7 @@ const MAX_TOTAL_CHARS = 3_000_000
 const MAX_PICTURE_BYTES = 256 * 1024
 
 /**
- * What an iPhone keeps ready for when the app opens: the Inbox's first
+ * What an iPhone keeps ready for when the app opens: the unified Inbox's first
  * page and its newest messages whole, the unread counts and the mail
  * accounts, in the shapes the app gets when it asks for each itself
  * (frontend/mail/lib/ready_mail.ts).
@@ -23,11 +29,8 @@ const MAX_PICTURE_BYTES = 256 * 1024
  * elsewhere aren't fetched (their senders would think it was opened).
  */
 export async function readyMail(userId: number) {
-  const inbox = Message.query()
-    .where('userId', userId)
-    .where('folder', 'inbox')
-    .orderBy('date', 'desc')
-    .orderBy('id', 'desc')
+  const limit = await inboxOnly(userId, 'inUnifiedInbox')
+  const inbox = limit(Message.query()).orderBy('date', 'desc').orderBy('id', 'desc')
   const { listed, page } = await listPage(inbox, 1, config.get<number>('email.pageSize'))
 
   const messages = []
@@ -45,7 +48,7 @@ export async function readyMail(userId: number) {
   return {
     account: userId,
     state: await mailState(userId),
-    folders: await folderCounts(userId),
+    ...(await folderCounts(userId)),
     inbox: page,
     messages,
   }

@@ -34,6 +34,8 @@ export async function mailState(userId: number) {
         displayName: account.displayName,
         signature: account.signature,
         isDefault: account.isDefault,
+        inUnifiedInbox: account.inUnifiedInbox,
+        notify: account.notify,
         canFetch: account.canFetch,
         canSend: account.canSend,
         lastSyncError: account.lastSyncError,
@@ -49,20 +51,69 @@ export async function mailState(userId: number) {
   }
 }
 
-/** Unread counts for the sidebar (Drafts counts everything in it). */
+/** The mail accounts with one of their switches off. */
+async function accountsWithout(userId: number, which: 'inUnifiedInbox' | 'notify') {
+  const accounts = await MailAccount.query().where('userId', userId).where(which, false)
+  return accounts.map((account) => account.id)
+}
+
+/**
+ * Limits queries to the unified Inbox: every mailbox's, except those left out
+ * of it in Settings → Email → Accounts. Whatever lists, counts or changes
+ * "the Inbox" goes through this, so they all agree. With 'notify' instead,
+ * the Inbox of every mailbox that notifies, in the unified one or not.
+ */
+export async function inboxOnly(userId: number, which: 'inUnifiedInbox' | 'notify') {
+  const leftOut = await accountsWithout(userId, which)
+  return <Q extends ModelQueryBuilderContract<typeof Message>>(query: Q): Q => {
+    query.where('userId', userId).where('folder', 'inbox')
+    // Mail of no account (one that was removed) is always in.
+    if (leftOut.length) {
+      query.where((kept) => {
+        kept.whereNull('mailAccountId').orWhereNotIn('mailAccountId', leftOut)
+      })
+    }
+    return query
+  }
+}
+
+type Counts = { total: number; unread: number }
+
+/**
+ * Unread counts for the sidebar (Drafts counts everything in it): each
+ * folder's, and each mailbox's own Inbox by account id. The Inbox folder's
+ * is the unified one's.
+ */
 export async function folderCounts(userId: number) {
-  const rows: { folder: Folder; total: number | string; unread: number | string }[] = await db
+  const leftOut = await accountsWithout(userId, 'inUnifiedInbox')
+  const rows: {
+    folder: Folder
+    mail_account_id: number | null
+    total: number | string
+    unread: number | string
+  }[] = await db
     .from('mail_messages')
     .where('user_id', userId)
-    .groupBy('folder')
-    .select('folder')
+    .groupBy('folder', 'mail_account_id')
+    .select('folder', 'mail_account_id')
     .count('* as total')
     .select(db.raw('sum(case when is_read then 0 else 1 end) as unread'))
-  const counts = Object.fromEntries(FOLDERS.map((folder) => [folder, { total: 0, unread: 0 }]))
+  const none = (): Counts => ({ total: 0, unread: 0 })
+  const folders: Record<string, Counts> = Object.fromEntries(FOLDERS.map((f) => [f, none()]))
+  const mailboxes: Record<number, Counts> = {}
   for (const row of rows) {
-    counts[row.folder] = { total: Number(row.total), unread: Number(row.unread ?? 0) }
+    const total = Number(row.total)
+    const unread = Number(row.unread ?? 0)
+    const account = row.mail_account_id
+    if (row.folder === 'inbox' && account) {
+      mailboxes[account] = { total, unread }
+      if (leftOut.includes(account)) continue
+    }
+    const folder = (folders[row.folder] ??= none())
+    folder.total += total
+    folder.unread += unread
   }
-  return counts
+  return { folders, mailboxes }
 }
 
 /** A page of messages as the list shows them. */

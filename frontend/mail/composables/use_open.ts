@@ -14,6 +14,7 @@ import {
   windowKeys,
   windowPaths,
 } from '~/mail/lib/windows'
+import { listWith } from '~/mail/lib/app_state'
 import { loadCounts, patchListed } from '~/mail/lib/mailbox_store'
 
 export type Where = 'main' | 'window'
@@ -45,11 +46,11 @@ export function useOpen() {
       }
       if (where === 'window') toast.error('Your browser blocked the new window, so it opened here.')
     }
-    // In a label's list, the message opens beside that list.
+    // In a label's or a mailbox's list, the message opens beside that list.
     const list = String(route.params.folder ?? '')
     await router.push(
       mainPaths.message(
-        list.startsWith('label-') || list.startsWith('folder-') ? list : message.folder,
+        /^(label|folder|account)-/.test(list) ? list : listWith(message),
         message.id
       )
     )

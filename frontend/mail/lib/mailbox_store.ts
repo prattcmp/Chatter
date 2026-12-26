@@ -7,6 +7,7 @@
 import { reactive } from 'vue'
 import { toast } from 'vue-sonner'
 import {
+  accountOfList,
   customFolderOfList,
   labelOfList,
   type Folder,
@@ -19,11 +20,12 @@ import {
   type BulkAction,
   type FolderCounts,
   type ListFilter,
+  type MailboxCounts,
   type MessageSummary,
 } from '~/mail/lib/mail'
 import { announceChange } from '~/mail/lib/windows'
 import { localMail } from '~/mail/lib/sources'
-import { appState } from '~/mail/lib/app_state'
+import { appState, leftOutOfInbox } from '~/mail/lib/app_state'
 import { OfflineError } from '~/mail/lib/http'
 import { patchReady, readReadyMail } from '~/mail/lib/ready_mail'
 import {
@@ -35,13 +37,15 @@ import {
 } from '~/mail/lib/local_search'
 
 type Store = {
-  /** The folder listed, or a label ("label-12"). */
+  /** The folder listed, or a label ("label-12"), or one mailbox's Inbox ("account-5"). */
   folder: ListFolder
   query: string
   filter: ListFilter | null
   /** Messages ticked for a bulk change. */
   selected: number[]
   counts: FolderCounts | null
+  /** Each mailbox's own Inbox, by account id. */
+  mailboxes: MailboxCounts
   messages: MessageSummary[]
   page: number
   hasMore: boolean
@@ -58,6 +62,7 @@ export const store = reactive<Store>({
   filter: null,
   selected: [],
   counts: null,
+  mailboxes: {},
   messages: [],
   page: 1,
   hasMore: false,
@@ -95,19 +100,24 @@ async function listPage(
     })
     return { ...result, on: query ? ('server' as const) : null }
   }
-  const system = folder as SystemFolder
+  const account = accountOfList(folder)
+  const system = account ? 'inbox' : (folder as SystemFolder)
+  // Search on the device keeps to the same mailboxes as the server's list.
+  const scope = account ? { only: account } : system === 'inbox' ? { except: leftOutOfInbox() } : {}
   // The copy on the device has the server's mail only: with mailboxes kept on
   // this computer too, both are searched where they are (mail.list).
   if (query && !localMail.inUse) {
-    const local = await searchLocally(system, query, filter, page).catch(() => null)
+    const local = await searchLocally(system, query, filter, page, false, scope).catch(() => null)
     if (local) return { ...local, on: 'device' as const }
   }
   try {
-    const result = await mail.list(system, { q: query || undefined, page, filter })
+    const result = await mail.list(system, { q: query || undefined, page, filter, account })
     return { ...result, on: query ? ('server' as const) : null }
   } catch (error) {
     if (query && error instanceof OfflineError) {
-      const partial = await searchLocally(system, query, filter, page, true).catch(() => null)
+      const partial = await searchLocally(system, query, filter, page, true, scope).catch(
+        () => null
+      )
       if (partial) return { ...partial, on: 'device' as const }
     }
     throw error
@@ -124,7 +134,8 @@ const current = { inbox: 0, counts: 0 }
 
 /** Another account signs in: nothing here is theirs. */
 export function resetStore() {
-  Object.assign(store, { counts: null, messages: [], selected: [], page: 1, hasMore: false })
+  const empty = { counts: null, mailboxes: {}, messages: [], selected: [], page: 1, hasMore: false }
+  Object.assign(store, empty)
   Object.assign(current, { inbox: 0, counts: 0 })
 }
 
@@ -135,7 +146,10 @@ export function resetStore() {
 export async function showReadyMail() {
   const ready = await readReadyMail()
   if (!ready) return
-  if (ready.at > current.counts) store.counts = ready.folders
+  if (ready.at > current.counts) {
+    store.counts = ready.folders
+    store.mailboxes = ready.mailboxes ?? store.mailboxes
+  }
   const onInbox = store.folder === 'inbox' && !store.query && !store.filter
   // Further down the list, it stays where it is until the server answers.
   if (!onInbox || store.page > 1 || ready.at <= current.inbox) return
@@ -146,11 +160,11 @@ export async function showReadyMail() {
 
 let generation = 0
 
-const inboxListeners = new Set<(messages: MessageSummary[]) => void>()
-/** Called with the Inbox's first page whenever it loads (for new-mail alerts). */
-export function onInboxLoaded(listener: (messages: MessageSummary[]) => void) {
-  inboxListeners.add(listener)
-  return () => inboxListeners.delete(listener)
+const loadListeners = new Set<() => void>()
+/** Called whenever a folder has loaded, as it does after each check for mail (for new-mail notifications). */
+export function onFolderLoaded(listener: () => void) {
+  loadListeners.add(listener)
+  return () => loadListeners.delete(listener)
 }
 
 /** Loads the first page of a folder (or the same one again, keeping the place). */
@@ -191,10 +205,8 @@ export async function loadFolder(
     store.failed = false
     // Ticks stay only on messages still listed.
     store.selected = store.selected.filter((id) => messages.some((m) => m.id === id))
-    if (folder === 'inbox' && !query && !filter) {
-      current.inbox = Date.now()
-      inboxListeners.forEach((fn) => fn(messages))
-    }
+    if (folder === 'inbox' && !query && !filter) current.inbox = Date.now()
+    if (!query) loadListeners.forEach((fn) => fn())
   } catch (error) {
     if (mine !== generation) return
     store.failed = true
@@ -223,7 +235,8 @@ export async function loadMore() {
 
 export async function loadCounts() {
   try {
-    store.counts = await mail.folders()
+    const { folders, mailboxes } = await mail.folders()
+    Object.assign(store, { counts: folders, mailboxes })
     current.counts = Date.now()
   } catch {
     // The sidebar keeps the counts it had.
@@ -265,11 +278,12 @@ export function patchListed(summary: MessageSummary) {
   if (index === -1) return
   const label = labelOfList(store.folder)
   const custom = customFolderOfList(store.folder)
+  const account = accountOfList(store.folder)
   const stays = label
     ? summary.labelIds.includes(label) && !['trash', 'junk'].includes(summary.folder)
     : custom
       ? summary.folder === 'custom' && summary.customFolderId === custom
-      : summary.folder === store.folder
+      : summary.folder === (account ? 'inbox' : store.folder)
   if (!stays) store.messages.splice(index, 1)
   else store.messages[index] = summary
 }

@@ -39,6 +39,7 @@ import {
   FOLDERS,
   FOLDER_NAMES,
   MOVE_TARGETS as DROP_TARGETS,
+  accountOfList,
   labelOfList,
   customFolderOfList,
   type Folder,
@@ -55,11 +56,12 @@ import {
   loadCustomFolders,
 } from '~/mail/lib/folders_store'
 import AppLayout from '~/layouts/app.vue'
+import ProviderIcon from '~/mail/components/provider_icon.vue'
 import AskDialog from '~/mail/components/ask_dialog.vue'
 import MessageList from '~/mail/components/message_list.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { whenLabel } from '~/mail/lib/when'
-import { appState } from '~/mail/lib/app_state'
+import { appState, type AccountSummary } from '~/mail/lib/app_state'
 import { onReselect } from '~/lib/areas'
 import { mail, type ListFilter } from '~/mail/lib/mail'
 import {
@@ -90,7 +92,15 @@ const listLabel = computed(() => labelOfList(folder.value))
 /** What the list is called: the folder's name, or the label's. */
 /** The folder of your own listed (/mail/folder-3), or null. */
 const listCustom = computed(() => customFolderOfList(folder.value))
+/** The mailbox whose own Inbox is listed (/mail/account-5), or null. */
+const listAccount = computed(() => accountOfList(folder.value))
+/** The folder the listed messages are in: a mailbox's list is its Inbox. */
+const inFolder = computed(() => (listAccount.value ? 'inbox' : folder.value))
 const listName = computed(() => {
+  if (listAccount.value) {
+    const id = listAccount.value
+    return appState.mail?.accounts.find((a) => a.id === id)?.label ?? 'Mailbox'
+  }
   if (listLabel.value) return labelById(listLabel.value)?.name ?? 'Label'
   if (listCustom.value) return customFolderById(listCustom.value)?.name ?? 'Folder'
   return FOLDER_NAMES[folder.value as Folder]
@@ -119,6 +129,24 @@ function badge(name: Folder) {
 }
 
 /* --------------------------------- Sidebar -------------------------------- */
+
+/**
+ * Each mailbox's own Inbox, once there's more than one to tell apart, or one
+ * that's left out of the unified Inbox (this is where it's found).
+ */
+const mailboxes = computed(() => {
+  const accounts = appState.mail?.accounts ?? []
+  const shown = accounts.filter((a) => a.canFetch || a.inUnifiedInbox === false)
+  return shown.length > 1 || shown.some((a) => a.inUnifiedInbox === false) ? shown : []
+})
+/** Accounts not listed there: only named, at the bottom. */
+const otherAccounts = computed(() =>
+  (appState.mail?.accounts ?? []).filter((a) => !mailboxes.value.includes(a))
+)
+function mailboxTitle(account: AccountSummary) {
+  const where = account.inUnifiedInbox === false ? `${account.label}, not in the Inbox` : ''
+  return account.lastSyncError ?? (where || account.label)
+}
 
 const COLLAPSED_KEY = 'chatter.mail.sidebar.collapsed'
 const collapsed = ref(false)
@@ -186,7 +214,7 @@ const allSelected = computed(
   () => store.messages.length > 0 && store.selected.length === store.messages.length
 )
 const MOVE_TARGETS = computed<Folder[]>(() =>
-  (['inbox', 'archive', 'junk'] as Folder[]).filter((f) => f !== folder.value)
+  (['inbox', 'archive', 'junk'] as Folder[]).filter((f) => f !== inFolder.value)
 )
 const selectedMessages = computed(() => store.messages.filter((m) => store.selected.includes(m.id)))
 const anyUnread = computed(() => selectedMessages.value.some((m) => !m.isRead))
@@ -212,13 +240,15 @@ function newMessage() {
 
 /* ---------------------------- Mark all as read ---------------------------- */
 
-const unreadHere = computed(() =>
-  listLabel.value || listCustom.value ? 0 : (store.counts?.[folder.value as Folder]?.unread ?? 0)
-)
+const unreadHere = computed(() => {
+  if (listLabel.value || listCustom.value) return 0
+  if (listAccount.value) return store.mailboxes[listAccount.value]?.unread ?? 0
+  return store.counts?.[folder.value as Folder]?.unread ?? 0
+})
 
 async function markAllRead() {
   try {
-    const { changed } = await mail.markAllRead(folder.value as Folder)
+    const { changed } = await mail.markAllRead(inFolder.value as Folder, listAccount.value)
     if (changed) toast.success(`Marked ${changed} message${changed === 1 ? '' : 's'} as read.`)
     announceChange()
     await refresh()
@@ -270,7 +300,7 @@ async function bulkNewLabel(close: () => void) {
 const dropTarget = ref<string | null>(null)
 
 function canDrop(name: Folder) {
-  return (DROP_TARGETS as Folder[]).includes(name) && name !== folder.value
+  return (DROP_TARGETS as Folder[]).includes(name) && name !== inFolder.value
 }
 
 type DropName = Folder | `label-${number}` | `folder-${number}`
@@ -435,6 +465,31 @@ onBeforeUnmount(() => {
             badge(name)
           }}</span>
         </RouterLink>
+        <template v-if="mailboxes.length">
+          <div class="mt-3 px-3 pb-1">
+            <span class="text-px-12 font-semibold text-muted">Mailboxes</span>
+          </div>
+          <RouterLink
+            v-for="account in mailboxes"
+            :key="account.id"
+            :to="`/mail/account-${account.id}`"
+            :aria-current="folder === `account-${account.id}` ? 'page' : undefined"
+            :class="nav.sidebarItem"
+            :title="mailboxTitle(account)"
+            data-testid="sidebar-mailbox"
+            @click="drawerOpen = false"
+          >
+            <ProviderIcon :provider="account.provider" :size="16" />
+            <span :class="['flex-1 truncate', account.lastSyncError && 'text-danger']">{{
+              account.label
+            }}</span>
+            <span
+              v-if="store.mailboxes[account.id]?.unread"
+              class="text-px-12 font-semibold text-ink-2"
+              >{{ store.mailboxes[account.id].unread }}</span
+            >
+          </RouterLink>
+        </template>
         <div class="mt-3 flex items-center justify-between px-3 pb-1">
           <span class="text-px-12 font-semibold text-muted">Folders</span>
           <button
@@ -524,7 +579,7 @@ onBeforeUnmount(() => {
         class="flex shrink-0 flex-col gap-0.5 border-t border-line px-4 py-3 text-px-12.5 text-muted"
       >
         <span
-          v-for="account in appState.mail?.accounts ?? []"
+          v-for="account in otherAccounts"
           :key="account.id"
           class="truncate"
           :class="account.lastSyncError && 'text-danger'"
@@ -730,7 +785,7 @@ onBeforeUnmount(() => {
           </template>
         </DropdownMenu>
         <WhenMenu
-          v-if="['inbox', 'archive', 'junk', 'snoozed'].includes(folder)"
+          v-if="['inbox', 'archive', 'junk', 'snoozed'].includes(inFolder)"
           purpose="snooze"
           label="Snooze until"
           :button-class="iconButton"
