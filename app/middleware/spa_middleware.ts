@@ -3,20 +3,7 @@ import app from '@adonisjs/core/services/app'
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import { wantsHtml } from '#services/client_request'
-
-/**
- * Pages the server itself answers when a browser opens them: OAuth hops,
- * the operator's legal pages, the iOS app's domain file, health checks, the
- * event stream and the anonymous gateway. Every other page is the app's.
- */
-const SERVER_PAGES = [
-  /^\/auth\/[^/]+\/(redirect|callback|app)$/,
-  /^\/auth\/app-callback$/,
-  /^\/(terms|privacy|health)$/,
-  /^\/\.well-known\//,
-  /^\/__transmit\//,
-  /^\/m\//,
-]
+import { isServerPage } from '#shared/server_pages'
 
 /**
  * The page is static (no per-request nonce), so scripts and styles may only
@@ -44,7 +31,8 @@ let built: string | undefined
 
 /**
  * Serves the single-page app (index.html at the repo root, built into
- * public/) for every page a browser opens. The app then routes on its own
+ * public/) for every page a browser opens, but for the server's own
+ * (shared/server_pages.ts). The app then routes on its own
  * and fetches each page's data as JSON from the same URL (see
  * JsonNavigationMiddleware). In development the page goes through Vite.
  */
@@ -53,8 +41,7 @@ export default class SpaMiddleware {
     const { request, response } = ctx
     const method = request.method()
     if ((method !== 'GET' && method !== 'HEAD') || !wantsHtml(request)) return next()
-    const path = request.url()
-    if (SERVER_PAGES.some((pattern) => pattern.test(path))) return next()
+    if (isServerPage(request.url())) return next()
 
     response.header('Content-Security-Policy', CSP)
     response.header('X-Frame-Options', 'DENY')
