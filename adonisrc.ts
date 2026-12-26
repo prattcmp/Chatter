@@ -81,6 +81,7 @@ export default defineConfig({
     { file: () => import('#start/mail_scheduler'), environment: ['web'] },
     { file: () => import('#start/proton_bridge'), environment: ['web'] },
     { file: () => import('#start/local_mail'), environment: ['web'] },
+    { file: () => import('#start/dev_migrations'), environment: ['web'] },
   ],
 
   /*
