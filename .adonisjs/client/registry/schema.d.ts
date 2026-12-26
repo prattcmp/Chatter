@@ -1958,6 +1958,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mail_oauth_controller').default['claim']>>>
     }
   }
+  'mail.yahoo.sign_in': {
+    methods: ["POST"]
+    pattern: '/api/mail/yahoo/sign-in'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/yahoo_controller').default['signIn']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/yahoo_controller').default['signIn']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/yahoo_controller').default['signIn']>>>
+    }
+  }
   'mail.proton.begin': {
     methods: ["POST"]
     pattern: '/api/mail/proton/login'

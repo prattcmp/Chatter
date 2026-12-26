@@ -39,7 +39,7 @@ const emailConfig = {
   checkMinutes: env.get('EMAIL_CHECK_MINUTES', 5),
 
   /**
-   * Gmail and Microsoft 365 by OAuth (services/mail/mail_oauth_service.ts).
+   * Gmail, Microsoft 365 and Yahoo by OAuth (services/mail/mail_oauth_service.ts).
    * Each is offered only with an id and secret: their own, or else the
    * social-login app's (config/ally.ts). Their redirect URI is
    * APP_URL/mail/oauth/<provider>/callback.
@@ -59,6 +59,15 @@ const emailConfig = {
         env.get('MICROSOFT_CLIENT_SECRET')?.release() ??
         '',
       tenant: env.get('MICROSOFT_TENANT', 'common'),
+    },
+    /**
+     * Only for a server whose Yahoo app has been given mail access: Yahoo
+     * decides that, on request. Without these, Yahoo Mail is still offered,
+     * with an app password (services/mail/yahoo_mail_service.ts).
+     */
+    yahoo: {
+      clientId: env.get('YAHOO_MAIL_CLIENT_ID', ''),
+      clientSecret: env.get('YAHOO_MAIL_CLIENT_SECRET')?.release() ?? '',
     },
   },
 

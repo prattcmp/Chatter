@@ -15,7 +15,7 @@ export type AccountSummary = {
   id: number
   /** Kept on this computer (negative id). */
   local?: boolean
-  provider: 'imap' | 'google' | 'microsoft' | 'proton'
+  provider: 'imap' | 'google' | 'microsoft' | 'yahoo' | 'proton'
   label: string
   emailAddress: string | null
   displayName: string | null
@@ -39,6 +39,8 @@ export type MailStorage = { used: number; limit: number | null }
 export type MailProviders = {
   google: boolean
   microsoft: boolean
+  /** On Yahoo's own page, or with an app password made there (missing from older servers). */
+  yahoo?: 'oauth' | 'password'
   proton: boolean
   /** Whether Proton accounts can be used from other mail apps too. */
   protonMailApps: boolean

@@ -346,6 +346,15 @@ elsewhere only when you ask. The apps search a copy kept on the device, which
 logging out deletes. Rules can ask a small AI model that runs on this server;
 nothing is sent to anyone else.
 
+**Yahoo Mail** connects with an app password, which you make at Yahoo (Account
+security → Create app password): Chatter has the servers, and checks it before
+adding the account. Yahoo's own sign-in page can't be used by just any server:
+Yahoo gives mail access only to apps it has approved, on request. A server with
+such an app sets `YAHOO_MAIL_CLIENT_ID` and `YAHOO_MAIL_CLIENT_SECRET` (see
+`.env.example`), and people then sign in with Yahoo as they do with Gmail. Either
+way everything after that is the same as for any other account. Yahoo keeps no
+flag colors, so those stay in Chatter.
+
 **Each mailbox has two switches** in Settings → Email → Accounts, both on to
 begin with and the same on all your devices:
 

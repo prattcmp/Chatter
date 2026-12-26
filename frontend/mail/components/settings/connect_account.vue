@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * Adding a mail account: Gmail and Microsoft 365 sign in with their own
- * page (OAuth), Proton Mail signs in here a step at a time; anything else
- * is set up by hand (the form in accounts_section.vue).
+ * page (OAuth), and so does Yahoo where the server's app may, else with an
+ * app password (yahoo_sign_in.vue). Proton Mail signs in here a step at a
+ * time; anything else is set up by hand (the form in accounts_section.vue).
  *
  * In the desktop app, "Sync through the Chatter server" decides where the
  * mailbox lives. Checked (the default), the server syncs it, so it's on
@@ -15,11 +16,13 @@ import { toast } from 'vue-sonner'
 import { ArrowLeft, ExternalLink } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
+import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
 import {
   accounts,
   type AccountHome,
   type MailAccount,
   type MailProvider,
+  type OAuthProvider,
   type ProtonContinue,
   type ProtonStep,
 } from '~/mail/lib/mail'
@@ -40,7 +43,7 @@ const providers = computed(() => appState.mail?.providers)
 const canStayLocal = localMailOffered
 const onServer = ref(true)
 const home = computed<AccountHome>(() => (onServer.value ? 'server' : 'local'))
-const choosing = ref<'pick' | 'proton'>('pick')
+const choosing = ref<'pick' | 'proton' | 'yahoo'>('pick')
 const busy = ref(false)
 const error = ref('')
 
@@ -74,10 +77,10 @@ function unavailable(provider: MailProvider) {
   return provider !== 'imap' && !localProviders.value[provider]
 }
 
-/* ---------------------------- Gmail, Microsoft ---------------------------- */
+/* ------------------------- Gmail, Microsoft, Yahoo ------------------------ */
 
 /** Waiting for the browser (desktop) to finish signing in. */
-const waitingFor = ref<'google' | 'microsoft' | null>(null)
+const waitingFor = ref<OAuthProvider | null>(null)
 
 /** Kept on this computer, the browser finishes it there: look again when the app is back in front. */
 function onFocus() {
@@ -88,8 +91,17 @@ function onFocus() {
 window.addEventListener('focus', onFocus)
 onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 
-/** Straight to Google's or Microsoft's sign-in (accounts.connect). */
-async function connect(provider: 'google' | 'microsoft') {
+/** How Yahoo is signed in to where the box says: on its own page, or with an app password here. */
+const yahooWay = computed(() => (onServer.value ? providers : localProviders).value?.yahoo)
+
+function chooseYahoo() {
+  if (yahooWay.value === 'oauth') return connect('yahoo')
+  signingInAt.value = home.value
+  choosing.value = 'yahoo'
+}
+
+/** Straight to the provider's own sign-in (accounts.connect). */
+async function connect(provider: OAuthProvider) {
   busy.value = true
   if (clientKind() === 'desktop') waitingFor.value = provider
   try {
@@ -263,6 +275,25 @@ const check = 'size-4 accent-[var(--btn)]'
         </span>
       </button>
       <button
+        v-if="providers?.yahoo || localProviders?.yahoo"
+        type="button"
+        :class="option"
+        :disabled="busy || unavailable('yahoo')"
+        data-testid="connect-yahoo"
+        @click="chooseYahoo"
+      >
+        <ProviderIcon provider="yahoo" />
+        <span class="flex-1">
+          <span class="block text-sm font-medium">Yahoo Mail</span>
+          <span class="block text-px-12.5 text-muted">
+            <template v-if="yahooWay === 'oauth'">
+              Sign in with Yahoo. No app password needed.
+            </template>
+            <template v-else>With an app password you make at Yahoo.</template>
+          </span>
+        </span>
+      </button>
+      <button
         v-if="providers?.proton || localProviders?.proton"
         type="button"
         :class="option"
@@ -311,6 +342,13 @@ const check = 'size-4 accent-[var(--btn)]'
         </button>
       </div>
     </div>
+
+    <YahooSignIn
+      v-else-if="choosing === 'yahoo'"
+      :home="signingInAt"
+      @signed-in="emit('added', $event)"
+      @back="choosing = 'pick'"
+    />
 
     <form
       v-else

@@ -31,26 +31,20 @@ export type MailTarget = {
  *
  * - imap: its own servers, only on public addresses (config/email.ts), with its password;
  * - google, microsoft: their servers, with an OAuth access token;
+ * - yahoo: its servers, with an OAuth access token or an app password;
  * - proton: the bridge in this server, on loopback, with the bridge password.
  *
  * The provider's servers are fixed here, never taken from the account's
- * row, so an OAuth token or bridge password only ever goes where it belongs.
+ * row, so an OAuth token, app password or bridge password only ever goes where it belongs.
  */
 export async function imapTarget(account: MailAccount): Promise<MailTarget> {
   if (account.provider === 'proton') {
     const { host, port } = ProtonBridgeService.localImap()
     return { host, port, secure: false, auth: bridgeAuth(account), label: 'Proton bridge' }
   }
-  if (account.isOAuth) {
+  if (account.isOAuth || account.provider === 'yahoo') {
     const server = OAUTH_PROVIDERS[account.provider as OAuthProvider].imap
-    return {
-      ...server,
-      auth: {
-        user: account.emailAddress!,
-        accessToken: await MailOAuthService.accessToken(account),
-      },
-      label: server.host,
-    }
+    return { ...server, auth: await providerAuth(account), label: server.host }
   }
   const { address, servername } = await mailServer(account.imapHost!)
   return {
@@ -68,16 +62,9 @@ export async function smtpTarget(account: MailAccount): Promise<MailTarget> {
     const { host, port } = ProtonBridgeService.localSmtp()
     return { host, port, secure: false, auth: bridgeAuth(account), label: 'Proton bridge' }
   }
-  if (account.isOAuth) {
+  if (account.isOAuth || account.provider === 'yahoo') {
     const server = OAUTH_PROVIDERS[account.provider as OAuthProvider].smtp
-    return {
-      ...server,
-      auth: {
-        user: account.emailAddress!,
-        accessToken: await MailOAuthService.accessToken(account),
-      },
-      label: server.host,
-    }
+    return { ...server, auth: await providerAuth(account), label: server.host }
   }
   const { address, servername } = await mailServer(account.smtpHost!)
   return {
@@ -91,6 +78,13 @@ export async function smtpTarget(account: MailAccount): Promise<MailTarget> {
         : null,
     label: account.smtpHost!,
   }
+}
+
+/** An access token, or for a Yahoo account that has one, its app password. */
+async function providerAuth(account: MailAccount): Promise<MailAuth> {
+  const user = account.emailAddress!
+  if (!account.isOAuth) return { user, pass: account.imapPassword! }
+  return { user, accessToken: await MailOAuthService.accessToken(account) }
 }
 
 function bridgeAuth(account: MailAccount): MailAuth {

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+import type { ImapFlow } from 'imapflow'
 import { DateTime } from 'luxon'
 import logger from '@adonisjs/core/services/logger'
 import nodemailer from 'nodemailer'
@@ -22,13 +24,16 @@ import { MailAuthExpired } from '#services/mail/mail_oauth_service'
  * Sends a draft from the mail account in its From line, through that
  * account's own SMTP server, and puts a copy in the account's Sent folder on
  * its IMAP server (except Gmail, Microsoft 365 and Proton, which keep one
- * themselves). Chatter has no
+ * themselves; Yahoo's is looked for first). Chatter has no
  * mail address to give out, and never sends anyone's mail itself.
  *
  * Then the draft becomes the Sent copy. If the SMTP server refuses it,
  * nothing changes: the draft stays a draft and no one got it.
  */
 export default class MailDeliveryService {
+  /** How long Yahoo gets to file its own copy of a sent message before Chatter adds one. */
+  static yahooCopyWaitMs = 3000
+
   static async send(user: User, draft: Message) {
     const recipients = uniqueAddresses([...draft.to, ...draft.cc, ...draft.bcc])
     if (!recipients.length) throw new NoRecipientsError()
@@ -85,24 +90,52 @@ export default class MailDeliveryService {
     await draft.save()
     await ContactsService.recordSent(user.id, recipients)
     if (account.canFetch && !account.keepsSentCopy) {
-      this.queueSentCopy(account, raw, draft.id)
+      this.queueSentCopy(account, raw, draft.id, messageId)
     }
   }
 
   /** Puts the sent message in the account's Sent folder on its server, linked to the copy here. */
-  private static queueSentCopy(account: MailAccount, raw: Buffer, messageId: number) {
+  private static queueSentCopy(
+    account: MailAccount,
+    raw: Buffer,
+    messageId: number,
+    sentId: string
+  ) {
     runInBackground(`sent copy for message ${messageId}`, async () => {
       const path = await ImapWriter.pathFor(account.id, 'sent')
       if (!path) return
       await withImap(account, async (client) => {
-        const result = await client.append(path, raw, ['\\Seen'])
-        if (result && result.uid) {
+        const uid =
+          (account.isYahoo && (await this.yahooCopy(client, path, sentId))) ||
+          (await client.append(path, raw, ['\\Seen']).then((result) => result && result.uid))
+        if (uid) {
           await Message.query()
             .where('id', messageId)
-            .update({ mailAccountId: account.id, imapPath: path, imapUid: result.uid })
+            .update({ mailAccountId: account.id, imapPath: path, imapUid: uid })
         }
       })
     })
+  }
+
+  /**
+   * The UID of the copy Yahoo filed in Sent by itself, if it did: it seems to
+   * for some accounts and doesn't say when, and a second copy would show
+   * twice in every other mail app.
+   */
+  private static async yahooCopy(client: ImapFlow, path: string, sentId: string) {
+    await sleep(this.yahooCopyWaitMs)
+    const lock = await client.getMailboxLock(path, { readOnly: true })
+    try {
+      const mailbox = client.mailbox
+      if (!mailbox || !mailbox.exists) return null
+      const newest = `${Math.max(1, mailbox.uidNext - 20)}:*`
+      for await (const item of client.fetch(newest, { uid: true, envelope: true }, { uid: true })) {
+        if (item.envelope?.messageId === sentId) return item.uid
+      }
+      return null
+    } finally {
+      lock.release()
+    }
   }
 
   /**
@@ -142,7 +175,7 @@ export default class MailDeliveryService {
     } catch (error) {
       logger.warn({ err: error, host: target?.label }, 'Sending failed')
       if (error instanceof MailAuthExpired) throw new SendFailedError(error.message)
-      throw new SendFailedError(mailServerProblem(error, 'outgoing'))
+      throw new SendFailedError(mailServerProblem(error, 'outgoing', account))
     } finally {
       transport?.close()
     }

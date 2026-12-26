@@ -33,7 +33,7 @@ function page(
 }
 
 /**
- * "Connect Gmail" / "Connect Microsoft 365" in Settings → Email.
+ * "Connect Gmail", "Connect Microsoft 365" and "Connect Yahoo Mail" in Settings → Email.
  *
  * The app asks for a ticket (start), then opens /go with it in a browser:
  * the page itself on the web, the sign-in sheet on iOS, the default

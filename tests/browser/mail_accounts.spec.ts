@@ -12,7 +12,7 @@ import ProtonBridgeService from '#services/mail/proton_bridge_service'
 test.group('Browser: adding a mail account', (group) => {
   freshMail(group)
 
-  test('offers Gmail, Microsoft, Proton and IMAP, each with an icon', async ({
+  test('offers Gmail, Microsoft, Yahoo, Proton and IMAP, each with an icon', async ({
     visit,
     assert,
     cleanup,
@@ -28,12 +28,17 @@ test.group('Browser: adding a mail account', (group) => {
     await page.getByTestId('add-account').click()
     await page.getByTestId('connect-account').waitFor()
 
-    for (const option of ['google', 'microsoft', 'proton', 'manual']) {
+    for (const option of ['google', 'microsoft', 'yahoo', 'proton', 'manual']) {
       const button = page.getByTestId(`connect-${option}`)
       assert.isTrue(await button.isEnabled(), `${option} can be chosen`)
       assert.equal(await button.locator('svg').count(), 1, `${option} has its icon`)
     }
     assert.equal(await page.getByTestId('sync-with-server').count(), 0)
+
+    // Without an app Yahoo has approved, Yahoo takes an app password here.
+    await page.getByTestId('connect-yahoo').click()
+    await page.getByTestId('yahoo-sign-in').waitFor()
+    await page.getByRole('button', { name: 'Back' }).click()
 
     // Proton signs in here, through the server's bridge.
     await page.getByTestId('connect-proton').click()

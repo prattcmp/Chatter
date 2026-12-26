@@ -45,6 +45,7 @@ export const controllers = {
     Templates: () => import('#controllers/mail/templates_controller'),
     TrustedSenders: () => import('#controllers/mail/trusted_senders_controller'),
     Vacation: () => import('#controllers/mail/vacation_controller'),
+    Yahoo: () => import('#controllers/mail/yahoo_controller'),
   },
   Messages: () => import('#controllers/messages_controller'),
   Phone: () => import('#controllers/phone_controller'),

@@ -12,11 +12,13 @@ import { Monitor, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import ConnectAccount from '~/mail/components/settings/connect_account.vue'
+import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
 import KeepCountField from '~/mail/components/settings/keep_count_field.vue'
 import { ApiError } from '~/mail/lib/http'
 import {
   PROVIDER_LABELS,
   accounts,
+  isOAuthProvider,
   type AccountHome,
   type MailAccount,
   type MailAccountForm,
@@ -34,17 +36,21 @@ const list = ref<MailAccount[]>([])
 const loaded = ref(false)
 /**
  * The account being edited: its id, 'new' (set up by hand), 'connect'
- * (choosing a provider), or null when nothing is open.
+ * (choosing a provider), 'yahoo' (a new app password for `yahooAgain`), or
+ * null when nothing is open.
  */
-const editing = ref<number | 'new' | 'connect' | null>(null)
+const editing = ref<number | 'new' | 'connect' | 'yahoo' | null>(null)
+const yahooAgain = ref<MailAccount | null>(null)
 const current = computed(() =>
   typeof editing.value === 'number' ? list.value.find((a) => a.id === editing.value) : undefined
 )
-/** Gmail, Microsoft 365 and Proton decide their servers and sign-in; only names and signatures change. */
+/** Gmail, Microsoft 365, Yahoo and Proton decide their servers and sign-in; only names and signatures change. */
 const managed = computed(() => Boolean(current.value && current.value.provider !== 'imap'))
 const offersProviders = computed(() => {
   const providers = appState.mail?.providers
-  return Boolean(providers && (providers.google || providers.microsoft || providers.proton))
+  return Boolean(
+    providers && (providers.google || providers.microsoft || providers.yahoo || providers.proton)
+  )
 })
 const mailApps = ref<MailAppSettings | null>(null)
 const busy = ref('')
@@ -132,9 +138,9 @@ async function reloadAll() {
 }
 onMounted(() => {
   void load()
-  // Back from connecting Gmail or Microsoft 365 on the web.
+  // Back from connecting Gmail, Microsoft 365 or Yahoo on the web.
   const connected = new URL(location.href).searchParams.get('connected')
-  if (connected === 'google' || connected === 'microsoft') {
+  if (isOAuthProvider(connected)) {
     toast.success(`${PROVIDER_LABELS[connected]} is connected.`)
     history.replaceState(history.state, '', location.pathname)
     void refreshAppState()
@@ -165,15 +171,30 @@ function manual(home: AccountHome) {
 }
 
 async function reconnect(account: MailAccount) {
-  if (account.provider !== 'google' && account.provider !== 'microsoft') return
+  if (!isOAuthProvider(account.provider)) return
   try {
     const home: AccountHome = account.local ? 'local' : 'server'
+    if (account.provider === 'yahoo') {
+      const offered = account.local ? await accounts.localProviders() : appState.mail?.providers
+      if (offered?.yahoo !== 'oauth') {
+        yahooAgain.value = account
+        editing.value = 'yahoo'
+        return
+      }
+    }
     const result = await accounts.connect(account.provider, home)
     if (result && result !== 'opened') toast.success(`${result.label} is connected again.`)
     if (result !== 'opened' || clientKind() === 'ios') await reloadAll()
   } catch (error) {
     toast.error((error as Error).message)
   }
+}
+
+async function signedInAgain(account: MailAccount) {
+  editing.value = null
+  yahooAgain.value = null
+  toast.success(`${account.label} is connected again.`)
+  await reloadAll()
 }
 
 async function showMailApps(account: MailAccount) {
@@ -309,6 +330,12 @@ async function remove(account: MailAccount) {
 const lastSync = (account: MailAccount) =>
   account.lastSyncedAt ? new Date(account.lastSyncedAt).toLocaleString() : 'never'
 
+const SIGN_IN_NAMES: Partial<Record<MailAccount['provider'], string>> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  yahoo: 'Yahoo',
+}
+
 const section = 'rounded-card border border-line bg-card p-6'
 const check = 'size-4 accent-[var(--btn)]'
 </script>
@@ -425,6 +452,15 @@ const check = 'size-4 accent-[var(--btn)]'
       @cancel="editing = null"
     />
 
+    <YahooSignIn
+      v-else-if="editing === 'yahoo' && yahooAgain"
+      class="mt-5"
+      :address="yahooAgain.emailAddress"
+      :home="yahooAgain.local ? 'local' : 'server'"
+      @signed-in="signedInAgain"
+      @back="editing = yahooAgain.id"
+    />
+
     <form v-else class="mt-5 flex flex-col gap-4" @submit.prevent="save">
       <div
         v-if="managed && current"
@@ -441,14 +477,18 @@ const check = 'size-4 accent-[var(--btn)]'
               {{ current.protonAddresses.filter((a) => a !== current!.emailAddress).join(', ') }}.
             </template>
           </template>
+          <template v-else-if="current.provider === 'yahoo' && current.hasImapPassword">
+            Signed in with a Yahoo app password, kept encrypted
+            {{ current.local ? 'on this computer' : 'on the Chatter server' }}. Delete it at Yahoo
+            and Chatter can't get in any more.
+          </template>
           <template v-else>
-            Signed in with {{ current.provider === 'google' ? 'Google' : 'Microsoft' }}; no password
-            is kept here.
+            Signed in with {{ SIGN_IN_NAMES[current.provider] }}; no password is kept here.
           </template>
         </p>
         <div class="mt-3 flex flex-wrap gap-2">
           <button
-            v-if="current.provider === 'google' || current.provider === 'microsoft'"
+            v-if="isOAuthProvider(current.provider)"
             type="button"
             :class="button({ variant: 'secondary', size: 'sm' })"
             @click="reconnect(current)"
@@ -628,9 +668,9 @@ const check = 'size-4 accent-[var(--btn)]'
           (port 465)
         </label>
         <p :class="field.hint">
-          Many providers (iCloud, Yahoo) need an app password here, not your usual one.
+          Many providers (iCloud, Fastmail) need an app password here, not your usual one.
           <template v-if="offersProviders"
-            >Gmail, Microsoft 365 and Proton have their own way in: go back and choose
+            >Gmail, Microsoft 365, Yahoo and Proton have their own way in: go back and choose
             one.</template
           >
         </p>
