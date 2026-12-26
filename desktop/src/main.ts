@@ -15,7 +15,7 @@
  *   ones), which hands the result back with a chatter:// link. It's useless
  *   without the verifier the page kept (see AppSignInService on the server).
  */
-import { join, sep } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
@@ -372,7 +372,23 @@ const PERMISSIONS = ['notifications', 'clipboard-sanitized-write', 'fullscreen']
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  if (app.isPackaged) app.setAsDefaultProtocolClient(LINK_SCHEME)
+  /**
+   * chatter:// links (a sign-in or a mail account coming back from the
+   * browser) open this app. An installed one is registered by its installer
+   * too. Run from the repository (`pnpm desktop:start`) it's Electron itself
+   * plus this app's folder: registered for as long as it runs, and let go of
+   * on quit so a bare Electron isn't left answering them (an installed
+   * Chatter then gets them again).
+   */
+  if (app.isPackaged) {
+    app.setAsDefaultProtocolClient(LINK_SCHEME)
+  } else {
+    const appFolder = [resolve(process.argv[1] ?? '.')]
+    app.setAsDefaultProtocolClient(LINK_SCHEME, process.execPath, appFolder)
+    app.on('quit', () =>
+      app.removeAsDefaultProtocolClient(LINK_SCHEME, process.execPath, appFolder)
+    )
+  }
 
   // A link opened from the browser: on a Mac as an event, elsewhere as the
   // arguments of a second copy of the app, which quits at once.

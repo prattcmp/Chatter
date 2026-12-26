@@ -48,7 +48,7 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert.equal(location.searchParams.get('next'), '/chats')
     const page = await client.get(`${location.pathname}${location.search}`)
     assert.include(page.text(), `chatter://auth/app-callback?token=${token}`)
-    assert.include(page.text(), 'href="/chats">Or continue in this browser')
+    assert.include(page.text(), 'class="button secondary" href="/chats">Continue in this browser')
 
     // The app, with the verifier it kept.
     const app = await client

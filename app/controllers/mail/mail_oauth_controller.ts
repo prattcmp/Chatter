@@ -10,6 +10,7 @@ import type { OAuthProvider } from '#models/mail/mail_account'
 import { appChallenge } from '#services/app_sign_in_service'
 import { accountJson } from '#controllers/mail/accounts_controller'
 import vine from '@vinejs/vine'
+import { escapeHtml, plainPage } from '#services/plain_page'
 
 const claimValidator = vine.create({
   token: vine.string().regex(/^[\w-]{20,100}$/),
@@ -19,18 +20,16 @@ const claimValidator = vine.create({
 const CLIENTS = ['web', 'ios', 'desktop'] as const
 type Client = (typeof CLIENTS)[number]
 
-const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+const escape = escapeHtml
 
-function page(title: string, body: string) {
-  return (
-    `<!doctype html><html lang="en"><head><meta charset="utf-8" />` +
-    `<meta name="viewport" content="width=device-width, initial-scale=1" />` +
-    `<title>${escape(title)} · Chatter</title>` +
-    `<style>body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 16px;color:#1f2328}` +
-    `a.button{display:inline-block;margin-top:1rem;padding:.6rem 1.1rem;border-radius:.5rem;background:#3d5afe;color:#fff;text-decoration:none}` +
-    `@media (prefers-color-scheme:dark){body{background:#16181d;color:#e6e6e6}}</style></head>` +
-    `<body><h1 style="font-size:1.3rem">${escape(title)}</h1>${body}</body></html>`
-  )
+/** One of this flow's pages in the browser, looking like the app (services/plain_page.ts). */
+function page(
+  ctx: HttpContext,
+  title: string,
+  body: string,
+  actions: { label: string; href: string; secondary?: boolean }[] = []
+) {
+  return plainPage(ctx, { title, body, actions })
 }
 
 /**
@@ -86,7 +85,7 @@ export default class MailOAuthController {
     if (!ticket) {
       response.type('html')
       return response.badRequest(
-        page('This link has expired', '<p>Start again from Settings → Email in Chatter.</p>')
+        page(ctx, 'This link has expired', '<p>Start again from Settings → Email in Chatter.</p>')
       )
     }
     const signedIn = await auth.check().then(() => auth.user?.id ?? null)
@@ -103,11 +102,12 @@ export default class MailOAuthController {
       response.type('html')
       return response.send(
         page(
+          ctx,
           `Connect ${OAUTH_PROVIDERS[provider].label} to Chatter?`,
           `<p>The mailbox you choose next will be connected to the Chatter account <strong>${escape(who)}</strong>, ` +
             `which can then read and send its mail.</p>` +
-            `<p>Only continue if that's your account and you started this from Chatter.</p>` +
-            `<a class="button" href="${escape(next.toString())}">Continue</a>`
+            `<p>Only continue if that's your account and you started this from Chatter.</p>`,
+          [{ label: 'Continue', href: next.toString() }]
         )
       )
     }
@@ -143,6 +143,7 @@ export default class MailOAuthController {
     if (request.input('error')) {
       return response.send(
         page(
+          ctx,
           `${label} wasn’t connected`,
           `<p>${escape(String(request.input('error_description') ?? 'The sign-in was cancelled.'))}</p>`
         )
@@ -156,6 +157,7 @@ export default class MailOAuthController {
     if (!state || !request.input('code')) {
       return response.badRequest(
         page(
+          ctx,
           'This sign-in can’t be finished here',
           '<p>Start again from Settings → Email, in the same browser.</p>'
         )
@@ -170,7 +172,7 @@ export default class MailOAuthController {
       } catch (error) {
         logger.warn({ err: error, provider }, 'Connecting a mail account failed')
         return response.send(
-          page(`${label} wasn’t connected`, `<p>${escape((error as Error).message)}</p>`)
+          page(ctx, `${label} wasn’t connected`, `<p>${escape((error as Error).message)}</p>`)
         )
       }
     }
@@ -180,7 +182,7 @@ export default class MailOAuthController {
     } catch (error) {
       logger.warn({ err: error, provider }, 'Connecting a mail account failed')
       return response.send(
-        page(`${label} wasn’t connected`, `<p>${escape((error as Error).message)}</p>`)
+        page(ctx, `${label} wasn’t connected`, `<p>${escape((error as Error).message)}</p>`)
       )
     }
     runInBackground(`first sync of mail account ${account.id}`, () => MailSyncService.sync(account))
@@ -196,6 +198,7 @@ export default class MailOAuthController {
       return response.redirect().withQs(false).toPath('/auth/app-callback?mail=connected')
     return response.send(
       page(
+        ctx,
         `${label} is connected`,
         `<p>${escape(account.emailAddress ?? '')} now syncs with Chatter. You can close this tab and go back to the app.</p>`
       )

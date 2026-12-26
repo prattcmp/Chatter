@@ -35,6 +35,8 @@ const staticServerConfig = defineConfig({
     '/mail-frame.html',
     // The website's offline copy (built by vite.config.ts).
     '/sw.js',
+    // Lato for the pages the server shows itself (services/plain_page.ts).
+    '/fonts',
   ],
 
   /**
