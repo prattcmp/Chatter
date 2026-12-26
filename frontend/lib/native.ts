@@ -8,7 +8,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { ref, shallowRef } from 'vue'
 import { toast } from 'vue-sonner'
-import { desktop, signInWithBrowser } from '~/lib/desktop'
+import { desktop, nextBrowserToken, signInWithBrowser } from '~/lib/desktop'
 import { API_ORIGIN, api, apiUrl } from '~/lib/http'
 import { router } from '~/router'
 import { send } from '~/components/navigation'
@@ -59,6 +59,27 @@ export async function openConnectPage(url: string) {
   } else {
     location.assign(url)
   }
+}
+
+/**
+ * Opens a connect page from the iOS or desktop app and waits for the token
+ * it hands back (through /auth/app-callback): the sign-in sheet's address
+ * on iOS, a chatter:// link from the browser on the desktop. Null if the
+ * sheet was closed or nothing came.
+ */
+export async function connectAndWait(url: string) {
+  if (clientKind() === 'ios') return signInWithSheet(url)
+  const token = nextBrowserToken()
+  // The desktop app opens other sites' links in the browser (desktop/src/main.ts).
+  window.open(url, '_blank', 'noopener')
+  return token
+}
+
+/** A random verifier, kept here, and the challenge (its SHA-256) that goes with a request. */
+export async function verifierAndChallenge() {
+  const verifier = toB64(randomBytes(32))
+  const digest = await crypto.subtle.digest('SHA-256', utf8(verifier))
+  return { verifier, challenge: toB64(new Uint8Array(digest)) }
 }
 
 /** Runs a sign-in in the system's sheet. Its token, or null if it was closed. */

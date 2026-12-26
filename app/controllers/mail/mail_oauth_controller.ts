@@ -7,6 +7,14 @@ import MailSyncService from '#services/mail/mail_sync_service'
 import { runInBackground } from '#services/mail/background'
 import MailOAuthService, { NONCE_COOKIE, OAUTH_PROVIDERS } from '#services/mail/mail_oauth_service'
 import type { OAuthProvider } from '#models/mail/mail_account'
+import { appChallenge } from '#services/app_sign_in_service'
+import { accountJson } from '#controllers/mail/accounts_controller'
+import vine from '@vinejs/vine'
+
+const claimValidator = vine.create({
+  token: vine.string().regex(/^[\w-]{20,100}$/),
+  verifier: vine.string().regex(/^[\w-]{43,128}$/),
+})
 
 const CLIENTS = ['web', 'ios', 'desktop'] as const
 type Client = (typeof CLIENTS)[number]
@@ -32,10 +40,14 @@ function page(title: string, body: string) {
  * the page itself on the web, the sign-in sheet on iOS, the default
  * browser on the desktop (providers refuse to sign in inside an app's
  * WebView). /go sends that browser to the provider with a cookie nonce, so
- * only the browser that started can finish. A browser that isn't signed in
- * to the same Chatter account is asked first which account it's
- * connecting to: a ticket link sent by someone else would otherwise attach
- * your mailbox to their account.
+ * only the browser that started can finish.
+ *
+ * A ticket link sent by someone else mustn't attach your mailbox to their
+ * account. On the web the page is signed in to Chatter, so that's checked
+ * directly. The iOS and desktop apps send a challenge (PKCE-style): the
+ * result goes back to the app that holds its verifier (claim), so the
+ * browser goes straight to the provider. Anything else (a ticket opened in
+ * another browser) is asked first which account it's connecting to.
  */
 export default class MailOAuthController {
   private provider({ params, response }: HttpContext): OAuthProvider | null {
@@ -54,7 +66,9 @@ export default class MailOAuthController {
     const client = (CLIENTS as readonly string[]).includes(ctx.request.input('client'))
       ? (ctx.request.input('client') as Client)
       : 'web'
-    const ticket = MailOAuthService.ticket(ctx.auth.getUserOrFail().id, provider)
+    // The apps' results go back to them (claim); the website's are saved where it is.
+    const challenge = client === 'web' ? null : appChallenge(ctx.request.input('challenge'))
+    const ticket = MailOAuthService.ticket(ctx.auth.getUserOrFail().id, provider, challenge)
     const url = new URL(`/mail/oauth/${provider}/go`, env.get('APP_URL'))
     url.searchParams.set('ticket', ticket)
     url.searchParams.set('client', client)
@@ -80,7 +94,8 @@ export default class MailOAuthController {
     const only = DefaultUserService.isActive() ? await DefaultUserService.find() : null
     const single = only?.id === ticket.u
     const sameSession = single || signedIn === ticket.u
-    if (!sameSession && request.input('confirm') !== '1') {
+    // An app's ticket needs no question: only that app can claim the result.
+    if (!sameSession && !ticket.c && request.input('confirm') !== '1') {
       const owner = await User.find(ticket.u)
       const who = owner?.email ?? owner?.fullName ?? 'a Chatter account'
       const next = new URL(request.completeUrl(true))
@@ -146,6 +161,19 @@ export default class MailOAuthController {
         )
       )
     }
+    // Started from the iOS or desktop app: handed back to it, to claim with its verifier.
+    if (state.c) {
+      try {
+        const connected = await MailOAuthService.exchange(state, String(request.input('code')))
+        const token = MailOAuthService.park(state, connected)
+        return response.redirect().withQs(false).toPath(`/auth/app-callback?token=${token}`)
+      } catch (error) {
+        logger.warn({ err: error, provider }, 'Connecting a mail account failed')
+        return response.send(
+          page(`${label} wasn’t connected`, `<p>${escape((error as Error).message)}</p>`)
+        )
+      }
+    }
     let account
     try {
       account = await MailOAuthService.connect(state, String(request.input('code')))
@@ -172,5 +200,19 @@ export default class MailOAuthController {
         `<p>${escape(account.emailAddress ?? '')} now syncs with Chatter. You can close this tab and go back to the app.</p>`
       )
     )
+  }
+
+  /**
+   * POST /api/mail/oauth/claim {token, verifier} → the account. The app that
+   * started a connection picks up its result (see MailOAuthService.park).
+   */
+  async claim({ auth, request, response }: HttpContext) {
+    const { token, verifier } = await request.validateUsing(claimValidator)
+    const account = await MailOAuthService.claim(auth.getUserOrFail().id, token, verifier)
+    if (!account) {
+      return response.notFound({ error: 'This sign-in expired. Connect the account again.' })
+    }
+    runInBackground(`first sync of mail account ${account.id}`, () => MailSyncService.sync(account))
+    return { account: accountJson(account) }
   }
 }

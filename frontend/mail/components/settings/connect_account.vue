@@ -76,25 +76,33 @@ function unavailable(provider: MailProvider) {
 
 /* ---------------------------- Gmail, Microsoft ---------------------------- */
 
+/** Waiting for the browser (desktop) to finish signing in. */
 const waitingFor = ref<'google' | 'microsoft' | null>(null)
 
-/** On the desktop, the browser finishes the sign-in: look again when the app is back in front. */
+/** Kept on this computer, the browser finishes it there: look again when the app is back in front. */
 function onFocus() {
-  if (!waitingFor.value) return
+  if (!waitingFor.value || home.value !== 'local') return
   waitingFor.value = null
   emit('added', null)
 }
 window.addEventListener('focus', onFocus)
 onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 
+/** Straight to Google's or Microsoft's sign-in (accounts.connect). */
 async function connect(provider: 'google' | 'microsoft') {
   busy.value = true
+  if (clientKind() === 'desktop') waitingFor.value = provider
   try {
-    const url = await accounts.oauthStart(provider, clientKind(), home.value)
-    if (clientKind() === 'desktop') waitingFor.value = provider
-    await openConnectPage(url)
-    if (clientKind() === 'ios') emit('added', null)
+    const result = await accounts.connect(provider, home.value)
+    if (result === 'opened') {
+      // The website has left for the provider; iOS's sheet has closed; the desktop waits for focus.
+      if (clientKind() === 'ios') emit('added', null)
+      return
+    }
+    waitingFor.value = null
+    if (result) emit('added', result)
   } catch (err) {
+    waitingFor.value = null
     toast.error((err as Error).message)
   } finally {
     busy.value = false

@@ -194,6 +194,11 @@ router
           .post('oauth/:provider/start', [controllers.mail.MailOauth, 'start'])
           .as('mail.oauth.start')
           .use(mailAccountThrottle)
+        // The iOS and desktop apps pick up what the browser signed in to.
+        router
+          .post('oauth/claim', [controllers.mail.MailOauth, 'claim'])
+          .as('mail.oauth.claim')
+          .use(mailAccountThrottle)
 
         // Proton Mail through the bridge in this server, signed in a step at a time.
         router

@@ -16,13 +16,22 @@ const SIGN_IN_WAIT_MS = 10 * 60_000
  * back, or null if another one was started or none came.
  */
 export async function signInWithBrowser(url: string) {
+  const token = nextBrowserToken()
+  if (!(await desktop!.startSignIn(url))) throw new Error("Couldn't open the browser")
+  return token
+}
+
+/**
+ * The token the browser will hand back next (a chatter:// link to
+ * /auth/app-callback), or null if another wait starts or none comes. For
+ * flows whose page is opened another way (connecting a mail account).
+ */
+export function nextBrowserToken() {
   waiting?.(null)
-  const token = new Promise<string | null>((resolve) => {
+  return new Promise<string | null>((resolve) => {
     waiting = resolve
     setTimeout(() => resolve(null), SIGN_IN_WAIT_MS)
   })
-  if (!(await desktop!.startSignIn(url))) throw new Error("Couldn't open the browser")
-  return token
 }
 
 /* ------------------------- Sign-in links from email ------------------------ */

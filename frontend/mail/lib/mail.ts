@@ -8,6 +8,7 @@
  */
 import { api, download, request } from '~/mail/lib/http'
 import { fetchFile } from '~/lib/download'
+import { clientKind, connectAndWait, openConnectPage, verifierAndChallenge } from '~/lib/native'
 import {
   downloadLocal,
   engineId,
@@ -756,11 +757,48 @@ export const accounts = {
   oauthStart: (
     provider: 'google' | 'microsoft',
     client: 'web' | 'ios' | 'desktop',
-    home: AccountHome = 'server'
+    home: AccountHome = 'server',
+    challenge: string | null = null
   ) =>
     at(home)
-      .post<{ url: string }>(`/api/mail/oauth/${provider}/start`, { client })
+      .post<{ url: string }>(`/api/mail/oauth/${provider}/start`, {
+        client,
+        ...(challenge && { challenge }),
+      })
       .then((r) => r.url),
+
+  /**
+   * Connects (or signs in again to) Gmail or Microsoft 365, straight to the
+   * provider's sign-in:
+   * - the website goes there in this tab and comes back to Settings;
+   * - the iOS and desktop apps open it in the sign-in sheet or the browser,
+   *   which hands the result back to this app; it's claimed with a verifier
+   *   only this app has (MailOAuthService.park on the server), so a link
+   *   someone else sent can't connect your mailbox to their account;
+   * - on this computer (the desktop app's engine, one account, nobody
+   *   else's to attach to) the browser finishes it there.
+   * The account, null if the sheet was closed or nothing came back, or
+   * 'opened' when it finishes elsewhere.
+   */
+  connect: async (
+    provider: 'google' | 'microsoft',
+    home: AccountHome = 'server'
+  ): Promise<MailAccount | 'opened' | null> => {
+    const client = clientKind()
+    if (home === 'server' && client !== 'web') {
+      const { verifier, challenge } = await verifierAndChallenge()
+      const url = await accounts.oauthStart(provider, client, home, challenge)
+      const token = await connectAndWait(url)
+      if (!token) return null
+      const claimed = await api.post<{ account: MailAccount }>('/api/mail/oauth/claim', {
+        token,
+        verifier,
+      })
+      return claimed.account
+    }
+    await openConnectPage(await accounts.oauthStart(provider, client, home))
+    return 'opened'
+  },
 
   /** Proton Mail, signed in a step at a time through the server's bridge or this computer's. */
   protonLogin: (username: string, password: string, home: AccountHome = 'server') =>
