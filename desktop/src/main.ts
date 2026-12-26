@@ -37,6 +37,7 @@ import {
 import {
   appPath,
   bundledFile,
+  contentSecurityPolicy,
   isExternalUrl,
   isMainPath,
   isSignInUrl,
@@ -351,24 +352,6 @@ function buildMenu() {
 
 /* ---------------------------------- Start --------------------------------- */
 
-/**
- * The page may talk to its server and nothing else (as config/shield.ts for
- * the website). Styles allow inline ones: Vue sets them, and nothing here
- * can carry a nonce.
- */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
-  "font-src 'self' data:",
-  `connect-src 'self' ${server}`,
-  "frame-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-].join('; ')
-
 /** The bundled frontend, with the app's own pages all answered by index.html. */
 async function serveBundle(request: Request) {
   const path = appPath(request.url)
@@ -377,7 +360,7 @@ async function serveBundle(request: Request) {
   const response = await net.fetch(pathToFileURL(file).toString())
   if (!file.endsWith('index.html')) return response
   const headers = new Headers(response.headers)
-  headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+  headers.set('Content-Security-Policy', contentSecurityPolicy(server))
   return new Response(response.body, { status: response.status, headers })
 }
 

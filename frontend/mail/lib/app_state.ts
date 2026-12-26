@@ -4,7 +4,7 @@
  * signed in comes from the app's own state (lib/app_state.ts).
  */
 import { reactive, watch } from 'vue'
-import type { Folder } from '@shared/mail/folders'
+import { listOf } from '@shared/mail/folders'
 import { appState as app } from '~/lib/app_state'
 import { request } from '~/mail/lib/http'
 import { localRequest } from '~/mail/lib/local_engine'
@@ -74,13 +74,8 @@ export function leftOutOfInbox() {
   return accounts.filter((a) => a.inUnifiedInbox === false).map((a) => a.id)
 }
 
-/** The list a message is in: its folder, or its own mailbox if that isn't in the unified Inbox. */
-export function listWith(message: { folder: Folder; mailAccountId?: number | null }) {
-  const account = message.mailAccountId
-  return message.folder === 'inbox' && account && leftOutOfInbox().includes(account)
-    ? (`account-${account}` as const)
-    : message.folder
-}
+/** The list a message is in, given which mailboxes are left out of the unified Inbox. */
+export const listWith = (message: Parameters<typeof listOf>[0]) => listOf(message, leftOutOfInbox())
 
 /** Opening the tab waits this long at most; then it opens with what it has. */
 const FIRST_WAIT_MS = 8000
