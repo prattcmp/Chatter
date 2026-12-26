@@ -36,8 +36,8 @@ export interface ApiDefinition {
     appRedirect: typeof routes['social.app_redirect']
   }
   appSignIn: {
-    callback: typeof routes['app_sign_in.callback']
     handoff: typeof routes['app_sign_in.handoff']
+    callback: typeof routes['app_sign_in.callback']
   }
   invites: {
     show: typeof routes['invites.show']
@@ -134,6 +134,7 @@ export interface ApiDefinition {
       go: typeof routes['mail.oauth.go']
       callback: typeof routes['mail.oauth.callback']
       start: typeof routes['mail.oauth.start']
+      claim: typeof routes['mail.oauth.claim']
     }
     page: typeof routes['mail.page']
     settings: typeof routes['mail.settings'] & {
@@ -173,6 +174,9 @@ export interface ApiDefinition {
     vacation: {
       show: typeof routes['mail.vacation.show']
       update: typeof routes['mail.vacation.update']
+    }
+    mirror: {
+      update: typeof routes['mail.mirror.update']
     }
     customFolders: {
       index: typeof routes['mail.custom_folders.index']
@@ -222,6 +226,7 @@ export interface ApiDefinition {
       continue: typeof routes['mail.proton.continue']
       cancel: typeof routes['mail.proton.cancel']
       mailApps: typeof routes['mail.proton.mail_apps']
+      adopt: typeof routes['mail.proton.adopt']
     }
     rules: {
       index: typeof routes['mail.rules.index']

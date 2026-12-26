@@ -39,6 +39,8 @@ mobile/ios/App/App/public
 mobile/ios/App/App/capacitor.config.json
 mobile/ios/App/App/config.xml
 xcuserdata/
+# Made by Xcode, empty. (Package.resolved beside it pins remote Swift packages: commit it if any appear.)
+mobile/ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration/
 
 
 # Local Claude Code state
