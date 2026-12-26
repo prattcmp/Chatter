@@ -40,6 +40,8 @@ export type SendOptions = {
    * using the link in the browser also signs the app in.
    */
   appChallenge?: string | null
+  /** The desktop app's handback port, if chatter:// links can't reach it (see handbackPort). */
+  appHandback?: number | null
 }
 
 /**
@@ -97,7 +99,7 @@ export default class MagicLinkService {
     email: string,
     purpose: AuthTokenPurpose,
     user?: User,
-    { socialLink, redirectTo, appChallenge }: SendOptions = {}
+    { socialLink, redirectTo, appChallenge, appHandback }: SendOptions = {}
   ): Promise<boolean> {
     /**
      * Inside the cooldown nothing is sent and the previous link stays valid.
@@ -132,6 +134,7 @@ export default class MagicLinkService {
       suggestedName: socialLink?.suggestedName ?? null,
       redirectTo: this.safeRedirect(redirectTo),
       appChallenge: appChallenge ?? null,
+      appHandback: appChallenge ? (appHandback ?? null) : null,
     })
 
     // Emails need an absolute URL, so prefix with APP_URL.

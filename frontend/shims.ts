@@ -18,6 +18,8 @@ interface Window {
     startSignIn(url: string): Promise<boolean>
     /** Listens on 127.0.0.1 for the token coming back (desktop/src/handback.ts); its port. Older builds lack it. */
     listenForHandback?(): Promise<number | null>
+    /** The same for emailed sign-in links; null when chatter:// links reach the app. Older builds lack it. */
+    listenForEmailLink?(): Promise<number | null>
     onSignIn(callback: (token: string) => void): void
     /** The mail engine for mailboxes kept on this computer (desktop/src/engine.ts); older builds lack it. */
     engine?: {

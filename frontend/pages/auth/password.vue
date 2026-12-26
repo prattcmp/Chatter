@@ -23,7 +23,7 @@ const props = defineProps<{
   challenge: Challenge
 }>()
 // The desktop app: an emailed link, opened in the browser, signs the app in too.
-const appChallenge = useEmailLinkChallenge()
+const { appChallenge, appHandback } = useEmailLinkChallenge()
 
 const password = ref('')
 const { processing, errors, submit } = usePasswordForm()
@@ -111,6 +111,7 @@ function signIn() {
 
   <Form v-if="via === 'email'" v-slot="{ processing: sending }" route="session.send_link">
     <input v-if="appChallenge" type="hidden" name="app_challenge" :value="appChallenge" />
+    <input v-if="appHandback" type="hidden" name="app_handback" :value="appHandback" />
     <p :class="auth.footer">
       Prefer not to type it?
       <button type="submit" :class="link" :disabled="sending">

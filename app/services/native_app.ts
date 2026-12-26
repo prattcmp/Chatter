@@ -17,6 +17,14 @@ export function isNativeApp(request: HttpContext['request'] | undefined) {
 }
 
 /**
+ * Whether the request comes from the iOS or desktop app's bundled frontend:
+ * it calls from its own origin and sends its cookies in `X-Chatter-Session`.
+ */
+export function isBundledApp(request: HttpContext['request']) {
+  return isAppOrigin(request.header('origin')) && request.header(SESSION_HEADER) !== undefined
+}
+
+/**
  * Whether a sign-in gets a long-lived "stay signed in" token when nobody
  * chose (an older page or app build without the "Keep me signed in" box,
  * see SessionVersionService.wantsRemember): only the iOS and desktop
@@ -35,8 +43,6 @@ export function isNativeApp(request: HttpContext['request'] | undefined) {
  */
 export function mayRememberDevice(request: HttpContext['request'] | undefined) {
   if (!request) return false
-  if (isAppOrigin(request.header('origin')) && request.header(SESSION_HEADER) !== undefined) {
-    return true
-  }
+  if (isBundledApp(request)) return true
   return config.get<boolean>('chatter.ios.legacyRememberMe', false) && isNativeApp(request)
 }

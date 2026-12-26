@@ -4,6 +4,17 @@
  */
 import { contextBridge, ipcRenderer } from 'electron'
 
+/**
+ * A sign-in link can be what launched the app, and its token then arrives
+ * before the page listens (it does once its first page is up): kept until then.
+ */
+let onSignIn: ((token: string) => void) | null = null
+let earlyToken: string | null = null
+ipcRenderer.on('sign-in:token', (_event, token: string) => {
+  if (onSignIn) onSignIn(token)
+  else earlyToken = token
+})
+
 contextBridge.exposeInMainWorld('chatterDesktop', {
   platform: process.platform,
 
@@ -34,8 +45,12 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
   startSignIn: (url: string) => ipcRenderer.invoke('sign-in:start', url),
   /** A one-time listener on 127.0.0.1 for a token coming back from the browser (src/handback.ts): its port. */
   listenForHandback: () => ipcRenderer.invoke('handback:listen'),
+  /** The port for emailed sign-in links, or null when chatter:// links reach this app. */
+  listenForEmailLink: () => ipcRenderer.invoke('handback:listen-email'),
   onSignIn: (callback: (token: string) => void) => {
-    ipcRenderer.on('sign-in:token', (_event, token: string) => callback(token))
+    onSignIn = callback
+    if (earlyToken) callback(earlyToken)
+    earlyToken = null
   },
 
   /**

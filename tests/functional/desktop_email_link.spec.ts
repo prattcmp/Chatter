@@ -22,10 +22,15 @@ test.group('Desktop app: emailed sign-in links', (group) => {
   })
 
   /** The app asks for a link, then the browser uses it: the token the app is handed. */
-  async function openInBrowser(client: any, assert: any, challenge = CHALLENGE) {
+  async function openInBrowser(client: any, assert: any, handback?: string) {
     const asked = await client
       .post('/login')
-      .form({ email: 'ada@example.com', remember: '1', app_challenge: challenge })
+      .form({
+        email: 'ada@example.com',
+        remember: '1',
+        app_challenge: CHALLENGE,
+        ...(handback ? { app_handback: handback } : {}),
+      })
       .withCsrfToken()
       .redirects(0)
     asked.assertStatus(302)
@@ -94,6 +99,45 @@ test.group('Desktop app: emailed sign-in links', (group) => {
       .withCsrfToken()
       .redirects(0)
     assert.equal(app.header('location'), '/start')
+  })
+
+  test('the app gets the sign-in on its port, when it gave one', async ({ client, assert }) => {
+    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { browser, location, token } = await openInBrowser(client, assert, '50123')
+    assert.equal(browser.session('auth_web'), ada.id)
+    assert.equal(location.searchParams.get('port'), '50123')
+    assert.equal(location.searchParams.get('next'), '/chats')
+
+    const page = await client.get(`${location.pathname}${location.search}`)
+    assert.include(page.text(), `content="0;url=http://127.0.0.1:50123/handback?token=${token}"`)
+    assert.include(page.text(), 'href="/chats">Continue in this browser')
+    assert.notInclude(page.text(), 'chatter://')
+  })
+
+  test('a port no app would listen on is ignored', async ({ client, assert }) => {
+    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    const { location } = await openInBrowser(client, assert, '80')
+    assert.isFalse(location.searchParams.has('port'))
+  })
+
+  test('a link pasted into the app signs in there, with nothing to hand over', async ({
+    client,
+    assert,
+  }) => {
+    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    await client
+      .post('/login')
+      .form({ email: 'ada@example.com', app_challenge: CHALLENGE })
+      .withCsrfToken()
+      .redirects(0)
+    const pasted = await client
+      .post(links.lastPath())
+      .header('origin', 'app://chatter')
+      .header('x-chatter-session', '{}')
+      .accept('json')
+      .withCsrfToken()
+    assert.equal(pasted.header('x-chatter-next'), '/chats')
+    assert.lengthOf(await AppSignIn.all(), 0)
   })
 
   test('without a challenge (or with a malformed one) the link works as before', async ({

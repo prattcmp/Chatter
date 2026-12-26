@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { listenForHandback, stopHandback } from './handback'
+import { listenForEmailLink, listenForHandback, stopHandback } from './handback'
 
 const token = 'a-token_'.repeat(5)
 
@@ -35,5 +35,27 @@ test('a new flow replaces the listener of an earlier one', async () => {
   await fetch(`http://127.0.0.1:${port}/handback?token=${token}`)
   assert.deepEqual(first, [])
   assert.deepEqual(second, [token])
+  stopHandback()
+})
+
+test('emailed links keep one port, whatever else starts, until a token comes', async () => {
+  const links: string[] = []
+  const onLink = (t: string) => links.push(t)
+  const port = await listenForEmailLink(onLink)
+  assert.equal(await listenForEmailLink(onLink), port)
+
+  // A social sign-in started meanwhile has a listener of its own.
+  const other: string[] = []
+  assert.notEqual(await listenForHandback((t) => other.push(t)), port)
+
+  await fetch(`http://127.0.0.1:${port}/handback?token=${token}`)
+  assert.deepEqual(links, [token])
+  assert.deepEqual(other, [])
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/handback?token=${token}`))
+
+  // The next link gets a new listener.
+  const next = await listenForEmailLink(onLink)
+  await fetch(`http://127.0.0.1:${next}/handback?token=${token}`)
+  assert.deepEqual(links, [token, token])
   stopHandback()
 })

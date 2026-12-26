@@ -10,6 +10,7 @@
 import { defineComponent, h, ref, type PropType, type SlotsType } from 'vue'
 import { RouterLink } from 'vue-router'
 import { hasHiddenCharacters, safeAppPath } from '@shared/safe_url'
+import { isServerPage } from '@shared/server_pages'
 import { client, urlFor } from '~/client'
 import { appState, refreshAppState } from '~/lib/app_state'
 import { showFlash } from '~/lib/flash'
@@ -19,6 +20,7 @@ import {
   OfflineError,
   request,
   UNREACHABLE,
+  bundled,
   type FieldErrors,
 } from '~/lib/http'
 import { nextPageProps, router } from '~/router'
@@ -73,11 +75,14 @@ export function safeNext(next: string) {
 
 /**
  * Goes where the server said: another page in the app, the same page again
- * (to show its fresh data), or a sign-in provider's page.
+ * (to show its fresh data), a page the server itself shows (handing an
+ * emailed sign-in to the desktop app, /auth/app-callback) or a sign-in
+ * provider's page. The last two are page loads: the router doesn't have them.
  */
 export async function goTo(target: string) {
   const next = safeNext(target)
-  if (!next.startsWith('/')) {
+  const leaves = !next.startsWith('/') || (!bundled && isServerPage(next.split(/[?#]/)[0]))
+  if (leaves) {
     window.location.href = next
     return
   }

@@ -6,7 +6,7 @@ import { ref } from 'vue'
 import AuthLayout from '~/layouts/auth.vue'
 import { Form, Link } from '~/components/navigation'
 
-import { desktop } from '~/lib/desktop'
+import { desktop, giveUpOnBrowser } from '~/lib/desktop'
 import { API_ORIGIN } from '~/lib/http'
 import { router } from '~/router'
 import { auth, button, field, link } from '~/styles'
@@ -22,7 +22,8 @@ const wait = useCountdown(() => props.resendIn)
  * then opens this app signed in too (see emailLinkChallenge). Pasting the
  * link is for when that can't happen, like a link opened on a phone.
  */
-const appChallenge = useEmailLinkChallenge()
+const { appChallenge, appHandback } = useEmailLinkChallenge()
+giveUpOnBrowser()
 const showPaste = ref(false)
 const pasted = ref('')
 const pasteError = ref('')
@@ -82,6 +83,7 @@ function openPasted() {
     <div :class="auth.form">
       <input type="hidden" name="email" :value="email" />
       <input v-if="appChallenge" type="hidden" name="app_challenge" :value="appChallenge" />
+      <input v-if="appHandback" type="hidden" name="app_handback" :value="appHandback" />
       <button
         type="submit"
         :class="button({ variant: 'secondary', block: true })"

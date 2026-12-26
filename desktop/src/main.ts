@@ -46,7 +46,7 @@ import {
   signInToken,
 } from './paths'
 import { registerEngineIpc, startEngineIfUsed, stopEngine } from './engine'
-import { listenForHandback, stopHandback } from './handback'
+import { listenForEmailLink, listenForHandback, stopHandback } from './handback'
 
 const WWW = join(__dirname, '..', 'www')
 const PRELOAD = join(__dirname, 'preload.js')
@@ -288,6 +288,14 @@ function registerIpc() {
   ipcMain.handle('handback:listen', async (event) => {
     if (!fromApp(event)) return null
     return listenForHandback((token) => tellMain('sign-in:token', token)).catch(() => null)
+  })
+
+  // The same for emailed sign-in links, but only where chatter:// links can't
+  // reach the app (below). Otherwise the link is better: it also opens an app
+  // that was closed since, and does no harm on another device.
+  ipcMain.handle('handback:listen-email', async (event) => {
+    if (!fromApp(event) || app.isPackaged || !isMac) return null
+    return listenForEmailLink((token) => tellMain('sign-in:token', token)).catch(() => null)
   })
 }
 
