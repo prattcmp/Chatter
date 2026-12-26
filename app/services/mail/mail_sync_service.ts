@@ -161,6 +161,7 @@ export default class MailSyncService {
     }
     account.lastSyncedAt = DateTime.now()
     await account.save()
+    // The phone only refreshes its copy of the Inbox (it says nothing), so any of it counts.
     if (fetched) PhoneMail.queueArrived(account.userId, newest)
     if (more) this.continueBackfill(account.id)
     return { fetched, error: account.lastSyncError }

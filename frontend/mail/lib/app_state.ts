@@ -23,7 +23,12 @@ export type AccountSummary = {
   canFetch: boolean
   canSend: boolean
   lastSyncError: string | null
+  /** Older mail is still coming in (missing from older servers). */
+  backfilling?: boolean
 }
+
+/** Synced mail kept on the server, against its cap (limit null: no cap). */
+export type MailStorage = { used: number; limit: number | null }
 
 /** The kinds of account this server can add. */
 export type MailProviders = {
@@ -35,7 +40,12 @@ export type MailProviders = {
 }
 
 export type State = {
-  mail: { canFetch: boolean; accounts: AccountSummary[]; providers?: MailProviders } | null
+  mail: {
+    canFetch: boolean
+    accounts: AccountSummary[]
+    providers?: MailProviders
+    storage?: MailStorage
+  } | null
   ai: { enabled: boolean; downloadsAllowed: boolean } | null
 }
 

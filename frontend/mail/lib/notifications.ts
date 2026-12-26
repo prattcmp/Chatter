@@ -42,7 +42,11 @@ export async function setNotifications(on: boolean) {
   }
 }
 
-/** The newest Inbox message already seen, so only newer ones notify. */
+/**
+ * The newest Inbox message already seen, by its date, so only newer ones
+ * notify. By date, not id: older mail brought in from a mailbox's history
+ * gets new ids, and mustn't announce itself as new.
+ */
 let newestSeen = 0
 
 /**
@@ -50,9 +54,10 @@ let newestSeen = 0
  * notes where things stand.
  */
 export function noticeInbox(messages: MessageSummary[], open: (message: MessageSummary) => void) {
-  const newest = messages.reduce((max, m) => Math.max(max, m.id), 0)
+  const when = (m: MessageSummary) => Date.parse(m.date) || 0
+  const newest = messages.reduce((max, m) => Math.max(max, when(m)), 0)
   const first = newestSeen === 0
-  const fresh = messages.filter((m) => m.id > newestSeen && !m.isRead)
+  const fresh = messages.filter((m) => when(m) > newestSeen && !m.isRead)
   newestSeen = Math.max(newestSeen, newest)
   if (first || !notificationsOn.value || !fresh.length) return
   if (document.visibilityState === 'visible' && document.hasFocus()) return

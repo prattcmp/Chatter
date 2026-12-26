@@ -681,6 +681,8 @@ export type MailAccountForm = {
   smtpSecure: boolean
   smtpUsername: string | null
   smtpPassword?: string | null
+  /** How many messages Chatter keeps for it, across its folders; null: all (within the cap). */
+  keepCount?: number | null
 }
 
 /** How an account signs in: its own servers and password, OAuth, or the Proton bridge. */
@@ -706,6 +708,12 @@ export type MailAccount = MailAccountForm & {
   protonAddresses: string[] | null
   /** Kept on this computer (the desktop app's mail engine), never on the server. */
   local?: boolean
+  keepCount: number | null
+  /** Messages kept now, and the oldest one's date (null when not counted). */
+  kept: number | null
+  oldestKept: string | null
+  /** Older mail is still coming in, newest first. */
+  backfilling: boolean
 }
 
 /** Where a new account goes: the Chatter server, or this computer. */

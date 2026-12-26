@@ -7,13 +7,14 @@
 import { watch } from 'vue'
 import { setBadge } from '~/lib/areas'
 import { appState as app } from '~/lib/app_state'
-import { appState, ensureAppState } from '~/mail/lib/app_state'
+import { appState, ensureAppState, refreshAppState } from '~/mail/lib/app_state'
 import { folderState } from '~/mail/lib/folders_store'
 import { labelState } from '~/mail/lib/labels_store'
 import {
   checkMail,
   loadCounts,
   onInboxLoaded,
+  refreshQuietly,
   resetStore,
   showReadyMail,
   store,
@@ -66,6 +67,27 @@ watch(
   () => store.counts?.inbox?.unread ?? 0,
   (unread) => setBadge('email', unread),
   { immediate: true }
+)
+
+/** While older mail comes in (newest first, in batches), the list fills as it lands. */
+const BACKFILL_REFRESH_MS = 10_000
+let backfillTimer: ReturnType<typeof setInterval> | undefined
+watch(
+  () => Boolean(appState.mail?.accounts.some((account) => account.backfilling)),
+  (coming) => {
+    if (backfillTimer) clearInterval(backfillTimer)
+    backfillTimer = undefined
+    if (coming) {
+      backfillTimer = setInterval(async () => {
+        if (document.visibilityState === 'hidden') return
+        await refreshAppState().catch(() => undefined)
+        await refreshQuietly()
+      }, BACKFILL_REFRESH_MS)
+    } else {
+      // The last batch landed.
+      void refreshQuietly()
+    }
+  }
 )
 
 // Whoever signs in next starts with nothing of this account's on screen.
