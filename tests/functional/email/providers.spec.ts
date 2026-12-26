@@ -425,7 +425,8 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
 
       const start = await client
         .post(`/api/mail/oauth/${provider}/start`)
-        .json({ client: 'desktop', challenge })
+        // The app listens on 127.0.0.1 for the token (desktop/src/handback.ts).
+        .json({ client: 'desktop', challenge, handback: 54_321 })
         .withCsrfToken()
       const opened = new URL(start.body().url)
       const go = await client
@@ -442,13 +443,17 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
         .redirects(0)
       const handed = new URL(back.header('location')!, 'http://localhost')
       assert.equal(handed.pathname, '/auth/app-callback')
+      assert.equal(handed.searchParams.get('port'), '54321')
       const token = handed.searchParams.get('token')!
 
-      // The page the browser lands on: the app's look, and the link back into the app.
-      const page = await client.get(`/auth/app-callback?token=${token}`).header('accept', BROWSER)
+      // The page the browser lands on: the app's look, and straight on to the app's listener.
+      const page = await client.get(`${handed.pathname}${handed.search}`).header('accept', BROWSER)
+      const loopback = `http://127.0.0.1:54321/handback?token=${token}`
       assert.include(page.text(), '--paper:light-dark(')
       assert.match(page.text(), /<style nonce="[^"]+">/)
-      assert.include(page.text(), `chatter://auth/app-callback?token=${token}`)
+      assert.include(page.text(), `content="0;url=${loopback}"`)
+      assert.include(page.text(), `href="${loopback}">Open Chatter`)
+      assert.notInclude(page.text(), 'chatter://')
 
       const claimed = await client
         .post('/api/mail/oauth/claim')

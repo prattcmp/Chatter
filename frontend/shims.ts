@@ -16,6 +16,8 @@ interface Window {
     saveSession(jar: string | null): Promise<void>
     onSessionChanged(callback: (jar: string | null) => void): void
     startSignIn(url: string): Promise<boolean>
+    /** Listens on 127.0.0.1 for the token coming back (desktop/src/handback.ts); its port. Older builds lack it. */
+    listenForHandback?(): Promise<number | null>
     onSignIn(callback: (token: string) => void): void
     /** The mail engine for mailboxes kept on this computer (desktop/src/engine.ts); older builds lack it. */
     engine?: {

@@ -82,15 +82,19 @@ export function mockOAuthProviders() {
 export async function completeOAuth(
   client: ApiClient,
   provider: string,
-  options: { appChallenge?: string } = {}
+  options: { appChallenge?: string; handback?: number } = {}
 ) {
   // The iOS app starts on /auth/:provider/app, which records its challenge
-  // in the session; the session then carries through to the callback.
+  // (and the desktop app's handback port) in the session; the session then
+  // carries through to the callback.
   let start = client.get(`/auth/${provider}/redirect`)
   if (options.appChallenge) {
     const app = await client
       .get(`/auth/${provider}/app`)
-      .qs({ challenge: options.appChallenge })
+      .qs({
+        challenge: options.appChallenge,
+        ...(options.handback && { handback: options.handback }),
+      })
       .redirects(0)
     start = start.withSession(app.session())
   }

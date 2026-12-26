@@ -64,9 +64,10 @@ export default class SocialController {
      * provider's `code` and `state`, which must not follow the user around.
      */
     const appChallenge = AppSignInService.takeChallenge(ctx)
+    const handback = AppSignInService.takeHandback(ctx)
     const finish = async (result: AppSignInResult) => {
       if (appChallenge) {
-        const url = await AppSignInService.park(appChallenge, result)
+        const url = await AppSignInService.park(appChallenge, result, handback)
         return response.redirect().withQs(false).toPath(url)
       }
       switch (result.outcome) {

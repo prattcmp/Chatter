@@ -6,7 +6,7 @@ import SessionVersionService from '#services/session_version_service'
 import { SUGGESTED_NAME_KEY } from '#controllers/start_controller'
 import { AUTH_EMAIL_KEY } from '#controllers/auth_entry_controller'
 import MagicLinkService from '#services/magic_link_service'
-
+import { handbackPort } from '#services/app_sign_in_service'
 import { plainPage } from '#services/plain_page'
 
 /**
@@ -15,9 +15,10 @@ import { plainPage } from '#services/plain_page'
 export default class AppSignInController {
   /**
    * Where the sign-in sheet ends up. iOS intercepts this URL and hands it to
-   * the app before it loads. The desktop app signs in through the browser,
-   * where this page opens the app with a chatter:// link. The token in it is
-   * useless without the verifier that app kept (see AppSignInService).
+   * the app before it loads. The desktop app signs in through the browser:
+   * this page sends it to the app's listener on 127.0.0.1 (`port`, see
+   * handbackPort), or, from builds without one, opens a chatter:// link.
+   * The token is useless without the verifier that app kept.
    */
   async callback(ctx: HttpContext) {
     const { request, response } = ctx
@@ -33,7 +34,10 @@ export default class AppSignInController {
         })
       )
     }
-    const link = `chatter://auth/app-callback?token=${token}`
+    const port = handbackPort(request.input('port'))
+    const link = port
+      ? `http://127.0.0.1:${port}/handback?token=${token}`
+      : `chatter://auth/app-callback?token=${token}`
     /**
      * An email sign-in link asked for from the desktop app also signed in
      * this browser (MagicLinkController): `next` is where it goes from here.

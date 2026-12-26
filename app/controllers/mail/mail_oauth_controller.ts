@@ -7,7 +7,7 @@ import MailSyncService from '#services/mail/mail_sync_service'
 import { runInBackground } from '#services/mail/background'
 import MailOAuthService, { NONCE_COOKIE, OAUTH_PROVIDERS } from '#services/mail/mail_oauth_service'
 import type { OAuthProvider } from '#models/mail/mail_account'
-import { appChallenge } from '#services/app_sign_in_service'
+import { appChallenge, handbackPath, handbackPort } from '#services/app_sign_in_service'
 import { accountJson } from '#controllers/mail/accounts_controller'
 import vine from '@vinejs/vine'
 import { escapeHtml, plainPage } from '#services/plain_page'
@@ -67,7 +67,14 @@ export default class MailOAuthController {
       : 'web'
     // The apps' results go back to them (claim); the website's are saved where it is.
     const challenge = client === 'web' ? null : appChallenge(ctx.request.input('challenge'))
-    const ticket = MailOAuthService.ticket(ctx.auth.getUserOrFail().id, provider, challenge)
+    // The desktop app's port on 127.0.0.1 for the handback, if it listens for one.
+    const handback = challenge ? handbackPort(ctx.request.input('handback')) : null
+    const ticket = MailOAuthService.ticket(
+      ctx.auth.getUserOrFail().id,
+      provider,
+      challenge,
+      handback
+    )
     const url = new URL(`/mail/oauth/${provider}/go`, env.get('APP_URL'))
     url.searchParams.set('ticket', ticket)
     url.searchParams.set('client', client)
@@ -168,7 +175,7 @@ export default class MailOAuthController {
       try {
         const connected = await MailOAuthService.exchange(state, String(request.input('code')))
         const token = MailOAuthService.park(state, connected)
-        return response.redirect().withQs(false).toPath(`/auth/app-callback?token=${token}`)
+        return response.redirect().withQs(false).toPath(handbackPath(token, state.h))
       } catch (error) {
         logger.warn({ err: error, provider }, 'Connecting a mail account failed')
         return response.send(

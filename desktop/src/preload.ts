@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
 
   /** Opens a social sign-in in the browser; its token comes back through onSignIn. */
   startSignIn: (url: string) => ipcRenderer.invoke('sign-in:start', url),
+  /** A one-time listener on 127.0.0.1 for a token coming back from the browser (src/handback.ts): its port. */
+  listenForHandback: () => ipcRenderer.invoke('handback:listen'),
   onSignIn: (callback: (token: string) => void) => {
     ipcRenderer.on('sign-in:token', (_event, token: string) => callback(token))
   },

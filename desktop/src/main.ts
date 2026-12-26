@@ -46,6 +46,7 @@ import {
   signInToken,
 } from './paths'
 import { registerEngineIpc, startEngineIfUsed, stopEngine } from './engine'
+import { listenForHandback, stopHandback } from './handback'
 
 const WWW = join(__dirname, '..', 'www')
 const PRELOAD = join(__dirname, 'preload.js')
@@ -282,6 +283,12 @@ function registerIpc() {
   })
 
   registerEngineIpc(fromApp)
+
+  // A sign-in or mail account coming back from the browser, to 127.0.0.1 (handback.ts).
+  ipcMain.handle('handback:listen', async (event) => {
+    if (!fromApp(event)) return null
+    return listenForHandback((token) => tellMain('sign-in:token', token)).catch(() => null)
+  })
 }
 
 /** A chatter:// link the browser opened. */
@@ -373,12 +380,13 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   /**
-   * chatter:// links (a sign-in or a mail account coming back from the
-   * browser) open this app. An installed one is registered by its installer
-   * too. Run from the repository (`pnpm desktop:start`) it's Electron itself
-   * plus this app's folder: registered for as long as it runs, and let go of
-   * on quit so a bare Electron isn't left answering them (an installed
-   * Chatter then gets them again).
+   * chatter:// links (emailed sign-in links, and sign-ins from builds before
+   * the loopback handback, see handback.ts) open this app. An installed one
+   * is registered by its installer too. Run from the repository (`pnpm
+   * desktop:start`) it's Electron itself plus this app's folder, let go of
+   * on quit. That works on Windows and Linux; on a Mac only an app whose
+   * Info.plist declares the scheme may claim it, so there sign-ins and mail
+   * accounts come back through handback.ts instead.
    */
   if (app.isPackaged) {
     app.setAsDefaultProtocolClient(LINK_SCHEME)
@@ -426,6 +434,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('before-quit', () => {
+    stopHandback()
     quitting = true
   })
   // The mail engine is let go of first (it may be writing mail to its database).

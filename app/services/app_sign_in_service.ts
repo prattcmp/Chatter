@@ -19,6 +19,26 @@ export function appChallenge(input: unknown) {
   return typeof input === 'string' && CHALLENGE_PATTERN.test(input) ? input : null
 }
 
+/** Session key for the desktop app's handback port (see handbackPort). */
+const HANDBACK_KEY = 'auth.app_handback'
+
+/**
+ * The desktop app's handback port: it listens on 127.0.0.1 there for the
+ * token, once (desktop/src/handback.ts, RFC 8252's loopback redirect). A
+ * chatter:// link can't reach an app run from the repository on a Mac,
+ * where only an installed app may claim a URL scheme. Null when none (iOS
+ * uses its sign-in sheet; older desktop builds, the link).
+ */
+export function handbackPort(input: unknown) {
+  const port = Number(input)
+  return Number.isInteger(port) && port >= 1024 && port <= 65_535 ? port : null
+}
+
+/** Where the browser goes to hand a token back to the app. */
+export function handbackPath(token: string, port: number | null | undefined) {
+  return `/auth/app-callback?token=${token}${port ? `&port=${port}` : ''}`
+}
+
 export type AppSignInResult =
   | { outcome: 'sign_in'; user: User; suggestedName: string | null }
   | { outcome: 'check_email'; email: string }
@@ -48,11 +68,14 @@ export default class AppSignInService {
   /** Remembers the app's challenge for this OAuth flow (none: a browser flow). */
   static begin(ctx: HttpContext) {
     const challenge = appChallenge(ctx.request.input('challenge'))
+    const port = challenge ? handbackPort(ctx.request.input('handback')) : null
     if (challenge) {
       ctx.session.put(CHALLENGE_KEY, challenge)
     } else {
       ctx.session.forget(CHALLENGE_KEY)
     }
+    if (port) ctx.session.put(HANDBACK_KEY, port)
+    else ctx.session.forget(HANDBACK_KEY)
   }
 
   /** The app's challenge if this OAuth flow came from the app (once only). */
@@ -60,8 +83,13 @@ export default class AppSignInService {
     return ctx.session.pull(CHALLENGE_KEY) ?? null
   }
 
+  /** The desktop app's handback port for this flow, if it gave one (once only). */
+  static takeHandback(ctx: HttpContext): number | null {
+    return handbackPort(ctx.session.pull(HANDBACK_KEY))
+  }
+
   /** Parks `result` for the app and returns the URL that hands it over. */
-  static async park(challenge: string, result: AppSignInResult) {
+  static async park(challenge: string, result: AppSignInResult, port: number | null = null) {
     // Clear out results nobody picked up (formatted like the stored timestamps).
     const format = db.connection().dialect.dateTimeFormat
     await AppSignIn.query().where('expires_at', '<', DateTime.now().toFormat(format)).delete()
@@ -77,7 +105,7 @@ export default class AppSignInService {
       message: result.outcome === 'failed' ? result.message.slice(0, 255) : null,
       expiresAt: DateTime.now().plus({ seconds: TTL_SECONDS }),
     })
-    return `/auth/app-callback?token=${token}`
+    return handbackPath(token, port)
   }
 
   /**

@@ -8,6 +8,7 @@
  */
 import { api, download, request } from '~/mail/lib/http'
 import { fetchFile } from '~/lib/download'
+import { handbackPort } from '~/lib/desktop'
 import { clientKind, connectAndWait, openConnectPage, verifierAndChallenge } from '~/lib/native'
 import {
   downloadLocal,
@@ -758,12 +759,14 @@ export const accounts = {
     provider: 'google' | 'microsoft',
     client: 'web' | 'ios' | 'desktop',
     home: AccountHome = 'server',
-    challenge: string | null = null
+    challenge: string | null = null,
+    handback: number | null = null
   ) =>
     at(home)
       .post<{ url: string }>(`/api/mail/oauth/${provider}/start`, {
         client,
         ...(challenge && { challenge }),
+        ...(handback && { handback }),
       })
       .then((r) => r.url),
 
@@ -787,7 +790,9 @@ export const accounts = {
     const client = clientKind()
     if (home === 'server' && client !== 'web') {
       const { verifier, challenge } = await verifierAndChallenge()
-      const url = await accounts.oauthStart(provider, client, home, challenge)
+      // The desktop app takes the token back on 127.0.0.1 (desktop/src/handback.ts).
+      const handback = client === 'desktop' ? await handbackPort() : null
+      const url = await accounts.oauthStart(provider, client, home, challenge, handback)
       const token = await connectAndWait(url)
       if (!token) return null
       const claimed = await api.post<{ account: MailAccount }>('/api/mail/oauth/claim', {
