@@ -26,7 +26,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
     }
 
-    // A silent notification: the server has new mail (PushService.wakeForMail).
+    // A silent notification: the server has new mail, or it's time for this
+    // phone to look for its own, or to send some (PushService.wakeForMail).
     // It can start the app in the background, with no page.
     func application(
         _ application: UIApplication,
@@ -38,6 +39,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             return
         }
         Task { @MainActor in
+            // This phone's own mailboxes first: what they bring in is then fetched too.
+            await MailEngine.shared.work(for: 12)
             switch await MailFetcher.shared.fetch() {
             case .changed: completionHandler(.newData)
             case .same: completionHandler(.noData)

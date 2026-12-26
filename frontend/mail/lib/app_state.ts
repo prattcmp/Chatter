@@ -11,7 +11,12 @@ import { localRequest } from '~/mail/lib/local_engine'
 import { both } from '~/mail/lib/sources'
 import { readReadyMail } from '~/mail/lib/ready_mail'
 import { deviceMailboxes, setEncryption, type EncryptionStatus } from '~/mail/lib/encryption_state'
-import { giveKeys, loadDeviceMailboxes, signedInHere } from '~/mail/lib/device_mail'
+import {
+  giveKeys,
+  keepOnlyDevices,
+  loadDeviceMailboxes,
+  signedInHere,
+} from '~/mail/lib/device_mail'
 import { loadMailKeys } from '~/mail/lib/sealed'
 
 export type AccountSummary = {
@@ -123,6 +128,8 @@ export async function refreshAppState(timeoutMs?: number) {
   setEncryption(next.mail?.encryption)
   await loadDeviceMailboxes().catch(() => undefined)
   Object.assign(state, withDeviceMailboxes(next))
+  // Always on now, or gone: this device's sign-in to it goes too.
+  if (next.mail) await keepOnlyDevices(deviceMailboxes.value)
   await loadMailKeys()
   await giveKeys().catch(() => undefined)
   // Mail found here: its copies of the server's settings are brought up to date once.

@@ -140,6 +140,9 @@ async function keepKey() {
   keptAt = Date.now()
 }
 
+/** When this device last signed in to a mailbox. */
+let connectedAt = 0
+
 /** Null if the person closed the provider's page. Throws what's wrong. */
 async function signIn(
   how: { access: MailboxAccess } | { provider: OAuthProvider; address?: string }
@@ -164,6 +167,7 @@ export async function connectHere(
   if (!signedIn) return null
   const id = await mailbox(signedIn.address)
   await engine!.keep({ ticket: signedIn.ticket, account: user, mailbox: id })
+  connectedAt = Date.now()
   given = null
   await loadDeviceMailboxes()
   await keepKey()
@@ -174,6 +178,15 @@ export async function disconnectHere(id: number) {
   if (!engine || !signedInHere(id)) return
   await engine.forget({ mailbox: id })
   state.mailboxes = state.mailboxes.filter((one) => one !== id)
+}
+
+/** Lets go of sign-ins to any other mailbox than these. */
+export async function keepOnlyDevices(mailboxes: ReadonlySet<number>) {
+  // What the server said may be from just before one was added here.
+  if (Date.now() - connectedAt < 60_000) return
+  for (const id of state.mailboxes) {
+    if (!mailboxes.has(id)) await disconnectHere(id).catch(() => undefined)
+  }
 }
 
 /** Signing out: no sign-in stays. */
