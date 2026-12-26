@@ -20,6 +20,7 @@
  * lib/local_search.ts.
  */
 import {
+  accountTerm,
   messageTerms,
   parseQuery,
   isEmptyQuery,
@@ -59,10 +60,20 @@ export type IndexState = {
   count: number
 }
 
+/** Which mail accounts' messages a search looks at: one's, or all but some. */
+export type AccountScope = { only?: number | null; except?: number[] }
+
 type MessageRow = { id: number; folder: string; t: number; sig: string; summary: Summary }
 type TermsRow = { id: number; terms: string[] }
 
 const DB_VERSION = 1
+
+/**
+ * What the copy holds for each message. When that grows, a copy taken in
+ * before is taken in again (and searched only offline until it has been).
+ * 2: the mail account each message came to.
+ */
+const CONTENT_VERSION = 2
 
 /** Above this many matches, results are put in order from the date index instead. */
 const SORT_IN_MEMORY = 2_000
@@ -139,8 +150,10 @@ export class SearchIndex {
       this.db.onversionchange = () => this.close()
     }
     const saved = await this.readState()
-    if (saved?.owner === owner) this.state = saved
-    else {
+    if (saved?.owner === owner) {
+      const { version, ...state } = saved
+      this.state = version === CONTENT_VERSION ? state : { ...state, cursor: null, complete: false }
+    } else {
       await this.wipe()
       this.state = { owner, cursor: null, complete: false, syncedAt: null, count: 0 }
       await this.writeState()
@@ -215,13 +228,24 @@ export class SearchIndex {
   /**
    * The ids of the messages in a folder that match a query (and the list's
    * filter), newest first, or null when the query asks for nothing.
+   * `accounts` limits it to some mail accounts' messages.
    */
-  async search(folder: string, query: string, filter: string | null = null) {
+  async search(
+    folder: string,
+    query: string,
+    filter: string | null = null,
+    accounts: AccountScope = {}
+  ) {
     const parsed = parseQuery(query)
     if (isEmptyQuery(parsed)) return null
     const db = this.need() && this.db!
     const include = [...parsed.include, { term: `in:${folder}`, exact: true }]
     if (filter && FILTER_TERMS[filter]) include.push({ term: FILTER_TERMS[filter], exact: true })
+    if (accounts.only) include.push({ term: accountTerm(accounts.only), exact: true })
+    const exclude = [
+      ...parsed.exclude,
+      ...(accounts.except ?? []).map((id) => ({ term: accountTerm(id), exact: true })),
+    ]
 
     const tx = db.transaction(['messages', 'terms'], 'readonly')
     const index = tx.objectStore('terms').index('terms')
@@ -254,7 +278,7 @@ export class SearchIndex {
       candidates = new Set([...candidates].filter((id) => ids.has(id) === keep))
     }
     for (const { q, n } of order.slice(1)) await narrow(q, n, true)
-    for (const q of parsed.exclude) await narrow(q, await done(index.count(range(q))), false)
+    for (const q of exclude) await narrow(q, await done(index.count(range(q))), false)
     if (!candidates.size) return []
 
     const messages = tx.objectStore('messages')
@@ -378,15 +402,16 @@ export class SearchIndex {
 
   private async readState() {
     const store = this.db!.transaction('meta').objectStore('meta')
-    const row = (await done(store.get('state'))) as (IndexState & { key: string }) | undefined
+    const row = (await done(store.get('state'))) as
+      (IndexState & { key: string; version?: number }) | undefined
     if (!row) return null
-    const { owner, cursor, complete, syncedAt, count } = row
-    return { owner, cursor, complete, syncedAt, count }
+    const { owner, cursor, complete, syncedAt, count, version } = row
+    return { owner, cursor, complete, syncedAt, count, version }
   }
 
   private async writeState() {
     const tx = this.db!.transaction('meta', 'readwrite')
-    tx.objectStore('meta').put({ key: 'state', ...this.state })
+    tx.objectStore('meta').put({ key: 'state', version: CONTENT_VERSION, ...this.state })
     await finished(tx)
   }
 }

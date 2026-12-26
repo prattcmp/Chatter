@@ -55,6 +55,10 @@ export const listValidator = vine.create({
   label: vine.number().positive().withoutDecimals().optional(),
   /** With folder "custom": which of your folders. */
   customFolder: vine.number().positive().withoutDecimals().optional(),
+  /** Only this mail account's messages. With "inbox", that mailbox's own Inbox. */
+  account: vine.number().positive().withoutDecimals().optional(),
+  /** With folder "inbox": the Inbox of every mailbox that notifies, for new-mail notifications. */
+  notify: vine.boolean().optional(),
   q: vine.string().trim().maxLength(200).optional(),
   filter: vine.enum(['unread', 'starred', 'attachments']).optional(),
   page: vine.number().positive().withoutDecimals().optional(),
@@ -109,6 +113,8 @@ export const showValidator = vine.create({
 
 export const folderValidator = vine.create({
   folder: vine.enum(FOLDERS),
+  /** Only this mail account's messages. */
+  account: vine.number().positive().withoutDecimals().optional(),
 })
 
 export const templateValidator = vine.create({
@@ -126,6 +132,8 @@ export const mailAccountValidator = vine.create({
   displayName: vine.string().trim().maxLength(100).nullable().optional(),
   signature: vine.string().maxLength(5000).nullable().optional(),
   isDefault: vine.boolean().optional(),
+  inUnifiedInbox: vine.boolean().optional(),
+  notify: vine.boolean().optional(),
   imapHost: vine.string().trim().maxLength(255).nullable().optional(),
   imapPort: vine.number().range([1, 65535]).withoutDecimals().nullable().optional(),
   imapSecure: vine.boolean().optional(),

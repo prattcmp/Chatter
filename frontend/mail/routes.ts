@@ -23,15 +23,15 @@ const ComposePane = () => import('~/mail/pages/compose.vue')
 export const mailRoutes: RouteRecordRaw[] = [
   { path: '/mail', redirect: '/mail/inbox' },
   {
-    // A folder, one of your own, or a label's messages (/mail/label-12).
-    path: `/mail/:folder(${FOLDERS.join('|')}|label-\\d+|folder-\\d+)`,
+    // A folder, one of your own, a label's messages (/mail/label-12), or a mailbox's own Inbox.
+    path: `/mail/:folder(${FOLDERS.join('|')}|label-\\d+|folder-\\d+|account--?\\d+)`,
     component: () => import('~/mail/layouts/mail.vue'),
     meta: { own: true },
     beforeEnter: ensureAppState,
     children: [
       { path: '', name: 'folder', component: () => import('~/mail/pages/empty.vue') },
-      { path: 'compose/:draftId(\\d+)?', name: 'compose', component: ComposePane },
-      { path: ':id(\\d+)', name: 'message', component: MessagePane },
+      { path: 'compose/:draftId(-?\\d+)?', name: 'compose', component: ComposePane },
+      { path: ':id(-?\\d+)', name: 'message', component: MessagePane },
     ],
   },
   {
@@ -40,8 +40,8 @@ export const mailRoutes: RouteRecordRaw[] = [
     meta: { own: true, window: true },
     beforeEnter: ensureAppState,
     children: [
-      { path: 'compose/:draftId(\\d+)?', name: 'window-compose', component: ComposePane },
-      { path: 'messages/:id(\\d+)', name: 'window-message', component: MessagePane },
+      { path: 'compose/:draftId(-?\\d+)?', name: 'window-compose', component: ComposePane },
+      { path: 'messages/:id(-?\\d+)', name: 'window-message', component: MessagePane },
     ],
   },
   {

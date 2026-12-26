@@ -12,14 +12,18 @@ export const LINK_SCHEME = 'chatter'
 
 /** A separate window shows only a mail message or the composer. */
 export function isWindowPath(path: unknown): path is string {
-  return typeof path === 'string' && /^\/mail\/window\/(messages\/\d+|compose(\/\d+)?)$/.test(path)
+  return (
+    typeof path === 'string' && /^\/mail\/window\/(messages\/-?\d+|compose(\/-?\d+)?)$/.test(path)
+  )
 }
 
 /** What a separate window may show in the main one: mail and its settings. */
 export function isMainPath(path: unknown): path is string {
   return (
     typeof path === 'string' &&
-    /^\/(mail\/[a-z]+(-\d+)?(\/(\d+|compose(\/\d+)?))?|settings\/email(\/[a-z]+)?)$/.test(path)
+    /^\/(mail\/[a-z]+(--?\d+)?(\/(-?\d+|compose(\/-?\d+)?))?|settings\/email(\/[a-z]+)?)$/.test(
+      path
+    )
   )
 }
 

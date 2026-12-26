@@ -5,7 +5,7 @@ import type { HasMany } from '@adonisjs/lucid/types/relations'
 import type { Address } from '#shared/mail/addresses'
 import MailAccountFolder from '#models/mail/mail_account_folder'
 
-/** How many messages a new account keeps (database/migrations/1797000000007_add_mail_keep_count.ts). */
+/** How many messages a new account keeps (database/migrations/1797000000008_add_mail_keep_count.ts). */
 export const DEFAULT_KEEP_COUNT = 1000
 
 /** Passwords are kept encrypted with APP_KEY and only decrypted to connect. */
@@ -25,6 +25,13 @@ export type OAuthProvider = 'google' | 'microsoft'
 
 export default class MailAccount extends BaseModel {
   static table = 'mail_accounts'
+
+  /** Both switches are on until someone turns them off. */
+  @beforeCreate()
+  static switchesOn(account: MailAccount) {
+    account.inUnifiedInbox ??= true
+    account.notify ??= true
+  }
 
   @column({ isPrimary: true })
   declare id: number
@@ -62,6 +69,14 @@ export default class MailAccount extends BaseModel {
 
   @column({ consume: Boolean })
   declare isDefault: boolean
+
+  /** Whether its Inbox is part of the unified one. If not, it's only under its own name. */
+  @column({ consume: Boolean })
+  declare inUnifiedInbox: boolean
+
+  /** Whether new mail in its Inbox shows a notification, on devices that have those on. */
+  @column({ consume: Boolean })
+  declare notify: boolean
 
   @column()
   declare imapHost: string | null

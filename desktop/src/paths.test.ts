@@ -15,6 +15,10 @@ test('separate windows show only a message or the composer', () => {
   assert.ok(isWindowPath('/mail/window/messages/12'))
   assert.ok(isWindowPath('/mail/window/compose'))
   assert.ok(isWindowPath('/mail/window/compose/7'))
+  // Mail kept on this computer has negative ids.
+  assert.ok(isWindowPath('/mail/window/messages/-12'))
+  assert.ok(isWindowPath('/mail/window/compose/-7'))
+  assert.ok(!isWindowPath('/mail/window/messages/--12'))
   assert.ok(!isWindowPath('/settings/security'))
   assert.ok(!isWindowPath('/chats'))
   assert.ok(!isWindowPath('/mail/window/messages/12?x=1'))
@@ -24,6 +28,11 @@ test('separate windows show only a message or the composer', () => {
 test('a separate window can only send mail pages to the main one', () => {
   assert.ok(isMainPath('/mail/inbox'))
   assert.ok(isMainPath('/mail/label-12/44'))
+  assert.ok(isMainPath('/mail/account-5/44'))
+  assert.ok(isMainPath('/mail/account--5'))
+  assert.ok(isMainPath('/mail/inbox/-44'))
+  assert.ok(isMainPath('/mail/account--5/-44'))
+  assert.ok(isMainPath('/mail/drafts/compose/-3'))
   assert.ok(isMainPath('/mail/drafts/compose/3'))
   assert.ok(isMainPath('/settings/email/rules'))
   assert.ok(!isMainPath('/settings/account/delete'))

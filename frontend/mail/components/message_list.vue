@@ -54,6 +54,7 @@ const emptyText = computed(() => {
       attachments: 'No messages with files here.',
     }[store.filter]
   }
+  if (String(store.folder).startsWith('account-')) return 'This mailbox’s Inbox is empty.'
   if (String(store.folder).startsWith('label-')) return 'No messages have this label.'
   if (String(store.folder).startsWith('folder-')) {
     return 'This folder is empty. Move messages here from their toolbar, or drag them onto it.'
@@ -226,7 +227,7 @@ function onDoubleClick(message: MessageSummary) {
           </span>
         </div>
         <a
-          :href="`/mail/${/^(label|folder)-/.test(String(store.folder)) ? store.folder : message.folder}/${message.folder === 'drafts' ? `compose/${message.id}` : message.id}`"
+          :href="`/mail/${/^(label|folder|account)-/.test(String(store.folder)) ? store.folder : message.folder}/${message.folder === 'drafts' ? `compose/${message.id}` : message.id}`"
           :aria-current="message.id === selectedId ? 'true' : undefined"
           :title="canOpenWindows() ? 'Double-click to open in a new window' : undefined"
           :style="

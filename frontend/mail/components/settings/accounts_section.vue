@@ -25,6 +25,8 @@ import {
 import { localMailOffered } from '~/mail/lib/local_engine'
 import { localMail, recheckEngine } from '~/mail/lib/sources'
 import { appState, refreshAppState } from '~/mail/lib/app_state'
+import { refresh } from '~/mail/lib/mailbox_store'
+import { announceChange } from '~/mail/lib/windows'
 import { clientKind } from '~/lib/native'
 import { button, field } from '~/styles'
 
@@ -57,6 +59,8 @@ const blank = (): MailAccountForm & {
   displayName: '',
   signature: '',
   isDefault: false,
+  inUnifiedInbox: true,
+  notify: true,
   imapHost: '',
   imapPort: null,
   imapSecure: true,
@@ -190,6 +194,9 @@ function edit(account: MailAccount | null) {
       ...account,
       displayName: account.displayName ?? '',
       signature: account.signature ?? '',
+      // An older server has no switches: both are on.
+      inUnifiedInbox: account.inUnifiedInbox ?? true,
+      notify: account.notify ?? true,
       imapHost: account.imapHost ?? '',
       imapUsername: account.imapUsername ?? '',
       smtpHost: account.smtpHost ?? '',
@@ -228,6 +235,8 @@ async function save() {
     displayName: orNull(form.displayName),
     signature: orNull(form.signature),
     isDefault: form.isDefault,
+    inUnifiedInbox: form.inUnifiedInbox,
+    notify: form.notify,
     imapHost: orNull(form.imapHost),
     imapPort: port(form.imapPort),
     imapSecure: form.imapSecure,
@@ -248,6 +257,9 @@ async function save() {
     editing.value = null
     await reloadAll()
     toast.success('Saved.')
+    // The Inbox and the unread counts may have gained or lost this mailbox.
+    announceChange()
+    void refresh()
     if (account.canFetch) void sync(account)
   } catch (error) {
     if (error instanceof ApiError && error.status === 422) errors.value = error.fields
@@ -276,9 +288,11 @@ async function sync(account: MailAccount) {
 
 async function remove(account: MailAccount) {
   const where = account.local ? 'on this computer' : 'here'
+  // Left out of the unified Inbox: its mail doesn't all turn up there now.
+  const inbox = account.inUnifiedInbox === false ? ' What’s in its Inbox moves to Archive.' : ''
   if (
     !window.confirm(
-      `Remove ${account.label}? Its messages stay ${where}, but stop syncing with its mail server.`
+      `Remove ${account.label}? Its messages stay ${where}, but stop syncing with its mail server.${inbox}`
     )
   )
     return
@@ -286,6 +300,7 @@ async function remove(account: MailAccount) {
     await accounts.remove(account.id)
     editing.value = null
     await reloadAll()
+    void refresh()
   } catch (error) {
     toast.error((error as Error).message)
   }
@@ -365,6 +380,8 @@ const check = 'size-4 accent-[var(--btn)]'
             <template v-if="account.canFetch && account.oldestKept">
               · back to {{ day(account.oldestKept) }}</template
             >
+            <template v-if="account.inUnifiedInbox === false"> · Not in the Inbox</template>
+            <template v-if="account.notify === false"> · No notifications</template>
             <span v-if="account.lastSyncError" class="text-danger">
               · {{ account.lastSyncError }}</span
             >
@@ -489,6 +506,41 @@ const check = 'size-4 accent-[var(--btn)]'
         <input v-model="form.isDefault" type="checkbox" :class="check" /> Send new mail from this
         account
       </label>
+      <fieldset class="flex flex-col gap-3">
+        <legend class="mb-2 text-px-13 font-semibold text-ink-2">New mail</legend>
+        <div>
+          <label class="flex items-center gap-2 text-px-13.5">
+            <input
+              v-model="form.inUnifiedInbox"
+              type="checkbox"
+              :class="check"
+              aria-describedby="in-inbox-hint"
+              data-testid="account-in-inbox"
+            />
+            Show in the Inbox
+          </label>
+          <p id="in-inbox-hint" :class="[field.hint, 'mt-1 pl-6']">
+            When off, its mail stays out of the Inbox and its unread count. Open it under Mailboxes,
+            beside your folders.
+          </p>
+        </div>
+        <div>
+          <label class="flex items-center gap-2 text-px-13.5">
+            <input
+              v-model="form.notify"
+              type="checkbox"
+              :class="check"
+              aria-describedby="notify-hint"
+              data-testid="account-notify"
+            />
+            Notify me about its new mail
+          </label>
+          <p id="notify-hint" :class="[field.hint, 'mt-1 pl-6']">
+            On the website and in the computer app, where New mail alerts are on in Settings →
+            Email. The iPhone app doesn't show notifications for mail.
+          </p>
+        </div>
+      </fieldset>
 
       <KeepCountField
         v-if="managed || form.imapHost"

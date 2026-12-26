@@ -7,19 +7,20 @@
 import { watch } from 'vue'
 import { setBadge } from '~/lib/areas'
 import { appState as app } from '~/lib/app_state'
-import { appState, ensureAppState, refreshAppState } from '~/mail/lib/app_state'
+import { appState, ensureAppState, listWith, refreshAppState } from '~/mail/lib/app_state'
 import { folderState } from '~/mail/lib/folders_store'
 import { labelState } from '~/mail/lib/labels_store'
+import { mail } from '~/mail/lib/mail'
 import {
   checkMail,
   loadCounts,
-  onInboxLoaded,
+  onMailChecked,
   refreshQuietly,
   resetStore,
   showReadyMail,
   store,
 } from '~/mail/lib/mailbox_store'
-import { noticeInbox } from '~/mail/lib/notifications'
+import { forgetSeen, noticeNew, notificationsOn } from '~/mail/lib/notifications'
 import { fetchesMailWhileClosed, keepMailReady } from '~/mail/lib/ready_mail'
 import { listenForMainWindowRequests } from '~/mail/lib/windows'
 import { router } from '~/router'
@@ -39,7 +40,20 @@ async function check() {
   if (!appState.mail.accounts.length) return
   // Quiet: only the button in the Email tab says when a check fails.
   if (appState.mail.canFetch) await checkMail({ quiet: true })
-  else await loadCounts()
+  else await Promise.all([loadCounts(), lookForNew()])
+}
+
+/** A notification for each new message, in the mailboxes that notify, if they're on for this device. */
+async function lookForNew() {
+  const account = app.user?.id
+  if (!notificationsOn.value || !account || !appState.mail?.accounts.length) return
+  // Not reached: the next check asks again.
+  const newest = await mail.list('inbox', { notify: true }).catch(() => null)
+  if (!newest || app.user?.id !== account) return
+  noticeNew(
+    newest.messages,
+    (message) => void router.push(`/mail/${listWith(message)}/${message.id}`)
+  )
 }
 
 /** Back in the iPhone app, which slept meanwhile: what came shows at once, on any tab. */
@@ -54,10 +68,8 @@ export function watchMail() {
   if (timer) return
   // "Open in the main window", from a message in a window of its own.
   listenForMainWindowRequests(router)
-  // A notification for each new message, if they're on for this device.
-  onInboxLoaded((messages) =>
-    noticeInbox(messages, (message) => void router.push(`/mail/inbox/${message.id}`))
-  )
+  // After each check, not each folder opened: opening one fetches nothing new.
+  onMailChecked(() => void lookForNew())
   timer = setInterval(() => void check(), CHECK_EVERY_MS)
   if (fetchesMailWhileClosed) document.addEventListener('visibilitychange', onReturn)
   void check()
@@ -90,6 +102,19 @@ watch(
   }
 )
 
+// Turned on, here or for a mailbox: only mail that comes from now on notifies.
+watch(
+  () => [
+    notificationsOn.value,
+    ...(appState.mail?.accounts ?? []).filter((a) => a.notify !== false).map((a) => a.id),
+  ],
+  (now, before) => {
+    if (now.join() === before.join()) return
+    forgetSeen()
+    void lookForNew()
+  }
+)
+
 // Whoever signs in next starts with nothing of this account's on screen.
 watch(
   () => app.user?.id,
@@ -97,6 +122,7 @@ watch(
     Object.assign(folderState, { list: [], loaded: false })
     Object.assign(labelState, { list: [], loaded: false })
     resetStore()
+    forgetSeen()
     if (id) void check()
   }
 )

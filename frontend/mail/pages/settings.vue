@@ -156,7 +156,8 @@ const check = 'size-4 accent-[var(--btn)]'
       <section v-if="notificationsSupported()" :class="section">
         <h2 class="font-semibold">New mail alerts</h2>
         <p class="mt-1 text-px-13.5 text-muted">
-          Show a notification on this device when mail arrives in your Inbox while Chatter is open.
+          Show a notification on this device when new mail arrives while Chatter is open. To keep a
+          mailbox quiet everywhere, open it under Mail accounts.
         </p>
         <label class="mt-4 flex items-center gap-2 text-px-13.5">
           <input

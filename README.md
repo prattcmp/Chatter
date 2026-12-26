@@ -346,12 +346,26 @@ elsewhere only when you ask. The apps search a copy kept on the device, which
 logging out deletes. Rules can ask a small AI model that runs on this server;
 nothing is sent to anyone else.
 
+**Each mailbox has two switches** in Settings → Email → Accounts, both on to
+begin with and the same on all your devices:
+
+- **Show in the Inbox:** off keeps its mail out of the unified Inbox, and so out
+  of the Inbox's search, "Mark all as read" and unread count, the Email tab's
+  badge and what the iPhone fetches while closed. It's still synced, and opens
+  under Mailboxes in the sidebar with a count of its own. Archive, Sent, Junk,
+  labels and the other folders still hold every mailbox's mail. Removing such an
+  account moves what's in its Inbox to Archive.
+- **Notify me about its new mail:** for the website and the desktop app, on
+  devices with "New mail alerts" on, while Chatter is open. The two don't depend
+  on each other: a mailbox left out of the Inbox can still notify. The iPhone
+  shows no notifications for mail.
+
 **On the iPhone, new mail is there when the app opens.** While it's closed, the
 server checks the mail accounts of people who use the app every 5 minutes
-(`EMAIL_CHECK_MINUTES`). When something new reaches the Inbox, it wakes the phone
-with a silent notification that says nothing about it, at most every 20 minutes
-(Apple asks for no more than two or three an hour). The phone then fetches the
-Inbox's first page and its 30 newest messages whole, though not big ones or
+(`EMAIL_CHECK_MINUTES`). When something new reaches the unified Inbox, it wakes
+the phone with a silent notification that says nothing about it, at most every
+20 minutes (Apple asks for no more than two or three an hour). The phone then
+fetches the Inbox's first page and its 30 newest messages whole, though not big ones or
 attachments. It also fetches when you leave the app, and whenever iOS gives it a
 moment (Background App Refresh).
 
