@@ -23,6 +23,8 @@ import { freshMail, person } from '#tests/email_helpers'
 import { call } from '#tests/e2ee_helpers'
 import { overrideConfig } from '#tests/helpers'
 import { rawMessage, startImapServer as startServer } from '#tests/imap'
+import { phoneEngine } from '#tests/phone_engine'
+import { toB64 } from '#shared/e2ee/bytes'
 import { Phone, leaked, secretMail } from '#tests/mail_phone'
 
 type Folders = Parameters<typeof startServer>[1]
@@ -382,5 +384,38 @@ test.group('Mailboxes people’s devices fetch', (group) => {
     await PhoneMail.wakeFetchers(later(1))
     assert.lengthOf(push.sent, 2)
     PhoneMail.reset()
+  })
+
+  test('the iPhone’s engine does the same, on nothing but what Swift gives it', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const latin = secretMail()
+      .replace('the treasure is', 'der Schatz f\xfcr dich, the treasure is')
+      .replace('charset=utf-8', 'charset=iso-8859-1')
+    const imap = await startImapServer([{ raw: latin }], { Sent: { specialUse: '\\Sent' } })
+    cleanup(() => imap.close())
+    const { phone, account, chatter, list } = await ada(client, imap)
+    const engine = await phoneEngine(chatter)
+    const access = {
+      incoming: { host: 'localhost', port: imap.port, secure: false },
+      outgoing: { host: 'localhost', port: 1, secure: true },
+      login: { user: 'testuser', password: 'testpass' },
+    }
+    const outcome = await engine.run({
+      kind: 'sync',
+      accountId: account.id,
+      access,
+      publicKey: phone.sealing.publicKey,
+      hashKey: toB64(phone.sealing.hashKey),
+      older: true,
+    })
+    assert.deepEqual(outcome, { fetched: 1, busy: false, more: false, problem: null })
+    assert.deepEqual(await leaked(), [])
+    const [listed] = await list('inbox')
+    const opened = await phone.open(await phone.show(client, listed.id))
+    assert.include(opened.html, 'der Schatz für dich')
+    assert.equal(opened.files[0].filename, 'map-of-the-garden.txt')
   })
 })

@@ -1,0 +1,47 @@
+/**
+ * What the iPhone app gives the mail engine (MailEngine.swift): the few things
+ * JavaScript can't do by itself. The engine runs in a JavaScriptCore context
+ * of its own, not in the app's page, so it works while the app is closed, and
+ * nothing on the page can reach a mailbox's sign-in.
+ *
+ * Everything that takes time answers through `done`, whose first argument is
+ * what went wrong (for sockets, a MailServerErrorKind), or null.
+ */
+export type Native = {
+  connect(
+    host: string,
+    port: number,
+    secure: boolean,
+    timeoutMs: number,
+    done: (problem: string | null, socket: number) => void
+  ): void
+  /** `bytes` is null once the server has closed. */
+  read(
+    socket: number,
+    timeoutMs: number,
+    done: (problem: string | null, bytes: Uint8Array | null) => void
+  ): void
+  write(socket: number, bytes: Uint8Array, done: (problem: string | null) => void): void
+  startTls(socket: number, done: (problem: string | null) => void): void
+  close(socket: number): void
+  /** Text in an IANA character set; null for one it doesn't know. */
+  decode(bytes: Uint8Array, charset: string): string | null
+  /** To the Chatter server, with this phone's key. `body` is JSON. */
+  request(
+    method: string,
+    path: string,
+    body: string | null,
+    done: (problem: string | null, status: number, body: string) => void
+  ): void
+  upload(
+    path: string,
+    bytes: Uint8Array,
+    done: (problem: string | null, status: number, body: string) => void
+  ): void
+  random(length: number): Uint8Array
+  /** AES-256-GCM: ciphertext, then the 16-byte tag. */
+  seal(key: Uint8Array, iv: Uint8Array, plaintext: Uint8Array, ad: Uint8Array): Uint8Array
+}
+
+/** Set on the context before the engine's script runs. */
+export const native = (globalThis as unknown as { native: Native }).native
