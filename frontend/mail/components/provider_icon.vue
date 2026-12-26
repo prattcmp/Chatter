@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Which kind of mail account this is, at a glance: the provider's own mark
- * for Gmail, Microsoft and Proton Mail; an envelope for any other IMAP server.
+ * for Gmail, Microsoft, Yahoo and Proton Mail; an envelope for any other IMAP server.
  * The marks are drawn inline (no image requests), in the providers' colors,
  * so they read the same in light and dark themes.
  */
@@ -40,6 +40,20 @@ withDefaults(defineProps<{ provider: MailProvider; size?: number }>(), { size: 1
     <path fill="#7fba00" d="M12 1h10v10H12z" />
     <path fill="#00a4ef" d="M1 12h10v10H1z" />
     <path fill="#ffb900" d="M12 12h10v10H12z" />
+  </svg>
+  <!-- Yahoo's Y and exclamation mark, drawn plainly. -->
+  <svg
+    v-else-if="provider === 'yahoo'"
+    :width="size"
+    :height="size"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    class="shrink-0"
+  >
+    <rect width="24" height="24" rx="5" fill="#6001d2" />
+    <path fill="#fff" d="M3.5 7h3.6l2.2 5.3L11.5 7H15l-5.2 12.5H6.3l1.5-3.5z" />
+    <path fill="#fff" d="M17.2 4.5h3.700L18.3 13h-3.400z" transform="translate(-.4)" />
+    <circle cx="16.2" cy="15.8" r="1.9" fill="#fff" />
   </svg>
   <!-- Proton Mail's envelope (shape from Simple Icons, CC0). -->
   <svg

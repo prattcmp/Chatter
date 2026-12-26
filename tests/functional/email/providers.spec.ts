@@ -159,10 +159,10 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
 test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
   freshMail(group)
 
-  /** A token endpoint like Google's and Microsoft's, standing in for `provider`'s. */
+  /** A token endpoint like Google's, Microsoft's and Yahoo's, standing in for `provider`'s. */
   async function fakeTokens(
     cleanup: (fn: () => void | Promise<void>) => void,
-    provider: 'google' | 'microsoft' = 'google'
+    provider: 'google' | 'microsoft' | 'yahoo' = 'google'
   ) {
     const requests: URLSearchParams[] = []
     let refreshes = 0
@@ -416,7 +416,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
   })
 
   test('{$self} from the desktop app: back to Chatter on a page like the app, then the account')
-    .with(['google', 'microsoft'] as const)
+    .with(['google', 'microsoft', 'yahoo'] as const)
     .run(async ({ client, assert, cleanup }, provider) => {
       await localUser({ account: false })
       await fakeTokens(cleanup, provider)

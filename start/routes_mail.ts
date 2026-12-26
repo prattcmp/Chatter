@@ -21,7 +21,7 @@ router
   .use(mailReadyThrottle)
 
 /*
-| The browser's half of connecting Gmail or Microsoft 365. Not behind
+| The browser's half of connecting Gmail, Microsoft 365 or Yahoo. Not behind
 | sign-in: the iOS sign-in sheet and the desktop's browser have no Chatter
 | session. The ticket says whose account it is (MailOAuthController).
 | Before the mail/* pages below, which would otherwise take these paths.
@@ -189,7 +189,7 @@ router
           .as('mail.accounts.sync_all')
           .use(mailSyncThrottle)
 
-        // Gmail and Microsoft 365 by OAuth: a ticket for the browser to start with.
+        // Gmail, Microsoft 365 and Yahoo by OAuth: a ticket for the browser to start with.
         router
           .post('oauth/:provider/start', [controllers.mail.MailOauth, 'start'])
           .as('mail.oauth.start')
@@ -198,6 +198,12 @@ router
         router
           .post('oauth/claim', [controllers.mail.MailOauth, 'claim'])
           .as('mail.oauth.claim')
+          .use(mailAccountThrottle)
+
+        // Yahoo Mail with an app password.
+        router
+          .post('yahoo/sign-in', [controllers.mail.Yahoo, 'signIn'])
+          .as('mail.yahoo.sign_in')
           .use(mailAccountThrottle)
 
         // Proton Mail through the bridge in this server, signed in a step at a time.

@@ -75,8 +75,9 @@ async function progressOf(accountIds: number[]) {
  * Mail accounts kept in sync through this server: each an address to send
  * as (SMTP) and a mailbox to sync with (IMAP). Passwords are write-only:
  * the app only learns whether one is saved. Gmail and Microsoft 365
- * accounts are made by OAuth (MailOAuthController), Proton ones by signing
- * in to the bridge (ProtonController).
+ * accounts are made by OAuth (MailOAuthController), Yahoo ones by OAuth or
+ * an app password (YahooController), Proton ones by signing in to the
+ * bridge (ProtonController).
  */
 export default class MailAccountsController {
   async index({ auth }: HttpContext) {
@@ -176,7 +177,7 @@ export default class MailAccountsController {
   private async fill(account: MailAccount, request: HttpContext['request']) {
     const input = await request.validateUsing(mailAccountValidator)
     if (account.$isPersisted && account.provider !== 'imap') {
-      // Gmail, Microsoft 365 and Proton: the servers and sign-in are the provider's.
+      // Gmail, Microsoft 365, Yahoo and Proton: the servers and sign-in are the provider's.
       if (input.displayName !== undefined) account.displayName = input.displayName ?? null
       if (input.signature !== undefined) account.signature = input.signature ?? null
       if (input.keepCount !== undefined) account.keepCount = input.keepCount ?? null

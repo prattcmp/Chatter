@@ -221,6 +221,9 @@ export interface ApiDefinition {
       sync: typeof routes['mail.accounts.sync']
       syncAll: typeof routes['mail.accounts.sync_all']
     }
+    yahoo: {
+      signIn: typeof routes['mail.yahoo.sign_in']
+    }
     proton: {
       begin: typeof routes['mail.proton.begin']
       continue: typeof routes['mail.proton.continue']

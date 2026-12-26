@@ -908,6 +908,12 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"oauth"],[0,"claim"]],
     types: placeholder as Registry['mail.oauth.claim']['types'],
   },
+  'mail.yahoo.sign_in': {
+    methods: ["POST"],
+    pattern: '/api/mail/yahoo/sign-in',
+    tokens: [[0,"api"],[0,"mail"],[0,"yahoo"],[0,"sign-in"]],
+    types: placeholder as Registry['mail.yahoo.sign_in']['types'],
+  },
   'mail.proton.begin': {
     methods: ["POST"],
     pattern: '/api/mail/proton/login',

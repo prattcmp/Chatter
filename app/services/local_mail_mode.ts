@@ -4,8 +4,8 @@ import DefaultUserService from '#services/default_user_service'
 
 type LocalMailConfig = { enabled: boolean; token: string; origin: string; name: string }
 
-/** Open without the token: the health check, and the browser's half of Gmail/Microsoft sign-in (its own ticket and nonce cookie protect it). */
-const OPEN = [/^\/health$/, /^\/mail\/oauth\/(google|microsoft)\/(go|callback)$/]
+/** Open without the token: the health check, and the browser's half of Gmail/Microsoft/Yahoo sign-in (its own ticket and nonce cookie protect it). */
+const OPEN = [/^\/health$/, /^\/mail\/oauth\/(google|microsoft|yahoo)\/(go|callback)$/]
 /** The Email tab's data, for the app holding the token. */
 const WITH_TOKEN = /^\/api\/mail(\/|$)/
 

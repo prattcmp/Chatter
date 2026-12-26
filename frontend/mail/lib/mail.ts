@@ -717,13 +717,19 @@ export type MailAccountForm = {
   keepCount?: number | null
 }
 
-/** How an account signs in: its own servers and password, OAuth, or the Proton bridge. */
-export type MailProvider = 'imap' | 'google' | 'microsoft' | 'proton'
+/** How an account signs in: its own servers and password, OAuth, Yahoo's app password, or the Proton bridge. */
+export type MailProvider = 'imap' | 'google' | 'microsoft' | 'yahoo' | 'proton'
+
+/** The ones that sign in on their own page. Yahoo only where the server's app may (MailProviders). */
+export type OAuthProvider = 'google' | 'microsoft' | 'yahoo'
+export const isOAuthProvider = (value: unknown): value is OAuthProvider =>
+  value === 'google' || value === 'microsoft' || value === 'yahoo'
 
 export const PROVIDER_LABELS: Record<MailProvider, string> = {
   imap: 'IMAP',
   google: 'Gmail',
   microsoft: 'Microsoft 365',
+  yahoo: 'Yahoo Mail',
   proton: 'Proton Mail',
 }
 
@@ -794,9 +800,9 @@ export const accounts = {
   sync: (id: number) =>
     on<{ fetched: number }>(id, 'POST', (n) => `/api/mail/accounts/${n}/sync`, {}),
 
-  /** Gmail and Microsoft 365: the address to open in a browser to connect. */
+  /** Gmail, Microsoft 365 and Yahoo: the address to open in a browser to connect. */
   oauthStart: (
-    provider: 'google' | 'microsoft',
+    provider: OAuthProvider,
     client: 'web' | 'ios' | 'desktop',
     home: AccountHome = 'server',
     challenge: string | null = null,
@@ -811,7 +817,7 @@ export const accounts = {
       .then((r) => r.url),
 
   /**
-   * Connects (or signs in again to) Gmail or Microsoft 365, straight to the
+   * Connects (or signs in again to) Gmail, Microsoft 365 or Yahoo, straight to the
    * provider's sign-in:
    * - the website goes there in this tab and comes back to Settings;
    * - the iOS and desktop apps open it in the sign-in sheet or the browser,
@@ -824,7 +830,7 @@ export const accounts = {
    * 'opened' when it finishes elsewhere.
    */
   connect: async (
-    provider: 'google' | 'microsoft',
+    provider: OAuthProvider,
     home: AccountHome = 'server'
   ): Promise<MailAccount | 'opened' | null> => {
     const client = clientKind()
@@ -844,6 +850,12 @@ export const accounts = {
     await openConnectPage(await accounts.oauthStart(provider, client, home))
     return 'opened'
   },
+
+  /** Yahoo Mail with an app password made there: checked at Yahoo, then added (or updated). */
+  yahooSignIn: (emailAddress: string, password: string, home: AccountHome = 'server') =>
+    at(home)
+      .post<{ account: MailAccount }>('/api/mail/yahoo/sign-in', { emailAddress, password })
+      .then((r) => r.account),
 
   /** Proton Mail, signed in a step at a time through the server's bridge or this computer's. */
   protonLogin: (username: string, password: string, home: AccountHome = 'server') =>

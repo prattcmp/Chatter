@@ -156,7 +156,7 @@ export default class MailSyncService {
       account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
     } catch (error) {
       logger.warn({ err: error, accountId: account.id }, 'Mail sync failed')
-      account.lastSyncError = mailServerProblem(error, 'incoming')
+      account.lastSyncError = mailServerProblem(error, 'incoming', account)
       client?.close()
     }
     account.lastSyncedAt = DateTime.now()
@@ -306,7 +306,9 @@ export default class MailSyncService {
     while (top >= 1 && found.length < count) {
       const bottom = Math.max(1, top - width + 1)
       const uids = await client.search({ uid: `${bottom}:${top}` }, { uid: true })
-      const inRange = (uids || []).map(Number).filter((uid) => uid >= bottom && uid <= top)
+      // Refused (a busy server), which isn't the same as nothing older there.
+      if (!uids) throw new Error('The server refused to list older messages.')
+      const inRange = uids.map(Number).filter((uid) => uid >= bottom && uid <= top)
       found.push(...inRange.sort((a, b) => b - a))
       top = bottom - 1
       width *= 4
@@ -412,7 +414,7 @@ export default class MailSyncService {
       return round.more && round.fetched > 0
     } catch (error) {
       logger.warn({ err: error, accountId }, 'Bringing in older mail failed')
-      account.lastSyncError = mailServerProblem(error, 'incoming')
+      account.lastSyncError = mailServerProblem(error, 'incoming', account)
       await account.save()
       client?.close()
       return false
@@ -544,7 +546,9 @@ export default class MailSyncService {
       // folder (a big mailbox's list of every message is slow to come).
       const lowest = Math.min(...known.map((message) => message.imapUid!))
       const found = await client.search({ uid: `${lowest}:*` }, { uid: true })
-      const present = new Set<number>((found || []).map(Number))
+      // Refused (a busy server), which isn't the same as everything being gone.
+      if (!found) return fetched
+      const present = new Set<number>(found.map(Number))
       for (const message of known) {
         // Deleted or moved by another app. A move comes back as new mail in its new folder.
         if (!present.has(message.imapUid!)) await message.delete()
