@@ -264,7 +264,7 @@ test.group('Mail kept encrypted', (group) => {
     await db.table('mail_vacation_replies').insert({
       user_id: user.id,
       address: 'grace@example.org',
-      sent_at: DateTime.now().toSQL(),
+      sent_at: DateTime.now().toSQL({ includeOffset: false }),
     })
     const state = emptyState('p', 'ada@proton.example')
     state.messages.m1 = {
