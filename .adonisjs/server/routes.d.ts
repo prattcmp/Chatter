@@ -91,6 +91,15 @@ export type ScannedRoutes = {
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
     'mail.ready': { paramsTuple?: []; params?: {} }
+    'mail.courier.begin': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
+    'mail.courier.end': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
+    'mail.courier.folders': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
+    'mail.courier.cursor': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
+    'mail.courier.known': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
+    'mail.courier.seen': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
+    'mail.courier.store': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
+    'mail.courier.file': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'file': ParamValue} }
+    'mail.courier.done': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'change': ParamValue} }
     'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
@@ -244,6 +253,7 @@ export type ScannedRoutes = {
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
     'mail.ready': { paramsTuple?: []; params?: {} }
+    'mail.courier.known': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
     'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
@@ -321,6 +331,7 @@ export type ScannedRoutes = {
     'two_factor_sms.show': { paramsTuple?: []; params?: {} }
     'event_stream': { paramsTuple?: []; params?: {} }
     'mail.ready': { paramsTuple?: []; params?: {} }
+    'mail.courier.known': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
     'mail.oauth.go': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail.oauth.callback': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail': { paramsTuple?: []; params?: {} }
@@ -405,6 +416,12 @@ export type ScannedRoutes = {
     'session.destroy': { paramsTuple?: []; params?: {} }
     'subscribe': { paramsTuple?: []; params?: {} }
     'unsubscribe': { paramsTuple?: []; params?: {} }
+    'mail.courier.begin': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
+    'mail.courier.end': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
+    'mail.courier.seen': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
+    'mail.courier.store': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
+    'mail.courier.file': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'file': ParamValue} }
+    'mail.courier.done': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'change': ParamValue} }
     'mail.messages.images': { paramsTuple?: []; params?: {} }
     'mail.device': { paramsTuple?: []; params?: {} }
     'mail.messages.restore': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -452,6 +469,8 @@ export type ScannedRoutes = {
   PUT: {
     'e2ee.set_identity': { paramsTuple?: []; params?: {} }
     'e2ee.replace_recovery_key': { paramsTuple?: []; params?: {} }
+    'mail.courier.folders': { paramsTuple: [ParamValue]; params: {'account': ParamValue} }
+    'mail.courier.cursor': { paramsTuple: [ParamValue,ParamValue]; params: {'account': ParamValue,'folder': ParamValue} }
     'mail.encryption.update': { paramsTuple?: []; params?: {} }
     'mail.messages.labels': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.vacation.update': { paramsTuple?: []; params?: {} }

@@ -194,8 +194,17 @@ export default class MailSeal {
     }
   }
 
+  private static sealedByDevice = new WeakSet<Message | Attachment>()
+
+  /** A new message, or a file on one, that a device sealed itself: saved as it is. */
+  static accept<T extends Message | Attachment>(item: T) {
+    this.sealedByDevice.add(item)
+    return item
+  }
+
   /** Before a message is saved: what it says is sealed, and only that is written. */
   static async beforeSave(message: Message) {
+    if (this.sealedByDevice.delete(message)) return
     const changed = CONTENT.some((field) => field in message.$dirty)
     if (message.sealKey && !changed) return
     if (message.sealKey && !this.opened.has(message)) throw new MailSealedError()
@@ -362,6 +371,7 @@ export default class MailSeal {
   }
 
   static async beforeSaveFile(file: Attachment) {
+    if (this.sealedByDevice.delete(file)) return
     const changed = FILE_CONTENT.some((field) => field in file.$dirty)
     if (file.sealKey && !changed) return
     if (file.sealKey && !this.openedFiles.has(file)) throw new MailSealedError()

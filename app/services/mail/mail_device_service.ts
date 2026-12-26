@@ -23,8 +23,9 @@ const hashOf = (key: string) => createHash('sha256').update(key).digest('hex')
  * in" token) changes as it's used, so a fetch in the background could sign
  * the app out by using an old one, and would keep it signed in for good
  * without anyone opening it. This key only reads what the phone keeps ready
- * (GET /api/mail/ready): it can't open other mail, change or send anything,
- * or sign in. It goes when this phone signs out, when other sessions are
+ * (GET /api/mail/ready), and brings in mail for mailboxes the phone fetches
+ * itself (CourierService). It can't open other mail, send anything through
+ * this server, or sign in. It goes when this phone signs out, when other sessions are
  * signed out, and 90 days after the app was last opened.
  */
 export default class MailDeviceService {
@@ -51,6 +52,12 @@ export default class MailDeviceService {
       maxAge: '400 days',
     })
     return key
+  }
+
+  /** The device whose key came with a request (Authorization: Bearer …). */
+  static async fromRequest(request: HttpContext['request']) {
+    const [, key] = /^Bearer ([\w-]{43})$/.exec(request.header('authorization') ?? '') ?? []
+    return key ? this.find(key) : null
   }
 
   /** The phone this key belongs to, if it's still good. */

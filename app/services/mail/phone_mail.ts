@@ -33,7 +33,9 @@ export const WAKE_EVERY_MS = 20 * 60_000
  * - checks their mail accounts every few minutes (EMAIL_CHECK_MINUTES),
  *   except ones an open app has just checked;
  * - wakes their phones when something new is in the Inbox, with a silent
- *   notification that says nothing about it.
+ *   notification that says nothing about it;
+ * - wakes phones that fetch a mailbox themselves every so often, with the same
+ *   notification (wakeFetchers).
  *
  * When iPhones were last woken is kept in memory: after a restart, one may be
  * woken a little early.
@@ -74,6 +76,7 @@ export default class PhoneMail {
   private static async tick() {
     if (this.running) return
     this.running = this.wakeWaiting()
+      .then(() => this.wakeFetchers())
       .then(() => this.checkDue())
       .catch((error) => logger.warn({ err: error }, 'Checking mail for phones failed'))
       .finally(() => (this.running = null))
@@ -140,6 +143,24 @@ export default class PhoneMail {
     if (!device) return
     this.wokenAt.set(userId, now)
     await PushService.wakeForMail(userId)
+  }
+
+  /**
+   * Wakes phones to look for new mail themselves, in mailboxes that only their
+   * owner's devices fetch and that none of them has fetched for a while. This
+   * server can't tell whether there is any.
+   */
+  static async wakeFetchers(now = Date.now()) {
+    const query = MailAccount.query()
+    const before = sqlTime(query, DateTime.fromMillis(now - WAKE_EVERY_MS))
+    const due = await query
+      .where('fetchedBy', 'devices')
+      .whereIn('userId', MailDeviceService.owners())
+      .where((when) => when.whereNull('lastSyncedAt').orWhere('lastSyncedAt', '<=', before))
+      .distinct('userId')
+    for (const { userId } of due) {
+      if (now - (this.wokenAt.get(userId) ?? 0) >= WAKE_EVERY_MS) await this.arrived(userId, now)
+    }
   }
 
   /** Wakes the phones whose turn has come. */

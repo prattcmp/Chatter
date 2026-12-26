@@ -1139,6 +1139,123 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['show']>>>
     }
   }
+  'mail.courier.begin': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/:account/begin'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { account: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['begin']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['begin']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['begin']>>>
+    }
+  }
+  'mail.courier.end': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/:account/end'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { account: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['end']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['end']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['end']>>>
+    }
+  }
+  'mail.courier.folders': {
+    methods: ["PUT"]
+    pattern: '/api/mail/courier/:account/folders'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { account: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['folders']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['folders']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['folders']>>>
+    }
+  }
+  'mail.courier.cursor': {
+    methods: ["PUT"]
+    pattern: '/api/mail/courier/:account/folders/:folder/cursor'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { account: ParamValue; folder: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['cursor']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['cursor']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['cursor']>>>
+    }
+  }
+  'mail.courier.known': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/courier/:account/folders/:folder/known'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { account: ParamValue; folder: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['known']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['known']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['known']>>>
+    }
+  }
+  'mail.courier.seen': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/:account/folders/:folder/seen'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { account: ParamValue; folder: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['seen']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['seen']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['seen']>>>
+    }
+  }
+  'mail.courier.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/:account/folders/:folder/messages'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { account: ParamValue; folder: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['store']>>>
+    }
+  }
+  'mail.courier.file': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/:account/files/:file'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { account: ParamValue; file: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['storeFile']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['storeFile']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['storeFile']>>>
+    }
+  }
+  'mail.courier.done': {
+    methods: ["POST"]
+    pattern: '/api/mail/courier/:account/changes/:change'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue, ParamValue]
+      params: { account: ParamValue; change: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['done']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['done']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['done']>>>
+    }
+  }
   'mail.oauth.go': {
     methods: ["GET","HEAD"]
     pattern: '/mail/oauth/:provider/go'

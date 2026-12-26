@@ -30,6 +30,7 @@ export const controllers = {
     Ai: () => import('#controllers/mail/ai_controller'),
     Attachments: () => import('#controllers/mail/attachments_controller'),
     Contacts: () => import('#controllers/mail/contacts_controller'),
+    Courier: () => import('#controllers/mail/courier_controller'),
     CustomFolders: () => import('#controllers/mail/custom_folders_controller'),
     Drafts: () => import('#controllers/mail/drafts_controller'),
     Encryption: () => import('#controllers/mail/encryption_controller'),

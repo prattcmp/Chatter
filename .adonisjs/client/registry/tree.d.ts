@@ -130,6 +130,17 @@ export interface ApiDefinition {
   unsubscribe: typeof routes['unsubscribe']
   mail: typeof routes['mail'] & {
     ready: typeof routes['mail.ready']
+    courier: {
+      begin: typeof routes['mail.courier.begin']
+      end: typeof routes['mail.courier.end']
+      folders: typeof routes['mail.courier.folders']
+      cursor: typeof routes['mail.courier.cursor']
+      known: typeof routes['mail.courier.known']
+      seen: typeof routes['mail.courier.seen']
+      store: typeof routes['mail.courier.store']
+      file: typeof routes['mail.courier.file']
+      done: typeof routes['mail.courier.done']
+    }
     oauth: {
       go: typeof routes['mail.oauth.go']
       callback: typeof routes['mail.oauth.callback']

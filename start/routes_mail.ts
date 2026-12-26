@@ -10,7 +10,12 @@
 */
 
 import { middleware } from '#start/kernel'
-import { mailAccountThrottle, mailReadyThrottle, mailSyncThrottle } from '#start/limiter'
+import {
+  mailAccountThrottle,
+  mailCourierThrottle,
+  mailReadyThrottle,
+  mailSyncThrottle,
+} from '#start/limiter'
 import { controllers } from '#generated/controllers'
 import router from '@adonisjs/core/services/router'
 
@@ -19,6 +24,27 @@ router
   .get('api/mail/ready', [controllers.mail.Ready, 'show'])
   .as('mail.ready')
   .use(mailReadyThrottle)
+
+/*
+| Mailboxes people's own devices fetch: what the device brings in, sealed, and
+| the changes it's to make on the mail server. By the device's key too.
+*/
+router
+  .group(() => {
+    const at = 'folders/:folder'
+    router.post('begin', [controllers.mail.Courier, 'begin']).as('begin')
+    router.post('end', [controllers.mail.Courier, 'end']).as('end')
+    router.put('folders', [controllers.mail.Courier, 'folders']).as('folders')
+    router.put(`${at}/cursor`, [controllers.mail.Courier, 'cursor']).as('cursor')
+    router.get(`${at}/known`, [controllers.mail.Courier, 'known']).as('known')
+    router.post(`${at}/seen`, [controllers.mail.Courier, 'seen']).as('seen')
+    router.post(`${at}/messages`, [controllers.mail.Courier, 'store']).as('store')
+    router.post('files/:file', [controllers.mail.Courier, 'storeFile']).as('file')
+    router.post('changes/:change', [controllers.mail.Courier, 'done']).as('done')
+  })
+  .prefix('api/mail/courier/:account')
+  .as('mail.courier')
+  .use(mailCourierThrottle)
 
 /*
 | The browser's half of connecting Gmail or Microsoft 365. Not behind

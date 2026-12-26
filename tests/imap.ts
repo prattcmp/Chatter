@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net'
 // @ts-expect-error: no types for this test server
 import hoodiecrow from 'hoodiecrow-imap'
+import { testCertificate } from '#tests/device_host'
 
 /**
  * A real IMAP server on a random local port (Hoodiecrow, made for testing
@@ -11,10 +12,13 @@ type Seed = { raw: string; flags?: string[] }
 
 export async function startImapServer(
   messages: Seed[],
-  folders: Record<string, { specialUse?: string; messages?: Seed[] }> = {}
+  folders: Record<string, { specialUse?: string; messages?: Seed[] }> = {},
+  /** Can be made secure (STARTTLS), with a certificate for localhost: devices insist. */
+  options: { tls?: boolean } = {}
 ) {
   const server = hoodiecrow({
-    plugins: ['IDLE', 'SPECIAL-USE', 'MOVE', 'UIDPLUS'],
+    plugins: ['IDLE', 'SPECIAL-USE', 'MOVE', 'UIDPLUS', ...(options.tls ? ['STARTTLS'] : [])],
+    ...(options.tls ? { credentials: testCertificate } : {}),
     storage: {
       'INBOX': { messages },
       '': {

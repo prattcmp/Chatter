@@ -23,8 +23,7 @@ export default class ReadyController {
 
   /** The mail itself, for the phone whose key this is. 401 tells it to delete what it has. */
   async show({ request, response }: HttpContext) {
-    const [, key] = /^Bearer ([\w-]{43})$/.exec(request.header('authorization') ?? '') ?? []
-    const device = key ? await MailDeviceService.find(key) : null
+    const device = await MailDeviceService.fromRequest(request)
     if (!device) return response.unauthorized({ error: 'This phone is signed out.' })
 
     const body = JSON.stringify(await readyMail(device.userId))

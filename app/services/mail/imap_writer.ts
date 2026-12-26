@@ -9,18 +9,21 @@ import CustomFolder from '#models/mail/custom_folder'
 import { mailServerProblem } from '#services/mail/plain_errors'
 import { withImap } from '#services/mail/imap_connection'
 import { runInBackground } from '#services/mail/background'
+import CourierChanges from '#services/mail/courier_changes'
 
 /**
  * Changes made in Chatter to a message from an IMAP account, made on its
  * server too: read and starred, moves between folders, and deleting for
  * good. In the background, so the app answers at once; if the server
  * refuses, the account shows why (Settings → Mail accounts) and the next
- * sync brings back the server's view.
+ * sync brings back the server's view. For a mailbox its owner's devices
+ * fetch, one of them makes the change (CourierChanges).
  */
 export default class ImapWriter {
   static queueSync(message: Message, options: { moved?: boolean } = {}) {
     if (!message.mailAccountId || !message.imapPath || !message.imapUid) return
     const id = message.id
+    CourierChanges.queueUpdate(message, options.moved ?? false)
     runInBackground(`imap sync for message ${id}`, () => this.sync(id, options.moved ?? false))
   }
 
@@ -28,6 +31,7 @@ export default class ImapWriter {
   static queueDelete(message: Message) {
     if (!message.mailAccountId || !message.imapPath || !message.imapUid) return
     const { mailAccountId, imapPath, imapUid } = message
+    CourierChanges.queueDelete(mailAccountId, imapPath, imapUid)
     runInBackground(`imap delete ${mailAccountId}:${imapPath}:${imapUid}`, async () => {
       const account = await MailAccount.find(mailAccountId)
       if (!account?.canFetch) return
@@ -49,6 +53,7 @@ export default class ImapWriter {
     const groups = new Map<string, { accountId: number; path: string; uids: number[] }>()
     for (const message of messages) {
       if (!message.mailAccountId || !message.imapPath || !message.imapUid) continue
+      CourierChanges.queueUpdate(message, false)
       const key = `${message.mailAccountId}:${message.imapPath}`
       const group = groups.get(key) ?? {
         accountId: message.mailAccountId,

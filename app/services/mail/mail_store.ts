@@ -11,6 +11,7 @@ import RulesService from '#services/mail/rules_service'
 import ImapWriter from '#services/mail/imap_writer'
 import VacationService from '#services/mail/vacation_service'
 import MailSeal from '#services/mail/mail_seal'
+import { threadKeyFor } from '#shared/mail/threads'
 
 export type StoreOptions = {
   folder: Folder
@@ -33,19 +34,6 @@ export type StoreOptions = {
    * not new, so no rules and, above all, no vacation reply to old senders.
    */
   history?: boolean
-}
-
-/**
- * Messages of one conversation share a key: the first Message-ID in its
- * References (the thread's start), else the one it replies to, else its own.
- */
-export function threadKeyFor(
-  messageId: string | null,
-  inReplyTo: string | null,
-  references: string | null
-) {
-  const first = references?.trim().split(/\s+/)[0]
-  return (first || inReplyTo || messageId || null)?.slice(0, 998) ?? null
 }
 
 /** Larger files are left off the message (with a note in the body). */

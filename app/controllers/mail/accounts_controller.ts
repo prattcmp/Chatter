@@ -17,6 +17,8 @@ export function accountJson(account: MailAccount, progress?: AccountProgress) {
   return {
     id: account.id,
     provider: account.provider,
+    /** "devices": only its owner's devices can fetch and send its mail. */
+    fetchedBy: account.fetchedBy ?? 'server',
     label: account.label,
     emailAddress: account.emailAddress,
     displayName: account.displayName,
@@ -48,6 +50,24 @@ export function accountJson(account: MailAccount, progress?: AccountProgress) {
     /** Older mail is still coming in, newest first. */
     backfilling: MailSyncService.backfilling(account.id),
   }
+}
+
+/** A mailbox its owner's devices fetch leaves nothing here that could open it. */
+const NO_SIGN_IN = {
+  imapHost: null,
+  imapPort: null,
+  imapSecure: true,
+  imapUsername: null,
+  imapPassword: null,
+  smtpHost: null,
+  smtpPort: null,
+  smtpSecure: true,
+  smtpUsername: null,
+  smtpPassword: null,
+  oauthRefreshToken: null,
+  oauthAccessToken: null,
+  oauthExpiresAt: null,
+  lastSyncError: null,
 }
 
 /** Kept messages and the oldest one's date, for each of these accounts (one query). */
@@ -92,7 +112,8 @@ export default class MailAccountsController {
 
   async store({ auth, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
-    if (request.input('encrypted') && !(await MailSealing.on(user.id))) {
+    const promised = request.input('encrypted') || request.input('fetchedBy') === 'devices'
+    if (promised && !(await MailSealing.on(user.id))) {
       return response.conflict(NOT_ENCRYPTED)
     }
     const account = new MailAccount()
@@ -101,8 +122,16 @@ export default class MailAccountsController {
     return response.created({ account: accountJson(account) })
   }
 
-  async update({ auth, params, request }: HttpContext) {
+  async update({ auth, params, request, response }: HttpContext) {
     const account = await this.find(auth.getUserOrFail().id, params.id)
+    if (request.input('fetchedBy') === 'devices' && !account.byDevices) {
+      if (account.provider === 'proton') {
+        return response.unprocessableEntity({
+          error: 'Proton Mail can’t be fetched by your devices.',
+        })
+      }
+      if (!(await MailSealing.on(account.userId))) return response.conflict(NOT_ENCRYPTED)
+    }
     const keptBefore = account.keepCount
     await this.fill(account, request)
     await this.keepChanged(account, keptBefore)
@@ -179,8 +208,16 @@ export default class MailAccountsController {
 
   private async fill(account: MailAccount, request: HttpContext['request']) {
     const input = await request.validateUsing(mailAccountValidator)
-    if (account.$isPersisted && account.provider !== 'imap') {
-      // Gmail, Microsoft 365 and Proton: the servers and sign-in are the provider's.
+    if (input.fetchedBy === 'devices' && !account.byDevices) {
+      account.merge({ fetchedBy: 'devices', ...NO_SIGN_IN })
+      if (!account.$isPersisted) {
+        account.emailAddress = input.emailAddress
+        account.provider = input.provider ?? 'imap'
+      }
+    }
+    if (account.byDevices || (account.$isPersisted && account.provider !== 'imap')) {
+      // Its devices know the servers and the sign-in, or (Gmail, Microsoft 365
+      // and Proton) they're the provider's.
       if (input.displayName !== undefined) account.displayName = input.displayName ?? null
       if (input.signature !== undefined) account.signature = input.signature ?? null
       if (input.keepCount !== undefined) account.keepCount = input.keepCount ?? null
@@ -190,8 +227,10 @@ export default class MailAccountsController {
     }
 
     const { imapPassword, smtpPassword, isDefault, ...rest } = input
-    // What the box said (checked in store), not something an account keeps.
+    // Dealt with already, or not something an account keeps.
     delete rest.encrypted
+    delete rest.fetchedBy
+    delete rest.provider
     // A different server or login starts syncing over.
     if (
       account.$isPersisted &&

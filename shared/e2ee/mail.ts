@@ -50,6 +50,7 @@ import {
   aesGcmDecrypt,
   aesGcmEncrypt,
   hkdf,
+  hmacSha256,
   sha256Hash,
 } from './primitives.js'
 
@@ -90,6 +91,17 @@ export function deriveMailKeys(historyKey: Uint8Array): MailKeys {
   const key = { x: toB64(X25519.publicKeyOf(xSecret)), pq: toB64(pq.publicKey) }
   return { id: mailKeyId(key), public: key, xSecret, pqSecret: pq.secretKey }
 }
+
+/**
+ * What this person's devices name a Message-ID or a conversation by, so the
+ * server can tell that two are the same without knowing what they are. Unlike
+ * the server's own hashes (MailSeal.hash), it can't check a guess either.
+ */
+export const deriveHashKey = (historyKey: Uint8Array) =>
+  hkdf(historyKey, ZEROS, `${LABEL}/hash`, 32)
+
+export const deviceHash = (hashKey: Uint8Array, value: string) =>
+  `h:${toB64(hmacSha256(hashKey, utf8(value)))}`
 
 /* -------------------------------- Signature ------------------------------- */
 

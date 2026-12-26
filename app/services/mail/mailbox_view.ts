@@ -34,6 +34,7 @@ export async function mailState(userId: number) {
       accounts: accounts.map((account) => ({
         id: account.id,
         provider: account.provider,
+        fetchedBy: account.fetchedBy,
         label: account.label,
         emailAddress: account.emailAddress,
         displayName: account.displayName,
