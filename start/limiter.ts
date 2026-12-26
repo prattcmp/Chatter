@@ -216,6 +216,14 @@ export const mailCourierThrottle = limiter.define('mail_courier', (ctx) => {
     .usingKey(`ip:${networkOf(ctx.request.ip())}`)
 })
 
+/** Opening a connection to a mail server for the website's page (TunnelController), per network. */
+export const mailTunnelThrottle = limiter.define('mail_tunnel', (ctx) => {
+  return limiter
+    .allowRequests(60)
+    .every('1 minute')
+    .usingKey(`ip:${networkOf(ctx.request.ip())}`)
+})
+
 /** Reading a calendar link someone gave (subscribing, refreshing), per account. */
 export const calendarLinkThrottle = limiter.define('calendar_link', (ctx) => {
   return limiter

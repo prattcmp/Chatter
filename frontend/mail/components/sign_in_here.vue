@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * On the website, above the Inbox: a Private mailbox this page could fetch,
- * once its owner signs in at the provider again (about every hour).
+ * On the website, above the Inbox: a Private mailbox at Google or Microsoft
+ * that this page could fetch, once its owner signs in there again (about
+ * every hour). Another provider's password is typed in Settings, once.
  */
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'

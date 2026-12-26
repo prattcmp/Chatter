@@ -110,9 +110,9 @@ function website(): Plugin {
       }
     },
     generateBundle(_options, bundle) {
-      // The alarm tones are big: they're fetched when first played.
+      // Fetched when first used: the alarm tones are big, and few need the mail tunnel.
       const files = Object.keys(bundle).filter(
-        (name) => name !== 'index.html' && !name.endsWith('.wav')
+        (name) => name !== 'index.html' && !/\.wav$|\/(libcurl|mail_tunnel|NOTICE)-/.test(name)
       )
       this.emitFile({
         type: 'asset',

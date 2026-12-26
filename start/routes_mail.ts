@@ -15,6 +15,7 @@ import {
   mailCourierThrottle,
   mailReadyThrottle,
   mailSyncThrottle,
+  mailTunnelThrottle,
 } from '#start/limiter'
 import { controllers } from '#generated/controllers'
 import router from '@adonisjs/core/services/router'
@@ -40,6 +41,17 @@ router
   .prefix('api/mail/courier/outbox/:id')
   .as('mail.courier.outbox')
   .use(mailCourierThrottle)
+
+// The website's way to mail servers, for mailboxes it fetches itself (TunnelController).
+router
+  .group(() => {
+    router.post('', [controllers.mail.Tunnel, 'open']).as('open').use(mailTunnelThrottle)
+    router.get(':id', [controllers.mail.Tunnel, 'hear']).as('hear')
+    router.post(':id', [controllers.mail.Tunnel, 'say']).as('say')
+    router.delete(':id', [controllers.mail.Tunnel, 'close']).as('close')
+  })
+  .prefix('api/mail/courier/tunnel')
+  .as('mail.courier.tunnel')
 
 router
   .group(() => {
