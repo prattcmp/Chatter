@@ -137,6 +137,8 @@ export const mailAccountValidator = vine.create({
   smtpSecure: vine.boolean().optional(),
   smtpUsername: vine.string().trim().maxLength(255).nullable().optional(),
   smtpPassword: vine.string().maxLength(1000).nullable().optional(),
+  /** How many messages Chatter keeps for the account (null: all, within the synced-mail cap). */
+  keepCount: vine.number().withoutDecimals().range([1, 10_000_000]).nullable().optional(),
 })
 
 export const ruleValidator = vine.create({

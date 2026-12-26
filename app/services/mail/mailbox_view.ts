@@ -8,6 +8,8 @@ import TrustedSender from '#models/mail/trusted_sender'
 import { withLabelIds } from '#services/mail/labels'
 import LocalAi from '#services/mail/local_ai'
 import MailOAuthService from '#services/mail/mail_oauth_service'
+import MailQuota from '#services/mail/mail_quota'
+import MailSyncService from '#services/mail/mail_sync_service'
 import { remoteImageUrls } from '#services/mail/message_html'
 import { fullMessage, listItem } from '#services/mail/message_presenter'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
@@ -23,6 +25,7 @@ export async function mailState(userId: number) {
     .orderBy('isDefault', 'desc')
     .orderBy('id')
   const oauth = MailOAuthService.enabled()
+  const limit = MailQuota.limit
   return {
     mail: {
       canFetch: accounts.some((account) => account.canFetch),
@@ -37,12 +40,19 @@ export async function mailState(userId: number) {
         canFetch: account.canFetch,
         canSend: account.canSend,
         lastSyncError: account.lastSyncError,
+        /** Older mail still coming in (the Inbox refreshes while it does). */
+        backfilling: MailSyncService.backfilling(account.id),
       })),
       providers: {
         google: oauth.includes('google'),
         microsoft: oauth.includes('microsoft'),
         proton: ProtonBridgeService.enabled,
         protonMailApps: ProtonBridgeService.publicEndpoints() !== null,
+      },
+      /** Synced mail kept here, against the cap (null: no cap, the desktop app's engine). */
+      storage: {
+        used: await MailQuota.used(userId),
+        limit: limit === Number.POSITIVE_INFINITY ? null : limit,
       },
     },
     ai: { enabled: LocalAi.enabled(), downloadsAllowed: LocalAi.downloadsAllowed() },

@@ -1,9 +1,12 @@
 import { DateTime } from 'luxon'
 import encryption from '@adonisjs/core/services/encryption'
-import { BaseModel, column, hasMany } from '@adonisjs/lucid/orm'
+import { BaseModel, beforeCreate, column, hasMany } from '@adonisjs/lucid/orm'
 import type { HasMany } from '@adonisjs/lucid/types/relations'
 import type { Address } from '#shared/mail/addresses'
 import MailAccountFolder from '#models/mail/mail_account_folder'
+
+/** How many messages a new account keeps (database/migrations/1797000000007_add_mail_keep_count.ts). */
+export const DEFAULT_KEEP_COUNT = 1000
 
 /** Passwords are kept encrypted with APP_KEY and only decrypted to connect. */
 const secret = {
@@ -80,6 +83,16 @@ export default class MailAccount extends BaseModel {
 
   @column()
   declare lastSyncError: string | null
+
+  /** How many messages Chatter keeps for this account, across its folders; null: all (within the cap). */
+  @column({ consume: (value) => (value === null ? null : Number(value)) })
+  declare keepCount: number | null
+
+  /** A new account keeps the default until its owner picks (the same as the column's). */
+  @beforeCreate()
+  static keepByDefault(account: MailAccount) {
+    if (account.keepCount === undefined) account.keepCount = DEFAULT_KEEP_COUNT
+  }
 
   @column()
   declare smtpHost: string | null
