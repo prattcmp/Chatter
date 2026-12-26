@@ -3,7 +3,18 @@ import User from '#models/user'
 import Message from '#models/mail/message'
 import MailOAuthService from '#services/mail/mail_oauth_service'
 import { overrideConfig } from '#tests/helpers'
-import { freshMail } from '#tests/email_helpers'
+import { freshMail, localUser } from '#tests/email_helpers'
+import { FakeProton } from '#tests/proton_fake'
+import CustomFolder from '#models/mail/custom_folder'
+import Label from '#models/mail/label'
+import MailSettings from '#models/mail/mail_settings'
+import Rule from '#models/mail/rule'
+import Template from '#models/mail/template'
+import TrustedSender from '#models/mail/trusted_sender'
+import ProtonBridgeService from '#services/mail/proton_bridge_service'
+import { ProtonLogin } from '#proton/login'
+import { emptyState } from '#proton/account'
+import { newBridgePassword } from '#proton/bridge'
 import { rawMessage, startImapServer } from '#tests/imap'
 
 const TOKEN = 'local-engine-token-0123456789'
@@ -124,5 +135,202 @@ test.group('Local mail mode off', (group) => {
       .header('authorization', bearer)
     // Sign-in is off in these tests, but no default user exists yet: not let in.
     response.assertStatus(401)
+  })
+})
+
+test.group('Local mail mode: settings copied from the server, Proton brought over', (group) => {
+  freshMail(group)
+  group.each.setup(() =>
+    overrideConfig('local_mail', {
+      enabled: true,
+      token: TOKEN,
+      origin: 'app://chatter',
+      name: 'Me',
+    })
+  )
+  group.each.teardown(() => ProtonBridgeService.stop())
+
+  const settings = (overrides: Record<string, unknown> = {}) => ({
+    labels: [{ id: 7, name: 'Work', color: 'blue' }],
+    folders: [{ id: 3, name: 'Receipts' }],
+    rules: [
+      {
+        id: 11,
+        name: 'Receipts',
+        enabled: true,
+        position: 0,
+        match: 'any',
+        stopProcessing: false,
+        // An account of the server's (5), and one kept here (-2, as the app numbers it).
+        conditions: [
+          { field: 'account', value: 5 },
+          { field: 'account', value: -2 },
+          { field: 'subject', op: 'contains', value: 'receipt' },
+        ],
+        actions: [
+          { type: 'move', folder: 'custom', customFolderId: 3 },
+          { type: 'label', labelId: 7 },
+        ],
+      },
+    ],
+    templates: [{ id: 4, name: 'Thanks', subject: 'Thank you', body: 'Thanks!' }],
+    trustedSenders: ['News@Example.com'],
+    vacation: {
+      enabled: true,
+      startsAt: null,
+      endsAt: null,
+      subject: 'Away',
+      body: 'Back soon.',
+      contactsOnly: true,
+    },
+    ...overrides,
+  })
+
+  test('copies labels, rules, templates, trusted senders and the vacation reply', async ({
+    client,
+    assert,
+  }) => {
+    const mirrored = await client
+      .put('/api/mail/mirror')
+      .header('authorization', bearer)
+      .json(settings())
+    mirrored.assertStatus(200)
+
+    const user = await User.firstOrFail()
+    const label = await Label.findOrFail(7)
+    assert.deepInclude(label.serialize(), { name: 'Work', color: 'blue' })
+
+    // The server's folder 3 is this engine's folder of the same name.
+    const folder = await CustomFolder.findByOrFail('name', 'Receipts')
+    const rule = await Rule.findOrFail(11)
+    assert.deepEqual(rule.actions, [
+      { type: 'move', folder: 'custom', customFolderId: folder.id },
+      { type: 'label', labelId: 7 },
+    ])
+    assert.deepEqual(
+      rule.conditions.filter((c) => c.field === 'account').map((c) => c.value),
+      [0, 2]
+    )
+
+    const template = await Template.findOrFail(4)
+    assert.equal(template.subject, 'Thank you')
+    const senders = await TrustedSender.query().where('userId', user.id)
+    assert.deepEqual(
+      senders.map((s) => s.address),
+      ['news@example.com']
+    )
+    const vacation = await MailSettings.findOrFail(user.id)
+    assert.isTrue(vacation.vacationEnabled)
+    assert.equal(vacation.vacationSubject, 'Away')
+
+    // Gone on the server: gone here (a label, with it on messages; a rule; a template).
+    const again = await client
+      .put('/api/mail/mirror')
+      .header('authorization', bearer)
+      .json(
+        settings({
+          labels: [],
+          rules: [],
+          templates: [],
+          // A vacation reply never written: its empty texts arrive as null.
+          vacation: {
+            enabled: false,
+            startsAt: null,
+            endsAt: null,
+            subject: '',
+            body: '',
+            contactsOnly: false,
+          },
+        })
+      )
+    again.assertStatus(200)
+    assert.isNull(await Label.find(7))
+    assert.isNull(await Rule.find(11))
+    assert.isNull(await Template.find(4))
+  })
+
+  test('nothing is copied onto the Chatter server itself', async ({ client, cleanup }) => {
+    cleanup(overrideConfig('local_mail', { enabled: false, token: '', origin: '', name: '' }))
+    await localUser({ account: false })
+    const refused = await client.put('/api/mail/mirror').json(settings()).withCsrfToken()
+    refused.assertStatus(404)
+    const adopt = await client.post('/api/mail/proton/adopt').json({}).withCsrfToken()
+    adopt.assertStatus(404)
+  })
+
+  test('while Proton Mail isn’t offered, nothing is brought over (or signed in)', async ({
+    client,
+    assert,
+  }) => {
+    const record = {
+      secrets: { auth: { UID: 'u', AccessToken: 'a', RefreshToken: 'r' }, keyPass: 'k' },
+      state: emptyState('user-1', 'ada@proton.me', 'Ada'),
+      bridgePassword: newBridgePassword(),
+    }
+    const refused = await client
+      .post('/api/mail/proton/adopt')
+      .header('authorization', bearer)
+      .json(record)
+    refused.assertStatus(409)
+    assert.isFalse(ProtonBridgeService.running)
+    const accounts = await client
+      .get('/api/mail/accounts')
+      .accept('json')
+      .header('authorization', bearer)
+    accounts.assertBody({ accounts: [] })
+  })
+
+  test('brings over an account of the earlier desktop bridge, once, as it was', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const proton = await new FakeProton().start()
+    cleanup(() => proton.stop())
+    cleanup(
+      overrideConfig('email.proton', {
+        ...ProtonBridgeService.config,
+        enabled: true,
+        imapPort: 0,
+        smtpPort: 0,
+        apiUrl: proton.url,
+      })
+    )
+    // What the earlier bridge kept for it.
+    const login = new ProtonLogin({ baseUrl: proton.url })
+    assert.equal(await login.start(proton.username, proton.password), 'done')
+    const result = login.result!
+    const record = {
+      secrets: { auth: result.client.session, keyPass: result.keyPass },
+      state: emptyState(result.userId, result.email, result.displayName),
+      bridgePassword: newBridgePassword(),
+    }
+
+    const adopted = await client
+      .post('/api/mail/proton/adopt')
+      .header('authorization', bearer)
+      .json(record)
+    adopted.assertStatus(200)
+    const account = adopted.body().account
+    assert.equal(account.provider, 'proton')
+    assert.equal(account.emailAddress, result.email.toLowerCase())
+
+    // Again (a launch where removing the old file failed): the same account.
+    const twice = await client
+      .post('/api/mail/proton/adopt')
+      .header('authorization', bearer)
+      .json(record)
+    twice.assertStatus(200)
+    assert.equal(twice.body().account.id, account.id)
+
+    // Mail apps on this computer keep the bridge password they had.
+    const apps = await client
+      .get(`/api/mail/accounts/${account.id}/mail-apps`)
+      .accept('json')
+      .header('authorization', bearer)
+    apps.assertStatus(200)
+    assert.equal(apps.body().password, record.bridgePassword)
+    assert.equal(apps.body().imap.host, '127.0.0.1')
+    assert.equal(apps.body().imap.security, 'None (this computer only)')
   })
 })

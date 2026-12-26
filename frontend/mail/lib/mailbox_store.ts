@@ -22,6 +22,7 @@ import {
   type MessageSummary,
 } from '~/mail/lib/mail'
 import { announceChange } from '~/mail/lib/windows'
+import { localMail } from '~/mail/lib/sources'
 import { appState } from '~/mail/lib/app_state'
 import { OfflineError } from '~/mail/lib/http'
 import { patchReady, readReadyMail } from '~/mail/lib/ready_mail'
@@ -95,7 +96,9 @@ async function listPage(
     return { ...result, on: query ? ('server' as const) : null }
   }
   const system = folder as SystemFolder
-  if (query) {
+  // The copy on the device has the server's mail only: with mailboxes kept on
+  // this computer too, both are searched where they are (mail.list).
+  if (query && !localMail.inUse) {
     const local = await searchLocally(system, query, filter, page).catch(() => null)
     if (local) return { ...local, on: 'device' as const }
   }

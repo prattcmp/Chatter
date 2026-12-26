@@ -390,9 +390,19 @@ offline and talks to the server at `CHATTER_CAPACITOR_URL`.
 
 ```sh
 pnpm desktop:start   # build and open it
+pnpm desktop:engine  # build its mail engine (once, and after server changes; desktop:dist does it)
 pnpm desktop:dist    # installers: .dmg (on a Mac), .exe (on Windows), AppImage and .deb (on Linux)
 pnpm test:desktop    # its own tests
 ```
+
+Mailboxes can be kept on the computer instead of the server: untick "Sync
+through the Chatter server" when adding one. The app then runs the Chatter
+server itself as its mail engine (`desktop/src/engine.ts`), on 127.0.0.1 with a
+token that changes each launch, in a mail-only mode (`config/local_mail.ts`).
+Its mail, passwords and Proton sessions stay in the app's data folder, and the
+Chatter server never hears of them. The Email tab shows both side by side;
+settings such as labels and rules stay on the server and are copied to the
+engine. These mailboxes sync only while the app is open.
 
 Its pages run sandboxed and can ask the app for only a few things
 (`desktop/src/preload.ts`). The session is kept with the system's keychain. Mail

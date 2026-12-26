@@ -99,6 +99,9 @@ router
         router.get('vacation', [controllers.mail.Vacation, 'show']).as('mail.vacation.show')
         router.put('vacation', [controllers.mail.Vacation, 'update']).as('mail.vacation.update')
 
+        // The desktop app's mail engine only: copies of the settings kept on the Chatter server.
+        router.put('mirror', [controllers.mail.Mirror, 'update']).as('mail.mirror.update')
+
         // Folders of your own.
         router
           .get('custom-folders', [controllers.mail.CustomFolders, 'index'])
@@ -207,6 +210,8 @@ router
         router
           .get('accounts/:id/mail-apps', [controllers.mail.Proton, 'mailApps'])
           .as('mail.proton.mail_apps')
+        // The desktop app's mail engine only: accounts from its earlier bridge.
+        router.post('proton/adopt', [controllers.mail.Proton, 'adopt']).as('mail.proton.adopt')
 
         // Mail rules.
         router.get('rules', [controllers.mail.Rules, 'index']).as('mail.rules.index')

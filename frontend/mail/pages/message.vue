@@ -42,10 +42,15 @@ import {
   X,
 } from '@lucide/vue'
 import { displayName, formatAddressList } from '@shared/mail/addresses'
-import { mail, type FullMessage } from '~/mail/lib/mail'
-import { download, OfflineError } from '~/mail/lib/http'
+import {
+  downloadAttachment,
+  downloadMessageFile,
+  mail,
+  messageFile,
+  type FullMessage,
+} from '~/mail/lib/mail'
+import { OfflineError } from '~/mail/lib/http'
 import { readyMessage } from '~/mail/lib/ready_mail'
-import { fetchFile } from '~/lib/download'
 import { fileSize, fullDate, initialsOf, listDate } from '~/mail/lib/format'
 import {
   announceChange,
@@ -246,7 +251,7 @@ function inviteWhen(invite: NonNullable<FullMessage['invite']>) {
 
 async function addToCalendar() {
   try {
-    const file = await fetchFile(`/api/mail/messages/${id}/invite.ics`)
+    const file = await messageFile(id, 'invite.ics')
     const { addInvite } = await import('~/calendar/lib/invites')
     await addInvite(await file.text())
   } catch (error) {
@@ -489,7 +494,7 @@ async function downloadEml(close: () => void) {
   close()
   const name = (message.value?.subject || 'message').replace(/[\\/:*?"<>|]+/g, ' ').trim()
   try {
-    await download(`/api/mail/messages/${id}/eml`, `${name.slice(0, 80) || 'message'}.eml`)
+    await downloadMessageFile(id, 'eml', `${name.slice(0, 80) || 'message'}.eml`)
   } catch (error) {
     toast.error((error as Error).message)
   }
@@ -519,7 +524,7 @@ function openInMain() {
 
 async function save(fileId: number, filename: string) {
   try {
-    await download(`/api/mail/attachments/${fileId}`, filename)
+    await downloadAttachment(fileId, filename)
   } catch (error) {
     toast.error((error as Error).message)
   }

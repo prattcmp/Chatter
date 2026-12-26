@@ -58,3 +58,6 @@ mobile/www
 desktop/www
 desktop/dist
 desktop/release
+
+# The desktop app's mail engine (desktop/scripts/build_engine.mjs)
+desktop/engine

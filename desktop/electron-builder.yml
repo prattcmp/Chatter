@@ -10,6 +10,11 @@ files:
   - '!dist/**/*.test.js'
   - www/**
   - package.json
+# The mail engine (scripts/build_engine.mjs, src/engine.ts): outside the app's
+# archive, as it's a whole server with its own node_modules.
+extraResources:
+  - from: engine
+    to: engine
 # Nothing from node_modules goes in the app itself (see the hook).
 beforeBuild: scripts/no_dependencies.cjs
 # The app is in English; Chromium's other languages stay out.

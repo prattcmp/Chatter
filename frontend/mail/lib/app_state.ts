@@ -6,10 +6,14 @@
 import { reactive, watch } from 'vue'
 import { appState as app } from '~/lib/app_state'
 import { request } from '~/mail/lib/http'
+import { localRequest } from '~/mail/lib/local_engine'
+import { both } from '~/mail/lib/sources'
 import { readReadyMail } from '~/mail/lib/ready_mail'
 
 export type AccountSummary = {
   id: number
+  /** Kept on this computer (negative id). */
+  local?: boolean
   provider: 'imap' | 'google' | 'microsoft' | 'proton'
   label: string
   emailAddress: string | null
@@ -52,10 +56,40 @@ export const appState = reactive({
 /** Opening the tab waits this long at most; then it opens with what it has. */
 const FIRST_WAIT_MS = 8000
 
+let mirroredOnce = false
+
+/**
+ * The server's state, with the accounts kept on this computer added (the
+ * desktop app's mail engine, lib/local_engine.ts): they're Froms too, and
+ * fetch mail. What can be added is the server's to say.
+ */
 export async function refreshAppState(timeoutMs?: number) {
   const account = app.user?.id
-  const next = await request<State>('GET', '/api/mail/state', undefined, timeoutMs)
-  if (app.user?.id === account) Object.assign(state, next)
+  const [next, here] = await both(
+    () => request<State>('GET', '/api/mail/state', undefined, timeoutMs),
+    () => localRequest<State>('GET', '/api/mail/state')
+  )
+  if (app.user?.id !== account) return
+  if (next.mail && here?.mail) {
+    const serverDefault = next.mail.accounts.some((a) => a.isDefault)
+    next.mail = {
+      ...next.mail,
+      canFetch: next.mail.canFetch || here.mail.canFetch,
+      accounts: [
+        ...next.mail.accounts,
+        // One default From: the server's, if it has one.
+        ...here.mail.accounts.map((a) => ({ ...a, isDefault: a.isDefault && !serverDefault })),
+      ],
+    }
+  }
+  Object.assign(state, next)
+  // Mail found here: its copies of the server's settings are brought up to date once.
+  if (here && !mirroredOnce) {
+    mirroredOnce = true
+    void import('~/mail/lib/mail').then(({ mirrorSettings }) =>
+      mirrorSettings().catch(() => (mirroredOnce = false))
+    )
+  }
 }
 
 /** Loads it once, before the first page of the tab (see mail/routes.ts). Never throws. */

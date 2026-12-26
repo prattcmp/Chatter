@@ -1,11 +1,35 @@
 /**
  * Mail as the app sees it, and the calls that change it (see start/routes.ts).
+ *
+ * In the desktop app some mailboxes may be kept on the computer, in its mail
+ * engine (lib/local_engine.ts): their messages have negative ids, and each
+ * call goes where its message lives, or to both and is put together
+ * (lib/sources.ts).
  */
-import { api, request } from '~/mail/lib/http'
+import { api, download, request } from '~/mail/lib/http'
+import { fetchFile } from '~/lib/download'
+import {
+  downloadLocal,
+  engineId,
+  fetchLocalFile,
+  local,
+  localRequest,
+} from '~/mail/lib/local_engine'
+import {
+  addCounts,
+  addCountsById,
+  askEngine,
+  both,
+  localMail,
+  mergedPage,
+  split,
+  where,
+} from '~/mail/lib/sources'
 import type { Address } from '@shared/mail/addresses'
 import type { RuleAction, RuleCondition } from '@shared/mail/rules'
 import type { Folder } from '@shared/mail/folders'
 import type { FlagColor } from '@shared/mail/flags'
+import type { MailProviders } from '~/mail/lib/app_state'
 
 export type MessageSummary = {
   id: number
@@ -123,8 +147,59 @@ export type Label = { id: number; name: string; color: FlagColor; total: number;
 
 export type ReplyMode = 'reply' | 'replyAll' | 'forward'
 
+type ListPage = { messages: MessageSummary[]; page: number; hasMore: boolean; total: number }
+
+/**
+ * One of your own folders, numbered for where `messageId` lives: the
+ * engine's folder of that name for a message kept here, the server's for
+ * one there (either made first if that side has none of that name yet).
+ */
+async function folderFor(messageId: number, folderId: number | undefined) {
+  if (folderId === undefined) return undefined
+  if (messageId < 0) return customFolders.folderHere(folderId)
+  if (folderId > 0) return folderId
+  const folders = await customFolders.list()
+  const name = folders.find((f) => f.id === folderId)?.name
+  if (!name) throw new Error('That folder is gone.')
+  const made = await customFolders.create(name)
+  return made.id
+}
+
+/**
+ * A call on one message: asked of the server, or of this computer's engine
+ * (with its own id) when that's where it lives.
+ */
+function on<T>(id: number, method: string, path: (id: number) => string, body?: unknown) {
+  return where<T>(
+    id,
+    () => request<T>(method, path(id), body),
+    () => localRequest<T>(method, path(engineId(id)), body).then(withMergedFolders)
+  )
+}
+
+/** The engine's folder ids on its messages, as the Email tab numbers folders. */
+function withMergedFolders<T>(reply: T): T {
+  const merged = (localId: number | null) => {
+    if (!localId) return localId
+    for (const folder of folderNames.values()) if (folder.localId === localId) return folder.id
+    return -localId
+  }
+  const fix = (m: any) =>
+    m && 'customFolderId' in m ? { ...m, customFolderId: merged(m.customFolderId) } : m
+  const out: any = reply && typeof reply === 'object' ? { ...reply } : reply
+  if (out?.message) out.message = fix(out.message)
+  if (Array.isArray(out?.messages)) out.messages = out.messages.map(fix)
+  return out
+}
+
 export const mail = {
-  folders: () => api.get<{ folders: FolderCounts }>('/api/mail/folders').then((r) => r.folders),
+  folders: async () => {
+    const [server, here] = await both(
+      () => api.get<{ folders: FolderCounts }>('/api/mail/folders'),
+      () => local.get<{ folders: FolderCounts }>('/api/mail/folders')
+    )
+    return addCounts(server.folders, here?.folders ?? null)
+  },
 
   list: (
     folder: Folder | 'all',
@@ -136,22 +211,37 @@ export const mail = {
       customFolder?: number | null
     } = {}
   ) => {
-    const qs = new URLSearchParams({ folder, page: String(options.page ?? 1) })
-    if (options.customFolder) qs.set('customFolder', String(options.customFolder))
-    if (options.label) qs.set('label', String(options.label))
-    if (options.q) qs.set('q', options.q)
-    if (options.filter) qs.set('filter', options.filter)
-    return api.get<{ messages: MessageSummary[]; page: number; hasMore: boolean; total: number }>(
-      `/api/mail/messages?${qs}`
+    // One of your own folders has its own id on each side (or none there).
+    const ids = options.customFolder ? customFolders.ids(options.customFolder) : null
+    const query = (page: number, customFolder: number | null | undefined) => {
+      const qs = new URLSearchParams({ folder, page: String(page) })
+      if (customFolder) qs.set('customFolder', String(customFolder))
+      if (options.label) qs.set('label', String(options.label))
+      if (options.q) qs.set('q', options.q)
+      if (options.filter) qs.set('filter', options.filter)
+      return `/api/mail/messages?${qs}`
+    }
+    const none = (page: number): ListPage => ({ messages: [], page, hasMore: false, total: 0 })
+    return mergedPage<MessageSummary>(
+      query(0, options.customFolder),
+      options.page ?? 1,
+      (page) =>
+        ids && !ids.server
+          ? Promise.resolve(none(page))
+          : api.get<ListPage>(query(page, ids?.server)),
+      (page) =>
+        ids && !ids.local
+          ? Promise.resolve(none(page))
+          : local.get<ListPage>(query(page, ids?.local)).then(withMergedFolders)
     )
   },
 
   show: (id: number, options: { images?: boolean } = {}) =>
-    api
-      .get<{ message: FullMessage }>(
-        `/api/mail/messages/${id}${options.images ? '?images=true' : ''}`
-      )
-      .then((r) => r.message),
+    on<{ message: FullMessage }>(
+      id,
+      'GET',
+      (n) => `/api/mail/messages/${n}${options.images ? '?images=true' : ''}`
+    ).then((r) => r.message),
 
   update: (
     id: number,
@@ -163,20 +253,29 @@ export const mail = {
       customFolderId?: number
     }
   ) =>
-    api
-      .patch<{ message: MessageSummary }>(`/api/mail/messages/${id}`, changes)
-      .then((r) => r.message),
+    folderFor(id, changes.customFolderId).then((customFolderId) =>
+      on<{ message: MessageSummary }>(id, 'PATCH', (n) => `/api/mail/messages/${n}`, {
+        ...changes,
+        ...(customFolderId !== undefined && { customFolderId }),
+      }).then((r) => r.message)
+    ),
 
-  remove: (id: number) => api.delete<{ deleted: boolean }>(`/api/mail/messages/${id}`),
+  remove: (id: number) => on<{ deleted: boolean }>(id, 'DELETE', (n) => `/api/mail/messages/${n}`),
 
   restore: (id: number) =>
-    api
-      .post<{ message: MessageSummary }>(`/api/mail/messages/${id}/restore`)
-      .then((r) => r.message),
+    on<{ message: MessageSummary }>(id, 'POST', (n) => `/api/mail/messages/${n}/restore`, {}).then(
+      (r) => r.message
+    ),
 
-  emptyTrash: () => api.delete<{ deleted: number }>('/api/mail/trash'),
+  emptyTrash: async () => {
+    const [server, here] = await both(
+      () => api.delete<{ deleted: number }>('/api/mail/trash'),
+      () => local.delete<{ deleted: number }>('/api/mail/trash')
+    )
+    return { deleted: server.deleted + (here?.deleted ?? 0) }
+  },
 
-  bulk: (
+  bulk: async (
     ids: number[],
     action: BulkAction,
     options: {
@@ -186,123 +285,359 @@ export const mail = {
       labelId?: number
       customFolderId?: number
     } = {}
-  ) =>
-    api.post<{ changed: number; deleted: number }>('/api/mail/messages/bulk', {
-      ids,
+  ) => {
+    const parts = split(ids)
+    const body = async (some: number[]) => ({
+      ids: some,
       action,
       ...options,
-    }),
+      ...(options.customFolderId !== undefined && {
+        customFolderId: await folderFor(some[0], options.customFolderId),
+      }),
+    })
+    const [server, here] = await Promise.all([
+      parts.server.length
+        ? api.post<{ changed: number; deleted: number }>(
+            '/api/mail/messages/bulk',
+            await body(parts.server)
+          )
+        : { changed: 0, deleted: 0 },
+      parts.local.length
+        ? local.post<{ changed: number; deleted: number }>(
+            '/api/mail/messages/bulk',
+            await body(parts.local)
+          )
+        : { changed: 0, deleted: 0 },
+    ])
+    return { changed: server.changed + here.changed, deleted: server.deleted + here.deleted }
+  },
 
   setLabels: (id: number, labelIds: number[]) =>
-    api
-      .put<{ message: MessageSummary }>(`/api/mail/messages/${id}/labels`, { labelIds })
-      .then((r) => r.message),
+    on<{ message: MessageSummary }>(id, 'PUT', (n) => `/api/mail/messages/${n}/labels`, {
+      labelIds,
+    }).then((r) => r.message),
 
-  markAllRead: (folder: Folder) =>
-    api.post<{ changed: number }>(`/api/mail/folders/${folder}/read`),
+  markAllRead: async (folder: Folder) => {
+    const [server, here] = await both(
+      () => api.post<{ changed: number }>(`/api/mail/folders/${folder}/read`),
+      () => local.post<{ changed: number }>(`/api/mail/folders/${folder}/read`)
+    )
+    return { changed: server.changed + (here?.changed ?? 0) }
+  },
 
   snooze: (id: number, until: Date) =>
-    api
-      .post<{ message: MessageSummary }>(`/api/mail/messages/${id}/snooze`, {
-        until: until.toISOString(),
-      })
-      .then((r) => r.message),
+    on<{ message: MessageSummary }>(id, 'POST', (n) => `/api/mail/messages/${n}/snooze`, {
+      until: until.toISOString(),
+    }).then((r) => r.message),
 
   unsnooze: (id: number) =>
-    api
-      .post<{ message: MessageSummary }>(`/api/mail/messages/${id}/unsnooze`)
-      .then((r) => r.message),
+    on<{ message: MessageSummary }>(id, 'POST', (n) => `/api/mail/messages/${n}/unsnooze`, {}).then(
+      (r) => r.message
+    ),
 
   mute: (id: number, muted: boolean) =>
-    api
-      .post<{ message: MessageSummary }>(`/api/mail/messages/${id}/mute`, { muted })
-      .then((r) => r.message),
+    on<{ message: MessageSummary }>(id, 'POST', (n) => `/api/mail/messages/${n}/mute`, {
+      muted,
+    }).then((r) => r.message),
 
   unsubscribe: (id: number) =>
-    api.post<{ method: UnsubscribeOption['method']; done: boolean; to?: string; url?: string }>(
-      `/api/mail/messages/${id}/unsubscribe`
+    on<{ method: UnsubscribeOption['method']; done: boolean; to?: string; url?: string }>(
+      id,
+      'POST',
+      (n) => `/api/mail/messages/${n}/unsubscribe`,
+      {}
     ),
 
-  block: (id: number) =>
-    api.post<{ rule: { id: number; name: string } | null; message?: MessageSummary }>(
-      `/api/mail/messages/${id}/block`
-    ),
+  /**
+   * Moves it to Junk and makes a rule for its sender. Rules are kept on the
+   * Chatter server: for a message kept here, the engine moves it and the
+   * same rule is made on the server (first, as the engine put it), whose
+   * copy then comes back here.
+   */
+  block: async (id: number) => {
+    type Blocked = { rule: { id: number; name: string } | null; message?: MessageSummary }
+    const reply = await on<Blocked>(id, 'POST', (n) => `/api/mail/messages/${n}/block`, {})
+    const address = reply.message?.from?.address?.toLowerCase()
+    if (id > 0 || !reply.rule || !address) return reply
+    const rule = await rules.create({
+      name: reply.rule.name,
+      enabled: true,
+      match: 'any',
+      conditions: [
+        { field: 'from', op: 'is', value: address },
+        { field: 'from', op: 'ends_with', value: `<${address}>` },
+      ],
+      actions: [{ type: 'move', folder: 'junk' }],
+      stopProcessing: true,
+    })
+    const order = await rules.list()
+    await rules.reorder([rule.id, ...order.map((r) => r.id).filter((n) => n !== rule.id)])
+    return { ...reply, rule: { id: rule.id, name: rule.name } }
+  },
 
   rsvp: (id: number, response: 'accepted' | 'tentative' | 'declined') =>
-    api.post<{ response: string }>(`/api/mail/messages/${id}/rsvp`, { response }),
+    on<{ response: string }>(id, 'POST', (n) => `/api/mail/messages/${n}/rsvp`, { response }),
 
   cancelSend: (id: number) =>
-    api
-      .post<{ message: FullMessage }>(`/api/mail/messages/${id}/cancel-send`)
-      .then((r) => r.message),
+    on<{ message: FullMessage }>(id, 'POST', (n) => `/api/mail/messages/${n}/cancel-send`, {}).then(
+      (r) => r.message
+    ),
 
-  contacts: (q: string) =>
-    api
-      .get<{ contacts: Address[] }>(`/api/mail/contacts?q=${encodeURIComponent(q)}`)
-      .then((r) => r.contacts),
+  contacts: async (q: string) => {
+    const path = `/api/mail/contacts?q=${encodeURIComponent(q)}`
+    const [server, here] = await both(
+      () => api.get<{ contacts: Address[] }>(path),
+      () => local.get<{ contacts: Address[] }>(path)
+    )
+    const seen = new Set(server.contacts.map((c) => c.address.toLowerCase()))
+    return [
+      ...server.contacts,
+      ...(here?.contacts ?? []).filter((c) => !seen.has(c.address.toLowerCase())),
+    ]
+  },
 
-  createDraft: (fields: Partial<DraftFields> & { replyTo?: number; mode?: ReplyMode } = {}) =>
-    api.post<{ message: FullMessage }>('/api/mail/drafts', fields).then((r) => r.message),
+  /**
+   * A new draft, where it'll be sent from: this computer when its From (or
+   * the message it answers) is kept here, else the server.
+   */
+  createDraft: (fields: Partial<DraftFields> & { replyTo?: number; mode?: ReplyMode } = {}) => {
+    const noFrom = fields.from === undefined || fields.from === null
+    const here = (fields.from ?? 0) < 0 || (noFrom && (fields.replyTo ?? 0) < 0)
+    return (
+      here
+        ? local.post<{ message: FullMessage }>('/api/mail/drafts', fields)
+        : api.post<{ message: FullMessage }>('/api/mail/drafts', fields)
+    ).then((r) => r.message)
+  },
 
   saveDraft: (id: number, fields: Partial<DraftFields>) =>
-    api.put<{ message: FullMessage }>(`/api/mail/drafts/${id}`, fields).then((r) => r.message),
+    on<{ message: FullMessage }>(id, 'PUT', (n) => `/api/mail/drafts/${n}`, fields).then(
+      (r) => r.message
+    ),
 
   /** Now, after `delay` seconds (to undo), or at `sendAt`. */
   send: (id: number, fields: Partial<DraftFields> & { delay?: number; sendAt?: string }) =>
-    api.post<{ message: FullMessage; scheduled?: boolean }>(`/api/mail/drafts/${id}/send`, fields),
+    on<{ message: FullMessage; scheduled?: boolean }>(
+      id,
+      'POST',
+      (n) => `/api/mail/drafts/${n}/send`,
+      fields
+    ),
 
   editAsNew: (id: number) =>
-    api
-      .post<{ message: FullMessage }>(`/api/mail/messages/${id}/edit-as-new`)
-      .then((r) => r.message),
+    on<{ message: FullMessage }>(id, 'POST', (n) => `/api/mail/messages/${n}/edit-as-new`, {}).then(
+      (r) => r.message
+    ),
 
   attach: (draftId: number, file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return request<{ attachment: AttachmentInfo }>(
+    return on<{ attachment: AttachmentInfo }>(
+      draftId,
       'POST',
-      `/api/mail/drafts/${draftId}/attachments`,
+      (n) => `/api/mail/drafts/${n}/attachments`,
       form
     ).then((r) => r.attachment)
   },
 
-  detach: (attachmentId: number) => api.delete(`/api/mail/attachments/${attachmentId}`),
+  detach: (attachmentId: number) => on(attachmentId, 'DELETE', (n) => `/api/mail/attachments/${n}`),
 
-  sync: () =>
-    api.post<{ fetched: number; error: string | null; configured: boolean }>('/api/mail/sync'),
+  sync: async () => {
+    type Sync = { fetched: number; error: string | null; configured: boolean }
+    const [server, here] = await both(
+      () => api.post<Sync>('/api/mail/sync'),
+      () => local.post<Sync>('/api/mail/sync')
+    )
+    if (!here) return server
+    return {
+      fetched: server.fetched + here.fetched,
+      error: [server.error, here.error].filter(Boolean).join('; ') || null,
+      configured: server.configured || here.configured,
+    }
+  },
+}
+
+/* ------------------------- Files, from where they are ------------------------ */
+
+/** A message's own file (its .eml, an invite's .ics), from where the message lives. */
+export function messageFile(id: number, file: 'eml' | 'invite.ics') {
+  return id < 0
+    ? fetchLocalFile(`/api/mail/messages/${-id}/${file}`)
+    : fetchFile(`/api/mail/messages/${id}/${file}`)
+}
+
+export function downloadMessageFile(id: number, file: 'eml' | 'invite.ics', filename: string) {
+  return id < 0
+    ? downloadLocal(`/api/mail/messages/${-id}/${file}`, filename)
+    : download(`/api/mail/messages/${id}/${file}`, filename)
+}
+
+export function downloadAttachment(id: number, filename: string) {
+  return id < 0
+    ? downloadLocal(`/api/mail/attachments/${-id}`, filename)
+    : download(`/api/mail/attachments/${id}`, filename)
 }
 
 /* ----------------------------- Folders of your own ---------------------------- */
 
+/**
+ * Your own folders. Mailboxes kept on this computer have their own (the
+ * engine makes them as it finds them on those mailboxes); a folder of the
+ * same name in both shows once. Its id is the server's, or negative when
+ * it's only here; `localId` is the engine's folder of that name, if any.
+ */
+export type MergedFolder = CustomFolder & { localId: number | null }
+
+let folderNames = new Map<number, MergedFolder>()
+
+/** The engine's folder for one the Email tab shows (made there if it has none yet). */
+async function folderHere(id: number): Promise<number> {
+  if (id < 0) return -id
+  const folder = folderNames.get(id)
+  if (folder?.localId) return folder.localId
+  const name =
+    folder?.name ?? (await customFolders.list().then((all) => all.find((f) => f.id === id)?.name))
+  if (!name) throw new Error('That folder is gone.')
+  const made = await localRequest<{ folder: CustomFolder }>('POST', '/api/mail/custom-folders', {
+    name,
+  }).catch(async () => {
+    // Made there meanwhile (by a sync): look it up.
+    const there = await localRequest<{ folders: CustomFolder[] }>('GET', '/api/mail/custom-folders')
+    const same = there.folders.find((f) => f.name.toLowerCase() === name.toLowerCase())
+    if (!same) throw new Error(`Couldn't make the folder ${name} on this computer.`)
+    return { folder: same }
+  })
+  return made.folder.id
+}
+
 export const customFolders = {
-  list: () =>
-    api.get<{ folders: CustomFolder[] }>('/api/mail/custom-folders').then((r) => r.folders),
+  list: async (): Promise<MergedFolder[]> => {
+    const [server, here] = await both(
+      () => api.get<{ folders: CustomFolder[] }>('/api/mail/custom-folders'),
+      () => localRequest<{ folders: CustomFolder[] }>('GET', '/api/mail/custom-folders')
+    )
+    const byName = new Map((here?.folders ?? []).map((f) => [f.name.toLowerCase(), f] as const))
+    const merged: MergedFolder[] = server.folders.map((folder) => {
+      const there = byName.get(folder.name.toLowerCase())
+      byName.delete(folder.name.toLowerCase())
+      return there
+        ? {
+            ...folder,
+            total: folder.total + there.total,
+            unread: folder.unread + there.unread,
+            localId: there.id,
+          }
+        : { ...folder, localId: null }
+    })
+    for (const there of byName.values()) merged.push({ ...there, id: -there.id, localId: there.id })
+    merged.sort((a, b) => a.name.localeCompare(b.name))
+    folderNames = new Map(merged.map((f) => [f.id, f]))
+    return merged
+  },
   create: (name: string) =>
     api.post<{ folder: CustomFolder }>('/api/mail/custom-folders', { name }).then((r) => r.folder),
-  rename: (id: number, name: string) =>
-    api
-      .put<{ folder: CustomFolder }>(`/api/mail/custom-folders/${id}`, { name })
-      .then((r) => r.folder),
-  remove: (id: number) => api.delete<{ moved: number }>(`/api/mail/custom-folders/${id}`),
+  rename: async (id: number, name: string) => {
+    const folder = folderNames.get(id)
+    const [server] = await Promise.all([
+      id > 0 ? api.put<{ folder: CustomFolder }>(`/api/mail/custom-folders/${id}`, { name }) : null,
+      folder?.localId
+        ? localRequest('PUT', `/api/mail/custom-folders/${folder.localId}`, { name })
+        : null,
+    ])
+    return server?.folder ?? { ...folder!, name }
+  },
+  remove: async (id: number) => {
+    const folder = folderNames.get(id)
+    const [server, here] = await Promise.all([
+      id > 0 ? api.delete<{ moved: number }>(`/api/mail/custom-folders/${id}`) : { moved: 0 },
+      folder?.localId
+        ? localRequest<{ moved: number }>('DELETE', `/api/mail/custom-folders/${folder.localId}`)
+        : { moved: 0 },
+    ])
+    return { moved: server.moved + here.moved }
+  },
+  /** The ids to ask each side with, for a folder's list. */
+  ids: (id: number) => ({
+    server: id > 0 ? id : null,
+    local: id < 0 ? -id : (folderNames.get(id)?.localId ?? null),
+  }),
+  folderHere,
 }
+
+/* --------------------------------- Vacation -------------------------------- */
+
+/* --------------------- Settings, copied to this computer -------------------- */
+
+let mirrorTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * Labels, rules, templates, trusted senders and the vacation reply are kept
+ * on the Chatter server; mailboxes kept on this computer follow copies of
+ * them (MailMirrorController on the server). Sent whole, shortly after any
+ * of them changes, and when the Email tab first finds mail here.
+ */
+export async function mirrorSettings() {
+  if (!(await askEngine())) return
+  const [labelList, folderList, ruleList, templateList, senders, vacationNow] = await Promise.all([
+    api.get<{ labels: Label[] }>('/api/mail/labels'),
+    api.get<{ folders: CustomFolder[] }>('/api/mail/custom-folders'),
+    api.get<{ rules: Rule[] }>('/api/mail/rules'),
+    api.get<{ templates: Template[] }>('/api/mail/templates'),
+    api.get<{ senders: string[] }>('/api/mail/trusted-senders'),
+    api.get<{ vacation: Vacation }>('/api/mail/vacation'),
+  ])
+  await localRequest('PUT', '/api/mail/mirror', {
+    labels: labelList.labels.map(({ id, name, color }) => ({ id, name, color })),
+    folders: folderList.folders.map(({ id, name }) => ({ id, name })),
+    rules: ruleList.rules,
+    templates: templateList.templates,
+    trustedSenders: senders.senders,
+    vacation: vacationNow.vacation,
+  })
+}
+
+function scheduleMirror() {
+  if (!localMail.inUse) return
+  if (mirrorTimer) clearTimeout(mirrorTimer)
+  mirrorTimer = setTimeout(() => {
+    mirrorTimer = null
+    mirrorSettings().catch((error) => {
+      localMail.problem = `Settings didn't reach this computer's mailboxes: ${(error as Error).message}`
+    })
+  }, 300)
+}
+
+/** A change to a setting kept on the server, then copied here. */
+const mirrored = <T>(change: Promise<T>) =>
+  change.then((result) => {
+    scheduleMirror()
+    return result
+  })
 
 /* --------------------------------- Vacation -------------------------------- */
 
 export const vacation = {
   show: () => api.get<{ vacation: Vacation }>('/api/mail/vacation').then((r) => r.vacation),
   save: (form: Vacation) =>
-    api.put<{ vacation: Vacation }>('/api/mail/vacation', form).then((r) => r.vacation),
+    mirrored(api.put<{ vacation: Vacation }>('/api/mail/vacation', form)).then((r) => r.vacation),
 }
 
 /* --------------------------------- Labels --------------------------------- */
 
 export const labels = {
-  list: () => api.get<{ labels: Label[] }>('/api/mail/labels').then((r) => r.labels),
+  /** With their counts from both (labels have the same ids here, see mirrorSettings). */
+  list: async () => {
+    const [server, here] = await both(
+      () => api.get<{ labels: Label[] }>('/api/mail/labels'),
+      () => local.get<{ labels: Label[] }>('/api/mail/labels')
+    )
+    return addCountsById(server.labels, here?.labels ?? null)
+  },
   create: (form: { name: string; color: FlagColor }) =>
-    api.post<{ label: Label }>('/api/mail/labels', form).then((r) => r.label),
+    mirrored(api.post<{ label: Label }>('/api/mail/labels', form)).then((r) => r.label),
   update: (id: number, form: { name: string; color: FlagColor }) =>
-    api.put<{ label: Label }>(`/api/mail/labels/${id}`, form).then((r) => r.label),
-  remove: (id: number) => api.delete(`/api/mail/labels/${id}`),
+    mirrored(api.put<{ label: Label }>(`/api/mail/labels/${id}`, form)).then((r) => r.label),
+  remove: (id: number) => mirrored(api.delete(`/api/mail/labels/${id}`)),
 }
 
 /* -------------------------------- Templates ------------------------------- */
@@ -310,19 +645,21 @@ export const labels = {
 export const templates = {
   list: () => api.get<{ templates: Template[] }>('/api/mail/templates').then((r) => r.templates),
   create: (form: Omit<Template, 'id'>) =>
-    api.post<{ template: Template }>('/api/mail/templates', form).then((r) => r.template),
+    mirrored(api.post<{ template: Template }>('/api/mail/templates', form)).then((r) => r.template),
   update: (id: number, form: Omit<Template, 'id'>) =>
-    api.put<{ template: Template }>(`/api/mail/templates/${id}`, form).then((r) => r.template),
-  remove: (id: number) => api.delete(`/api/mail/templates/${id}`),
+    mirrored(api.put<{ template: Template }>(`/api/mail/templates/${id}`, form)).then(
+      (r) => r.template
+    ),
+  remove: (id: number) => mirrored(api.delete(`/api/mail/templates/${id}`)),
 }
 
 /* ----------------------------- Trusted senders ----------------------------- */
 
 export const trustedSenders = {
   list: () => api.get<{ senders: string[] }>('/api/mail/trusted-senders').then((r) => r.senders),
-  add: (address: string) => api.post('/api/mail/trusted-senders', { address }),
+  add: (address: string) => mirrored(api.post('/api/mail/trusted-senders', { address })),
   remove: (address: string) =>
-    api.delete(`/api/mail/trusted-senders?address=${encodeURIComponent(address)}`),
+    mirrored(api.delete(`/api/mail/trusted-senders?address=${encodeURIComponent(address)}`)),
 }
 
 /* -------------------------------- Accounts -------------------------------- */
@@ -365,7 +702,12 @@ export type MailAccount = MailAccountForm & {
   lastSyncedAt: string | null
   lastSyncError: string | null
   protonAddresses: string[] | null
+  /** Kept on this computer (the desktop app's mail engine), never on the server. */
+  local?: boolean
 }
+
+/** Where a new account goes: the Chatter server, or this computer. */
+export type AccountHome = 'server' | 'local'
 
 /** Where the Proton sign-in is: what Proton wants next, or done with the new account. */
 export type ProtonStep = {
@@ -386,28 +728,55 @@ export type MailAppSettings = {
   password: string
 }
 
+/** The server's calls, or this computer's engine's. */
+const at = (home: AccountHome) => (home === 'local' ? local : api)
+
 export const accounts = {
-  list: () => api.get<{ accounts: MailAccount[] }>('/api/mail/accounts').then((r) => r.accounts),
-  create: (form: MailAccountForm) =>
-    api.post<{ account: MailAccount }>('/api/mail/accounts', form).then((r) => r.account),
+  /** Both places' (this computer's have negative ids and `local`). */
+  list: async () => {
+    const [server, here] = await both(
+      () => api.get<{ accounts: MailAccount[] }>('/api/mail/accounts'),
+      () => local.get<{ accounts: MailAccount[] }>('/api/mail/accounts')
+    )
+    return [...server.accounts, ...(here?.accounts ?? [])]
+  },
+  create: (form: MailAccountForm, home: AccountHome = 'server') =>
+    at(home)
+      .post<{ account: MailAccount }>('/api/mail/accounts', form)
+      .then((r) => r.account),
   update: (id: number, form: MailAccountForm) =>
-    api.put<{ account: MailAccount }>(`/api/mail/accounts/${id}`, form).then((r) => r.account),
-  remove: (id: number) => api.delete(`/api/mail/accounts/${id}`),
-  sync: (id: number) => api.post<{ fetched: number }>(`/api/mail/accounts/${id}/sync`),
+    on<{ account: MailAccount }>(id, 'PUT', (n) => `/api/mail/accounts/${n}`, form).then(
+      (r) => r.account
+    ),
+  remove: (id: number) => on(id, 'DELETE', (n) => `/api/mail/accounts/${n}`),
+  sync: (id: number) =>
+    on<{ fetched: number }>(id, 'POST', (n) => `/api/mail/accounts/${n}/sync`, {}),
 
   /** Gmail and Microsoft 365: the address to open in a browser to connect. */
-  oauthStart: (provider: 'google' | 'microsoft', client: 'web' | 'ios' | 'desktop') =>
-    api.post<{ url: string }>(`/api/mail/oauth/${provider}/start`, { client }).then((r) => r.url),
+  oauthStart: (
+    provider: 'google' | 'microsoft',
+    client: 'web' | 'ios' | 'desktop',
+    home: AccountHome = 'server'
+  ) =>
+    at(home)
+      .post<{ url: string }>(`/api/mail/oauth/${provider}/start`, { client })
+      .then((r) => r.url),
 
-  /** Proton Mail, signed in a step at a time through the server's bridge. */
-  protonLogin: (username: string, password: string) =>
-    api.post<ProtonStep>('/api/mail/proton/login', { username, password }),
-  protonContinue: (loginId: string, input: ProtonContinue) =>
-    api.post<ProtonStep>(`/api/mail/proton/login/${encodeURIComponent(loginId)}`, input),
-  protonCancel: (loginId: string) =>
-    api.delete(`/api/mail/proton/login/${encodeURIComponent(loginId)}`),
-  /** How to use a Proton account's bridge from another mail app (when this server offers it). */
-  mailApps: (id: number) => api.get<MailAppSettings>(`/api/mail/accounts/${id}/mail-apps`),
+  /** Proton Mail, signed in a step at a time through the server's bridge or this computer's. */
+  protonLogin: (username: string, password: string, home: AccountHome = 'server') =>
+    at(home).post<ProtonStep>('/api/mail/proton/login', { username, password }),
+  protonContinue: (loginId: string, input: ProtonContinue, home: AccountHome = 'server') =>
+    at(home).post<ProtonStep>(`/api/mail/proton/login/${encodeURIComponent(loginId)}`, input),
+  protonCancel: (loginId: string, home: AccountHome = 'server') =>
+    at(home).delete(`/api/mail/proton/login/${encodeURIComponent(loginId)}`),
+  /** How to use a Proton account's bridge from another mail app (when it's offered). */
+  mailApps: (id: number) =>
+    on<MailAppSettings>(id, 'GET', (n) => `/api/mail/accounts/${n}/mail-apps`),
+  /** What this computer's engine can add (its providers), or null when it can't run. */
+  localProviders: () =>
+    local
+      .get<{ mail: { providers?: MailProviders } }>('/api/mail/state')
+      .then((r) => r.mail?.providers ?? null),
 }
 
 /* ---------------------------------- Rules --------------------------------- */
@@ -422,20 +791,51 @@ export type RuleForm = {
 }
 export type Rule = RuleForm & { id: number; position: number }
 
+type Preview = { checked: number; error: string | null; matches: MessageSummary[] }
+
+/** A rule's conditions as this computer's engine numbers accounts (as MailMirrorController does). */
+const conditionsHere = (form: RuleForm): RuleForm => ({
+  ...form,
+  conditions: form.conditions.map((c) =>
+    c.field === 'account' && c.value !== null ? { ...c, value: c.value < 0 ? -c.value : 0 } : c
+  ),
+})
+
 export const rules = {
   list: () => api.get<{ rules: Rule[] }>('/api/mail/rules').then((r) => r.rules),
-  create: (form: RuleForm) => api.post<{ rule: Rule }>('/api/mail/rules', form).then((r) => r.rule),
+  create: (form: RuleForm) =>
+    mirrored(api.post<{ rule: Rule }>('/api/mail/rules', form)).then((r) => r.rule),
   update: (id: number, form: RuleForm) =>
-    api.put<{ rule: Rule }>(`/api/mail/rules/${id}`, form).then((r) => r.rule),
-  remove: (id: number) => api.delete(`/api/mail/rules/${id}`),
+    mirrored(api.put<{ rule: Rule }>(`/api/mail/rules/${id}`, form)).then((r) => r.rule),
+  remove: (id: number) => mirrored(api.delete(`/api/mail/rules/${id}`)),
   reorder: (ids: number[]) =>
-    api.post<{ rules: Rule[] }>('/api/mail/rules/reorder', { ids }).then((r) => r.rules),
-  preview: (form: RuleForm) =>
-    api.post<{ checked: number; error: string | null; matches: MessageSummary[] }>(
-      '/api/mail/rules/preview',
-      form
-    ),
-  run: (id: number) => api.post<{ checked: number; changed: number }>(`/api/mail/rules/${id}/run`),
+    mirrored(api.post<{ rules: Rule[] }>('/api/mail/rules/reorder', { ids })).then((r) => r.rules),
+  /** What it would match, here and on the server. */
+  preview: async (form: RuleForm) => {
+    const [server, here] = await both(
+      () => api.post<Preview>('/api/mail/rules/preview', form),
+      () => local.post<Preview>('/api/mail/rules/preview', conditionsHere(form))
+    )
+    if (!here) return server
+    return {
+      checked: server.checked + here.checked,
+      error: server.error ?? here.error,
+      matches: [...server.matches, ...here.matches].sort((a, b) => b.date.localeCompare(a.date)),
+    }
+  },
+  /** Runs on the server's mail and this computer's (its copy has the same id). */
+  run: async (id: number) => {
+    if (mirrorTimer) await mirrorSettings()
+    type Run = { checked: number; changed: number }
+    const [server, here] = await both(
+      () => api.post<Run>(`/api/mail/rules/${id}/run`),
+      () => local.post<Run>(`/api/mail/rules/${id}/run`)
+    )
+    return {
+      checked: server.checked + (here?.checked ?? 0),
+      changed: server.changed + (here?.changed ?? 0),
+    }
+  },
 }
 
 /* -------------------------------- Local AI -------------------------------- */
