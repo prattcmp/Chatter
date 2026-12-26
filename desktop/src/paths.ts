@@ -61,6 +61,28 @@ export function bundledFile(root: string, pathname: string, join: (...p: string[
   return last.includes('.') ? join(root, decoded) : join(root, 'index.html')
 }
 
+/**
+ * The page may talk to its server and to the mail engine on this computer
+ * (src/engine.ts), and nothing else (as config/shield.ts for the website).
+ * The engine's port is new each time it starts, which can be after the page
+ * loaded, so any port on 127.0.0.1 is let through; the engine itself only
+ * answers whoever has its token. Styles allow inline ones: Vue sets them,
+ * and nothing here can carry a nonce.
+ */
+export const contentSecurityPolicy = (server: string) =>
+  [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "font-src 'self' data:",
+    `connect-src 'self' ${server} http://127.0.0.1:*`,
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join('; ')
+
 /** Whether `url` is where a social sign-in starts on this app's server. */
 export function isSignInUrl(url: unknown, server: string): url is string {
   if (typeof url !== 'string') return false

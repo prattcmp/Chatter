@@ -7,7 +7,7 @@
  * messages never waits on the page or draws the list again.
  */
 import type { RouteRecordRaw } from 'vue-router'
-import { FOLDERS } from '@shared/mail/folders'
+import { LIST_PATTERN, MESSAGE_ID_PATTERN } from '@shared/mail/folders'
 import { ensureAppState } from '~/mail/lib/app_state'
 
 declare module 'vue-router' {
@@ -24,14 +24,14 @@ export const mailRoutes: RouteRecordRaw[] = [
   { path: '/mail', redirect: '/mail/inbox' },
   {
     // A folder, one of your own, a label's messages (/mail/label-12), or a mailbox's own Inbox.
-    path: `/mail/:folder(${FOLDERS.join('|')}|label-\\d+|folder-\\d+|account--?\\d+)`,
+    path: `/mail/:folder(${LIST_PATTERN})`,
     component: () => import('~/mail/layouts/mail.vue'),
     meta: { own: true },
     beforeEnter: ensureAppState,
     children: [
       { path: '', name: 'folder', component: () => import('~/mail/pages/empty.vue') },
-      { path: 'compose/:draftId(-?\\d+)?', name: 'compose', component: ComposePane },
-      { path: ':id(-?\\d+)', name: 'message', component: MessagePane },
+      { path: `compose/:draftId(${MESSAGE_ID_PATTERN})?`, name: 'compose', component: ComposePane },
+      { path: `:id(${MESSAGE_ID_PATTERN})`, name: 'message', component: MessagePane },
     ],
   },
   {
@@ -40,8 +40,16 @@ export const mailRoutes: RouteRecordRaw[] = [
     meta: { own: true, window: true },
     beforeEnter: ensureAppState,
     children: [
-      { path: 'compose/:draftId(-?\\d+)?', name: 'window-compose', component: ComposePane },
-      { path: 'messages/:id(-?\\d+)', name: 'window-message', component: MessagePane },
+      {
+        path: `compose/:draftId(${MESSAGE_ID_PATTERN})?`,
+        name: 'window-compose',
+        component: ComposePane,
+      },
+      {
+        path: `messages/:id(${MESSAGE_ID_PATTERN})`,
+        name: 'window-message',
+        component: MessagePane,
+      },
     ],
   },
   {

@@ -189,8 +189,15 @@ function withMergedFolders<T>(reply: T): T {
     for (const folder of folderNames.values()) if (folder.localId === localId) return folder.id
     return -localId
   }
-  const fix = (m: any) =>
-    m && 'customFolderId' in m ? { ...m, customFolderId: merged(m.customFolderId) } : m
+  const fix = (m: any): any =>
+    m && 'customFolderId' in m
+      ? {
+          ...m,
+          customFolderId: merged(m.customFolderId),
+          // The rest of its conversation, which can be in other folders.
+          ...(Array.isArray(m.thread) && { thread: m.thread.map(fix) }),
+        }
+      : m
   const out: any = reply && typeof reply === 'object' ? { ...reply } : reply
   if (out?.message) out.message = fix(out.message)
   if (Array.isArray(out?.messages)) out.messages = out.messages.map(fix)

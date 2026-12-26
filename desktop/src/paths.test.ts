@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   appPath,
   bundledFile,
+  contentSecurityPolicy,
   isExternalUrl,
   isMainPath,
   isSignInUrl,
@@ -32,6 +33,7 @@ test('a separate window can only send mail pages to the main one', () => {
   assert.ok(isMainPath('/mail/account--5'))
   assert.ok(isMainPath('/mail/inbox/-44'))
   assert.ok(isMainPath('/mail/account--5/-44'))
+  assert.ok(isMainPath('/mail/folder--3/-44'))
   assert.ok(isMainPath('/mail/drafts/compose/-3'))
   assert.ok(isMainPath('/mail/drafts/compose/3'))
   assert.ok(isMainPath('/settings/email/rules'))
@@ -61,6 +63,13 @@ test('bundled files stay inside the bundle', () => {
   assert.equal(bundledFile(root, '/assets/%2e%2e/%2e%2e/secret.txt', join), null)
   assert.equal(bundledFile(root, '/assets/..%5c..%5csecret.txt', join), null)
   assert.equal(bundledFile(root, '/%E0%A4%A', join), null)
+})
+
+test('the page may talk to its server and the mail engine, nothing else', () => {
+  const rule = contentSecurityPolicy('https://chatter.example.com')
+    .split('; ')
+    .find((part) => part.startsWith('connect-src'))
+  assert.equal(rule, "connect-src 'self' https://chatter.example.com http://127.0.0.1:*")
 })
 
 test('the browser opens only sign-ins on the app’s own server', () => {

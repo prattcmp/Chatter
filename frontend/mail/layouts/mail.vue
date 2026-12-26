@@ -328,7 +328,8 @@ function onDrop(event: DragEvent, name: DropName) {
   const ids = raw
     .split(',')
     .map(Number)
-    .filter((id) => Number.isInteger(id) && id > 0)
+    // Mail kept on this computer has negative ids.
+    .filter((id) => Number.isInteger(id) && id !== 0)
   if (!ids.length) return
   // Onto a label: the messages get it. Onto a folder: they move there.
   if (labelId) void bulkChange('label', undefined, ids, undefined, { labelId })
