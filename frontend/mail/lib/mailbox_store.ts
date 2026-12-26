@@ -160,11 +160,11 @@ export async function showReadyMail() {
 
 let generation = 0
 
-const loadListeners = new Set<() => void>()
-/** Called whenever a folder has loaded, as it does after each check for mail (for new-mail notifications). */
-export function onFolderLoaded(listener: () => void) {
-  loadListeners.add(listener)
-  return () => loadListeners.delete(listener)
+const checkListeners = new Set<() => void>()
+/** Called after each check for mail, timed or asked for (for new-mail notifications). */
+export function onMailChecked(listener: () => void) {
+  checkListeners.add(listener)
+  return () => checkListeners.delete(listener)
 }
 
 /** Loads the first page of a folder (or the same one again, keeping the place). */
@@ -206,7 +206,6 @@ export async function loadFolder(
     // Ticks stay only on messages still listed.
     store.selected = store.selected.filter((id) => messages.some((m) => m.id === id))
     if (folder === 'inbox' && !query && !filter) current.inbox = Date.now()
-    if (!query) loadListeners.forEach((fn) => fn())
   } catch (error) {
     if (mine !== generation) return
     store.failed = true
@@ -266,6 +265,7 @@ export async function checkMail(options: { quiet?: boolean } = {}) {
     store.syncing = false
     void syncLocalSearch(true)
     await refresh()
+    checkListeners.forEach((fn) => fn())
   }
 }
 
