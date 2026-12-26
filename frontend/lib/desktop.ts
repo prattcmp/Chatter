@@ -17,8 +17,22 @@ const SIGN_IN_WAIT_MS = 10 * 60_000
  */
 export async function signInWithBrowser(url: string) {
   const token = nextBrowserToken()
-  if (!(await desktop!.startSignIn(url))) throw new Error("Couldn't open the browser")
+  const port = await handbackPort()
+  const withPort = new URL(url)
+  if (port) withPort.searchParams.set('handback', String(port))
+  if (!(await desktop!.startSignIn(withPort.toString())))
+    throw new Error("Couldn't open the browser")
   return token
+}
+
+/**
+ * A port on 127.0.0.1 where the app takes the token back (desktop/src/
+ * handback.ts), to send with the request that starts a flow; null from
+ * older builds, which come back by a chatter:// link instead. The token
+ * comes through nextBrowserToken either way.
+ */
+export async function handbackPort() {
+  return (await desktop?.listenForHandback?.().catch(() => null)) ?? null
 }
 
 /**

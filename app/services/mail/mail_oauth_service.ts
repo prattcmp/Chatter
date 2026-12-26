@@ -60,8 +60,17 @@ export const NONCE_COOKIE = 'mail_oauth_nonce'
  * the iOS or desktop app started it. Its result is then handed back to that
  * app instead of being saved where the browser ends up (see park and claim).
  */
-type Ticket = { u: number; p: OAuthProvider; id: string; c?: string }
-type State = { u: number; p: OAuthProvider; n: string; v: string; w: boolean; c?: string }
+/** `h`: the desktop app's handback port on 127.0.0.1, when it gave one (handbackPort). */
+type Ticket = { u: number; p: OAuthProvider; id: string; c?: string; h?: number }
+type State = {
+  u: number
+  p: OAuthProvider
+  n: string
+  v: string
+  w: boolean
+  c?: string
+  h?: number
+}
 
 /** What signing in at the provider gave: the address and the tokens for it. */
 type Connected = {
@@ -132,9 +141,15 @@ export default class MailOAuthService {
    * A single-use ticket that starts a connection for this user, from any
    * browser (the website, the iOS sign-in sheet, the desktop's browser).
    */
-  static ticket(userId: number, provider: OAuthProvider, challenge: string | null = null) {
+  static ticket(
+    userId: number,
+    provider: OAuthProvider,
+    challenge: string | null = null,
+    handback: number | null = null
+  ) {
     const ticket: Ticket = { u: userId, p: provider, id: b64url(randomBytes(12)) }
     if (challenge) ticket.c = challenge
+    if (challenge && handback) ticket.h = handback
     return encryption.encrypt(ticket, '10 minutes', TICKET_PURPOSE)
   }
 
@@ -158,6 +173,7 @@ export default class MailOAuthService {
     const verifier = b64url(randomBytes(32))
     const state: State = { u: ticket.u, p: ticket.p, n: nonce, v: verifier, w: sameSession }
     if (ticket.c) state.c = ticket.c
+    if (ticket.h) state.h = ticket.h
     const params = new URLSearchParams({
       client_id: this.credentials(ticket.p).clientId,
       redirect_uri: this.redirectUri(ticket.p),

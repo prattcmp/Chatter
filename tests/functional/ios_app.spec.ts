@@ -47,6 +47,28 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
   })
   const ada = { sub: 'g-1', name: 'Ada', email: 'ada@example.com', email_verified: true }
 
+  test('from the desktop app, the browser hands back to its listener on 127.0.0.1', async ({
+    client,
+    assert,
+  }) => {
+    providers.google(ada)
+    const { response } = await completeOAuth(client, 'google', {
+      appChallenge: challengeFor(VERIFIER),
+      handback: 50_123,
+    })
+    const location = new URL(response.header('location') ?? '', 'http://localhost')
+    assert.equal(location.pathname, '/auth/app-callback')
+    assert.equal(location.searchParams.get('port'), '50123')
+    const token = location.searchParams.get('token')!
+    const page = await client.get(`${location.pathname}${location.search}`)
+    assert.include(page.text(), `content="0;url=http://127.0.0.1:50123/handback?token=${token}"`)
+
+    // A port that isn't a plain unprivileged one is ignored: back to the chatter:// link.
+    const odd = await client.get('/auth/app-callback').qs({ token, port: '80' })
+    assert.include(odd.text(), `chatter://auth/app-callback?token=${token}`)
+    assert.notInclude(odd.text(), '127.0.0.1')
+  })
+
   test('the WebView redeems the result with its verifier and is signed in', async ({
     client,
     assert,
