@@ -1,0 +1,161 @@
+/**
+ * Mailboxes this device fetches and sends from itself, so the Chatter server
+ * only ever keeps what it can't read.
+ *
+ * The app's own code does it, not this page (on the iPhone,
+ * mobile/ios/App/App/MailEngine.swift): it keeps each mailbox's sign-in, which
+ * the page can't get back, talks to the mail servers, and goes on fetching
+ * while the app is closed. The page says when to look, hands over what to send,
+ * and shows what came. The website has none of this, and shows what the
+ * others brought in.
+ */
+import { computed, reactive } from 'vue'
+import { Capacitor, registerPlugin } from '@capacitor/core'
+import type { MailPublicKey } from '@shared/e2ee/mail'
+import { toB64 } from '@shared/e2ee/bytes'
+import type { JobResults, MailboxAccess, OutgoingDraft } from '@shared/mail/device/jobs'
+import { appState as app } from '~/lib/app_state'
+import { mailKeys } from '~/mail/lib/encryption_state'
+
+export type OAuthProvider = 'google' | 'microsoft'
+
+type Engine = {
+  /** Whose mailboxes it has, which, and which providers it can sign in to. */
+  status(): Promise<{ account: number | null; mailboxes: number[]; providers: OAuthProvider[] }>
+  /** What it seals mail with. It can't open any with these. */
+  useKeys(options: { account: number; publicKey: string; hashKey: string }): Promise<void>
+  /**
+   * Signs in: with these servers and this password, or on the provider's own
+   * page. The ticket stands for the sign-in until `keep`. Neither ticket nor
+   * problem: the person closed the page.
+   */
+  signIn(options: { access?: string; provider?: OAuthProvider; address?: string }): Promise<{
+    ticket: string | null
+    address: string | null
+    problem: string | null
+  }>
+  /** Keeps a sign-in for a mailbox. */
+  keep(options: { ticket: string; account: number; mailbox: number }): Promise<void>
+  forget(options: { mailbox?: number }): Promise<void>
+  /** Both answer with JSON (JobResults). */
+  sync(options: { mailbox: number; older: boolean }): Promise<{ result: string }>
+  send(options: {
+    mailbox: number
+    draft: string
+    sentFolder: string | null
+  }): Promise<{ result: string }>
+}
+
+const engine: Engine | null =
+  Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('MailEngine')
+    ? registerPlugin<Engine>('MailEngine')
+    : null
+
+/** Whether this device can fetch and send mail itself. */
+export const fetchesMail = engine !== null
+
+const state = reactive<{ mailboxes: number[]; providers: OAuthProvider[] }>({
+  mailboxes: [],
+  providers: [],
+})
+
+/** Mailboxes signed in to on this device. */
+export const signedInHere = (id: number) => state.mailboxes.includes(id)
+export const deviceProviders = computed(() => state.providers)
+
+/** Looks at what this device is signed in to. Another person's sign-ins aren't theirs: they go. */
+export async function loadDeviceMailboxes() {
+  const user = app.user?.id
+  if (!engine || !user) return
+  const { account, mailboxes, providers } = await engine.status()
+  if (account !== null && account !== user) await engine.forget({})
+  Object.assign(state, { mailboxes: account === user ? mailboxes : [], providers })
+  await giveKeys()
+}
+
+let given: string | null = null
+
+/** Gives the engine what it seals with, once this device's keys are unlocked. */
+export async function giveKeys() {
+  const user = app.user?.id
+  const keys = mailKeys.value
+  if (!engine || !user || !keys || !state.mailboxes.length || given === keys.id) return
+  const publicKey: MailPublicKey = keys.public
+  await engine.useKeys({
+    account: user,
+    publicKey: JSON.stringify(publicKey),
+    hashKey: toB64(keys.hashKey),
+  })
+  given = keys.id
+}
+
+/** Null if the person closed the provider's page. Throws what's wrong. */
+async function signIn(
+  how: { access: MailboxAccess } | { provider: OAuthProvider; address?: string }
+) {
+  const { ticket, address, problem } = await engine!.signIn(
+    'access' in how ? { access: JSON.stringify(how.access) } : how
+  )
+  if (problem) throw new Error(problem.charAt(0).toUpperCase() + problem.slice(1))
+  return ticket ? { ticket, address } : null
+}
+
+/**
+ * Signs in to a mailbox on this device. `mailbox` makes its place on the
+ * Chatter server (or says which one it is), once the sign-in worked.
+ */
+export async function connectHere(
+  how: { access: MailboxAccess } | { provider: OAuthProvider; address?: string },
+  mailbox: (address: string | null) => Promise<number>
+): Promise<number | null> {
+  const user = app.user!.id
+  const signedIn = await signIn(how)
+  if (!signedIn) return null
+  const id = await mailbox(signedIn.address)
+  await engine!.keep({ ticket: signedIn.ticket, account: user, mailbox: id })
+  given = null
+  await loadDeviceMailboxes()
+  return id
+}
+
+export async function disconnectHere(id: number) {
+  if (!engine || !signedInHere(id)) return
+  await engine.forget({ mailbox: id })
+  state.mailboxes = state.mailboxes.filter((one) => one !== id)
+}
+
+/** Signing out: no sign-in stays. */
+export async function forgetDeviceMailboxes() {
+  Object.assign(state, { mailboxes: [] })
+  given = null
+  await engine?.forget({}).catch(() => undefined)
+}
+
+/** Brings mail in from one mailbox. */
+export async function syncHere(id: number, older = true) {
+  await giveKeys()
+  const { result } = await engine!.sync({ mailbox: id, older })
+  return JSON.parse(result) as JobResults['sync']
+}
+
+/** From every mailbox this device has. Problems with one don't stop the others. */
+export async function syncAllHere() {
+  const outcomes = await Promise.all(
+    state.mailboxes.map((id) =>
+      syncHere(id).catch((error: Error) => ({ fetched: 0, problem: error.message }))
+    )
+  )
+  return {
+    fetched: outcomes.reduce((sum, { fetched }) => sum + fetched, 0),
+    error:
+      outcomes
+        .map(({ problem }) => problem)
+        .filter(Boolean)
+        .join('; ') || null,
+  }
+}
+
+export async function sendHere(id: number, draft: OutgoingDraft, sentFolder: string | null) {
+  const { result } = await engine!.send({ mailbox: id, draft: JSON.stringify(draft), sentFolder })
+  return JSON.parse(result) as JobResults['send']
+}

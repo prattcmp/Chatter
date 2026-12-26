@@ -11,6 +11,10 @@
  * off there are no keys: the box then only says that it syncs.) Unchecked, it's kept on this computer by the app's mail
  * engine (lib/local_engine.ts), and the server never hears of it. Gmail
  * and Microsoft can stay here when the engine has their sign-in apps.
+ *
+ * In an app that can fetch mail itself (lib/device_mail.ts), the choice is
+ * whether it does: then the server gets neither the sign-in nor any mail it
+ * could read.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -28,7 +32,9 @@ import {
 } from '~/mail/lib/mail'
 import { appState, type MailProviders } from '~/mail/lib/app_state'
 import { encryption } from '~/mail/lib/encryption_state'
+import { deviceProviders, fetchesMail } from '~/mail/lib/device_mail'
 import { localMailOffered, startLocalMail } from '~/mail/lib/local_engine'
+import { device } from '~/mail/lib/platform'
 import { clientKind, openConnectPage } from '~/lib/native'
 import { button, field } from '~/styles'
 
@@ -43,7 +49,11 @@ const emit = defineEmits<{
 const providers = computed(() => appState.mail?.providers)
 const canStayLocal = localMailOffered
 const onServer = ref(true)
-const home = computed<AccountHome>(() => (onServer.value ? 'server' : 'local'))
+/** This device signs in to the mailbox and fetches it, not the server. */
+const onDevice = ref(fetchesMail && encryption.available)
+const home = computed<AccountHome>(() =>
+  !onServer.value ? 'local' : onDevice.value ? 'device' : 'server'
+)
 const choosing = ref<'pick' | 'proton'>('pick')
 const busy = ref(false)
 const error = ref('')
@@ -87,6 +97,10 @@ watch(onServer, async (server) => {
 
 /** Whether a provider can't be chosen where the box says. */
 function unavailable(provider: MailProvider) {
+  if (home.value === 'device') {
+    if (provider === 'proton') return true
+    return provider !== 'imap' && !deviceProviders.value.includes(provider)
+  }
   if (onServer.value) {
     return provider !== 'imap' && !providers.value?.[provider]
   }
@@ -111,8 +125,13 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 /** Straight to Google's or Microsoft's sign-in (accounts.connect). */
 async function connect(provider: 'google' | 'microsoft') {
   busy.value = true
-  if (clientKind() === 'desktop') waitingFor.value = provider
+  if (clientKind() === 'desktop' && home.value !== 'device') waitingFor.value = provider
   try {
+    if (home.value === 'device') {
+      const account = await accounts.addHere({ provider })
+      if (account) emit('added', account)
+      return
+    }
     const result = await accounts.connect(provider, home.value)
     if (result === 'opened') {
       // The website has left for the provider; iOS's sheet has closed; the desktop waits for focus.
@@ -251,6 +270,25 @@ const check = 'size-4 accent-[var(--btn)]'
           </template>
         </p>
       </div>
+      <div v-else-if="fetchesMail && encryption.available" class="mb-2" data-testid="fetch-here">
+        <label class="flex items-center gap-2 text-px-13.5 font-medium">
+          <input v-model="onDevice" type="checkbox" :class="check" />
+          Fetch and send from my own devices
+        </label>
+        <p :class="[field.hint, 'mt-1 ml-6']">
+          <template v-if="onDevice">
+            This {{ device }} signs in to the mailbox itself. The Chatter server never gets the
+            sign-in, and stores only encrypted copies it can't read. New mail comes in while Chatter
+            is open, and now and then while it's closed. Mail can't be scheduled for later. Sign in
+            on each device you want to send from.
+          </template>
+          <template v-else>
+            The Chatter server signs in to the mailbox, so new mail comes in at any time. It sees
+            each message as it arrives or is sent, and keeps the sign-in. What it stores is
+            encrypted, and only your devices can open it.
+          </template>
+        </p>
+      </div>
       <p
         v-else-if="encryption.available"
         :class="[field.hint, 'mb-2']"
@@ -261,7 +299,7 @@ const check = 'size-4 accent-[var(--btn)]'
       </p>
 
       <button
-        v-if="providers?.google || localProviders?.google"
+        v-if="providers?.google || localProviders?.google || deviceProviders.includes('google')"
         type="button"
         :class="option"
         :disabled="busy || unavailable('google')"
@@ -272,7 +310,13 @@ const check = 'size-4 accent-[var(--btn)]'
         <span class="flex-1">
           <span class="block text-sm font-medium">Gmail</span>
           <span class="block text-px-12.5 text-muted">
-            <template v-if="!onServer && localProviders && !localProviders.google">
+            <template
+              v-if="
+                home === 'device'
+                  ? unavailable('google')
+                  : !onServer && localProviders && !localProviders.google
+              "
+            >
               Only through the server: this app has no Google sign-in of its own yet.
             </template>
             <template v-else>Sign in with Google. No app password needed.</template>
@@ -280,7 +324,9 @@ const check = 'size-4 accent-[var(--btn)]'
         </span>
       </button>
       <button
-        v-if="providers?.microsoft || localProviders?.microsoft"
+        v-if="
+          providers?.microsoft || localProviders?.microsoft || deviceProviders.includes('microsoft')
+        "
         type="button"
         :class="option"
         :disabled="busy || unavailable('microsoft')"
@@ -291,7 +337,13 @@ const check = 'size-4 accent-[var(--btn)]'
         <span class="flex-1">
           <span class="block text-sm font-medium">Microsoft 365 or Outlook.com</span>
           <span class="block text-px-12.5 text-muted">
-            <template v-if="!onServer && localProviders && !localProviders.microsoft">
+            <template
+              v-if="
+                home === 'device'
+                  ? unavailable('microsoft')
+                  : !onServer && localProviders && !localProviders.microsoft
+              "
+            >
               Only through the server: this app has no Microsoft sign-in of its own yet.
             </template>
             <template v-else>
@@ -312,7 +364,10 @@ const check = 'size-4 accent-[var(--btn)]'
         <span class="flex-1">
           <span class="block text-sm font-medium">Proton Mail</span>
           <span class="block text-px-12.5 text-muted">
-            <template v-if="onServer">
+            <template v-if="home === 'device'">
+              Only through the server, by a bridge that decrypts your mail there.
+            </template>
+            <template v-else-if="onServer">
               Through a bridge on the Chatter server, which decrypts your mail there.
             </template>
             <template v-else>

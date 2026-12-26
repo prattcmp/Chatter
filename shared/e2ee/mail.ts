@@ -66,6 +66,8 @@ export type MailKeys = {
   public: MailPublicKey
   xSecret: Bytes
   pqSecret: Bytes
+  /** For `deviceHash`. */
+  hashKey: Bytes
 }
 
 /** Short name of a public key: says which key pair something was sealed to. */
@@ -89,7 +91,8 @@ export function deriveMailKeys(historyKey: Uint8Array): MailKeys {
   const pq = MLKEM1024.fromSeed(seed.slice(X25519_LEN))
   seed.fill(0)
   const key = { x: toB64(X25519.publicKeyOf(xSecret)), pq: toB64(pq.publicKey) }
-  return { id: mailKeyId(key), public: key, xSecret, pqSecret: pq.secretKey }
+  const hashKey = hkdf(historyKey, ZEROS, `${LABEL}/hash`, 32)
+  return { id: mailKeyId(key), public: key, xSecret, pqSecret: pq.secretKey, hashKey }
 }
 
 /**
@@ -97,9 +100,6 @@ export function deriveMailKeys(historyKey: Uint8Array): MailKeys {
  * server can tell that two are the same without knowing what they are. Unlike
  * the server's own hashes (MailSeal.hash), it can't check a guess either.
  */
-export const deriveHashKey = (historyKey: Uint8Array) =>
-  hkdf(historyKey, ZEROS, `${LABEL}/hash`, 32)
-
 export const deviceHash = (hashKey: Uint8Array, value: string) =>
   `h:${toB64(hmacSha256(hashKey, utf8(value)))}`
 

@@ -211,6 +211,13 @@ export interface ApiDefinition {
       changes: typeof routes['mail.search.changes']
       ids: typeof routes['mail.search.ids']
     }
+    sealedDrafts: {
+      store: typeof routes['mail.sealed_drafts.store']
+      update: typeof routes['mail.sealed_drafts.update']
+      attach: typeof routes['mail.sealed_drafts.attach']
+      sent: typeof routes['mail.sealed_drafts.sent']
+      answered: typeof routes['mail.sealed_drafts.answered']
+    }
     attachments: {
       store: typeof routes['mail.attachments.store']
       show: typeof routes['mail.attachments.show']

@@ -10,7 +10,8 @@ import { request } from '~/mail/lib/http'
 import { localRequest } from '~/mail/lib/local_engine'
 import { both } from '~/mail/lib/sources'
 import { readReadyMail } from '~/mail/lib/ready_mail'
-import { setEncryption, type EncryptionStatus } from '~/mail/lib/encryption_state'
+import { deviceMailboxes, setEncryption, type EncryptionStatus } from '~/mail/lib/encryption_state'
+import { giveKeys, loadDeviceMailboxes, signedInHere } from '~/mail/lib/device_mail'
 import { loadMailKeys } from '~/mail/lib/sealed'
 
 export type AccountSummary = {
@@ -30,6 +31,10 @@ export type AccountSummary = {
   canFetch: boolean
   canSend: boolean
   lastSyncError: string | null
+  /** 'devices': only this person's own devices fetch and send its mail (missing from older servers). */
+  fetchedBy?: 'server' | 'devices'
+  /** With 'devices': where a copy of what's sent is filed. */
+  sentFolder?: string | null
   /** Older mail is still coming in (missing from older servers). */
   backfilling?: boolean
 }
@@ -116,8 +121,10 @@ export async function refreshAppState(timeoutMs?: number) {
     }
   }
   setEncryption(next.mail?.encryption)
-  Object.assign(state, next)
+  await loadDeviceMailboxes().catch(() => undefined)
+  Object.assign(state, withDeviceMailboxes(next))
   await loadMailKeys()
+  await giveKeys().catch(() => undefined)
   // Mail found here: its copies of the server's settings are brought up to date once.
   if (here && !mirroredOnce) {
     mirroredOnce = true
@@ -127,13 +134,29 @@ export async function refreshAppState(timeoutMs?: number) {
   }
 }
 
+/** Mailboxes only devices fetch: this one does what it's signed in to. */
+function withDeviceMailboxes(next: State): State {
+  if (!next.mail) return next
+  const accounts = next.mail.accounts.map((account) =>
+    account.fetchedBy === 'devices'
+      ? { ...account, canFetch: signedInHere(account.id), canSend: signedInHere(account.id) }
+      : account
+  )
+  deviceMailboxes.value = new Set(
+    accounts.filter((account) => account.fetchedBy === 'devices').map((account) => account.id)
+  )
+  const canFetch = next.mail.canFetch || accounts.some((account) => account.canFetch)
+  return { ...next, mail: { ...next.mail, accounts, canFetch } }
+}
+
 /** Loads it once, before the first page of the tab (see mail/routes.ts). Never throws. */
 export async function ensureAppState() {
   if (state.mail || !app.user) return
   // The iPhone has it already: the tab opens with that, and asks after.
   const ready = await readReadyMail()
   if (ready) {
-    if (!state.mail) Object.assign(state, ready.state)
+    await loadDeviceMailboxes().catch(() => undefined)
+    if (!state.mail) Object.assign(state, withDeviceMailboxes(ready.state))
     void refreshAppState().catch(() => undefined)
     return
   }

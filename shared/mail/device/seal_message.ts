@@ -57,58 +57,68 @@ export class Sealer {
     this.batch = null
   }
 
+  /** A message's own parts. */
+  async parts(head: SealedHead, text: SealedText, body: SealedBody) {
+    const { seal, item } = this.newItem()
+    return {
+      seal,
+      head: await sealJson(item, 'head', head),
+      text: await sealJson(item, 'text', text),
+      body: await sealJson(item, 'body', body),
+    }
+  }
+
+  async file(meta: SealedMeta, content: Uint8Array) {
+    const { seal, item } = this.newItem()
+    return {
+      seal,
+      meta: await sealJson(item, 'meta', meta),
+      content: await sealBytes(item, 'file', content),
+    }
+  }
+
+  /** What the server tells messages and conversations apart by. */
+  ids(message: { messageId: string | null; inReplyTo: string | null; references: string | null }) {
+    const { messageId, inReplyTo, references } = message
+    const hash = (value: string | null) => value && deviceHash(this.keys.hashKey, value)
+    return {
+      messageId: hash(messageId),
+      threadKey: hash(threadKeyFor(messageId, inReplyTo, references)),
+    }
+  }
+
   /** What to upload for a message, and its files, sealed, in the same order. */
   async seal(message: ReadMessage, note: string): Promise<{ upload: Contents; files: Bytes[] }> {
     const text = textOf(message)
-    const { seal, item } = this.newItem()
-    const head: SealedHead = {
-      from: message.from,
-      to: message.to,
-      cc: message.cc,
-      bcc: message.bcc,
-      subject: message.subject.slice(0, 998),
-      snippet: snippetOf(text),
-    }
-    const body: SealedBody = {
-      html: message.html && message.html.length <= MAX_HTML ? message.html : null,
-      replyTo: message.replyTo,
-      messageId: message.messageId,
-      inReplyTo: message.inReplyTo,
-      references: message.references,
-      listUnsubscribe: message.listUnsubscribe?.slice(0, 5000) ?? null,
-      listUnsubscribePost: message.listUnsubscribePost,
-    }
-    const plain: SealedText = { text: text.slice(0, MAX_TEXT) + note }
-    const hash = (value: string | null) => value && deviceHash(this.keys.hashKey, value)
-
+    const { from, to, cc, bcc, replyTo, messageId, inReplyTo, references } = message
+    const { html, listUnsubscribe, listUnsubscribePost } = message
+    const parts = await this.parts(
+      { from, to, cc, bcc, subject: message.subject.slice(0, 998), snippet: snippetOf(text) },
+      { text: text.slice(0, MAX_TEXT) + note },
+      {
+        html: html && html.length <= MAX_HTML ? html : null,
+        replyTo,
+        messageId,
+        inReplyTo,
+        references,
+        listUnsubscribe: listUnsubscribe?.slice(0, 5000) ?? null,
+        listUnsubscribePost,
+      }
+    )
     const files: Bytes[] = []
     const described: Contents['files'] = []
     for (const file of message.files) {
       if (file.size > MAX_FILE) continue
-      const own = this.newItem()
-      const meta: SealedMeta = {
-        filename: (file.filename ?? 'attachment').slice(0, 255),
-        contentType: file.contentType,
-        contentId: file.contentId,
-      }
-      described.push({
-        seal: own.seal,
-        meta: await sealJson(own.item, 'meta', meta),
-        size: file.size,
-      })
-      files.push(await sealBytes(own.item, 'file', file.content))
+      const { filename, contentType, contentId, size, content } = file
+      const sealed = await this.file(
+        { filename: (filename ?? 'attachment').slice(0, 255), contentType, contentId },
+        content
+      )
+      described.push({ seal: sealed.seal, meta: sealed.meta, size })
+      files.push(sealed.content)
     }
     return {
-      upload: {
-        seal,
-        head: await sealJson(item, 'head', head),
-        text: await sealJson(item, 'text', plain),
-        body: await sealJson(item, 'body', body),
-        messageId: hash(message.messageId),
-        threadKey: hash(threadKeyFor(message.messageId, message.inReplyTo, message.references)),
-        date: message.date,
-        files: described,
-      },
+      upload: { ...parts, ...this.ids(message), date: message.date, files: described },
       files,
     }
   }

@@ -7,22 +7,20 @@ import type { MailPublicKey } from '../../e2ee/mail.js'
 import { fromB64, randomBytes, toB64 } from '../../e2ee/bytes.js'
 import type { Address } from '../addresses.js'
 import type { Chatter } from './courier_api.js'
-import {
-  type Endpoint,
-  type Host,
-  type Login,
-  MailServerError,
-  fromBase64,
-  mailProblem,
-  ascii,
-} from './host.js'
+import { type Endpoint, type Host, type Login, fromBase64, mailProblem, ascii } from './host.js'
 import { ImapClient } from './imap.js'
 import { SendUnknownError, checkSmtp, sendMail } from './smtp.js'
 import { type SyncOutcome, syncMailbox } from './sync.js'
 import { writeMessage } from './write_message.js'
 
 /** How a device signs in to a mailbox. Never leaves the device. */
-export type MailboxAccess = { incoming: Endpoint; outgoing: Endpoint; login: Login }
+export type MailboxAccess = {
+  incoming: Endpoint
+  outgoing: Endpoint
+  login: Login
+  /** For the outgoing server, if it's another. */
+  outgoingLogin?: Login
+}
 
 export type OutgoingDraft = {
   from: Address
@@ -55,7 +53,7 @@ export type MailJob =
       kind: 'send'
       access: MailboxAccess
       draft: OutgoingDraft
-      /** The mailbox's Sent folder, unless its provider keeps a copy itself. */
+      /** The mailbox's Sent folder, if it's known. */
       sentFolder: string | null
     }
 
@@ -74,6 +72,9 @@ export type JobResults = {
   /** `unknown`: it may have gone, so sending it again could send it twice. */
   send: { sent: Sent } | { problem: string; unknown: boolean }
 }
+
+/** Gmail and Microsoft 365 file what's sent through them themselves (MailAccount.keepsSentCopy). */
+const KEEPS_COPY = /(^|\.)(gmail|googlemail|office365|outlook)\.com$/i
 
 export async function runMailJob<J extends MailJob>(
   host: Host,
@@ -103,7 +104,7 @@ async function check(host: Host, access: MailboxAccess) {
     return { problem: mailProblem(error, 'incoming') }
   }
   try {
-    await checkSmtp(host, access.outgoing, access.login)
+    await checkSmtp(host, access.outgoing, access.outgoingLogin ?? access.login)
   } catch (error) {
     return { problem: mailProblem(error, 'outgoing') }
   }
@@ -134,13 +135,14 @@ async function send(
   )
   try {
     const envelope = { from: draft.from.address, to: [...to.values()] }
-    await sendMail(host, access.outgoing, access.login, envelope, raw)
+    await sendMail(host, access.outgoing, access.outgoingLogin ?? access.login, envelope, raw)
   } catch (error) {
     const unknown = error instanceof SendUnknownError
     return { problem: mailProblem(error, 'outgoing'), unknown }
   }
   // It has gone, whatever happens to the copy.
-  const uid = sentFolder ? await keepCopy(host, access, sentFolder, raw).catch(() => null) : null
+  const files = sentFolder && !KEEPS_COPY.test(access.incoming.host)
+  const uid = files ? await keepCopy(host, access, sentFolder, raw).catch(() => null) : null
   return { sent: { messageId, date: date.toISOString(), uid } }
 }
 
@@ -152,7 +154,3 @@ async function keepCopy(host: Host, access: MailboxAccess, folder: string, raw: 
     await client.logout()
   }
 }
-
-/** What to say about something that went wrong outside the mail servers' own answers. */
-export const jobProblem = (error: unknown) =>
-  error instanceof MailServerError ? mailProblem(error, 'incoming') : (error as Error).message

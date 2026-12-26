@@ -7,7 +7,7 @@ import CourierService, { CourierError } from '#services/mail/courier_service'
 import MailDeviceService from '#services/mail/mail_device_service'
 import type MailAccount from '#models/mail/mail_account'
 import type MailDevice from '#models/mail/mail_device'
-import { b64 } from '#validators/e2ee'
+import { fileMeta, hash, instant, parts, seal } from '#validators/mail/sealed'
 
 const count = () => vine.number().withoutDecimals().min(0).max(Number.MAX_SAFE_INTEGER)
 const id = () => vine.number().withoutDecimals().positive()
@@ -18,22 +18,6 @@ const marks = () => ({
   isStarred: vine.boolean(),
   flagColor: vine.enum(FLAG_COLORS).nullable(),
 })
-/** A batch key as sealed (key id, X25519, ML-KEM ciphertext) and the item's salt. */
-const seal = () =>
-  vine.object({
-    key: vine
-      .string()
-      .maxLength(2400)
-      .regex(/^[\w-]+\.[\w-]+\.[\w-]+$/),
-    salt: b64(32),
-  })
-/** Hashes the device made (shared/e2ee/mail.ts, deviceHash). */
-const hash = () =>
-  vine
-    .string()
-    .regex(/^h:[\w-]{43}$/)
-    .nullable()
-
 const foldersValidator = vine.create({
   folders: vine
     .array(
@@ -57,23 +41,17 @@ const seenValidator = vine.create({
   gone: vine.array(id()).maxLength(1000),
 })
 const messageValidator = vine.create({
-  seal: seal(),
-  head: b64(1_000_000),
-  text: b64(1_000_000),
-  body: b64(3_500_000),
+  ...parts(),
   messageId: hash(),
   threadKey: hash(),
-  date: vine
-    .string()
-    .regex(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/)
-    .nullable(),
+  date: instant().nullable(),
   size: count(),
   uid: uid(),
   marks: vine.object(marks()),
   history: vine.boolean(),
   rules: vine.array(id()).maxLength(500),
   files: vine
-    .array(vine.object({ seal: seal(), meta: b64(20_000), size: count().max(MAX_FILE) }))
+    .array(vine.object({ seal: seal(), meta: fileMeta(), size: count().max(MAX_FILE) }))
     .maxLength(500),
 })
 const doneValidator = vine.create({

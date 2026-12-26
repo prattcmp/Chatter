@@ -44,6 +44,61 @@ export function offerUndo(id: number, seconds: number, onUndone: (draft: FullMes
   )
 }
 
+/**
+ * Sends a draft from this device after the seconds there are to undo, with
+ * the same notice. The message waits in Drafts until then, so nothing is lost
+ * if the app closes first, and one that doesn't go stays there.
+ */
+export function sendFromHere(
+  id: number,
+  seconds: number,
+  send: () => Promise<void>,
+  onUndone: () => void
+) {
+  const notice = `send-${id}-${Date.now()}`
+  let started = false
+  const go = async () => {
+    if (started) return
+    started = true
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', onHidden)
+    toast.loading('Sending…', { id: notice, duration: Number.POSITIVE_INFINITY, action: undefined })
+    try {
+      await send()
+      toast.success('Sent', { id: notice, duration: 4000 })
+    } catch (error) {
+      toast.error('Not sent. It’s still in Drafts.', {
+        id: notice,
+        duration: 15_000,
+        description: (error as Error).message,
+      })
+    }
+    announceChange()
+  }
+  // The phone puts the app to sleep soon after it's left: it goes while it still can.
+  const onHidden = () => {
+    if (document.visibilityState === 'hidden') void go()
+  }
+  const timer = setTimeout(() => void go(), seconds * 1000)
+  document.addEventListener('visibilitychange', onHidden)
+  if (!seconds) return void go()
+  toast('Sending…', {
+    id: notice,
+    duration: Number.POSITIVE_INFINITY,
+    action: {
+      label: 'Undo',
+      onClick: () => {
+        if (started) return
+        started = true
+        clearTimeout(timer)
+        document.removeEventListener('visibilitychange', onHidden)
+        toast.success('Not sent. It’s back in Drafts.', { id: notice, duration: 4000 })
+        onUndone()
+      },
+    },
+  })
+}
+
 /** Says whether a scheduled send went out, once it should have. */
 export async function checkSent(id: number, attempt: number, notice = `send-${id}`) {
   try {

@@ -854,6 +854,36 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"search"],[0,"ids"]],
     types: placeholder as Registry['mail.search.ids']['types'],
   },
+  'mail.sealed_drafts.store': {
+    methods: ["POST"],
+    pattern: '/api/mail/sealed-drafts',
+    tokens: [[0,"api"],[0,"mail"],[0,"sealed-drafts"]],
+    types: placeholder as Registry['mail.sealed_drafts.store']['types'],
+  },
+  'mail.sealed_drafts.update': {
+    methods: ["PUT"],
+    pattern: '/api/mail/sealed-drafts/:id',
+    tokens: [[0,"api"],[0,"mail"],[0,"sealed-drafts"],[1,"id"]],
+    types: placeholder as Registry['mail.sealed_drafts.update']['types'],
+  },
+  'mail.sealed_drafts.attach': {
+    methods: ["POST"],
+    pattern: '/api/mail/sealed-drafts/:id/files',
+    tokens: [[0,"api"],[0,"mail"],[0,"sealed-drafts"],[1,"id"],[0,"files"]],
+    types: placeholder as Registry['mail.sealed_drafts.attach']['types'],
+  },
+  'mail.sealed_drafts.sent': {
+    methods: ["POST"],
+    pattern: '/api/mail/sealed-drafts/:id/sent',
+    tokens: [[0,"api"],[0,"mail"],[0,"sealed-drafts"],[1,"id"],[0,"sent"]],
+    types: placeholder as Registry['mail.sealed_drafts.sent']['types'],
+  },
+  'mail.sealed_drafts.answered': {
+    methods: ["PUT"],
+    pattern: '/api/mail/messages/:id/invite-response',
+    tokens: [[0,"api"],[0,"mail"],[0,"messages"],[1,"id"],[0,"invite-response"]],
+    types: placeholder as Registry['mail.sealed_drafts.answered']['types'],
+  },
   'mail.drafts.store': {
     methods: ["POST"],
     pattern: '/api/mail/drafts',

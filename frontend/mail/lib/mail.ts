@@ -37,7 +37,14 @@ import {
   withItemKeys,
   type Pictures,
 } from '~/mail/lib/sealed'
-import { mailLock } from '~/mail/lib/encryption_state'
+import {
+  connectHere,
+  disconnectHere,
+  signedInHere,
+  syncAllHere,
+  syncHere,
+} from '~/mail/lib/device_mail'
+import { deviceMailboxes, mailLock } from '~/mail/lib/encryption_state'
 import { searchHere, suggestPeople } from '~/mail/lib/local_search'
 import type { Seal } from '@shared/e2ee/mail'
 import { formatAddressList, type Address } from '@shared/mail/addresses'
@@ -230,6 +237,14 @@ function withMergedFolders<T>(reply: T): T {
   return out
 }
 
+/** Whether a message is in a mailbox whose mail the server never opens. */
+const onlyOnDevices = (account: number | null | undefined) =>
+  Boolean(account) && deviceMailboxes.value.has(account!)
+
+/** Writing mail that's sealed before it's saved: only for people with such a mailbox. */
+const deviceDrafts = () => import('~/mail/lib/device_drafts')
+const sealsDrafts = () => deviceMailboxes.value.size > 0 && mailLock.value === 'ready'
+
 export const mail = {
   folders: async () => {
     type Counts = { folders: FolderCounts; mailboxes?: MailboxCounts }
@@ -413,13 +428,16 @@ export const mail = {
       muted,
     }).then((r) => r.message),
 
-  unsubscribe: (id: number) =>
-    onOpened<{ method: UnsubscribeOption['method']; done: boolean; to?: string; url?: string }>(
-      id,
-      'POST',
-      (n) => `/api/mail/messages/${n}/unsubscribe`,
-      {}
-    ),
+  unsubscribe: async (
+    id: number,
+    account?: number | null
+  ): Promise<{ method: UnsubscribeOption['method']; done: boolean; to?: string }> => {
+    if (onlyOnDevices(account)) {
+      const { leaveList } = await import('~/mail/lib/device_messages')
+      return leaveList(id)
+    }
+    return onOpened(id, 'POST', (n) => `/api/mail/messages/${n}/unsubscribe`, {})
+  },
 
   /**
    * Moves it to Junk and makes a rule for its sender. Rules are kept on the
@@ -451,14 +469,23 @@ export const mail = {
     return { ...reply, rule: { id: rule.id, name: rule.name } }
   },
 
-  rsvp: (id: number, response: 'accepted' | 'tentative' | 'declined') =>
-    onOpened<{ response: string }>(
+  rsvp: async (
+    id: number,
+    response: 'accepted' | 'tentative' | 'declined',
+    account?: number | null
+  ) => {
+    if (onlyOnDevices(account)) {
+      const { answerInvite } = await import('~/mail/lib/device_messages')
+      return answerInvite(id, response)
+    }
+    return onOpened<{ response: string }>(
       id,
       'POST',
       (n) => `/api/mail/messages/${n}/rsvp`,
       { response },
       { files: true }
-    ),
+    )
+  },
 
   cancelSend: (id: number) =>
     on<{ message: FullMessage }>(id, 'POST', (n) => `/api/mail/messages/${n}/cancel-send`, {}).then(
@@ -486,11 +513,17 @@ export const mail = {
    * A new draft, where it'll be sent from: this computer when its From (or
    * the message it answers) is kept here, else the server.
    */
-  createDraft: (fields: Partial<DraftFields> & { replyTo?: number; mode?: ReplyMode } = {}) => {
+  createDraft: async (
+    fields: Partial<DraftFields> & { replyTo?: number; mode?: ReplyMode } = {}
+  ): Promise<FullMessage> => {
     const noFrom = fields.from === undefined || fields.from === null
     const here = (fields.from ?? 0) < 0 || (noFrom && (fields.replyTo ?? 0) < 0)
     if (here) {
       return local.post<{ message: FullMessage }>('/api/mail/drafts', fields).then((r) => r.message)
+    }
+    if (sealsDrafts()) {
+      const { createSealedDraft } = await deviceDrafts()
+      return createSealedDraft(fields)
     }
     const create = (keys?: object) =>
       api
@@ -503,10 +536,25 @@ export const mail = {
       : create()
   },
 
-  saveDraft: (id: number, fields: Partial<DraftFields>) =>
-    onOpened<{ message: FullMessage }>(id, 'PUT', (n) => `/api/mail/drafts/${n}`, fields).then(
-      (r) => r.message
-    ),
+  saveDraft: async (id: number, fields: Partial<DraftFields>) => {
+    if (id > 0 && sealsDrafts()) {
+      const { saveSealedDraft } = await deviceDrafts()
+      return saveSealedDraft(id, fields)
+    }
+    const { message } = await onOpened<{ message: FullMessage }>(
+      id,
+      'PUT',
+      (n) => `/api/mail/drafts/${n}`,
+      fields
+    )
+    return message
+  },
+
+  /** Sends a draft from this device, now (its mailbox is one that only devices send from). */
+  sendHere: async (id: number, fields: Partial<DraftFields>) => {
+    const { sendDraftHere } = await deviceDrafts()
+    return sendDraftHere(id, fields)
+  },
 
   /** Now, after `delay` seconds (to undo), or at `sendAt`. */
   send: (id: number, fields: Partial<DraftFields> & { delay?: number; sendAt?: string }) =>
@@ -518,16 +566,33 @@ export const mail = {
       { files: true }
     ),
 
-  editAsNew: (id: number) =>
-    onOpened<{ message: FullMessage }>(
+  editAsNew: async (id: number) => {
+    if (id > 0 && sealsDrafts()) {
+      const { editSealedAsNew } = await deviceDrafts()
+      return editSealedAsNew(id)
+    }
+    const { message } = await onOpened<{ message: FullMessage }>(
       id,
       'POST',
       (n) => `/api/mail/messages/${n}/edit-as-new`,
       {},
       { files: true }
-    ).then((r) => r.message),
+    )
+    return message
+  },
 
-  attach: (draftId: number, file: File) => {
+  attach: async (draftId: number, file: File): Promise<AttachmentInfo> => {
+    if (draftId > 0 && sealsDrafts()) {
+      const { attachSealed } = await deviceDrafts()
+      const contentType = file.type || 'application/octet-stream'
+      const { attachment, file: stored } = await attachSealed(
+        draftId,
+        { filename: file.name.slice(0, 255), contentType, contentId: null },
+        new Uint8Array(await file.arrayBuffer())
+      )
+      rememberFile(draftId, attachment, stored.sealed)
+      return attachment
+    }
     const form = new FormData()
     form.append('file', file)
     return on<{ attachment: AttachmentInfo & { sealed?: Seal | null } }>(
@@ -545,15 +610,17 @@ export const mail = {
 
   sync: async () => {
     type Sync = { fetched: number; error: string | null; configured: boolean }
-    const [server, here] = await both(
-      () => api.post<Sync>('/api/mail/sync'),
-      () => local.post<Sync>('/api/mail/sync')
-    )
-    if (!here) return server
+    const [[server, here], own] = await Promise.all([
+      both(
+        () => api.post<Sync>('/api/mail/sync'),
+        () => local.post<Sync>('/api/mail/sync')
+      ),
+      syncAllHere(),
+    ])
     return {
-      fetched: server.fetched + here.fetched,
-      error: [server.error, here.error].filter(Boolean).join('; ') || null,
-      configured: server.configured || here.configured,
+      fetched: server.fetched + (here?.fetched ?? 0) + own.fetched,
+      error: [server.error, here?.error, own.error].filter(Boolean).join('; ') || null,
+      configured: server.configured || Boolean(here?.configured),
     }
   },
 }
@@ -568,9 +635,14 @@ export const mail = {
 export async function messageFile(
   id: number,
   file: 'eml' | 'invite.ics',
-  attachments: AttachmentInfo[] = []
+  attachments: AttachmentInfo[] = [],
+  account: number | null = null
 ): Promise<Blob> {
   if (id < 0) return fetchLocalFile(`/api/mail/messages/${-id}/${file}`)
+  if (file === 'eml' && onlyOnDevices(account)) {
+    const { emlFile } = await import('~/mail/lib/device_messages')
+    return emlFile(id)
+  }
   if (mailLock.value !== 'off') {
     const invite = file === 'invite.ics' ? inviteFile(attachments) : null
     if (invite) {
@@ -591,10 +663,11 @@ const save = (blob: Blob, filename: string) =>
 export async function downloadMessageFile(
   id: number,
   file: 'eml' | 'invite.ics',
-  filename: string
+  filename: string,
+  account: number | null = null
 ) {
   if (id < 0) return downloadLocal(`/api/mail/messages/${-id}/${file}`, filename)
-  await save(await messageFile(id, file), filename)
+  await save(await messageFile(id, file, [], account), filename)
 }
 
 export async function downloadAttachment(id: number, filename: string) {
@@ -839,6 +912,8 @@ export type MailAccount = MailAccountForm & {
   protonAddresses: string[] | null
   /** Kept on this computer (the desktop app's mail engine), never on the server. */
   local?: boolean
+  /** 'devices': only its owner's devices sign in to it (missing from older servers). */
+  fetchedBy?: 'server' | 'devices'
   keepCount: number | null
   /** Messages kept now, and the oldest one's date (null when not counted). */
   kept: number | null
@@ -847,8 +922,12 @@ export type MailAccount = MailAccountForm & {
   backfilling: boolean
 }
 
-/** Where a new account goes: the Chatter server, or this computer. */
-export type AccountHome = 'server' | 'local'
+/**
+ * Where a new account goes: the Chatter server; this computer only; or this
+ * person's own devices, which fetch and send its mail and leave the server
+ * only copies it can't read (lib/device_mail.ts).
+ */
+export type AccountHome = 'server' | 'local' | 'device'
 
 /** Where the Proton sign-in is: what Proton wants next, or done with the new account. */
 export type ProtonStep = {
@@ -871,7 +950,7 @@ export type MailAppSettings = {
 
 /** With a new account: refused if its mail wouldn't be kept encrypted on the server. */
 const promised = (home: AccountHome) =>
-  home === 'server' && mailLock.value !== 'off' ? { encrypted: true } : {}
+  home !== 'local' && mailLock.value !== 'off' ? { encrypted: true } : {}
 
 /** The server's calls, or this computer's engine's. */
 const at = (home: AccountHome) => (home === 'local' ? local : api)
@@ -883,7 +962,12 @@ export const accounts = {
       () => api.get<{ accounts: MailAccount[] }>('/api/mail/accounts'),
       () => local.get<{ accounts: MailAccount[] }>('/api/mail/accounts')
     )
-    return [...server.accounts, ...(here?.accounts ?? [])]
+    const listed = server.accounts.map((account) =>
+      account.fetchedBy === 'devices'
+        ? { ...account, canFetch: signedInHere(account.id), canSend: signedInHere(account.id) }
+        : account
+    )
+    return [...listed, ...(here?.accounts ?? [])]
   },
   create: (form: MailAccountForm, home: AccountHome = 'server') =>
     at(home)
@@ -893,9 +977,37 @@ export const accounts = {
     on<{ account: MailAccount }>(id, 'PUT', (n) => `/api/mail/accounts/${n}`, form).then(
       (r) => r.account
     ),
-  remove: (id: number) => on(id, 'DELETE', (n) => `/api/mail/accounts/${n}`),
-  sync: (id: number) =>
-    on<{ fetched: number }>(id, 'POST', (n) => `/api/mail/accounts/${n}/sync`, {}),
+  remove: async (id: number) => {
+    await on(id, 'DELETE', (n) => `/api/mail/accounts/${n}`)
+    await disconnectHere(id)
+  },
+  sync: async (id: number): Promise<{ fetched: number }> => {
+    if (!signedInHere(id)) return on(id, 'POST', (n) => `/api/mail/accounts/${n}/sync`, {})
+    const { fetched, problem } = await syncHere(id)
+    if (problem) throw new Error(problem.charAt(0).toUpperCase() + problem.slice(1))
+    return { fetched }
+  },
+
+  /**
+   * Signs in to a mailbox on this device, and adds it: the server hears its
+   * address and name, never its servers or the sign-in. Null if the person
+   * closed the provider's page.
+   */
+  addHere: async (how: Parameters<typeof connectHere>[0], form: Partial<MailAccountForm> = {}) => {
+    let made: MailAccount | null = null
+    await connectHere(how, async (address) => {
+      const reply = await api.post<{ account: MailAccount }>('/api/mail/accounts', {
+        ...form,
+        emailAddress: address ?? form.emailAddress,
+        provider: 'provider' in how ? how.provider : 'imap',
+        fetchedBy: 'devices',
+        encrypted: true,
+      })
+      made = reply.account
+      return made.id
+    })
+    return made as MailAccount | null
+  },
 
   /** Gmail and Microsoft 365: the address to open in a browser to connect. */
   oauthStart: (

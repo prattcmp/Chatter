@@ -3,6 +3,7 @@ import type { ModelQueryBuilderContract } from '@adonisjs/lucid/types/model'
 import { FOLDERS, type Folder } from '#shared/mail/folders'
 import Attachment from '#models/mail/attachment'
 import MailAccount from '#models/mail/mail_account'
+import MailAccountFolder from '#models/mail/mail_account_folder'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import TrustedSender from '#models/mail/trusted_sender'
@@ -27,11 +28,21 @@ export async function mailState(userId: number) {
     .orderBy('isDefault', 'desc')
     .orderBy('id')
   const oauth = MailOAuthService.enabled()
+  const sent = await MailAccountFolder.query()
+    .whereIn(
+      'mailAccountId',
+      accounts.filter((account) => account.byDevices).map((account) => account.id)
+    )
+    .where('folder', 'sent')
+    .orderBy('id', 'desc')
+  const sentFolders = new Map(sent.map((row) => [row.mailAccountId, row.path]))
   const limit = MailQuota.limit
   return {
     mail: {
       canFetch: accounts.some((account) => account.canFetch),
       accounts: accounts.map((account) => ({
+        /** Where a device that sends its mail files the copy (fetchedBy: 'devices'). */
+        ...(account.byDevices && { sentFolder: sentFolders.get(account.id) ?? null }),
         id: account.id,
         provider: account.provider,
         fetchedBy: account.fetchedBy,

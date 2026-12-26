@@ -145,6 +145,11 @@ export type ScannedRoutes = {
     'mail.messages.bulk': { paramsTuple?: []; params?: {} }
     'mail.search.changes': { paramsTuple?: []; params?: {} }
     'mail.search.ids': { paramsTuple?: []; params?: {} }
+    'mail.sealed_drafts.store': { paramsTuple?: []; params?: {} }
+    'mail.sealed_drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.sealed_drafts.attach': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.sealed_drafts.sent': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.sealed_drafts.answered': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.store': { paramsTuple?: []; params?: {} }
     'mail.drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -438,6 +443,9 @@ export type ScannedRoutes = {
     'mail.labels.store': { paramsTuple?: []; params?: {} }
     'mail.drafts.cancel_send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.messages.bulk': { paramsTuple?: []; params?: {} }
+    'mail.sealed_drafts.store': { paramsTuple?: []; params?: {} }
+    'mail.sealed_drafts.attach': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.sealed_drafts.sent': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.store': { paramsTuple?: []; params?: {} }
     'mail.drafts.send': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.attachments.store': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -477,6 +485,8 @@ export type ScannedRoutes = {
     'mail.mirror.update': { paramsTuple?: []; params?: {} }
     'mail.custom_folders.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.labels.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.sealed_drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.sealed_drafts.answered': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.drafts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.templates.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.accounts.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }

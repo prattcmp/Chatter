@@ -12,6 +12,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { appState as app } from '~/lib/app_state'
 import { api } from '~/mail/lib/http'
 import type { State } from '~/mail/lib/app_state'
+import { forgetDeviceMailboxes } from '~/mail/lib/device_mail'
 import { mailLock, setEncryption } from '~/mail/lib/encryption_state'
 import { loadMailKeys, openReply } from '~/mail/lib/sealed'
 import type { FolderCounts, FullMessage, MailboxCounts, MessageSummary } from '~/mail/lib/mail'
@@ -133,4 +134,5 @@ export async function forgetReadyMail() {
   whole = new Map()
   kept = null
   if (fetchesMailWhileClosed) await ReadyMail.forget().catch(() => undefined)
+  await forgetDeviceMailboxes()
 }

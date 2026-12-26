@@ -1841,6 +1841,71 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['ids']>>>
     }
   }
+  'mail.sealed_drafts.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/sealed-drafts'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['store']>>>
+    }
+  }
+  'mail.sealed_drafts.update': {
+    methods: ["PUT"]
+    pattern: '/api/mail/sealed-drafts/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['update']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['update']>>>
+    }
+  }
+  'mail.sealed_drafts.attach': {
+    methods: ["POST"]
+    pattern: '/api/mail/sealed-drafts/:id/files'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['attach']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['attach']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['attach']>>>
+    }
+  }
+  'mail.sealed_drafts.sent': {
+    methods: ["POST"]
+    pattern: '/api/mail/sealed-drafts/:id/sent'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['sent']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['sent']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['sent']>>>
+    }
+  }
+  'mail.sealed_drafts.answered': {
+    methods: ["PUT"]
+    pattern: '/api/mail/messages/:id/invite-response'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['answered']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['answered']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['answered']>>>
+    }
+  }
   'mail.drafts.store': {
     methods: ["POST"]
     pattern: '/api/mail/drafts'

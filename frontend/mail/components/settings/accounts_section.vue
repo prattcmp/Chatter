@@ -4,11 +4,12 @@
  * ways), each with its own signature; one is the default From. Most sync
  * through the Chatter server. In the desktop app a mailbox can instead be
  * kept on this computer, by the app's mail engine (lib/local_engine.ts):
- * the server never hears of those.
+ * the server never hears of those. In apps that can, a mailbox can also be
+ * fetched and sent from by this person's own devices (lib/device_mail.ts).
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { Monitor, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { Monitor, Plus, RefreshCw, Smartphone, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import ConnectAccount from '~/mail/components/settings/connect_account.vue'
@@ -23,7 +24,10 @@ import {
   type MailAppSettings,
 } from '~/mail/lib/mail'
 import { encryption } from '~/mail/lib/encryption_state'
+import { connectHere, disconnectHere, fetchesMail } from '~/mail/lib/device_mail'
 import { localMailOffered } from '~/mail/lib/local_engine'
+import { device } from '~/mail/lib/platform'
+import type { MailboxAccess } from '@shared/mail/device/jobs'
 import { localMail, recheckEngine } from '~/mail/lib/sources'
 import { appState, refreshAppState } from '~/mail/lib/app_state'
 import { refresh } from '~/mail/lib/mailbox_store'
@@ -42,12 +46,18 @@ const current = computed(() =>
   typeof editing.value === 'number' ? list.value.find((a) => a.id === editing.value) : undefined
 )
 /** Gmail, Microsoft 365 and Proton decide their servers and sign-in; only names and signatures change. */
-const managed = computed(() => Boolean(current.value && current.value.provider !== 'imap'))
+const managed = computed(() =>
+  Boolean(current.value && (current.value.provider !== 'imap' || byDevices(current.value)))
+)
+const byDevices = (account: MailAccount) => account.fetchedBy === 'devices'
 const offersProviders = computed(() => {
   const providers = appState.mail?.providers
   return Boolean(providers && (providers.google || providers.microsoft || providers.proton))
 })
 const mailApps = ref<MailAppSettings | null>(null)
+/** The servers and password are being typed, to sign in on this device. */
+const signingIn = ref(false)
+const showServers = computed(() => !managed.value || signingIn.value)
 const busy = ref('')
 const errors = ref<Record<string, string>>({})
 
@@ -145,7 +155,8 @@ onMounted(() => {
 function add() {
   // The choice also turns on encryption first, where mail would be stored without it.
   const encryptFirst = encryption.available && !encryption.keyId
-  if (offersProviders.value || localMailOffered || encryptFirst) editing.value = 'connect'
+  if (offersProviders.value || localMailOffered || fetchesMail || encryptFirst)
+    editing.value = 'connect'
   else edit(null)
 }
 
@@ -179,6 +190,76 @@ async function reconnect(account: MailAccount) {
   }
 }
 
+/** Signs in on this device, to a mailbox that another one of this person's added. */
+async function signInHere(account: MailAccount) {
+  if (account.provider === 'imap') return void (signingIn.value = true)
+  try {
+    const provider = account.provider as 'google' | 'microsoft'
+    const address = account.emailAddress
+    const id = await connectHere({ provider, address }, async (signedIn) => {
+      if (signedIn && signedIn.toLowerCase() !== address.toLowerCase()) {
+        throw new Error(`That’s ${signedIn}. Sign in as ${address}.`)
+      }
+      return account.id
+    })
+    if (id) await signedInTo(account)
+  } catch (error) {
+    toast.error((error as Error).message)
+  }
+}
+
+/** With the servers and password typed in the form. */
+async function signInWithForm() {
+  if (!current.value) return
+  busy.value = 'save'
+  try {
+    const { id } = current.value
+    await connectHere({ access: accessFrom() }, async () => id)
+    await signedInTo(current.value)
+  } catch (error) {
+    toast.error((error as Error).message)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function signedInTo(account: MailAccount) {
+  signingIn.value = false
+  editing.value = null
+  await reloadAll()
+  toast.success(`Signed in to ${account.label} on this ${device}.`)
+  void sync({ ...account, canFetch: true })
+}
+
+async function signOutHere(account: MailAccount) {
+  await disconnectHere(account.id)
+  editing.value = null
+  await reloadAll()
+}
+
+/** The form's servers and sign-in, for this device alone. */
+function accessFrom(): MailboxAccess {
+  const user = orNull(form.imapUsername) ?? form.emailAddress.trim()
+  const { imapPassword: password, smtpPassword } = form
+  const outgoingUser = orNull(form.smtpUsername)
+  return {
+    incoming: {
+      host: form.imapHost?.trim() ?? '',
+      port: port(form.imapPort) ?? (form.imapSecure ? 993 : 143),
+      secure: form.imapSecure,
+    },
+    outgoing: {
+      host: form.smtpHost?.trim() ?? '',
+      port: port(form.smtpPort) ?? (form.smtpSecure ? 465 : 587),
+      secure: form.smtpSecure,
+    },
+    login: { user, password },
+    ...((outgoingUser || smtpPassword) && {
+      outgoingLogin: { user: outgoingUser ?? user, password: smtpPassword || password },
+    }),
+  }
+}
+
 async function showMailApps(account: MailAccount) {
   try {
     mailApps.value = await accounts.mailApps(account.id)
@@ -188,6 +269,7 @@ async function showMailApps(account: MailAccount) {
 }
 
 function edit(account: MailAccount | null) {
+  signingIn.value = false
   mailApps.value = null
   errors.value = {}
   Object.assign(form, blank())
@@ -253,6 +335,20 @@ async function save() {
     keepCount: form.keepCount,
   }
   try {
+    if (editing.value === 'new' && newHome.value === 'device') {
+      const { emailAddress, displayName, signature, isDefault, inUnifiedInbox, notify, keepCount } =
+        payload
+      const about = {
+        emailAddress,
+        displayName,
+        signature,
+        isDefault,
+        inUnifiedInbox,
+        notify,
+        keepCount,
+      }
+      return void (await added(await accounts.addHere({ access: accessFrom() }, about)))
+    }
     const account =
       editing.value === 'new'
         ? await accounts.create(payload, newHome.value)
@@ -373,7 +469,12 @@ const check = 'size-4 accent-[var(--btn)]'
             <template v-if="account.provider !== 'imap'"
               >{{ PROVIDER_LABELS[account.provider] }} ·
             </template>
-            <template v-if="!account.canFetch">Sending only</template>
+            <template v-if="byDevices(account)">
+              <Smartphone :size="12" class="shrink-0" />
+              {{ account.canFetch ? 'Fetched by your devices' : `Not signed in on this ${device}` }}
+              ·
+            </template>
+            <template v-if="!account.canFetch && !byDevices(account)">Sending only</template>
             <template v-else-if="account.backfilling">
               Fetching older mail…
               {{ number(account.kept ?? 0) }} of
@@ -436,7 +537,18 @@ const check = 'size-4 accent-[var(--btn)]'
       >
         <p class="font-medium">{{ current.emailAddress }}</p>
         <p class="mt-1 text-muted">
-          <template v-if="current.provider === 'proton'">
+          <template v-if="byDevices(current)">
+            Your own devices fetch and send this mailbox's mail. The Chatter server stores encrypted
+            copies it can't read, and doesn't have the sign-in.
+            {{
+              !fetchesMail
+                ? 'To send from it, use the iPhone app.'
+                : current.canFetch
+                  ? `This ${device} is signed in.`
+                  : `This ${device} isn't signed in, so it can't send from it or look for new mail.`
+            }}
+          </template>
+          <template v-else-if="current.provider === 'proton'">
             Proton Mail, through the bridge
             {{ current.local ? 'in this app, on this computer' : 'on the Chatter server' }}.
             <template v-if="current.protonAddresses && current.protonAddresses.length > 1">
@@ -451,7 +563,28 @@ const check = 'size-4 accent-[var(--btn)]'
         </p>
         <div class="mt-3 flex flex-wrap gap-2">
           <button
-            v-if="current.provider === 'google' || current.provider === 'microsoft'"
+            v-if="byDevices(current) && fetchesMail && !signingIn"
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="sign-in-here"
+            @click="signInHere(current)"
+          >
+            {{ current.canFetch ? 'Sign in again' : `Sign in on this ${device}` }}
+          </button>
+          <button
+            v-if="byDevices(current) && current.canFetch"
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="sign-out-here"
+            @click="signOutHere(current)"
+          >
+            Sign out on this {{ device }}
+          </button>
+          <button
+            v-if="
+              !byDevices(current) &&
+              (current.provider === 'google' || current.provider === 'microsoft')
+            "
             type="button"
             :class="button({ variant: 'secondary', size: 'sm' })"
             @click="reconnect(current)"
@@ -553,7 +686,7 @@ const check = 'size-4 accent-[var(--btn)]'
         :cap-bytes="current?.local || newHome === 'local' ? null : (storage?.limit ?? null)"
       />
 
-      <template v-if="!managed">
+      <template v-if="showServers">
         <h3 class="mt-2 text-px-13 font-semibold text-ink-2">Incoming (IMAP)</h3>
         <div class="grid grid-cols-[1fr_110px] gap-3">
           <TextField
@@ -640,7 +773,17 @@ const check = 'size-4 accent-[var(--btn)]'
       </template>
 
       <div class="mt-2 flex flex-wrap items-center gap-3">
-        <button type="submit" :class="button({ size: 'sm' })" :disabled="busy === 'save'">
+        <button
+          v-if="signingIn"
+          type="button"
+          :class="button({ size: 'sm' })"
+          :disabled="busy === 'save'"
+          data-testid="sign-in-with-form"
+          @click="signInWithForm"
+        >
+          {{ busy === 'save' ? 'Signing in…' : 'Sign in' }}
+        </button>
+        <button v-else type="submit" :class="button({ size: 'sm' })" :disabled="busy === 'save'">
           Save
         </button>
         <button

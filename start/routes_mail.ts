@@ -167,6 +167,23 @@ router
         router.get('search/changes', [controllers.mail.Search, 'changes']).as('mail.search.changes')
         router.get('search/ids', [controllers.mail.Search, 'ids']).as('mail.search.ids')
 
+        // Drafts a device seals itself, and sends itself (fetchedBy: 'devices').
+        router
+          .post('sealed-drafts', [controllers.mail.SealedDrafts, 'store'])
+          .as('mail.sealed_drafts.store')
+        router
+          .put('sealed-drafts/:id', [controllers.mail.SealedDrafts, 'update'])
+          .as('mail.sealed_drafts.update')
+        router
+          .post('sealed-drafts/:id/files', [controllers.mail.SealedDrafts, 'attach'])
+          .as('mail.sealed_drafts.attach')
+        router
+          .post('sealed-drafts/:id/sent', [controllers.mail.SealedDrafts, 'sent'])
+          .as('mail.sealed_drafts.sent')
+        router
+          .put('messages/:id/invite-response', [controllers.mail.SealedDrafts, 'answered'])
+          .as('mail.sealed_drafts.answered')
+
         router.post('drafts', [controllers.mail.Drafts, 'store']).as('mail.drafts.store')
         router.put('drafts/:id', [controllers.mail.Drafts, 'update']).as('mail.drafts.update')
         router.post('drafts/:id/send', [controllers.mail.Drafts, 'send']).as('mail.drafts.send')

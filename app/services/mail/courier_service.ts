@@ -21,7 +21,6 @@ import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import { sqlTime, transact } from '#services/database'
 import ImapWriter from '#services/mail/imap_writer'
-import { batchKeyOwner } from '#shared/e2ee/mail'
 import MailQuota from '#services/mail/mail_quota'
 import MailSeal from '#services/mail/mail_seal'
 import MailSyncService from '#services/mail/mail_sync_service'
@@ -234,9 +233,8 @@ export default class CourierService {
     row: MailAccountFolder,
     upload: SealedUpload
   ): Promise<Stored> {
-    const key = await MailSeal.keyOf(account.userId)
     const seals = [upload.seal, ...upload.files.map((file) => file.seal)]
-    if (!key || seals.some((seal) => batchKeyOwner(seal.key) !== key.id)) {
+    if (!(await MailSeal.sealedToOwn(account.userId, seals))) {
       throw new CourierError('Your encryption keys changed.', 409, 'E_MAIL_KEYS')
     }
 

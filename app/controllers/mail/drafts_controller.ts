@@ -7,6 +7,7 @@ import {
   quote,
   replyRecipients,
   replySubject,
+  withSignature,
   type Original,
 } from '#shared/mail/compose'
 import Message from '#models/mail/message'
@@ -35,12 +36,6 @@ type DraftFields = {
   subject?: string
   body?: string
   html?: string
-}
-
-/** A signature goes below what you write, above any quote, after the usual "-- " line. */
-export function withSignature(body: string, signature: string | null | undefined) {
-  if (!signature?.trim()) return body
-  return `\n\n-- \n${signature.trim()}${body}`
 }
 
 /**
@@ -302,7 +297,11 @@ export default class DraftsController {
           .where('userId', user.id)
           .where('id', input.from)
           .first()
-        if (account) draft.mailAccountId = account.id
+        if (account?.byDevices) {
+          // It would be in readable form here: such drafts come sealed (SealedDraftsController).
+          const message = 'Update Chatter on this device to send from this mailbox.'
+          errors.push({ field: 'from', message })
+        } else if (account) draft.mailAccountId = account.id
         else errors.push({ field: 'from', message: 'Choose who it’s from.' })
       }
     }

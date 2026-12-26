@@ -10,7 +10,6 @@ import {
   type SealedHead,
   type SealedMeta,
   type SealedText,
-  deriveHashKey,
   deriveMailKeys,
   itemKey,
   openBatchKey,
@@ -92,7 +91,7 @@ export class Phone {
   ) {
     const historyKey = randomBytes(32)
     this.keys = deriveMailKeys(historyKey)
-    this.sealing = { publicKey: this.keys.public, hashKey: deriveHashKey(historyKey) }
+    this.sealing = { publicKey: this.keys.public, hashKey: this.keys.hashKey }
   }
 
   static async create(client: ApiClient, user: User) {

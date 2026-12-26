@@ -52,7 +52,8 @@ import DropdownMenu from '~/mail/components/dropdown_menu.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { undoSeconds } from '~/mail/lib/undo_send'
 import { ask } from '~/mail/lib/ask'
-import { offerUndo, scheduledNotice } from '~/mail/lib/sending'
+import { offerUndo, scheduledNotice, sendFromHere } from '~/mail/lib/sending'
+import { deviceMailboxes } from '~/mail/lib/encryption_state'
 import { button, iconButton, menuItem } from '~/styles'
 
 const route = useRoute()
@@ -257,6 +258,23 @@ function leave() {
   else void router.push(`/mail/${route.params.folder ?? 'inbox'}`)
 }
 
+/** Its mailbox is one that only this person's devices send from: this one does it. */
+const sendsHere = computed(() => fields.from !== null && deviceMailboxes.value.has(fields.from))
+
+function sendHere(id: number) {
+  const going = { ...fields }
+  finished = true
+  sendError.value = null
+  sendFromHere(
+    id,
+    undoSeconds.value,
+    () => mail.sendHere(id, going),
+    () => void openDraft(id, 'main')
+  )
+  announceChange({ draftId: id, closedDraft: true })
+  leave()
+}
+
 /** Sends now (after the seconds Settings gives to undo it), or at a time. */
 async function send(at?: Date) {
   if (sending.value) return
@@ -268,6 +286,15 @@ async function send(at?: Date) {
     if (!draftId.value) await save()
     if (!draftId.value) throw new Error("Couldn't save the message. Try again.")
     const id = draftId.value
+    if (sendsHere.value) {
+      // Checked now, while the form is still here to say what's wrong.
+      await mail.saveDraft(id, { ...fields })
+      if (![fields.to, fields.cc, fields.bcc].some((list) => list.trim())) {
+        errors.value = { to: 'Add at least one recipient.' }
+        return
+      }
+      return sendHere(id)
+    }
     const delay = at ? 0 : undoSeconds.value
     await mail.send(id, {
       ...fields,
@@ -530,7 +557,9 @@ const inputClass =
       >
         <Send :size="14" /> {{ sending ? 'Sending…' : 'Send' }}
       </button>
+      <!-- Nothing sends for a device that's asleep: only mail the server sends can wait. -->
       <WhenMenu
+        v-if="!sendsHere"
         purpose="send"
         label="Send later"
         :button-class="iconButton"

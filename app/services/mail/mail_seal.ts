@@ -11,10 +11,12 @@ import {
   type BatchKey,
   type ItemKeys,
   type MailPublicKey,
+  type Seal,
   type SealedBody,
   type SealedHead,
   type SealedMeta,
   type SealedText,
+  batchKeyOwner,
   itemKey,
   newBatchKey,
   newSalt,
@@ -91,6 +93,12 @@ export default class MailSeal {
     if (LocalMailMode.enabled) return null
     const row = await (client ?? db).from('mail_keys').where('user_id', userId).first()
     return row ? { id: row.key_id, public: JSON.parse(row.public_key) } : null
+  }
+
+  /** Whether what a device sealed can be opened by its owner's devices: with the keys they use now. */
+  static async sealedToOwn(userId: number, seals: Seal[]) {
+    const key = await this.keyOf(userId)
+    return Boolean(key) && seals.every((seal) => batchKeyOwner(seal.key) === key!.id)
   }
 
   private static batches = new Map<string, BatchKey & { until: number; left: number }>()
@@ -253,6 +261,16 @@ export default class MailSeal {
     }
   }
 
+  /** Whether a mailbox's mail is never opened here, not even with keys (its devices fetch it). */
+  private static async keptFromServer(accountId: number) {
+    const account = await db
+      .from('mail_accounts')
+      .where('id', accountId)
+      .select('fetched_by')
+      .first()
+    return account?.fetched_by === 'devices'
+  }
+
   /**
    * Opens a message with the keys a device sent. Its files are opened with
    * the same keys once they're loaded (`openFiles`). Nothing to do for a
@@ -260,6 +278,9 @@ export default class MailSeal {
    */
   static async release(message: Message, keys: ItemKeys | null | undefined) {
     if (!message.sealKey) return message
+    if (message.mailAccountId && (await this.keptFromServer(message.mailAccountId))) {
+      throw new MailSealedError('This mailbox’s mail is only opened on your devices.')
+    }
     if (!keys) throw new MailSealedError()
     const item = readKey(keys.message)
     let head: SealedHead

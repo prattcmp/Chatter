@@ -42,6 +42,7 @@ export const controllers = {
     Proton: () => import('#controllers/mail/proton_controller'),
     Ready: () => import('#controllers/mail/ready_controller'),
     Rules: () => import('#controllers/mail/rules_controller'),
+    SealedDrafts: () => import('#controllers/mail/sealed_drafts_controller'),
     Search: () => import('#controllers/mail/search_controller'),
     State: () => import('#controllers/mail/state_controller'),
     Templates: () => import('#controllers/mail/templates_controller'),
