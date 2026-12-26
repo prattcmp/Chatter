@@ -13,6 +13,7 @@ import {
   type Socket,
 } from '../../shared/mail/device/host.js'
 import { type MailJob, runMailJob } from '../../shared/mail/device/jobs.js'
+import type { OAuthApps } from '../../shared/mail/device/oauth.js'
 import { native } from './native.js'
 
 const failure = (kind: string) => new MailServerError(kind as MailServerErrorKind)
@@ -62,6 +63,12 @@ const host: Host = {
         problem ? reject(failure(problem)) : resolve(new NativeSocket(id))
       )
     ),
+  postForm: (url, form) =>
+    new Promise((resolve, reject) =>
+      native.postForm(url, form, (problem, status, body) =>
+        problem ? reject(failure(problem)) : resolve({ status, body })
+      )
+    ),
   decode: (bytes, charset) =>
     native.decode(whole(bytes), charset) ?? native.decode(whole(bytes), 'windows-1252') ?? '',
 }
@@ -93,11 +100,15 @@ const chatter: Chatter = {
     new Promise((resolve, reject) => native.upload(path, whole(bytes), answer(resolve, reject))),
 }
 
-/** `done` gets what went wrong, in words, or the job's result as JSON. */
-function runMail(job: string, done: (problem: string | null, result: string | null) => void) {
-  runMailJob(host, chatter, JSON.parse(job) as MailJob).then(
-    (result) => done(null, JSON.stringify(result)),
-    (error: Error) => done(error.message, null)
+/** `done` gets what went wrong, in words, or the job's result as JSON and any new refresh token. */
+function runMail(
+  job: string,
+  apps: string,
+  done: (problem: string | null, result: string | null, refreshToken: string | null) => void
+) {
+  runMailJob(host, chatter, JSON.parse(apps) as OAuthApps, JSON.parse(job) as MailJob).then(
+    ({ result, refreshToken }) => done(null, JSON.stringify(result), refreshToken),
+    (error: Error) => done(error.message, null, null)
   )
 }
 

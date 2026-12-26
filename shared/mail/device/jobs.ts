@@ -6,9 +6,26 @@
 import type { MailPublicKey } from '../../e2ee/mail.js'
 import { fromB64, randomBytes, toB64 } from '../../e2ee/bytes.js'
 import type { Address } from '../addresses.js'
+import { OAUTH_PROVIDERS, type OAuthProvider } from '../oauth_providers.js'
 import type { Chatter } from './courier_api.js'
-import { type Endpoint, type Host, type Login, fromBase64, mailProblem, ascii } from './host.js'
+import {
+  MailServerError,
+  type Endpoint,
+  type Host,
+  type Login,
+  fromBase64,
+  mailProblem,
+  ascii,
+} from './host.js'
 import { ImapClient } from './imap.js'
+import {
+  type OAuthApps,
+  type OAuthLogin,
+  type SignInStart,
+  finishSignIn,
+  freshLogin,
+  startSignIn,
+} from './oauth.js'
 import { SendUnknownError, checkSmtp, sendMail } from './smtp.js'
 import { type SyncOutcome, syncMailbox } from './sync.js'
 import { writeMessage } from './write_message.js'
@@ -17,10 +34,13 @@ import { writeMessage } from './write_message.js'
 export type MailboxAccess = {
   incoming: Endpoint
   outgoing: Endpoint
-  login: Login
+  login: Login | OAuthLogin
   /** For the outgoing server, if it's another. */
   outgoingLogin?: Login
 }
+
+/** Signed in to, for one job. */
+type Open = MailboxAccess & { login: Login }
 
 export type OutgoingDraft = {
   from: Address
@@ -37,6 +57,16 @@ export type OutgoingDraft = {
 }
 
 export type MailJob =
+  /** The page to open to sign in to a provider, coming back to `redirect`. */
+  | { kind: 'startSignIn'; provider: OAuthProvider; redirect: string; address?: string }
+  /** It came back, to `callback`: what to keep. */
+  | {
+      kind: 'finishSignIn'
+      provider: OAuthProvider
+      redirect: string
+      start: SignInStart
+      callback: string
+    }
   /** Whether it can sign in to both servers. */
   | { kind: 'check'; access: MailboxAccess }
   | {
@@ -67,6 +97,9 @@ export type Sent = {
 }
 
 export type JobResults = {
+  startSignIn: SignInStart
+  /** Null: the person said no. */
+  finishSignIn: { access: MailboxAccess; address: string } | null
   check: { problem: string | null }
   sync: SyncOutcome
   /** `unknown`: it may have gone, so sending it again could send it twice. */
@@ -76,27 +109,69 @@ export type JobResults = {
 /** Gmail and Microsoft 365 file what's sent through them themselves (MailAccount.keepsSentCopy). */
 const KEEPS_COPY = /(^|\.)(gmail|googlemail|office365|outlook)\.com$/i
 
+/**
+ * Does a job. `apps`: how this app is registered with Google and Microsoft.
+ * A new `refreshToken` takes the place of the one in the job's access.
+ */
 export async function runMailJob<J extends MailJob>(
   host: Host,
   chatter: Chatter,
+  apps: OAuthApps,
   job: J
-): Promise<JobResults[J['kind']]> {
-  const run = async (): Promise<JobResults[MailJob['kind']]> => {
-    if (job.kind === 'check') return check(host, job.access)
-    if (job.kind === 'send') return send(host, job.access, job.draft, job.sentFolder)
-    const { accountId, access, publicKey, hashKey, until, older } = job
-    return syncMailbox(
-      host,
-      chatter,
-      { publicKey, hashKey: fromB64(hashKey) },
-      { accountId, incoming: access.incoming, login: access.login },
-      { until, older }
-    )
+): Promise<{ result: JobResults[J['kind']]; refreshToken: string | null }> {
+  if (job.kind === 'startSignIn' || job.kind === 'finishSignIn') {
+    const result = await signIn(host, apps, job)
+    return { result: result as JobResults[J['kind']], refreshToken: null }
   }
-  return (await run()) as JobResults[J['kind']]
+  const { access } = job
+  let refreshToken: string | null = null
+  let result: JobResults[MailJob['kind']]
+  try {
+    let login = access.login
+    if ('refreshToken' in login) ({ login, refreshToken } = await freshLogin(host, apps, login))
+    result = await withAccess(host, chatter, job, { ...access, login })
+  } catch (error) {
+    // The provider's sign-in failed, before the mail server was asked anything.
+    if (!(error instanceof MailServerError)) throw error
+    const problem = mailProblem(error, job.kind === 'send' ? 'outgoing' : 'incoming')
+    result = { fetched: 0, busy: false, more: false, unknown: false, problem }
+  }
+  return { result: result as JobResults[J['kind']], refreshToken }
 }
 
-async function check(host: Host, access: MailboxAccess) {
+async function signIn(
+  host: Host,
+  apps: OAuthApps,
+  job: Extract<MailJob, { kind: 'startSignIn' | 'finishSignIn' }>
+) {
+  const { provider, redirect } = job
+  const { label, imap, smtp } = OAUTH_PROVIDERS[provider]
+  const app = apps[provider]
+  if (!app) throw new Error(`This app can’t sign in to ${label}.`)
+  if (job.kind === 'startSignIn') return startSignIn(provider, app, redirect, job.address)
+  const login = await finishSignIn(host, provider, app, redirect, job.start, job.callback)
+  return login && { access: { incoming: imap, outgoing: smtp, login }, address: login.user }
+}
+
+async function withAccess(
+  host: Host,
+  chatter: Chatter,
+  job: Exclude<MailJob, { kind: 'startSignIn' | 'finishSignIn' }>,
+  access: Open
+) {
+  if (job.kind === 'check') return check(host, access)
+  if (job.kind === 'send') return send(host, access, job.draft, job.sentFolder)
+  const { accountId, publicKey, hashKey, until, older } = job
+  return syncMailbox(
+    host,
+    chatter,
+    { publicKey, hashKey: fromB64(hashKey) },
+    { accountId, incoming: access.incoming, login: access.login },
+    { until, older }
+  )
+}
+
+async function check(host: Host, access: Open) {
   try {
     const client = await ImapClient.open(host, access.incoming, access.login)
     await client.logout()
@@ -113,7 +188,7 @@ async function check(host: Host, access: MailboxAccess) {
 
 async function send(
   host: Host,
-  access: MailboxAccess,
+  access: Open,
   draft: OutgoingDraft,
   sentFolder: string | null
 ): Promise<JobResults['send']> {
@@ -146,7 +221,7 @@ async function send(
   return { sent: { messageId, date: date.toISOString(), uid } }
 }
 
-async function keepCopy(host: Host, access: MailboxAccess, folder: string, raw: Uint8Array) {
+async function keepCopy(host: Host, access: Open, folder: string, raw: Uint8Array) {
   const client = await ImapClient.open(host, access.incoming, access.login)
   try {
     return await client.append(folder, raw, ['\\Seen'])

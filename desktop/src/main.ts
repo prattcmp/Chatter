@@ -45,6 +45,12 @@ import {
   ORIGIN,
   signInToken,
 } from './paths'
+import {
+  type OAuthApps,
+  registerDeviceMailIpc,
+  startDeviceMail,
+  stopDeviceMail,
+} from './device_mail'
 import { registerEngineIpc, startEngineIfUsed, stopEngine } from './engine'
 import { listenForEmailLink, listenForHandback, stopHandback } from './handback'
 
@@ -55,8 +61,12 @@ const SESSION_FILE = () => join(app.getPath('userData'), 'session.bin')
 const MAX_SESSION = 100_000
 
 /** The server this copy of the app was built for (vite.config.ts writes it). */
-const server = (JSON.parse(readFileSync(join(WWW, 'desktop.json'), 'utf8')) as { server: string })
-  .server
+const built = JSON.parse(readFileSync(join(WWW, 'desktop.json'), 'utf8')) as {
+  server: string
+  /** How this app signs in to Gmail and Microsoft 365 itself (device_mail.ts). */
+  mail?: OAuthApps
+}
+const { server } = built
 
 // app://chatter behaves like an https origin (fetch, storage, BroadcastChannel).
 protocol.registerSchemesAsPrivileged([
@@ -283,6 +293,7 @@ function registerIpc() {
   })
 
   registerEngineIpc(fromApp)
+  registerDeviceMailIpc(fromApp)
 
   // A sign-in or mail account coming back from the browser, to 127.0.0.1 (handback.ts).
   ipcMain.handle('handback:listen', async (event) => {
@@ -435,6 +446,8 @@ if (!app.requestSingleInstanceLock()) {
     createMainWindow()
     // Mailboxes kept on this computer sync while the app runs.
     startEngineIfUsed()
+    // So do the ones it fetches for the Chatter server to keep, sealed.
+    startDeviceMail({ server, apps: built.mail })
     const link = linkIn(process.argv)
     if (link) openLink(link)
 
@@ -443,6 +456,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     stopHandback()
+    stopDeviceMail()
     quitting = true
   })
   // The mail engine is let go of first (it may be writing mail to its database).

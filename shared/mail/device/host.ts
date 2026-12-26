@@ -30,12 +30,15 @@ export interface Host {
   connect(endpoint: Endpoint, timeoutMs: number): Promise<Socket>
   /** Text in any of the character sets mail comes in. Unknown ones are read as Latin-1. */
   decode(bytes: Uint8Array, charset: string): string
+  /** An HTTPS POST of a form, to a provider's sign-in. Rejects with a MailServerError when nothing answers. */
+  postForm(url: string, form: string): Promise<{ status: number; body: string }>
 }
 
 /**
  * What went wrong with a mail server:
  *
  * - auth: it didn't accept the sign-in;
+ * - signed-out: Google or Microsoft (`said`) ended this device's sign-in;
  * - address: there's no server by that name;
  * - refused: nothing answers there;
  * - tls: no secure connection, or the certificate isn't right;
@@ -44,7 +47,7 @@ export interface Host {
  * - protocol: it answered with something that isn't mail.
  */
 export type MailServerErrorKind =
-  'auth' | 'address' | 'refused' | 'tls' | 'timeout' | 'closed' | 'said' | 'protocol'
+  'auth' | 'signed-out' | 'address' | 'refused' | 'tls' | 'timeout' | 'closed' | 'said' | 'protocol'
 
 export class MailServerError extends Error {
   name = 'MailServerError'
@@ -70,6 +73,8 @@ export function mailProblem(error: unknown, kind: 'incoming' | 'outgoing'): stri
   switch (error.kind) {
     case 'auth':
       return `the ${kind} server didn't accept the user name or password. Some providers need an app password.`
+    case 'signed-out':
+      return `${error.said} signed this device out. Sign in again in Settings → Email → Accounts.`
     case 'address':
       return `there's no ${kind} server at that address. Check its name in Settings → Email → Accounts.`
     case 'refused':

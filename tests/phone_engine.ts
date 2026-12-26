@@ -87,6 +87,11 @@ export async function phoneEngine(chatter: Chatter) {
       void chatter
         .upload(path, atStart(bytes))
         .then((reply) => done(null, reply.status, JSON.stringify(reply.body))),
+    postForm: (url, form, done) =>
+      void host.postForm(url, form).then(
+        (reply) => done(null, reply.status, reply.body),
+        (error) => done(kindOf(error), 0, '')
+      ),
     random: (length) => own(randomBytes(length)),
     seal: (key, iv, plaintext, ad) => {
       const cipher = createCipheriv('aes-256-gcm', atStart(key), atStart(iv))
@@ -98,13 +103,17 @@ export async function phoneEngine(chatter: Chatter) {
   context = createContext({ native })
   runInContext(await engineScript(), context)
   const { runMail } = context as {
-    runMail(job: string, done: (problem: string | null, result: string | null) => void): void
+    runMail(
+      job: string,
+      apps: string,
+      done: (problem: string | null, result: string | null, refreshToken: string | null) => void
+    ): void
   }
   return {
     context,
     run: <J extends MailJob>(job: J) =>
       new Promise<JobResults[J['kind']]>((resolve, reject) =>
-        runMail(JSON.stringify(job), (problem, result) =>
+        runMail(JSON.stringify(job), '{}', (problem, result) =>
           problem === null ? resolve(JSON.parse(result!)) : reject(new Error(problem))
         )
       ),

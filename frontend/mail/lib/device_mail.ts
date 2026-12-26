@@ -15,15 +15,28 @@ import type { MailPublicKey } from '@shared/e2ee/mail'
 import { toB64 } from '@shared/e2ee/bytes'
 import type { JobResults, MailboxAccess, OutgoingDraft } from '@shared/mail/device/jobs'
 import { appState as app } from '~/lib/app_state'
+import { desktop } from '~/lib/desktop'
 import { mailKeys } from '~/mail/lib/encryption_state'
+import { api } from '~/mail/lib/http'
 
 export type OAuthProvider = 'google' | 'microsoft'
 
-type Engine = {
+export type Engine = {
   /** Whose mailboxes it has, which, and which providers it can sign in to. */
-  status(): Promise<{ account: number | null; mailboxes: number[]; providers: OAuthProvider[] }>
+  status(): Promise<{
+    account: number | null
+    mailboxes: number[]
+    providers: OAuthProvider[]
+    /** Whether it has its key for the Chatter server (the desktop app; the iPhone's is lib/ready_mail.ts's). */
+    hasKey?: boolean
+  }>
   /** What it seals mail with. It can't open any with these. */
-  useKeys(options: { account: number; publicKey: string; hashKey: string }): Promise<void>
+  useKeys(options: {
+    account: number
+    publicKey?: string
+    hashKey?: string
+    key?: string
+  }): Promise<void>
   /**
    * Signs in: with these servers and this password, or on the provider's own
    * page. The ticket stands for the sign-in until `keep`. Neither ticket nor
@@ -47,9 +60,10 @@ type Engine = {
 }
 
 const engine: Engine | null =
-  Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('MailEngine')
+  desktop?.deviceMail ??
+  (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('MailEngine')
     ? registerPlugin<Engine>('MailEngine')
-    : null
+    : null)
 
 /** Whether this device can fetch and send mail itself. */
 export const fetchesMail = engine !== null
@@ -71,6 +85,7 @@ export async function loadDeviceMailboxes() {
   if (account !== null && account !== user) await engine.forget({})
   Object.assign(state, { mailboxes: account === user ? mailboxes : [], providers })
   await giveKeys()
+  if (state.mailboxes.length) await keepKey().catch(() => undefined)
 }
 
 let given: string | null = null
@@ -87,6 +102,32 @@ export async function giveKeys() {
     hashKey: toB64(keys.hashKey),
   })
   given = keys.id
+}
+
+/** When the Chatter server last heard that this app still fetches (its key ends 90 days after). */
+let keptAt = 0
+
+/**
+ * The key this device brings mail in with, so it can while no window is open.
+ * Asked for once, then kept daily.
+ */
+async function keepKey() {
+  const user = app.user?.id
+  if (!engine || !user) return
+  if (!desktop) {
+    const { keepMailReady } = await import('~/mail/lib/ready_mail')
+    return keepMailReady(true)
+  }
+  if (Date.now() - keptAt < 24 * 60 * 60_000) return
+  const { account, hasKey } = await engine.status()
+  const { allowed, key } = await api.post<{ allowed: boolean; key: string | null }>(
+    '/api/mail/device',
+    { renew: account === user && Boolean(hasKey) }
+  )
+  if (app.user?.id !== user) return
+  if (key) await engine.useKeys({ account: user, key })
+  if (!allowed) throw new Error('Sign in to Chatter with “Keep me signed in” to fetch mail here.')
+  keptAt = Date.now()
 }
 
 /** Null if the person closed the provider's page. Throws what's wrong. */
@@ -115,6 +156,7 @@ export async function connectHere(
   await engine!.keep({ ticket: signedIn.ticket, account: user, mailbox: id })
   given = null
   await loadDeviceMailboxes()
+  await keepKey()
   return id
 }
 
@@ -128,6 +170,7 @@ export async function disconnectHere(id: number) {
 export async function forgetDeviceMailboxes() {
   Object.assign(state, { mailboxes: [] })
   given = null
+  keptAt = 0
   await engine?.forget({}).catch(() => undefined)
 }
 

@@ -29,7 +29,7 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       vue(),
       tailwindcss(),
-      ...(command === 'build' ? (bundled ? [bundledApp(apiOrigin, mode)] : [website()]) : []),
+      ...(command === 'build' ? (bundled ? [bundledApp(apiOrigin, mode, env)] : [website()]) : []),
     ],
 
     define: {
@@ -67,6 +67,21 @@ export default defineConfig(({ mode, command }) => {
     },
   }
 })
+
+/**
+ * How the desktop app is registered with Google and Microsoft, to sign in to
+ * mailboxes itself (desktop/src/device_mail.ts). None of it is secret, not
+ * even Google's "client secret" for desktop apps: every copy has it.
+ */
+function desktopMailApps(env: Record<string, string | undefined>) {
+  const google = env.CHATTER_DESKTOP_GOOGLE_CLIENT_ID
+  const clientSecret = env.CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET
+  const microsoft = env.CHATTER_APPS_MICROSOFT_CLIENT_ID
+  return {
+    ...(google && { google: { clientId: google, ...(clientSecret && { clientSecret }) } }),
+    ...(microsoft && { microsoft: { clientId: microsoft } }),
+  }
+}
 
 /** The server's origin for the apps: https, or a local dev server. */
 function serverOrigin(url: string | undefined) {
@@ -114,7 +129,11 @@ function website(): Plugin {
  * desktop/src/main.ts, and needs to know its server), and theme.js and mail-frame.html, which the
  * website gets from public/.
  */
-function bundledApp(apiOrigin: string, mode: string): Plugin {
+function bundledApp(
+  apiOrigin: string,
+  mode: string,
+  env: Record<string, string | undefined>
+): Plugin {
   const csp = [
     "default-src 'self'",
     "script-src 'self'",
@@ -140,7 +159,7 @@ function bundledApp(apiOrigin: string, mode: string): Plugin {
         this.emitFile({
           type: 'asset',
           fileName: 'desktop.json',
-          source: JSON.stringify({ server: apiOrigin }),
+          source: JSON.stringify({ server: apiOrigin, mail: desktopMailApps(env) }),
         })
       }
       for (const fileName of ['theme.js', 'mail-frame.html']) {
