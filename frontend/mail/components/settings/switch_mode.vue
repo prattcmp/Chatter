@@ -133,7 +133,12 @@ async function agree() {
       <template v-if="!oauth">
         <div class="grid gap-3 min-[560px]:grid-cols-2">
           <TextField v-model="servers.imapHost" label="Incoming server" name="switchImapHost" />
-          <TextField v-model="servers.smtpHost" label="Outgoing server" name="switchSmtpHost" />
+          <TextField
+            v-model="servers.smtpHost"
+            label="Outgoing server"
+            hint="With another port than usual, add it: smtp.example.com:587."
+            name="switchSmtpHost"
+          />
         </div>
         <TextField v-model="servers.user" label="User name" name="switchUser" autocomplete="off" />
         <TextField

@@ -49,6 +49,13 @@ export default class MailAccount extends BaseModel {
   @column()
   declare fetchedBy: 'server' | 'devices'
 
+  /**
+   * A Private mailbox that's Always on for a while, so a vacation reply can
+   * go out: when it's Private again (CourierService.privateAgain).
+   */
+  @column.dateTime()
+  declare privateAgainAt: DateTime | null
+
   /** Google and Microsoft: the long-lived token that gets new access tokens. */
   @column({ serializeAs: null, ...secret })
   declare oauthRefreshToken: string | null

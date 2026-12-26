@@ -248,6 +248,7 @@ export default class MailOAuthService {
       provider,
       // Signed in here: a Private mailbox its owner is making Always on.
       fetchedBy: 'server',
+      privateAgainAt: null,
       emailAddress: email,
       displayName: account.displayName ?? connected.name,
       // Shown in Settings; connections use OAUTH_PROVIDERS.

@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { DateTime } from 'luxon'
 import MailSettings from '#models/mail/mail_settings'
+import CourierService from '#services/mail/courier_service'
 import { vacationValidator } from '#validators/mail/message'
 
 function vacationJson(settings: MailSettings) {
@@ -55,6 +56,10 @@ export default class VacationController {
       vacationContactsOnly: input.contactsOnly ?? false,
     })
     await settings.save()
+    // Private mailboxes that are Always on just for this. Without a last day,
+    // the one they agreed to stands.
+    const over = !settings.vacationEnabled ? DateTime.now() : settings.vacationEndsAt
+    if (over) await CourierService.vacationEnds(settings.userId, over)
     return { vacation: vacationJson(settings) }
   }
 }

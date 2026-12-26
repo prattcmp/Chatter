@@ -291,11 +291,11 @@ async function signInWithPassword(access: Access): Promise<SignedIn> {
   return { ticket: ticketFor(access), address: null, problem: null }
 }
 
-async function signInAt(provider: Provider, address?: string): Promise<SignedIn> {
+async function signInAt(provider: Provider, address?: string, vacation = false): Promise<SignedIn> {
   const page = await listenForPage()
   // Microsoft only allows the name, Google either; the port is this moment's.
   const redirect = `http://${provider === 'microsoft' ? 'localhost' : '127.0.0.1'}:${page.port}`
-  const begun = await run({ kind: 'startSignIn', provider, redirect, address })
+  const begun = await run({ kind: 'startSignIn', provider, redirect, address, vacation })
   if (!begun.result) {
     page.stop()
     return failed(begun.problem ?? 'That didn’t work. Try again.')
@@ -310,6 +310,7 @@ async function signInAt(provider: Provider, address?: string): Promise<SignedIn>
     redirect,
     start: begin,
     callback,
+    vacation,
   })
   if (problem) return failed(problem)
   const signedIn = result as { access: Access; address: string } | null
@@ -351,11 +352,11 @@ export function registerDeviceMailIpc(fromApp: (event: IpcMainInvokeEvent) => bo
     })
   })
 
-  handle('signIn', async ({ access, provider, address }): Promise<SignedIn> => {
+  handle('signIn', async ({ access, provider, address, vacation }): Promise<SignedIn> => {
     try {
       if (text(access)) return await signInWithPassword(JSON.parse(text(access)!) as Access)
       if (provider !== 'google' && provider !== 'microsoft') return failed('Choose a provider.')
-      return await signInAt(provider, text(address) ?? undefined)
+      return await signInAt(provider, text(address) ?? undefined, vacation === true)
     } catch {
       return failed('That didn’t work. Try again.')
     }
@@ -388,6 +389,12 @@ export function registerDeviceMailIpc(fromApp: (event: IpcMainInvokeEvent) => bo
   handle('sync', async ({ mailbox, older }) => {
     if (!isId(mailbox)) throw new Error('Which mailbox?')
     return answered(await sync(mailbox, older !== false))
+  })
+  /** Reads the provider's own vacation reply, or with `set` changes it. */
+  handle('vacation', async ({ mailbox, set }) => {
+    if (!isId(mailbox)) throw new Error('Which mailbox?')
+    const job = { kind: 'vacation', ...(text(set) && { set: JSON.parse(text(set)!) }) }
+    return answered(await runOn(mailbox, job))
   })
   /** `in`: how long until it goes (ms), so this computer's clock doesn't matter. */
   handle('hold', ({ message, salt, mailbox, draft, sentFolder, ...options }) => {

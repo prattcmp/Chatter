@@ -14,9 +14,10 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { MailPublicKey } from '@shared/e2ee/mail'
 import { toB64 } from '@shared/e2ee/bytes'
 import type { JobResults, MailboxAccess, OutgoingDraft } from '@shared/mail/device/jobs'
+import type { Vacation } from '@shared/mail/device/vacation'
 import { appState as app } from '~/lib/app_state'
 import { desktop } from '~/lib/desktop'
-import { mailKeys } from '~/mail/lib/encryption_state'
+import { deviceMailboxes, mailKeys } from '~/mail/lib/encryption_state'
 import { api } from '~/mail/lib/http'
 
 export type OAuthProvider = 'google' | 'microsoft'
@@ -42,7 +43,13 @@ export type Engine = {
    * page. The ticket stands for the sign-in until `keep`. Neither ticket nor
    * problem: the person closed the page.
    */
-  signIn(options: { access?: string; provider?: OAuthProvider; address?: string }): Promise<{
+  signIn(options: {
+    access?: string
+    provider?: OAuthProvider
+    address?: string
+    /** Asks to change the person's vacation reply at the provider, too. */
+    vacation?: boolean
+  }): Promise<{
     ticket: string | null
     address: string | null
     problem: string | null
@@ -50,6 +57,8 @@ export type Engine = {
   /** Keeps a sign-in for a mailbox. */
   keep(options: { ticket: string; account: number; mailbox: number }): Promise<void>
   forget(options: { mailbox?: number }): Promise<void>
+  /** Reads the provider's own vacation reply, or with `set` (JSON) changes it. Answers with JSON. */
+  vacation(options: { mailbox: number; set?: string }): Promise<{ result: string }>
   /** Answers with JSON (JobResults). */
   sync(options: { mailbox: number; older: boolean }): Promise<{ result: string }>
   /**
@@ -145,7 +154,7 @@ let connectedAt = 0
 
 /** Null if the person closed the provider's page. Throws what's wrong. */
 async function signIn(
-  how: { access: MailboxAccess } | { provider: OAuthProvider; address?: string }
+  how: { access: MailboxAccess } | { provider: OAuthProvider; address?: string; vacation?: boolean }
 ) {
   const { ticket, address, problem } = await engine!.signIn(
     'access' in how ? { access: JSON.stringify(how.access) } : how
@@ -207,9 +216,10 @@ export async function syncHere(id: number, older = true) {
 /** From every mailbox this device has. Problems with one don't stop the others. */
 export async function syncAllHere() {
   const outcomes = await Promise.all(
-    state.mailboxes.map((id) =>
-      syncHere(id).catch((error: Error) => ({ fetched: 0, problem: error.message }))
-    )
+    // Not one that's Always on for a while (a vacation reply): the server has it.
+    state.mailboxes
+      .filter((id) => deviceMailboxes.value.has(id))
+      .map((id) => syncHere(id).catch((error: Error) => ({ fetched: 0, problem: error.message })))
   )
   return {
     fetched: outcomes.reduce((sum, { fetched }) => sum + fetched, 0),
@@ -219,6 +229,31 @@ export async function syncAllHere() {
         .filter(Boolean)
         .join('; ') || null,
   }
+}
+
+/** The vacation reply that Gmail or Microsoft sends for a mailbox signed in to here. */
+export async function vacationHere(id: number, set?: Vacation) {
+  const { result } = await engine!.vacation({
+    mailbox: id,
+    ...(set && { set: JSON.stringify(set) }),
+  })
+  return JSON.parse(result) as JobResults['vacation']
+}
+
+/** Whether this device can sign in with these servers and this password. Throws what's wrong. */
+export async function tryAccess(access: MailboxAccess) {
+  if (engine) await signIn({ access })
+}
+
+/** Signs in once more, to be allowed to change it. False if the person closed the page. */
+export async function allowVacationHere(id: number, provider: OAuthProvider, address: string) {
+  const signedIn = await signIn({ provider, address, vacation: true })
+  if (!signedIn) return false
+  if (signedIn.address && signedIn.address.toLowerCase() !== address.toLowerCase()) {
+    throw new Error(`That’s ${signedIn.address}. Sign in as ${address}.`)
+  }
+  await engine!.keep({ ticket: signedIn.ticket, account: app.user!.id, mailbox: id })
+  return true
 }
 
 /** Hands over mail to send, in `after` milliseconds. */

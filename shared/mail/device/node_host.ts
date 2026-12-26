@@ -1,6 +1,7 @@
 import net from 'node:net'
 import tls from 'node:tls'
 import { OAUTH_PROVIDERS } from '../oauth_providers.js'
+import { API_ORIGINS } from './vacation.js'
 import { type Host, MailServerError, type Socket } from './host.js'
 
 /**
@@ -116,6 +117,24 @@ export function nodeHost(
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: form,
+          redirect: 'error',
+          signal: AbortSignal.timeout(20_000),
+        })
+        return { status: response.status, body: await response.text() }
+      } catch {
+        throw new MailServerError('closed')
+      }
+    },
+    async api(method, url, token, body) {
+      if (!API_ORIGINS.includes(new URL(url).origin)) throw new MailServerError('refused')
+      try {
+        const response = await fetch(url, {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(body !== null && { 'Content-Type': 'application/json' }),
+          },
+          body,
           redirect: 'error',
           signal: AbortSignal.timeout(20_000),
         })

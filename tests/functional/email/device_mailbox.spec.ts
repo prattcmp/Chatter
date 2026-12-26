@@ -1,6 +1,8 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
+import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
+import Scheduler from '#services/mail/scheduler'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
@@ -456,5 +458,102 @@ test.group('Mailboxes people’s devices fetch', (group) => {
     assert.lengthOf(await db.from('mail_changes'), 0)
     await drainBackground()
     assert.isNotEmpty(await db.from('mail_account_folders').where('mail_account_id', mine.id))
+  })
+
+  test('Always on for a vacation reply, and Private again after', async ({
+    assert,
+    client,
+    cleanup,
+  }) => {
+    const imap = await startImapServer([])
+    const plain = await startServer([], {})
+    cleanup(() => void Promise.all([imap.close(), plain.close()]))
+    const { user, account } = await ada(client, imap)
+    const path = `/api/mail/accounts/${account.id}`
+    const ends = DateTime.now().plus({ days: 7 })
+    const lend = () =>
+      call(client, user, null, 'put', path, {
+        emailAddress: 'ada@example.com',
+        fetchedBy: 'server',
+        imapHost: '127.0.0.1',
+        imapPort: plain.port,
+        imapSecure: false,
+        imapPassword: 'testpass',
+        smtpHost: '127.0.0.1',
+        smtpPassword: 'testpass',
+        privateAgainAt: ends.toISO(),
+      })
+    const vacation = (change: object) =>
+      call(client, user, null, 'put', '/api/mail/vacation', {
+        enabled: true,
+        endsAt: ends.toISO(),
+        body: 'Away',
+        ...change,
+      })
+    const signIn = async () => {
+      const [row] = await db.from('mail_accounts').where('id', account.id)
+      return { by: row.fetched_by, imap: row.imap_password, smtp: row.smtp_password }
+    }
+    const gone = { by: 'devices', imap: null, smtp: null }
+
+    const on = await vacation({})
+    on.assertStatus(200)
+    const lent = await lend()
+    lent.assertStatus(200)
+    assert.equal(lent.body().account.fetchedBy, 'server')
+    assert.isNotNull(lent.body().account.privateAgainAt)
+    await drainBackground()
+    await Scheduler.runDue(ends.minus({ minutes: 1 }))
+    const during = await signIn()
+    assert.equal(during.by, 'server')
+    assert.isNotNull(during.imap)
+
+    // Not in the middle of something still to go out.
+    const waiting = await Message.create({
+      userId: user.id,
+      mailAccountId: account.id,
+      folder: 'scheduled',
+      source: 'composed',
+      sendAt: ends.plus({ years: 1 }),
+      date: DateTime.now(),
+      isRead: true,
+      isStarred: false,
+      to: [],
+      cc: [],
+      bcc: [],
+      replyTo: [],
+      subject: '',
+      textBody: '',
+      snippet: '',
+    })
+    await Scheduler.runDue(ends.plus({ minutes: 1 }))
+    const held = await signIn()
+    assert.equal(held.by, 'server')
+    await waiting.delete()
+    await Scheduler.runDue(ends.plus({ minutes: 1 }))
+    assert.deepEqual(await signIn(), gone)
+
+    // Turned off early: right away.
+    await lend()
+    await drainBackground()
+    const off = await vacation({ enabled: false })
+    off.assertStatus(200)
+    await Scheduler.runDue(DateTime.now().plus({ seconds: 1 }))
+    assert.deepEqual(await signIn(), gone)
+
+    // Always on by choice: it stays, whatever the vacation reply does.
+    await call(client, user, null, 'put', path, {
+      emailAddress: 'ada@example.com',
+      fetchedBy: 'server',
+      imapHost: '127.0.0.1',
+      imapPort: plain.port,
+      imapSecure: false,
+      imapPassword: 'testpass',
+    })
+    await drainBackground()
+    await vacation({ enabled: false })
+    await Scheduler.runDue(ends.plus({ years: 1 }))
+    const stays = await signIn()
+    assert.equal(stays.by, 'server')
   })
 })

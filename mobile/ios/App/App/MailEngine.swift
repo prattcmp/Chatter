@@ -39,7 +39,7 @@ final class MailEngine {
     }
 
     /// Runs a job on a mailbox this phone is signed in to.
-    private func run(_ job: [String: Any], on mailbox: Int) async -> MailScript.Done {
+    func run(_ job: [String: Any], on mailbox: Int) async -> MailScript.Done {
         guard let access = DeviceMailboxes.read()?.mailboxes[String(mailbox)], let parsed = object(access) else {
             return .init(problem: "This iPhone isn’t signed in to that mailbox.")
         }
@@ -422,6 +422,25 @@ final class MailScript: @unchecked Sendable {
         }
         give("postForm", postForm)
 
+        let api: @convention(block) (String, String, String, JSValue, JSValue) -> Void = {
+            [weak self] method, address, token, body, done in
+            guard let self, let url = URL(string: address), url.scheme == "https",
+                ["gmail.googleapis.com", "graph.microsoft.com"].contains(url.host)
+            else {
+                queue.async { done.call(withArguments: ["address", 0, ""]) }
+                return
+            }
+            var request = URLRequest(url: url)
+            request.httpMethod = method
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            if let text = body.text {
+                request.httpBody = Data(text.utf8)
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            self.ask(request, done)
+        }
+        give("api", api)
+
         let random: @convention(block) (Int) -> JSValue = { [weak context] length in
             var generator = SystemRandomNumberGenerator()
             return Self.bytes(Data((0..<length).map { _ in UInt8.random(in: 0...255, using: &generator) }), in: context!)
@@ -593,7 +612,7 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
     let identifier = "MailEnginePlugin"
     let jsName = "MailEngine"
     let pluginMethods: [CAPPluginMethod] = [
-        "status", "useKeys", "signIn", "keep", "forget", "sync", "hold", "letGo", "held",
+        "status", "useKeys", "signIn", "keep", "forget", "sync", "hold", "letGo", "held", "vacation",
     ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
     /// Sign-ins the page never came back for go after this long.
@@ -642,6 +661,7 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
         let access = call.getString("access")
         let provider = call.getString("provider")
         let address = call.getString("address")
+        let vacation = call.getBool("vacation", false)
         ownSite(call) {
             Task { @MainActor in
                 if let access, let parsed = object(access) {
@@ -649,7 +669,7 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
                     let problem = done.problem ?? done.result.flatMap(object)?["problem"] as? String
                     self.answer(call, access: problem == nil ? access : nil, address: nil, problem: problem)
                 } else if let provider {
-                    await self.signIn(call, at: provider, address)
+                    await self.signIn(call, at: provider, address, vacation: vacation)
                 } else {
                     self.answer(call, access: nil, address: nil, problem: "Choose a provider.")
                 }
@@ -659,11 +679,11 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
 
     /// On the provider's own page, in the system's sign-in sheet.
     @MainActor
-    private func signIn(_ call: CAPPluginCall, at provider: String, _ address: String?) async {
+    private func signIn(_ call: CAPPluginCall, at provider: String, _ address: String?, vacation: Bool) async {
         guard let back = Self.wayBack(provider, clientId: MailEngine.shared.clientIds[provider]) else {
             return answer(call, access: nil, address: nil, problem: "This app can’t sign in there yet.")
         }
-        var begin: [String: Any] = ["kind": "startSignIn", "provider": provider, "redirect": back.redirect]
+        var begin: [String: Any] = ["kind": "startSignIn", "provider": provider, "redirect": back.redirect, "vacation": vacation]
         if let address { begin["address"] = address }
         let begun = await MailEngine.shared.run(begin)
         guard let start = begun.result.flatMap(object), let page = (start["url"] as? String).flatMap(URL.init(string:))
@@ -690,7 +710,7 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
         guard let callback else { return answer(call, access: nil, address: nil, problem: nil) }
         let finished = await MailEngine.shared.run([
             "kind": "finishSignIn", "provider": provider, "redirect": back.redirect, "start": start,
-            "callback": callback.absoluteString,
+            "callback": callback.absoluteString, "vacation": vacation,
         ])
         if let problem = finished.problem { return answer(call, access: nil, address: nil, problem: problem) }
         let signedIn = finished.result.flatMap(object)
@@ -757,6 +777,24 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
         ownSite(call) {
             Task { @MainActor in
                 let done = await MailEngine.shared.sync(mailbox, older: older)
+                if let result = done.result {
+                    call.resolve(["result": result])
+                } else {
+                    call.reject(done.problem ?? "That didn’t work. Try again.")
+                }
+            }
+        }
+    }
+
+    /// Reads the provider's own vacation reply, or with `set` changes it.
+    @objc func vacation(_ call: CAPPluginCall) {
+        guard let mailbox = call.getInt("mailbox") else { return call.reject("Which mailbox?") }
+        let set = call.getString("set")
+        ownSite(call) {
+            Task { @MainActor in
+                var job: [String: Any] = ["kind": "vacation"]
+                if let set = set.flatMap(object) { job["set"] = set }
+                let done = await MailEngine.shared.run(job, on: mailbox)
                 if let result = done.result {
                     call.resolve(["result": result])
                 } else {

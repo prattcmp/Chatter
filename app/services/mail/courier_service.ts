@@ -419,6 +419,52 @@ export default class CourierService {
     return changes
   }
 
+  /** What a mailbox's row becomes when its owner's devices take it over: nothing here opens it. */
+  static readonly PRIVATE = {
+    fetchedBy: 'devices' as const,
+    privateAgainAt: null,
+    imapHost: null,
+    imapPort: null,
+    imapSecure: true,
+    imapUsername: null,
+    imapPassword: null,
+    smtpHost: null,
+    smtpPort: null,
+    smtpSecure: true,
+    smtpUsername: null,
+    smtpPassword: null,
+    oauthRefreshToken: null,
+    oauthAccessToken: null,
+    oauthExpiresAt: null,
+    lastSyncError: null,
+  }
+
+  /**
+   * Mailboxes that were Always on for a while, for a vacation reply, and whose
+   * time is over: their sign-in goes, and devices fetch them again. One that
+   * this server is just syncing, or still has mail to send from, waits for
+   * the next look (every second, by the scheduler).
+   */
+  static async privateAgain(now = DateTime.now()) {
+    const due = await MailAccount.query()
+      .where('fetchedBy', 'server')
+      .whereNotNull('privateAgainAt')
+      .where('privateAgainAt', '<=', sqlTime(now))
+    for (const account of due) {
+      if (MailSyncService.syncing(account.id) || (await SealedOutbox.holds(account.id))) continue
+      await account.merge(this.PRIVATE).save()
+    }
+  }
+
+  /** The vacation reply they're Always on for ends then, or just now. */
+  static async vacationEnds(userId: number, at: DateTime) {
+    await MailAccount.query()
+      .where('userId', userId)
+      .where('fetchedBy', 'server')
+      .whereNotNull('privateAgainAt')
+      .update({ privateAgainAt: sqlTime(at) })
+  }
+
   /** This server fetches the mailbox from now on: it makes the changes no device has made yet. */
   static async handBack(accountId: number) {
     const rows = await db.from('mail_changes').where('mail_account_id', accountId).orderBy('id')

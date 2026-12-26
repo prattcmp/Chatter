@@ -5,6 +5,8 @@ type ProviderInfo = {
   authorizeUrl: string
   tokenUrl: string
   scopes: string[]
+  /** Asked for only when someone turns on a vacation reply for a mailbox their devices fetch. */
+  vacationScope: string
   extraParams: Record<string, string>
   imap: { host: string; port: number; secure: boolean }
   smtp: { host: string; port: number; secure: boolean }
@@ -22,6 +24,7 @@ export const OAUTH_PROVIDERS: Record<OAuthProvider, ProviderInfo> = {
     authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
     scopes: ['openid', 'email', 'profile', 'https://mail.google.com/'],
+    vacationScope: 'https://www.googleapis.com/auth/gmail.settings.basic',
     // A refresh token every time, so reconnecting works.
     extraParams: { access_type: 'offline', prompt: 'consent' },
     imap: { host: 'imap.gmail.com', port: 993, secure: true },
@@ -39,6 +42,8 @@ export const OAUTH_PROVIDERS: Record<OAuthProvider, ProviderInfo> = {
       'https://outlook.office.com/IMAP.AccessAsUser.All',
       'https://outlook.office.com/SMTP.Send',
     ],
+    // Another service than its mail servers, with tokens of its own (device/oauth.ts).
+    vacationScope: 'https://graph.microsoft.com/MailboxSettings.ReadWrite',
     extraParams: { prompt: 'select_account' },
     imap: { host: 'outlook.office365.com', port: 993, secure: true },
     // STARTTLS on 587: Microsoft's only submission port.

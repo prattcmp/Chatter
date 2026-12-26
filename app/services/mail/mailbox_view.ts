@@ -46,6 +46,7 @@ export async function mailState(userId: number) {
         id: account.id,
         provider: account.provider,
         fetchedBy: account.fetchedBy,
+        privateAgainAt: account.privateAgainAt?.toISO() ?? null,
         label: account.label,
         emailAddress: account.emailAddress,
         displayName: account.displayName,

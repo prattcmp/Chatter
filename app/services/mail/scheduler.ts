@@ -6,6 +6,7 @@ import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mail/mail_errors'
 import ImapWriter from '#services/mail/imap_writer'
 import PhoneMail from '#services/mail/phone_mail'
+import CourierService from '#services/mail/courier_service'
 import MailSeal from '#services/mail/mail_seal'
 import SealedOutbox from '#services/mail/sealed_outbox'
 
@@ -64,6 +65,7 @@ export default class Scheduler {
     await this.recoverStuck(now)
     const sent = await this.sendDue(now)
     await SealedOutbox.watch(now)
+    await CourierService.privateAgain(now)
     const woken = await this.wakeDue(now)
     return { sent, woken }
   }

@@ -68,6 +68,10 @@ export default class MailSyncService {
     await running.get(accountId)?.catch(() => undefined)
   }
 
+  static syncing(accountId: number) {
+    return running.has(accountId)
+  }
+
   /** Whether older mail is still being brought in for an account (for Settings and the Inbox). */
   static backfilling(accountId: number) {
     return backfillQueued.has(accountId)

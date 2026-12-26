@@ -44,6 +44,14 @@ export type Native = {
     form: string,
     done: (problem: string | null, status: number, body: string) => void
   ): void
+  /** JSON to Gmail's or Microsoft's own service, and to no other. `body` is JSON. */
+  api(
+    method: string,
+    url: string,
+    token: string,
+    body: string | null,
+    done: (problem: string | null, status: number, body: string) => void
+  ): void
   random(length: number): Uint8Array
   /** AES-256-GCM: ciphertext, then the 16-byte tag. */
   seal(key: Uint8Array, iv: Uint8Array, plaintext: Uint8Array, ad: Uint8Array): Uint8Array

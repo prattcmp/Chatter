@@ -18,7 +18,13 @@ export type OAuthApp = {
 export type OAuthApps = Partial<Record<OAuthProvider, OAuthApp>>
 
 /** What a device keeps to sign in with. */
-export type OAuthLogin = { user: string; provider: OAuthProvider; refreshToken: string }
+export type OAuthLogin = {
+  user: string
+  provider: OAuthProvider
+  refreshToken: string
+  /** The person also let it change their vacation reply. */
+  vacation?: boolean
+}
 
 /** A sign-in under way: kept by the app until the page comes back. */
 export type SignInStart = { url: string; state: string; verifier: string }
@@ -41,7 +47,8 @@ export function startSignIn(
   provider: OAuthProvider,
   app: OAuthApp,
   redirect: string,
-  address?: string
+  address?: string,
+  vacation = false
 ): SignInStart {
   const info = OAUTH_PROVIDERS[provider]
   const state = toB64(randomBytes(24))
@@ -50,7 +57,7 @@ export function startSignIn(
     client_id: app.clientId,
     redirect_uri: redirect,
     response_type: 'code',
-    scope: info.scopes.join(' '),
+    scope: [...info.scopes, ...(vacation ? [info.vacationScope] : [])].join(' '),
     state,
     code_challenge: toB64(sha256Hash(utf8(verifier))),
     code_challenge_method: 'S256',
@@ -67,7 +74,8 @@ export async function finishSignIn(
   app: OAuthApp,
   redirect: string,
   start: Pick<SignInStart, 'state' | 'verifier'>,
-  callback: string
+  callback: string,
+  vacation = false
 ): Promise<OAuthLogin | null> {
   const answer = new Map(
     (callback.split('?')[1] ?? '')
@@ -87,6 +95,7 @@ export async function finishSignIn(
     code,
     redirect_uri: redirect,
     code_verifier: start.verifier,
+    ...forMail(provider),
   })
   // It came straight from the provider over TLS: its signature needs no checking.
   const claims = tokens.id_token
@@ -101,7 +110,13 @@ export async function finishSignIn(
     throw new Error('The provider didn’t allow offline access. Try connecting again.')
   }
   remember(tokens.refresh_token, tokens)
-  return { user, provider, refreshToken: tokens.refresh_token }
+  // Google lets people leave out part of what's asked.
+  const allowed =
+    vacation &&
+    (provider !== 'google' ||
+      Boolean(tokens.scope?.split(' ').includes(OAUTH_PROVIDERS.google.vacationScope)))
+  const login = { user, provider, refreshToken: tokens.refresh_token }
+  return allowed ? { ...login, vacation: true } : login
 }
 
 type Tokens = {
@@ -109,9 +124,14 @@ type Tokens = {
   refresh_token?: string
   expires_in?: number
   id_token?: string
+  scope?: string
   error?: string
   error_description?: string
 }
+
+/** Microsoft's tokens are each for one service: for its mail servers, unless `scope` says otherwise. */
+const forMail = (provider: OAuthProvider): Record<string, string> =>
+  provider === 'microsoft' ? { scope: OAUTH_PROVIDERS.microsoft.scopes.join(' ') } : {}
 
 /** Access tokens still good, by the refresh token they came from. Never stored. */
 const access = new Map<string, { token: string; until: number }>()
@@ -138,6 +158,7 @@ export async function freshLogin(
   const tokens = await askForTokens(host, provider, app, {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
+    ...forMail(provider),
   })
   access.delete(refreshToken)
   const next = tokens.refresh_token ?? refreshToken
@@ -146,6 +167,33 @@ export async function freshLogin(
     login: { user, accessToken: tokens.access_token! },
     refreshToken: next === refreshToken ? null : next,
   }
+}
+
+/** A token for the provider's vacation settings, and the refresh token to keep if it changed. */
+export async function vacationToken(
+  host: Host,
+  apps: OAuthApps,
+  login: OAuthLogin
+): Promise<{ token: string; refreshToken: string | null }> {
+  const { provider } = login
+  if (provider === 'google') {
+    const { login: now, refreshToken } = await freshLogin(host, apps, login)
+    return { token: 'accessToken' in now ? now.accessToken : '', refreshToken }
+  }
+  const app = apps[provider]
+  if (!app) throw new Error(`This app can’t sign in to ${OAUTH_PROVIDERS[provider].label}.`)
+  const tokens = await askForTokens(host, provider, app, {
+    grant_type: 'refresh_token',
+    refresh_token: login.refreshToken,
+    scope: `offline_access ${OAUTH_PROVIDERS[provider].vacationScope}`,
+  })
+  const next = tokens.refresh_token ?? login.refreshToken
+  if (next === login.refreshToken) return { token: tokens.access_token!, refreshToken: null }
+  // The mail servers' token goes on being good, under its new name.
+  const known = access.get(login.refreshToken)
+  access.delete(login.refreshToken)
+  if (known) access.set(next, known)
+  return { token: tokens.access_token!, refreshToken: next }
 }
 
 async function askForTokens(

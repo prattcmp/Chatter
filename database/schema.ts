@@ -436,7 +436,7 @@ export class MailAccountFolderSchema extends BaseModel {
 }
 
 export class MailAccountSchema extends BaseModel {
-  static $columns = ['courierId', 'courierUntil', 'createdAt', 'displayName', 'emailAddress', 'fetchedBy', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'keepCount', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
+  static $columns = ['courierId', 'courierUntil', 'createdAt', 'displayName', 'emailAddress', 'fetchedBy', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'keepCount', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'privateAgainAt', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
   $columns = MailAccountSchema.$columns
   @column()
   declare courierId: number | null
@@ -480,6 +480,8 @@ export class MailAccountSchema extends BaseModel {
   declare oauthExpiresAt: DateTime | null
   @column()
   declare oauthRefreshToken: string | null
+  @column.dateTime()
+  declare privateAgainAt: DateTime | null
   @column()
   declare protonAccountId: number | null
   @column()

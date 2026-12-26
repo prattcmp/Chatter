@@ -153,6 +153,8 @@ export const mailAccountValidator = vine.create({
   encrypted: vine.boolean().optional(),
   /** "devices": the person's own devices fetch and send its mail, not this server. */
   fetchedBy: vine.enum(['server', 'devices'] as const).optional(),
+  /** With "server", for a Private mailbox: only until then (ISO 8601), for its vacation reply. */
+  privateAgainAt: vine.string().maxLength(40).optional(),
   /** With "devices": whose servers it's on, for its icon. */
   provider: vine.enum(['imap', 'google', 'microsoft'] as const).optional(),
   emailAddress: vine.string().trim().toLowerCase().email().maxLength(254),

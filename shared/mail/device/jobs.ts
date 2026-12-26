@@ -25,10 +25,12 @@ import {
   finishSignIn,
   freshLogin,
   startSignIn,
+  vacationToken,
 } from './oauth.js'
 import { type Attempt, type Report, type Waiting, attempt, tell } from './outbox.js'
 import { checkSmtp, openSmtp } from './smtp.js'
 import { type SyncOutcome, syncMailbox } from './sync.js'
+import { NotAllowedError, type Vacation, readVacation, writeVacation } from './vacation.js'
 import { writeMessage } from './write_message.js'
 
 /** How a device signs in to a mailbox. Never leaves the device. */
@@ -61,7 +63,14 @@ export type OutgoingDraft = {
 
 export type MailJob =
   /** The page to open to sign in to a provider, coming back to `redirect`. */
-  | { kind: 'startSignIn'; provider: OAuthProvider; redirect: string; address?: string }
+  | {
+      kind: 'startSignIn'
+      provider: OAuthProvider
+      redirect: string
+      address?: string
+      /** Asks to change the person's vacation reply, too. */
+      vacation?: boolean
+    }
   /** It came back, to `callback`: what to keep. */
   | {
       kind: 'finishSignIn'
@@ -69,6 +78,7 @@ export type MailJob =
       redirect: string
       start: SignInStart
       callback: string
+      vacation?: boolean
     }
   /** Whether it can sign in to both servers. */
   | { kind: 'check'; access: MailboxAccess }
@@ -91,6 +101,8 @@ export type MailJob =
       /** The mailbox's Sent folder, if it's known. */
       sentFolder: string | null
     }
+  /** The mailbox's vacation reply, at Gmail or Microsoft: what it is, or `set` it. */
+  | { kind: 'vacation'; access: MailboxAccess; set?: Vacation }
   /** Says how an earlier attempt went, if the Chatter server couldn't be told then. */
   | { kind: 'report'; id: number; report: Report }
 
@@ -102,6 +114,8 @@ export type JobResults = {
   sync: SyncOutcome
   send: Attempt
   report: Attempt
+  /** Not `allowed`: the person has to sign in once more, saying yes to it. */
+  vacation: { vacation: Vacation | null; allowed: boolean; problem: string | null }
 }
 
 /** Gmail and Microsoft 365 file what's sent through them themselves (MailAccount.keepsSentCopy). */
@@ -124,6 +138,10 @@ export async function runMailJob<J extends MailJob>(
   if (job.kind === 'report') {
     const result = await tell(chatter, job.id, job.report)
     return { result: result as JobResults[J['kind']], refreshToken: null }
+  }
+  if (job.kind === 'vacation') {
+    const { refreshToken, ...result } = await vacation(host, apps, job)
+    return { result: result as JobResults[J['kind']], refreshToken }
   }
   const { access } = job
   let refreshToken: string | null = null
@@ -153,15 +171,17 @@ async function signIn(
   const { label, imap, smtp } = OAUTH_PROVIDERS[provider]
   const app = apps[provider]
   if (!app) throw new Error(`This app can’t sign in to ${label}.`)
-  if (job.kind === 'startSignIn') return startSignIn(provider, app, redirect, job.address)
-  const login = await finishSignIn(host, provider, app, redirect, job.start, job.callback)
+  if (job.kind === 'startSignIn')
+    return startSignIn(provider, app, redirect, job.address, job.vacation)
+  const { start, callback, vacation: also } = job
+  const login = await finishSignIn(host, provider, app, redirect, start, callback, also)
   return login && { access: { incoming: imap, outgoing: smtp, login }, address: login.user }
 }
 
 async function withAccess(
   host: Host,
   chatter: Chatter,
-  job: Extract<MailJob, { access: MailboxAccess }>,
+  job: Extract<MailJob, { kind: 'check' | 'sync' | 'send' }>,
   access: Open
 ) {
   if (job.kind === 'check') return check(host, access)
@@ -174,6 +194,30 @@ async function withAccess(
     { accountId, incoming: access.incoming, login: access.login },
     { until, older }
   )
+}
+
+async function vacation(
+  host: Host,
+  apps: OAuthApps,
+  { access, set }: Extract<MailJob, { kind: 'vacation' }>
+) {
+  const answer = { vacation: null, allowed: true, problem: null, refreshToken: null }
+  const { login } = access
+  if (!('refreshToken' in login)) throw new Error('This mailbox has no vacation reply of its own.')
+  if (!login.vacation) return { ...answer, allowed: false }
+  let refreshToken: string | null = null
+  try {
+    const { provider } = login
+    const fresh = await vacationToken(host, apps, login)
+    refreshToken = fresh.refreshToken
+    if (set) await writeVacation(host, provider, fresh.token, set)
+    const now = await readVacation(host, provider, fresh.token)
+    return { ...answer, vacation: now, refreshToken }
+  } catch (error) {
+    if (error instanceof NotAllowedError) return { ...answer, allowed: false, refreshToken }
+    if (!(error instanceof MailServerError)) throw error
+    return { ...answer, problem: mailProblem(error, 'outgoing'), refreshToken }
+  }
 }
 
 async function check(host: Host, access: Open) {

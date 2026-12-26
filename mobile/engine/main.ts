@@ -69,6 +69,12 @@ const host: Host = {
         problem ? reject(failure(problem)) : resolve({ status, body })
       )
     ),
+  api: (method, url, token, body) =>
+    new Promise((resolve, reject) =>
+      native.api(method, url, token, body, (problem, status, text) =>
+        problem ? reject(failure(problem)) : resolve({ status, body: text })
+      )
+    ),
   decode: (bytes, charset) =>
     native.decode(whole(bytes), charset) ?? native.decode(whole(bytes), 'windows-1252') ?? '',
 }

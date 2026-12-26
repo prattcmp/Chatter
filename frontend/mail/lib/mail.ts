@@ -929,6 +929,8 @@ export type MailAccount = MailAccountForm & {
   local?: boolean
   /** 'devices': only its owner's devices sign in to it (missing from older servers). */
   fetchedBy?: 'server' | 'devices'
+  /** Always on only until then, for its vacation reply. */
+  privateAgainAt?: string | null
   keepCount: number | null
   /** Messages kept now, and the oldest one's date (null when not counted). */
   kept: number | null
@@ -972,23 +974,29 @@ const at = (home: AccountHome) => (home === 'local' ? local : api)
 
 type TypedServers = { user: string; password: string; imapHost: string; smtpHost: string }
 
+/** "smtp.example.com", or with a port: 143 and 587 start plain, and go over to TLS. */
+function typedServer(typed: string, usual: { port: number; secure: boolean }) {
+  const [host, port] = typed.trim().split(':')
+  const own = Number(port)
+  if (!own) return { host, ...usual }
+  return { host, port: own, secure: own === usual.port ? usual.secure : ![143, 587].includes(own) }
+}
+
 /** An account's servers and what was typed, as a device signs in. */
-function accessOf(account: MailAccount, typed: TypedServers): MailboxAccess {
+export function accessOf(account: MailAccount, typed: TypedServers): MailboxAccess {
   const { imapPort, imapSecure, imapUsername, smtpPort, smtpSecure, smtpUsername } = account
   const { password } = typed
   const user = typed.user.trim() || account.emailAddress
   // The server forgets a Private mailbox's servers: then, the usual ports.
   const known = Boolean(account.imapHost)
-  const incoming = {
-    host: typed.imapHost.trim(),
+  const incoming = typedServer(typed.imapHost, {
     port: imapPort ?? (known && !imapSecure ? 143 : 993),
     secure: known ? imapSecure : true,
-  }
-  const outgoing = {
-    host: typed.smtpHost.trim(),
+  })
+  const outgoing = typedServer(typed.smtpHost, {
     port: smtpPort ?? (known && !smtpSecure ? 587 : 465),
     secure: known ? smtpSecure : true,
-  }
+  })
   const login = { user, password }
   const other = smtpUsername && smtpUsername !== imapUsername
   return {
@@ -1047,8 +1055,11 @@ export const accounts = {
     return id !== null
   },
 
-  /** And back: the server signs in, and fetches and sends from now on. */
-  makeAlwaysOn: async (account: MailAccount, typed: TypedServers) => {
+  /**
+   * And back: the server signs in, and fetches and sends from now on. Or only
+   * `until` then (ISO 8601), for a vacation reply: this device stays signed in.
+   */
+  makeAlwaysOn: async (account: MailAccount, typed: TypedServers, until?: string) => {
     const { id, emailAddress, provider } = account
     if (provider === 'google' || provider === 'microsoft') {
       const result = await accounts.connect(provider, 'server')
@@ -1068,9 +1079,10 @@ export const accounts = {
         smtpSecure: outgoing.secure,
         smtpUsername: typed.user.trim() || null,
         smtpPassword: typed.password,
+        ...(until && { privateAgainAt: until }),
       })
     }
-    await disconnectHere(id)
+    if (!until) await disconnectHere(id)
     return true
   },
 

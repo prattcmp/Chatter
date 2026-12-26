@@ -38,6 +38,8 @@ export type AccountSummary = {
   lastSyncError: string | null
   /** 'devices': only this person's own devices fetch and send its mail (missing from older servers). */
   fetchedBy?: 'server' | 'devices'
+  /** Always on only until then, for its vacation reply. */
+  privateAgainAt?: string | null
   /** With 'devices': where a copy of what's sent is filed. */
   sentFolder?: string | null
   /** Older mail is still coming in (missing from older servers). */
@@ -129,7 +131,11 @@ export async function refreshAppState(timeoutMs?: number) {
   await loadDeviceMailboxes().catch(() => undefined)
   Object.assign(state, withDeviceMailboxes(next))
   // Always on now, or gone: this device's sign-in to it goes too.
-  if (next.mail) await keepOnlyDevices(deviceMailboxes.value)
+  if (next.mail) {
+    // Except one that's only Always on for a while.
+    const back = next.mail.accounts.filter((one) => one.privateAgainAt).map((one) => one.id)
+    await keepOnlyDevices(new Set([...deviceMailboxes.value, ...back]))
+  }
   await loadMailKeys()
   await giveKeys().catch(() => undefined)
   // Mail found here: its copies of the server's settings are brought up to date once.

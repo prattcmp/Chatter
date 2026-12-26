@@ -22,6 +22,8 @@ export function accountJson(account: MailAccount, progress?: AccountProgress) {
     provider: account.provider,
     /** "devices": only its owner's devices can fetch and send its mail. */
     fetchedBy: account.fetchedBy ?? 'server',
+    /** Always on only until then, for its vacation reply. */
+    privateAgainAt: account.privateAgainAt?.toISO() ?? null,
     label: account.label,
     emailAddress: account.emailAddress,
     displayName: account.displayName,
@@ -53,24 +55,6 @@ export function accountJson(account: MailAccount, progress?: AccountProgress) {
     /** Older mail is still coming in, newest first. */
     backfilling: MailSyncService.backfilling(account.id),
   }
-}
-
-/** A mailbox its owner's devices fetch leaves nothing here that could open it. */
-const NO_SIGN_IN = {
-  imapHost: null,
-  imapPort: null,
-  imapSecure: true,
-  imapUsername: null,
-  imapPassword: null,
-  smtpHost: null,
-  smtpPort: null,
-  smtpSecure: true,
-  smtpUsername: null,
-  smtpPassword: null,
-  oauthRefreshToken: null,
-  oauthAccessToken: null,
-  oauthExpiresAt: null,
-  lastSyncError: null,
 }
 
 /** Kept messages and the oldest one's date, for each of these accounts (one query). */
@@ -231,7 +215,7 @@ export default class MailAccountsController {
   private async fill(account: MailAccount, request: HttpContext['request']) {
     const input = await request.validateUsing(mailAccountValidator)
     if (input.fetchedBy === 'devices' && !account.byDevices) {
-      account.merge({ fetchedBy: 'devices', ...NO_SIGN_IN })
+      account.merge(CourierService.PRIVATE)
       if (!account.$isPersisted) {
         account.emailAddress = input.emailAddress
         account.provider = input.provider ?? 'imap'
@@ -239,6 +223,8 @@ export default class MailAccountsController {
     }
     if (input.fetchedBy === 'server' && account.byDevices && account.provider === 'imap') {
       account.fetchedBy = 'server'
+      const until = input.privateAgainAt ? DateTime.fromISO(input.privateAgainAt) : null
+      account.privateAgainAt = until?.isValid ? until : null
     }
     if (account.byDevices || (account.$isPersisted && account.provider !== 'imap')) {
       // Its devices know the servers and the sign-in, or (Gmail, Microsoft 365
@@ -251,7 +237,7 @@ export default class MailAccountsController {
       return this.saveWithDefault(account, input.isDefault)
     }
 
-    const { imapPassword, smtpPassword, isDefault, ...rest } = input
+    const { imapPassword, smtpPassword, isDefault, privateAgainAt: _until, ...rest } = input
     // Dealt with already, or not something an account keeps.
     delete rest.encrypted
     delete rest.fetchedBy

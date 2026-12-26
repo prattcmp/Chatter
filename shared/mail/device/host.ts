@@ -32,6 +32,13 @@ export interface Host {
   decode(bytes: Uint8Array, charset: string): string
   /** An HTTPS POST of a form, to a provider's sign-in. Rejects with a MailServerError when nothing answers. */
   postForm(url: string, form: string): Promise<{ status: number; body: string }>
+  /** JSON over HTTPS, to Gmail's or Microsoft's own service, as the person `token` is for. */
+  api(
+    method: string,
+    url: string,
+    token: string,
+    body: string | null
+  ): Promise<{ status: number; body: string }>
 }
 
 /**
