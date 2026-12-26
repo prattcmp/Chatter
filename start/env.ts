@@ -78,6 +78,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   STORAGE_DAILY_BYTES_PER_NETWORK: Env.schema.number.optional(),
   /** Anonymous uploads stop while the database's disk has less free (default 5 GB). */
   STORAGE_MIN_FREE_BYTES: Env.schema.number.optional(),
+  /** Mail one person may sync through this server, in bytes (default 5 GB). */
+  MAIL_SYNC_MAX_BYTES: Env.schema.number.optional(),
 
   /*
   |----------------------------------------------------------

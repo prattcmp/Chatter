@@ -23,6 +23,8 @@ export type StoreOptions = {
   mailAccountId?: number | null
   imapPath?: string | null
   imapUid?: number
+  /** Bytes it took to bring in (counts toward MailQuota). */
+  rawSize?: number
   /** New mail in the Inbox goes through the user's rules (default: yes). */
   runRules?: boolean
 }
@@ -82,7 +84,7 @@ function referencesOf(parsed: ParsedMail) {
  */
 export async function storeRawMessage(userId: number, raw: Buffer | string, options: StoreOptions) {
   const parsed = await simpleParser(raw, { skipImageLinks: true, skipTextLinks: true })
-  return storeParsedMessage(userId, parsed, options)
+  return storeParsedMessage(userId, parsed, { rawSize: Buffer.byteLength(raw), ...options })
 }
 
 export async function storeParsedMessage(
@@ -160,6 +162,7 @@ export async function storeParsedMessage(
       mailAccountId: options.mailAccountId ?? null,
       imapPath: options.imapPath ?? null,
       imapUid: options.imapUid ?? null,
+      rawSize: options.rawSize ?? 0,
       isMuted: muted,
       customFolderId: options.folder === 'custom' ? (options.customFolderId ?? null) : null,
       listUnsubscribe: listUnsubscribe?.slice(0, 5000) ?? null,

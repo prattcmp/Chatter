@@ -118,6 +118,10 @@ export default class Message extends BaseModel {
   @column()
   declare filteredByRuleId: number | null
 
+  /** Bytes it took to bring in from its mail server (0: written here). See MailQuota. */
+  @column({ consume: (value) => Number(value ?? 0) })
+  declare rawSize: number
+
   /** In Scheduled: when it goes out (null once it has started sending). */
   @column.dateTime()
   declare sendAt: DateTime | null

@@ -11,6 +11,7 @@ import { mailServerProblem } from '#services/mail/plain_errors'
 import { storeRawMessage } from '#services/mail/mail_store'
 import { imapClient } from '#services/mail/imap_connection'
 import PhoneMail from '#services/mail/phone_mail'
+import MailQuota, { quotaFullError, type SyncBudget } from '#services/mail/mail_quota'
 
 /** The first sync of a folder brings at most this many of its newest messages. */
 export const FIRST_FETCH_LIMIT = 200
@@ -115,6 +116,7 @@ export default class MailSyncService {
 
   private static async syncNow(account: MailAccount): Promise<SyncResult> {
     const newest = await PhoneMail.newestInInbox(account.userId)
+    const budget = await MailQuota.budget(account.userId)
     let client: ImapFlow | null = null
     let fetched = 0
     try {
@@ -130,16 +132,16 @@ export default class MailSyncService {
             .first()) ?? new MailAccountFolder()
         row.merge({ mailAccountId: account.id, folder, path })
         await row.save()
-        fetched += await this.syncFolder(client, account, row)
+        fetched += await this.syncFolder(client, account, row, budget)
       }
       // The server's other folders: folders of your own here.
       for (const entry of customFolders(listed, new Set(mapped.values()))) {
         const row = await this.customRow(account, entry.path)
         if (row.ignored) continue
-        fetched += await this.syncFolder(client, account, row)
+        fetched += await this.syncFolder(client, account, row, budget)
       }
       await client.logout()
-      account.lastSyncError = null
+      account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
     } catch (error) {
       logger.warn({ err: error, accountId: account.id }, 'Mail sync failed')
       account.lastSyncError = mailServerProblem(error, 'incoming')
@@ -168,7 +170,38 @@ export default class MailSyncService {
     return row
   }
 
-  private static async syncFolder(client: ImapFlow, account: MailAccount, row: MailAccountFolder) {
+  /**
+   * The last UID from `start` on that fits in what's left of the budget
+   * (0: none), asking the server for sizes only, so mail that doesn't fit
+   * is never downloaded. Once one message doesn't fit, nothing newer comes
+   * in either (in any folder), so nothing is skipped over for good: it all
+   * comes in, in order, once there's room.
+   */
+  private static async lastFitting(client: ImapFlow, start: number, budget: SyncBudget) {
+    if (budget.left === Number.POSITIVE_INFINITY) return '*'
+    if (budget.full) return 0
+    const sizes: { uid: number; size: number }[] = []
+    for await (const item of client.fetch(`${start}:*`, { uid: true, size: true }, { uid: true })) {
+      if (item.uid >= start) sizes.push({ uid: item.uid, size: item.size ?? 0 })
+    }
+    let end = 0
+    for (const { uid, size } of sizes.sort((a, b) => a.uid - b.uid)) {
+      if (size > budget.left) {
+        budget.full = true
+        break
+      }
+      budget.left -= size
+      end = uid
+    }
+    return end
+  }
+
+  private static async syncFolder(
+    client: ImapFlow,
+    account: MailAccount,
+    row: MailAccountFolder,
+    budget: SyncBudget
+  ) {
     const lock = await client.getMailboxLock(row.path, { readOnly: true })
     let fetched = 0
     try {
@@ -194,14 +227,18 @@ export default class MailSyncService {
       const start =
         row.lastUid !== null ? row.lastUid + 1 : Math.max(1, mailbox.uidNext - FIRST_FETCH_LIMIT)
       let last = row.lastUid ?? 0
-      if (start < mailbox.uidNext && mailbox.exists > 0) {
+      const end =
+        start < mailbox.uidNext && mailbox.exists > 0
+          ? await this.lastFitting(client, start, budget)
+          : 0
+      if (end) {
         for await (const item of client.fetch(
-          `${start}:*`,
+          `${start}:${end}`,
           { uid: true, source: true, flags: true },
           { uid: true }
         )) {
           // "N:*" always includes the newest message, even an old one.
-          if (item.uid < start || !item.source) continue
+          if (item.uid < start || (end !== '*' && item.uid > end) || !item.source) continue
           const stored = await storeRawMessage(account.userId, item.source, {
             folder: row.folder,
             customFolderId: row.customFolderId,
