@@ -9,7 +9,7 @@ import {
   enableTwoFactor,
   overrideConfig,
   recentlyConfirmed,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 /**
@@ -64,8 +64,7 @@ async function setUp(
 }
 
 test.group('SMS two-factor / setting up', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let sent: ReturnType<typeof SmsService.fake>['sent']
   group.each.setup(() => {
     const sms = SmsService.fake()
@@ -173,8 +172,7 @@ test.group('SMS two-factor / setting up', (group) => {
 })
 
 test.group('SMS two-factor / signing in', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let sent: ReturnType<typeof SmsService.fake>['sent']
   group.each.setup(() => {
     const sms = SmsService.fake()

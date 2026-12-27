@@ -1,10 +1,9 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
-import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
-import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { TestBrowser, to } from '#tests/chat_helpers'
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 async function browserOf(client: ApiClient, name: string) {
   const user = await User.create({
@@ -17,11 +16,6 @@ async function browserOf(client: ApiClient, name: string) {
   return browser
 }
 
-const to = (name: string) => {
-  const address = `${name.toLowerCase()}@example.com`
-  return { address, label: address }
-}
-
 const link = 'https://example.com/post'
 const preview = { url: link, title: 'A post', thumb: '/9j/4AAQSkZJRg==' }
 
@@ -29,12 +23,8 @@ const textOf = (browser: TestBrowser, chatId: string, body: string) =>
   browser.chat.messages(chatId).find((m) => m.payload.type === 'text' && m.payload.body === body)
 
 test.group('Link previews', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test('travel inside the message, only for its own link, and go when it is deleted', async ({
     client,

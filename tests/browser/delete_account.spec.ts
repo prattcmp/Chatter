@@ -1,6 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
-import { overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
+import { recentlyConfirmed, withSignIn } from '#tests/helpers'
 
 /**
  * Settings → Security → Delete account, for an account that never turned on
@@ -8,8 +8,7 @@ import { overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers
  * tests/functional/delete_account.spec.ts with real chat clients.
  */
 test.group('Browser: deleting an account', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('asks to confirm first, then deletes the account and signs out', async ({
     visit,

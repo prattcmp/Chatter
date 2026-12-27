@@ -3,7 +3,7 @@ import type { BrowserContext, Page } from 'playwright'
 import env from '#start/env'
 import E2eeDevice from '#models/e2ee_device'
 import User from '#models/user'
-import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
+import { givePassword, withSignIn } from '#tests/helpers'
 import { fill, follow, logOut, submit } from './helpers.js'
 
 /**
@@ -161,8 +161,7 @@ test.group('Browser: iOS app lock', (group) => {
   group.each.teardown(async () => {
     for (const context of contexts.splice(0)) await context.close()
   })
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('the PIN is asked on launch only, survives a Keychain error, changes and turns off', async ({
     browser,

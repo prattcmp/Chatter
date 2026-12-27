@@ -3,30 +3,11 @@ import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
-import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import { randomBytes } from '#shared/e2ee/bytes'
 import type { ChatMessage, OutgoingImage } from '#shared/chat/client'
-import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
-
-const person = (name: string) =>
-  User.create({
-    email: `${name.toLowerCase()}@example.com`,
-    fullName: `${name} Full`,
-    emailVerifiedAt: DateTime.now(),
-  })
-
-async function browserOf(client: ApiClient, name: string) {
-  const browser = await TestBrowser.open(client, await person(name))
-  await browser.chat.catchUp()
-  return browser
-}
-
-const to = (name: string) => {
-  const address = `${name.toLowerCase()}@example.com`
-  return { address, label: address }
-}
+import { TestBrowser, caughtUp as browserOf, to } from '#tests/chat_helpers'
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 const photo = (size = 200_000): OutgoingImage => ({
   bytes: randomFillSync(new Uint8Array(size)),
@@ -54,12 +35,8 @@ async function sendPhoto(client: ApiClient, setting?: 'auto' | 'ask' | 'block') 
 }
 
 test.group('Images', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test('are fetched by themselves, kept in the vault, and deleted everywhere', async ({
     client,

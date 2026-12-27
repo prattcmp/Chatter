@@ -6,7 +6,7 @@ import {
   fakeMagicLinks,
   overrideConfig,
   redeemMagicLink,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
 import { NATIVE_ORIGIN } from '#services/client_request'
@@ -25,8 +25,7 @@ const challengeFor = (verifier: string) => createHash('sha256').update(verifier)
  */
 test.group('Keep me signed in', (group) => {
   let links: ReturnType<typeof fakeMagicLinks>
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => {
     links = fakeMagicLinks()
     return () => links.restore()
@@ -96,8 +95,7 @@ test.group('Keep me signed in', (group) => {
 })
 
 test.group('Keep me signed in: iOS app', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => overrideConfig('chatter.auth.providers', ['google']))
   let providers: ReturnType<typeof mockOAuthProviders>
   group.each.setup(() => {

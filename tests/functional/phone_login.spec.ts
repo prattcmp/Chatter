@@ -13,7 +13,7 @@ import {
   overrideConfig,
   passwordKeys,
   recentlyConfirmed,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 /**
@@ -51,8 +51,7 @@ async function signInWithPhone(
 }
 
 test.group('Phone sign-in / choosing the form', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('phones get the phone form first unless asked otherwise, none if texts never go', async ({
     client,
@@ -90,8 +89,7 @@ test.group('Phone sign-in / choosing the form', (group) => {
  * so tests that sign in more than once use a different number each time.
  */
 test.group('Phone sign-in / codes', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let sent: ReturnType<typeof SmsService.fake>['sent']
   group.each.setup(() => {
     const sms = SmsService.fake()
@@ -236,8 +234,7 @@ test.group('Phone sign-in / codes', (group) => {
 })
 
 test.group('Phone sign-in / phone-only accounts', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let sent: ReturnType<typeof SmsService.fake>['sent']
   group.each.setup(() => {
     const sms = SmsService.fake()

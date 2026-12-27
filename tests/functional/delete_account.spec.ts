@@ -1,35 +1,13 @@
 import { test } from '@japa/runner'
-import type { ApiClient } from '@japa/api-client'
-import { DateTime } from 'luxon'
-import mail from '@adonisjs/mail/services/main'
 import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
-import { TestBrowser } from '#tests/chat_helpers'
+import { person, browserOf, to } from '#tests/chat_helpers'
 import { call } from '#tests/e2ee_helpers'
-import { overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
-
-const person = (name: string) =>
-  User.create({
-    email: `${name.toLowerCase()}@example.com`,
-    fullName: `${name} Full`,
-    emailVerifiedAt: DateTime.now(),
-  })
-
-const browserOf = async (client: ApiClient, name: string) =>
-  TestBrowser.open(client, await person(name))
-
-const to = (name: string) => {
-  const address = `${name.toLowerCase()}@example.com`
-  return { address, label: address }
-}
+import { recentlyConfirmed, withSignIn, fakeMail } from '#tests/helpers'
 
 test.group('Deleting an account', (g) => {
-  g.each.setup(resetDatabase)
-  g.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  g.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(g)
+  g.each.setup(fakeMail)
 
   test('needs a recent confirmation, then deletes the account and its sign-in links', async ({
     client,

@@ -10,13 +10,12 @@ import {
   enableTwoFactor,
   fakeMagicLinks,
   givePassword,
-  overrideConfig,
   passwordIs,
   passwordProof,
   recentlyConfirmed,
   redeemMagicLink,
   totpCode,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 // A sign-in waiting for its 2FA code, as SignInService stores it.
@@ -29,8 +28,7 @@ const pendingFor = (user: User, minutes = 10) => ({
 })
 
 test.group('Two-factor sign-in', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('password and magic-link sign-ins stop at the code step without logging in', async ({
     client,
@@ -114,8 +112,7 @@ test.group('Two-factor sign-in', (group) => {
 })
 
 test.group('Security settings', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('shows the status; turning on 2FA and regenerating recovery codes need a code', async ({
     client,

@@ -1,13 +1,7 @@
 import { test } from '@japa/runner'
 import type { ApiResponse } from '@japa/api-client'
 import User from '#models/user'
-import {
-  assertNext,
-  assertRedirect,
-  fakeMagicLinks,
-  overrideConfig,
-  resetDatabase,
-} from '#tests/helpers'
+import { assertNext, assertRedirect, fakeMagicLinks, withSignIn } from '#tests/helpers'
 
 /**
  * How the single-page app talks to the server: pages and forms keep their
@@ -15,8 +9,7 @@ import {
  * JSON (JsonNavigationMiddleware, SpaMiddleware, SessionHeaderMiddleware).
  */
 test.group('App client / JSON navigation', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('redirects become the next page for the app; plain forms still redirect; errors are 422', async ({
     client,
@@ -122,8 +115,7 @@ test.group('App client / pages', () => {
  * header (its bundled origin can't hold cookies for this server).
  */
 test.group('App client / session header', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   function jarOf(response: ApiResponse): Record<string, string> {
     return JSON.parse(response.header('x-chatter-session') ?? '{}')
@@ -202,8 +194,7 @@ test.group('App client / session header', (group) => {
  * that scripts on the page can read (CsrfHeaderMiddleware).
  */
 test.group('App client / CSRF token', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   function setCookies(response: ApiResponse): string[] {
     const header = response.header('set-cookie')

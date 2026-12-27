@@ -1,28 +1,9 @@
 import { test } from '@japa/runner'
-import type { ApiClient } from '@japa/api-client'
-import { DateTime } from 'luxon'
-import mail from '@adonisjs/mail/services/main'
-import User from '#models/user'
 import AddressProofService from '#services/address_proof_service'
 import { type JoinKey, joinEntry, vouchEntry } from '#shared/chat/protocol'
 import { generateIdentity } from '#shared/e2ee/keys'
-import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
-
-const person = (name: string) =>
-  User.create({
-    email: `${name.toLowerCase()}@example.com`,
-    fullName: `${name} Full`,
-    emailVerifiedAt: DateTime.now(),
-  })
-
-const browserOf = async (client: ApiClient, name: string) =>
-  TestBrowser.open(client, await person(name))
-
-const to = (name: string) => {
-  const address = `${name.toLowerCase()}@example.com`
-  return { address, label: address }
-}
+import { TestBrowser, person, browserOf, to } from '#tests/chat_helpers'
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 /** A chat from `from` to `with`, answered, so both have seen each other's account. */
 async function talk(from: TestBrowser, other: TestBrowser, name: string | null = null) {
@@ -48,12 +29,8 @@ function swapLookups(browser: TestBrowser, victim: string, instead: string) {
 }
 
 test.group('Account keys (M-A, L-J)', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test('one safety number covers every chat with someone, and verifying carries over', async ({
     client,

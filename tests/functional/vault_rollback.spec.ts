@@ -1,18 +1,13 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
-import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 test.group('Vault', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test("the server can't pass an old copy of an item off as new", async ({ client, assert }) => {
     const ada = await User.create({

@@ -6,7 +6,7 @@ import { sqlTime } from '#services/database'
 import User from '#models/user'
 import ChatInviteNotification from '#mails/chat_invite_notification'
 import InviteMailService from '#services/invite_mail_service'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { overrideConfig, withSignIn } from '#tests/helpers'
 import { TestBrowser } from '#tests/chat_helpers'
 import { settle } from '#tests/e2ee_helpers'
 
@@ -29,8 +29,7 @@ function fakeMail(cleanup: (fn: () => void) => void) {
 }
 
 test.group('Invite emails / limits', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('at most 1 per hour, 3 per day and 5 per week; addresses kept only as a keyed hash', async ({
     assert,
@@ -104,8 +103,7 @@ test.group('Invite emails / limits', (group) => {
 })
 
 test.group('Invite emails / opting out', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('opening the link changes nothing; the button (with CSRF) stops and resumes them', async ({
     client,

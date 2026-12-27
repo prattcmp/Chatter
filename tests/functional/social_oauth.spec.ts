@@ -8,7 +8,7 @@ import {
   fakeMagicLinks,
   overrideConfig,
   redeemMagicLink,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
 
@@ -18,8 +18,7 @@ import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
  * answers once, in the order they were set up.
  */
 test.group('Social sign-in (mocked providers)', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() =>
     overrideConfig('chatter.auth.providers', ['google', 'microsoft', 'facebook'])
   )

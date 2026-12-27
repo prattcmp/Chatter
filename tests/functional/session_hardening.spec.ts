@@ -6,17 +6,15 @@ import MagicLinkService from '#services/magic_link_service'
 import {
   changePasswordRequest,
   fakeMagicLinks,
-  overrideConfig,
   passwordIs,
   recentlyConfirmed,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 // The copied-cookie logout check is a browser test (tests/browser/sessions.spec.ts):
 // the API client's session plugin replaces the session cookie on every request.
 test.group('Session hardening', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('a first password works, and cancels sign-in links still in the inbox', async ({
     client,

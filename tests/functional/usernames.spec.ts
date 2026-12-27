@@ -2,7 +2,6 @@ import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
-import mail from '@adonisjs/mail/services/main'
 import env from '#start/env'
 import User from '#models/user'
 import AccountService from '#services/account_service'
@@ -11,22 +10,14 @@ import { sqlTime } from '#services/database'
 import DefaultUserService from '#services/default_user_service'
 import UsernameService, { MAX_HOLDS } from '#services/username_service'
 import { addressHash } from '#shared/chat/address_proof'
-import { TestBrowser, signedPasses } from '#tests/chat_helpers'
+import { TestBrowser, signedPasses, person } from '#tests/chat_helpers'
 import { TestDevice } from '#tests/e2ee_helpers'
-import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
+import { fakeMagicLinks, overrideConfig, withSignIn, fakeMail } from '#tests/helpers'
 
 /**
  * Optional usernames: set in Settings → Messages, unique however they're
  * typed, and a way to start a chat with someone. Never a way to sign in.
  */
-
-const person = (name: string, extra: Partial<User> = {}) =>
-  User.create({
-    email: `${name.toLowerCase()}@example.com`,
-    fullName: `${name} Full`,
-    emailVerifiedAt: DateTime.now(),
-    ...extra,
-  })
 
 async function anon(operation: string, body: unknown) {
   const response = await fetch(`http://${env.get('HOST')}:${env.get('PORT')}/m/${operation}`, {
@@ -65,8 +56,7 @@ function saveUsername(client: ApiClient, user: User, username: string) {
 }
 
 test.group('Usernames / choosing one', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('saved in lowercase and shown to its owner; names that break the rules say why', async ({
     client,
@@ -190,8 +180,7 @@ test.group('Usernames / choosing one', (group) => {
 })
 
 test.group('Usernames / never for signing in', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let links: ReturnType<typeof fakeMagicLinks>
   group.each.setup(() => {
     links = fakeMagicLinks()
@@ -222,12 +211,8 @@ test.group('Usernames / never for signing in', (group) => {
 })
 
 test.group('Usernames / starting a chat', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test('a chat started with @username reaches its owner, however it is typed', async ({
     client,

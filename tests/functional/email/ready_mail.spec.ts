@@ -14,13 +14,7 @@ import MailSyncService from '#services/mail/mail_sync_service'
 import PhoneMail, { WAKE_EVERY_MS } from '#services/mail/phone_mail'
 import PushService, { NEW_MAIL } from '#services/push_service'
 import { freshMail, localUser } from '#tests/email_helpers'
-import {
-  changePasswordRequest,
-  givePassword,
-  overrideConfig,
-  recentlyConfirmed,
-  resetDatabase,
-} from '#tests/helpers'
+import { changePasswordRequest, givePassword, recentlyConfirmed, withSignIn } from '#tests/helpers'
 import { rawMessage, startImapServer } from '#tests/imap'
 
 const PHONE = 'cd'.repeat(32)
@@ -221,8 +215,7 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
 })
 
 test.group('Mail ready on the iPhone: signing out', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   const phoneOf = async (client: ApiClient, user: User, remembered = true, cookie?: string) => {
     const request = client

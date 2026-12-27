@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
-import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
+import { fakeMagicLinks, overrideConfig, withSignIn } from '#tests/helpers'
 import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
 
 /**
@@ -14,8 +14,7 @@ import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
  * turning on encryption.
  */
 test.group('Browser: auth enabled', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('signs up by link, creates a password with encryption, signs in with it or a link', async ({
     visit,

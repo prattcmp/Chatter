@@ -3,7 +3,7 @@ import { test } from '@japa/runner'
 import User from '#models/user'
 import AppSignIn from '#models/app_sign_in'
 import AuthToken from '#models/auth_token'
-import { fakeMagicLinks, overrideConfig, redeemMagicLink, resetDatabase } from '#tests/helpers'
+import { fakeMagicLinks, redeemMagicLink, withSignIn } from '#tests/helpers'
 
 const VERIFIER = 'desktop-verifier-that-never-leaves-the-app-0123456789'
 const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url')
@@ -13,8 +13,7 @@ const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url')
  * they sign the browser in and hand the same sign-in to the app.
  */
 test.group('Desktop app: emailed sign-in links', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let links: ReturnType<typeof fakeMagicLinks>
   group.each.setup(() => {
     links = fakeMagicLinks()

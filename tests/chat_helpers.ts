@@ -7,7 +7,8 @@ import { isGone } from '#shared/chat/protocol'
 import type { Anonymous, LocalStore } from '#shared/chat/vault'
 import { TestDevice, call } from '#tests/e2ee_helpers'
 import env from '#start/env'
-import type User from '#models/user'
+import { DateTime } from 'luxon'
+import User from '#models/user'
 import PassService, { type Pass } from '#services/pass_service'
 
 /** IndexedDB stand-in: values are copied, as they would be. */
@@ -148,4 +149,30 @@ export class TestBrowser {
       .filter((m) => m.payload.type === 'text' && !isGone(m.payload))
       .map((m) => `${names.get(m.memberId) ?? 'me'}: ${m.payload.body}`)
   }
+}
+
+/** An account named "Ada Full", ada@example.com. */
+export const person = (name: string, extra: Partial<User> = {}) =>
+  User.create({
+    email: `${name.toLowerCase()}@example.com`,
+    fullName: `${name} Full`,
+    emailVerifiedAt: DateTime.now(),
+    ...extra,
+  })
+
+/** That person's first browser. */
+export const browserOf = async (client: ApiClient, name: string, extra: Partial<User> = {}) =>
+  TestBrowser.open(client, await person(name, extra))
+
+/** The same, having caught up once, as the app does on opening. */
+export async function caughtUp(client: ApiClient, name: string, extra: Partial<User> = {}) {
+  const browser = await browserOf(client, name, extra)
+  await browser.chat.catchUp()
+  return browser
+}
+
+/** How a chat names that person when it's started. */
+export function to(name: string) {
+  const address = `${name.toLowerCase()}@example.com`
+  return { address, label: address }
 }

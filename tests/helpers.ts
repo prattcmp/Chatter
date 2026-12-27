@@ -1,6 +1,7 @@
 import * as OTPAuth from 'otpauth'
 import config from '@adonisjs/core/services/config'
 import type { ApiClient, ApiResponse } from '@japa/api-client'
+import type { Group } from '@japa/runner/core'
 import mail from '@adonisjs/mail/services/main'
 import MagicLinkNotification from '#mails/magic_link_notification'
 import TwoFactorService from '#services/two_factor_service'
@@ -71,6 +72,18 @@ export async function resetDatabase() {
   StorageGuard.recheck()
   // Every test calls from the same address, so the suite would otherwise share one count.
   AnonymousGatewayMiddleware.resetLimits()
+}
+
+/** Each test in `group` starts with an empty database and sign-in on. */
+export function withSignIn(group: Group) {
+  group.each.setup(resetDatabase)
+  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+}
+
+/** Keeps mail from going out, for `group.each.setup`. */
+export function fakeMail() {
+  mail.fake()
+  return () => mail.restore()
 }
 
 /**

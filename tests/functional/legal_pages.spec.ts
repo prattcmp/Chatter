@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { test } from '@japa/runner'
 import User from '#models/user'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { overrideConfig, withSignIn } from '#tests/helpers'
 
 const PAGES = ['terms', 'privacy'] as const
 const fixture = (page: string) => `tests/fixtures/legal/${page}.html`
@@ -11,8 +11,7 @@ const fixture = (page: string) => `tests/fixtures/legal/${page}.html`
  * git. These tests point the config at placeholder fixtures, or at nothing.
  */
 test.group('Legal pages', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('each file is sent as-is to anyone, with inline styles but no scripts', async ({
     client,

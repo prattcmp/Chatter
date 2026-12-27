@@ -1,6 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
-import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
+import { assertRedirect, withSignIn } from '#tests/helpers'
 
 /**
  * /start with auth enabled: shown while the account has no name, so the name
@@ -8,8 +8,7 @@ import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
  * (The auth-disabled /start flow is covered in auth_disabled.spec.ts.)
  */
 test.group('Name step (auth enabled)', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('signed-out visitors sign in first; named accounts skip the step and keep the name', async ({
     client,
