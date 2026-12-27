@@ -1,6 +1,7 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import { DateTime } from 'luxon'
 import config from '@adonisjs/core/services/config'
 import Message from '#models/mail/message'
@@ -17,9 +18,9 @@ import { startSmtpServer } from '#tests/smtp'
 
 /** Writes a draft as the local account and sends it, with any of send's options. */
 async function send(client: any, fields: Record<string, unknown>) {
-  const draft = await client.post('/api/mail/drafts').json({}).withCsrfToken()
+  const draft = await api(client).post('/api/mail/drafts', {})
   const id = draft.body().message.id
-  const response = await client.post(`/api/mail/drafts/${id}/send`).json(fields).withCsrfToken()
+  const response = await api(client).post(`/api/mail/drafts/${id}/send`, fields)
   return { id, response }
 }
 
@@ -45,6 +46,12 @@ function rawMail(headers: Record<string, string>, body: string, html?: string) {
     lines.push('Content-Type: text/plain; charset=utf-8', '', body)
   }
   return lines.join('\r\n')
+}
+
+/** Mail from outside coming into the Inbox of `user`. */
+async function arrive(user: User, headers: Record<string, string>, body: string, html?: string) {
+  const options = { folder: 'inbox', source: 'imap' } as const
+  return (await storeRawMessage(user.id, rawMail(headers, body, html), options))!
 }
 
 /** A web server on this machine that records what it's asked and answers with `reply`. */
@@ -76,18 +83,56 @@ const PNG = Buffer.from(
 test.group('Send later and undo send', (group) => {
   freshMail(group)
 
-  test('a message sent for later waits in Scheduled, then goes', async ({ client, assert }) => {
+  test('back to Drafts when undone, or when the send fails, with the reason', async ({
+    client,
+    assert,
+  }) => {
     await localUser()
+    const { id, response } = await send(client, { to: 'ada@example.com', delay: 5 })
+    response.assertStatus(200)
+    assert.equal(await folderOf(id), 'scheduled')
+
+    const undone = await api(client).post(`/api/mail/messages/${id}/cancel-send`)
+    undone.assertStatus(200)
+    assert.equal(undone.body().message.folder, 'drafts')
+    await Scheduler.runDue(DateTime.now().plus({ minutes: 1 }))
+    assert.equal(await folderOf(id), 'drafts')
+
+    // A scheduled send that fails goes back to Drafts with the reason.
+    // An SMTP server that isn't there.
+    await sendThrough(1)
+    const { id: secondId } = await send(client, { to: 'someone@elsewhere.example', delay: 5 })
+    await Scheduler.runDue(DateTime.now().plus({ seconds: 10 }))
+    const message = await Message.findOrFail(secondId)
+    assert.equal(message.folder, 'drafts')
+    assert.match(message.sendError ?? '', /Couldn't send it/)
+    const listed = await api(client).get('/api/mail/messages', { folder: 'drafts' })
+    assert.match(listed.body().messages[0].sendError, /Couldn't send it/)
+  })
+
+  test('a message sent for later, never in the past, waits in Scheduled, then goes', async ({
+    client,
+    assert,
+  }) => {
+    await localUser()
+    const { response } = await send(client, {
+      to: 'ada@example.com',
+      sendAt: DateTime.now().minus({ hours: 1 }).toISO(),
+    })
+    response.assertStatus(422)
+    response.assertBodyContains({ errors: [{ field: 'sendAt' }] })
+
+    // A message sent for later waits in Scheduled, then goes.
     const at = DateTime.now().plus({ hours: 2 })
-    const { id, response } = await send(client, {
+    const { id, response: secondResponse } = await send(client, {
       to: 'ada@example.com',
       subject: 'Later',
       sendAt: at.toISO(),
     })
-    response.assertStatus(200)
-    assert.isTrue(response.body().scheduled)
+    secondResponse.assertStatus(200)
+    assert.isTrue(secondResponse.body().scheduled)
 
-    const scheduled = await client.get('/api/mail/messages').qs({ folder: 'scheduled' })
+    const scheduled = await api(client).get('/api/mail/messages', { folder: 'scheduled' })
     assert.equal(scheduled.body().messages[0].id, id)
     assert.closeTo(
       DateTime.fromISO(scheduled.body().messages[0].sendAt).toMillis(),
@@ -104,56 +149,13 @@ test.group('Send later and undo send', (group) => {
     const sent = await Message.findOrFail(id)
     assert.equal(sent.folder, 'sent')
     assert.isNull(sent.sendAt)
-    const inbox = await client.get('/api/mail/messages').qs({ folder: 'inbox' })
+    const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     assert.equal(inbox.body().messages[0].subject, 'Later')
-  })
 
-  test('undo send calls it back into Drafts before it goes', async ({ client, assert }) => {
-    await localUser()
-    const { id, response } = await send(client, { to: 'ada@example.com', delay: 5 })
-    response.assertStatus(200)
-    assert.equal(await folderOf(id), 'scheduled')
-
-    const undone = await client.post(`/api/mail/messages/${id}/cancel-send`).withCsrfToken()
-    undone.assertStatus(200)
-    assert.equal(undone.body().message.folder, 'drafts')
-    await Scheduler.runDue(DateTime.now().plus({ minutes: 1 }))
-    assert.equal(await folderOf(id), 'drafts')
-  })
-
-  test('once it has gone, it can no longer be undone', async ({ client, assert }) => {
-    await localUser()
-    const { id } = await send(client, { to: 'ada@example.com', delay: 5 })
-    await Scheduler.runDue(DateTime.now().plus({ seconds: 10 }))
-    const late = await client.post(`/api/mail/messages/${id}/cancel-send`).withCsrfToken()
+    // Once it has gone, it can no longer be undone.
+    const late = await api(client).post(`/api/mail/messages/${id}/cancel-send`)
     late.assertStatus(409)
     assert.equal(late.body().error, 'It has already been sent.')
-  })
-
-  test('a time in the past is refused', async ({ client }) => {
-    await localUser()
-    const { response } = await send(client, {
-      to: 'ada@example.com',
-      sendAt: DateTime.now().minus({ hours: 1 }).toISO(),
-    })
-    response.assertStatus(422)
-    response.assertBodyContains({ errors: [{ field: 'sendAt' }] })
-  })
-
-  test('a scheduled send that fails goes back to Drafts with the reason', async ({
-    client,
-    assert,
-  }) => {
-    await localUser()
-    // An SMTP server that isn't there.
-    await sendThrough(1)
-    const { id } = await send(client, { to: 'someone@elsewhere.example', delay: 5 })
-    await Scheduler.runDue(DateTime.now().plus({ seconds: 10 }))
-    const message = await Message.findOrFail(id)
-    assert.equal(message.folder, 'drafts')
-    assert.match(message.sendError ?? '', /Couldn't send it/)
-    const listed = await client.get('/api/mail/messages').qs({ folder: 'drafts' })
-    assert.match(listed.body().messages[0].sendError, /Couldn't send it/)
   })
 })
 
@@ -162,23 +164,22 @@ test.group('Snooze', (group) => {
 
   async function inboxMessage(client: any) {
     await send(client, { to: 'ada@example.com', subject: 'Snooze me' })
-    const inbox = await client.get('/api/mail/messages').qs({ folder: 'inbox' })
+    const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     return inbox.body().messages[0].id as number
   }
 
-  test('a snoozed message waits in Snoozed, then comes back unread', async ({ client, assert }) => {
+  test('snoozed mail waits, then comes back unread, or early', async ({ client, assert }) => {
     await localUser()
     const id = await inboxMessage(client)
-    await client.get(`/api/mail/messages/${id}`) // read it
+    await api(client).get(`/api/mail/messages/${id}`) // read it
     const until = DateTime.now().plus({ days: 1 })
-    const snoozed = await client
-      .post(`/api/mail/messages/${id}/snooze`)
-      .json({ until: until.toISO() })
-      .withCsrfToken()
+    const snoozed = await api(client).post(`/api/mail/messages/${id}/snooze`, {
+      until: until.toISO(),
+    })
     snoozed.assertStatus(200)
     assert.equal(snoozed.body().message.folder, 'snoozed')
 
-    const folders = await client.get('/api/mail/folders')
+    const folders = await api(client).get('/api/mail/folders')
     assert.equal(folders.body().folders.snoozed.total, 1)
     assert.equal(folders.body().folders.inbox.total, 0)
 
@@ -188,22 +189,17 @@ test.group('Snooze', (group) => {
     assert.equal(back.folder, 'inbox')
     assert.isFalse(back.isRead)
     assert.isNull(back.snoozedUntil)
-  })
 
-  test('it can come back early, and only to a future time', async ({ client, assert }) => {
-    await localUser()
-    const id = await inboxMessage(client)
-    const past = await client
-      .post(`/api/mail/messages/${id}/snooze`)
-      .json({ until: DateTime.now().minus({ hours: 1 }).toISO() })
-      .withCsrfToken()
+    // It can come back early, and only to a future time.
+    const past = await api(client).post(`/api/mail/messages/${id}/snooze`, {
+      until: DateTime.now().minus({ hours: 1 }).toISO(),
+    })
     past.assertStatus(422)
 
-    await client
-      .post(`/api/mail/messages/${id}/snooze`)
-      .json({ until: DateTime.now().plus({ days: 3 }).toISO() })
-      .withCsrfToken()
-    const early = await client.post(`/api/mail/messages/${id}/unsnooze`).withCsrfToken()
+    await api(client).post(`/api/mail/messages/${id}/snooze`, {
+      until: DateTime.now().plus({ days: 3 }).toISO(),
+    })
+    const early = await api(client).post(`/api/mail/messages/${id}/unsnooze`)
     assert.equal(early.body().message.folder, 'inbox')
     assert.isNull(early.body().message.snoozedUntil)
   })
@@ -212,14 +208,15 @@ test.group('Snooze', (group) => {
     await localUser()
     await send(client, { to: 'ada@example.com', subject: 'One' })
     await send(client, { to: 'ada@example.com', subject: 'Two' })
-    const inbox = await client.get('/api/mail/messages').qs({ folder: 'inbox' })
+    const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     const ids = inbox.body().messages.map((m: any) => m.id)
-    const response = await client
-      .post('/api/mail/messages/bulk')
-      .json({ ids, action: 'snooze', until: DateTime.now().plus({ hours: 4 }).toISO() })
-      .withCsrfToken()
+    const response = await api(client).post('/api/mail/messages/bulk', {
+      ids,
+      action: 'snooze',
+      until: DateTime.now().plus({ hours: 4 }).toISO(),
+    })
     response.assertStatus(200)
-    const snoozed = await client.get('/api/mail/messages').qs({ folder: 'snoozed' })
+    const snoozed = await api(client).get('/api/mail/messages', { folder: 'snoozed' })
     assert.lengthOf(snoozed.body().messages, 2)
   })
 })
@@ -227,142 +224,117 @@ test.group('Snooze', (group) => {
 test.group('Muting, blocking, unsubscribing and marking all read', (group) => {
   freshMail(group)
 
-  test('replies in a muted conversation skip the Inbox', async ({ client, assert }) => {
+  test('replies in a muted conversation skip the Inbox, and blocked senders go to Junk', async ({
+    client,
+    assert,
+  }) => {
     const user = await localUser()
-    const first = (await storeRawMessage(
-      user.id,
-      rawMail({ 'Message-ID': '<start@list.example>', 'Subject': 'Plans' }, 'Shall we?'),
-      { folder: 'inbox', source: 'imap' }
-    ))!
-    const muted = await client
-      .post(`/api/mail/messages/${first.id}/mute`)
-      .json({ muted: true })
-      .withCsrfToken()
+    const first = await arrive(
+      user,
+      { 'Message-ID': '<start@list.example>', 'Subject': 'Plans' },
+      'Shall we?'
+    )
+    const muted = await api(client).post(`/api/mail/messages/${first.id}/mute`, { muted: true })
     muted.assertStatus(200)
     assert.equal(muted.body().message.folder, 'archive')
     assert.isTrue(muted.body().message.isMuted)
 
-    const reply = (await storeRawMessage(
-      user.id,
-      rawMail(
-        {
-          'Message-ID': '<reply@list.example>',
-          'In-Reply-To': '<start@list.example>',
-          'References': '<start@list.example>',
-          'Subject': 'Re: Plans',
-        },
-        'Yes!'
-      ),
-      { folder: 'inbox', source: 'imap' }
-    ))!
+    const reply = await arrive(
+      user,
+      {
+        'Message-ID': '<reply@list.example>',
+        'In-Reply-To': '<start@list.example>',
+        'References': '<start@list.example>',
+        'Subject': 'Re: Plans',
+      },
+      'Yes!'
+    )
     await drainBackground()
     const stored = await Message.findOrFail(reply.id)
     assert.equal(stored.folder, 'archive')
     assert.isTrue(stored.isMuted)
 
     // Unmuted, replies come to the Inbox again.
-    await client.post(`/api/mail/messages/${first.id}/mute`).json({ muted: false }).withCsrfToken()
-    const another = (await storeRawMessage(
-      user.id,
-      rawMail(
-        { 'Message-ID': '<again@list.example>', 'References': '<start@list.example>' },
-        'Again'
-      ),
-      { folder: 'inbox', source: 'imap' }
-    ))!
+    await api(client).post(`/api/mail/messages/${first.id}/mute`, { muted: false })
+    const another = await arrive(
+      user,
+      { 'Message-ID': '<again@list.example>', 'References': '<start@list.example>' },
+      'Again'
+    )
     assert.equal(await folderOf(another.id), 'inbox')
-  })
 
-  test('blocking a sender sends their mail to Junk, as a rule', async ({ client, assert }) => {
-    const user = await localUser()
-    const message = (await storeRawMessage(user.id, rawMail({}, 'Buy now'), {
-      folder: 'inbox',
-      source: 'imap',
-    }))!
+    // Blocking a sender sends their mail to Junk, as a rule.
+    const message = await arrive(user, {}, 'Buy now')
     await drainBackground()
-    const blocked = await client.post(`/api/mail/messages/${message.id}/block`).withCsrfToken()
+    const blocked = await api(client).post(`/api/mail/messages/${message.id}/block`)
     blocked.assertStatus(200)
     assert.equal(blocked.body().message.folder, 'junk')
     const rule = await Rule.findOrFail(blocked.body().rule.id)
     assert.equal(rule.name, 'Block news@list.example')
 
-    const next = (await storeRawMessage(user.id, rawMail({}, 'Buy more'), {
-      folder: 'inbox',
-      source: 'imap',
-    }))!
+    const next = await arrive(user, {}, 'Buy more')
     await drainBackground()
     assert.equal(await folderOf(next.id), 'junk')
     // Someone else with a similar address isn't caught.
-    const other = (await storeRawMessage(
-      user.id,
-      rawMail({ From: 'Not News <morenews@list.example>' }, 'Hello'),
-      { folder: 'inbox', source: 'imap' }
-    ))!
+    const other = await arrive(user, { From: 'Not News <morenews@list.example>' }, 'Hello')
     await drainBackground()
     assert.equal(await folderOf(other.id), 'inbox')
   })
 
-  test('one-click unsubscribe posts to the list', async ({ client, assert, cleanup }) => {
+  test('unsubscribes with one click, by email, or by handing the app a web page', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
     const user = await localUser()
     const list = await webServer(() => [200, 'text/plain', 'ok'])
     cleanup(() => list.close())
     // One-click needs https; the test's server is http, so this checks the refusal first.
-    const plain = (await storeRawMessage(
-      user.id,
-      rawMail(
-        {
-          'List-Unsubscribe': `<${list.url}/unsub?u=1>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        },
-        'Hi'
-      ),
-      { folder: 'inbox', source: 'imap' }
-    ))!
-    const shown = await client.get(`/api/mail/messages/${plain.id}`)
+    const plain = await arrive(
+      user,
+      {
+        'List-Unsubscribe': `<${list.url}/unsub?u=1>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+      'Hi'
+    )
+    const shown = await api(client).get(`/api/mail/messages/${plain.id}`)
     assert.isNull(shown.body().message.unsubscribe)
 
-    const message = (await storeRawMessage(
-      user.id,
-      rawMail(
-        {
-          'List-Unsubscribe':
-            '<https://localhost:1/unsub?u=1>, <mailto:leave@list.example?subject=stop>',
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        },
-        'Hi'
-      ),
-      { folder: 'inbox', source: 'imap' }
-    ))!
-    const full = await client.get(`/api/mail/messages/${message.id}`)
+    const message = await arrive(
+      user,
+      {
+        'List-Unsubscribe':
+          '<https://localhost:1/unsub?u=1>, <mailto:leave@list.example?subject=stop>',
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+      'Hi'
+    )
+    const full = await api(client).get(`/api/mail/messages/${message.id}`)
     assert.deepEqual(full.body().message.unsubscribe, { method: 'one-click', target: 'localhost' })
     // Nothing listens there over https: the failure is reported, not hidden.
-    const failed = await client.post(`/api/mail/messages/${message.id}/unsubscribe`).withCsrfToken()
+    const failed = await api(client).post(`/api/mail/messages/${message.id}/unsubscribe`)
     failed.assertStatus(502)
-  })
 
-  test('unsubscribing by email sends one, and a web page is handed to the app', async ({
-    client,
-    assert,
-  }) => {
-    const user = await localUser()
+    // Unsubscribing by email sends one, and a web page is handed to the app.
     const byEmail = (await storeRawMessage(
       user.id,
       rawMail({ 'List-Unsubscribe': '<mailto:leave@list.example?subject=stop%20please>' }, 'Hi'),
       { folder: 'inbox', source: 'imap', mailAccountId: await accountOf(user) }
     ))!
-    const done = await client.post(`/api/mail/messages/${byEmail.id}/unsubscribe`).withCsrfToken()
+    const done = await api(client).post(`/api/mail/messages/${byEmail.id}/unsubscribe`)
     done.assertStatus(200)
     assert.deepEqual(done.body(), { method: 'email', done: true, to: 'leave@list.example' })
     const sent = await Message.query().where('folder', 'sent').firstOrFail()
     assert.equal(sent.subject, 'stop please')
     assert.equal(sent.to[0].address, 'leave@list.example')
 
-    const byPage = (await storeRawMessage(
-      user.id,
-      rawMail({ 'List-Unsubscribe': '<https://list.example/leave?u=9>' }, 'Hi'),
-      { folder: 'inbox', source: 'imap' }
-    ))!
-    const page = await client.post(`/api/mail/messages/${byPage.id}/unsubscribe`).withCsrfToken()
+    const byPage = await arrive(
+      user,
+      { 'List-Unsubscribe': '<https://list.example/leave?u=9>' },
+      'Hi'
+    )
+    const page = await api(client).post(`/api/mail/messages/${byPage.id}/unsubscribe`)
     assert.deepEqual(page.body(), {
       method: 'web',
       done: false,
@@ -374,9 +346,9 @@ test.group('Muting, blocking, unsubscribing and marking all read', (group) => {
     await localUser()
     await send(client, { to: 'ada@example.com', subject: 'One' })
     await send(client, { to: 'ada@example.com', subject: 'Two' })
-    const response = await client.post('/api/mail/folders/inbox/read').withCsrfToken()
+    const response = await api(client).post('/api/mail/folders/inbox/read')
     assert.equal(response.body().changed, 2)
-    const folders = await client.get('/api/mail/folders')
+    const folders = await api(client).get('/api/mail/folders')
     assert.equal(folders.body().folders.inbox.unread, 0)
   })
 })
@@ -386,14 +358,10 @@ test.group('Pictures from elsewhere, templates and .eml files', (group) => {
   group.each.setup(() => forgetRemoteImages())
 
   async function withPicture(user: User, url: string) {
-    return (await storeRawMessage(
-      user.id,
-      rawMail({}, '', `<p>Hello</p><img src="${url}/logo.png" alt="Logo">`),
-      { folder: 'inbox', source: 'imap' }
-    ))!
+    return await arrive(user, {}, '', `<p>Hello</p><img src="${url}/logo.png" alt="Logo">`)
   }
 
-  test('pictures load only when asked, fetched by the server', async ({
+  test('pictures load only when asked or from a trusted sender, and only if pictures', async ({
     client,
     assert,
     cleanup,
@@ -403,51 +371,42 @@ test.group('Pictures from elsewhere, templates and .eml files', (group) => {
     cleanup(() => images.close())
     const message = await withPicture(user, images.url)
 
-    const plain = await client.get(`/api/mail/messages/${message.id}`)
+    const plain = await api(client).get(`/api/mail/messages/${message.id}`)
     assert.equal(plain.body().message.blockedImages, 1)
     assert.isFalse(plain.body().message.imagesShown)
     assert.notInclude(plain.body().message.html, 'data:image/png')
     assert.lengthOf(images.requests, 0)
 
-    const shown = await client.get(`/api/mail/messages/${message.id}`).qs({ images: true })
+    const shown = await api(client).get(`/api/mail/messages/${message.id}`, { images: true })
     assert.equal(shown.body().message.blockedImages, 0)
     assert.isTrue(shown.body().message.imagesShown)
     assert.include(shown.body().message.html, `data:image/png;base64,${PNG.toString('base64')}`)
     assert.lengthOf(images.requests, 1)
-  })
 
-  test('a trusted sender’s pictures are always shown', async ({ client, assert, cleanup }) => {
-    const user = await localUser()
-    const images = await webServer(() => [200, 'image/png', PNG])
-    cleanup(() => images.close())
-    const message = await withPicture(user, images.url)
-
-    await client
-      .post('/api/mail/trusted-senders')
-      .json({ address: 'News@List.example' })
-      .withCsrfToken()
-    const list = await client.get('/api/mail/trusted-senders')
+    // A trusted sender’s pictures are always shown.
+    await api(client).post('/api/mail/trusted-senders', { address: 'News@List.example' })
+    const list = await api(client).get('/api/mail/trusted-senders')
     assert.deepEqual(list.body().senders, ['news@list.example'])
-    const shown = await client.get(`/api/mail/messages/${message.id}`)
-    assert.isTrue(shown.body().message.imagesShown)
-    assert.isTrue(shown.body().message.senderTrusted)
+    const secondShown = await api(client).get(`/api/mail/messages/${message.id}`)
+    assert.isTrue(secondShown.body().message.imagesShown)
+    assert.isTrue(secondShown.body().message.senderTrusted)
 
     await client
       .delete('/api/mail/trusted-senders')
       .qs({ address: 'news@list.example' })
       .withCsrfToken()
-    const again = await client.get(`/api/mail/messages/${message.id}`)
+    const again = await api(client).get(`/api/mail/messages/${message.id}`)
     assert.isFalse(again.body().message.imagesShown)
-  })
 
-  test('anything that isn’t a picture is left out', async ({ client, assert, cleanup }) => {
-    const user = await localUser()
-    const images = await webServer(() => [200, 'text/html', '<script>alert(1)</script>'])
-    cleanup(() => images.close())
-    const message = await withPicture(user, images.url)
-    const shown = await client.get(`/api/mail/messages/${message.id}`).qs({ images: true })
-    assert.notInclude(shown.body().message.html, 'data:')
-    assert.equal(shown.body().message.blockedImages, 1)
+    // Anything that isn’t a picture is left out.
+    const secondImages = await webServer(() => [200, 'text/html', '<script>alert(1)</script>'])
+    cleanup(() => secondImages.close())
+    const secondMessage = await withPicture(user, secondImages.url)
+    const thirdShown = await api(client).get(`/api/mail/messages/${secondMessage.id}`, {
+      images: true,
+    })
+    assert.notInclude(thirdShown.body().message.html, 'data:')
+    assert.equal(thirdShown.body().message.blockedImages, 1)
   })
 
   test('the server only fetches from the public internet', async ({ assert, cleanup }) => {
@@ -462,22 +421,23 @@ test.group('Pictures from elsewhere, templates and .eml files', (group) => {
 
   test('templates are saved, changed and deleted', async ({ client, assert }) => {
     await localUser()
-    const created = await client
-      .post('/api/mail/templates')
-      .json({ name: 'Thanks', subject: 'Thank you', body: 'Thanks so much!' })
-      .withCsrfToken()
+    const created = await api(client).post('/api/mail/templates', {
+      name: 'Thanks',
+      subject: 'Thank you',
+      body: 'Thanks so much!',
+    })
     created.assertStatus(201)
     const id = created.body().template.id
-    await client
-      .put(`/api/mail/templates/${id}`)
-      .json({ name: 'Thanks', body: 'Thank you so much!' })
-      .withCsrfToken()
-    const list = await client.get('/api/mail/templates')
+    await api(client).put(`/api/mail/templates/${id}`, {
+      name: 'Thanks',
+      body: 'Thank you so much!',
+    })
+    const list = await api(client).get('/api/mail/templates')
     assert.deepEqual(list.body().templates, [
       { id, name: 'Thanks', subject: '', body: 'Thank you so much!' },
     ])
-    await client.delete(`/api/mail/templates/${id}`).withCsrfToken()
-    const after = await client.get('/api/mail/templates')
+    await api(client).delete(`/api/mail/templates/${id}`)
+    const after = await api(client).get('/api/mail/templates')
     assert.lengthOf(after.body().templates, 0)
   })
 
@@ -485,7 +445,7 @@ test.group('Pictures from elsewhere, templates and .eml files', (group) => {
     await localUser()
     await send(client, { to: 'Grace <grace@example.com>', subject: 'Notes', body: 'See below' })
     const sent = await Message.query().where('folder', 'sent').firstOrFail()
-    const response = await client.get(`/api/mail/messages/${sent.id}/eml`)
+    const response = await api(client).get(`/api/mail/messages/${sent.id}/eml`)
     response.assertStatus(200)
     response.assertHeader('content-type', 'message/rfc822')
     assert.include(response.header('content-disposition'), 'Notes.eml')
@@ -503,17 +463,18 @@ test.group('Formatting, colored flags and labels', (group) => {
     assert,
   }) => {
     await localUser()
-    const draft = await client.post('/api/mail/drafts').json({}).withCsrfToken()
+    const draft = await api(client).post('/api/mail/drafts', {})
     const id = draft.body().message.id
     const html =
       '<div><b>Bold</b> and <i>italic</i> <span style="color:red" onclick="x()">plain</span></div>' +
       '<ul><li>One</li><li>Two</li></ul><blockquote><div>Quoted</div></blockquote>' +
       '<div><a href="https://example.com/a">a link</a> <a href="javascript:alert(1)">bad</a></div>' +
       '<script>alert(1)</script><img src="https://tracker.example/x.png">'
-    const saved = await client
-      .put(`/api/mail/drafts/${id}`)
-      .json({ to: 'ada@example.com', subject: 'Formatted', html })
-      .withCsrfToken()
+    const saved = await api(client).put(`/api/mail/drafts/${id}`, {
+      to: 'ada@example.com',
+      subject: 'Formatted',
+      html,
+    })
     const editHtml: string = saved.body().message.editHtml
     assert.include(editHtml, '<b>Bold</b>')
     assert.include(editHtml, '<ul><li>One</li><li>Two</li></ul>')
@@ -527,7 +488,7 @@ test.group('Formatting, colored flags and labels', (group) => {
       'Bold and italic plain\n\n• One\n• Two\n\n> Quoted\n\na link (https://example.com/a) bad'
     )
 
-    await client.post(`/api/mail/drafts/${id}/send`).json({}).withCsrfToken()
+    await api(client).post(`/api/mail/drafts/${id}/send`, {})
     const received = await Message.query().where('folder', 'inbox').firstOrFail()
     assert.include(received.htmlBody ?? '', '<b>Bold</b>')
     assert.include(received.htmlBody ?? '', '<blockquote style=')
@@ -541,10 +502,10 @@ test.group('Formatting, colored flags and labels', (group) => {
     await localUser()
     await send(client, { to: 'ada@example.com', subject: 'Question', body: 'Are you free?' })
     const original = await Message.query().where('folder', 'inbox').firstOrFail()
-    const reply = await client
-      .post('/api/mail/drafts')
-      .json({ replyTo: original.id, mode: 'reply' })
-      .withCsrfToken()
+    const reply = await api(client).post('/api/mail/drafts', {
+      replyTo: original.id,
+      mode: 'reply',
+    })
     const editHtml: string = reply.body().message.editHtml
     assert.match(
       editHtml,
@@ -555,114 +516,93 @@ test.group('Formatting, colored flags and labels', (group) => {
   test('flags have colors, and taking the flag off clears it', async ({ client, assert }) => {
     await localUser()
     await send(client, { to: 'ada@example.com', subject: 'Flag me' })
-    const inbox = await client.get('/api/mail/messages').qs({ folder: 'inbox' })
+    const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     const id = inbox.body().messages[0].id
-    const blue = await client
-      .patch(`/api/mail/messages/${id}`)
-      .json({ flagColor: 'blue' })
-      .withCsrfToken()
+    const blue = await api(client).patch(`/api/mail/messages/${id}`, { flagColor: 'blue' })
     assert.include(blue.body().message, { isStarred: true, flagColor: 'blue' })
-    const plain = await client
-      .patch(`/api/mail/messages/${id}`)
-      .json({ isStarred: true })
-      .withCsrfToken()
+    const plain = await api(client).patch(`/api/mail/messages/${id}`, { isStarred: true })
     assert.equal(plain.body().message.flagColor, 'blue')
-    const off = await client
-      .patch(`/api/mail/messages/${id}`)
-      .json({ flagColor: null })
-      .withCsrfToken()
+    const off = await api(client).patch(`/api/mail/messages/${id}`, { flagColor: null })
     assert.include(off.body().message, { isStarred: false, flagColor: null })
-    const red = await client
-      .patch(`/api/mail/messages/${id}`)
-      .json({ isStarred: true })
-      .withCsrfToken()
+    const red = await api(client).patch(`/api/mail/messages/${id}`, { isStarred: true })
     assert.equal(red.body().message.flagColor, 'red')
-    await client
-      .post('/api/mail/messages/bulk')
-      .json({ ids: [id], action: 'star', flagColor: 'orange' })
-      .withCsrfToken()
+    await api(client).post('/api/mail/messages/bulk', {
+      ids: [id],
+      action: 'star',
+      flagColor: 'orange',
+    })
     const orange = await Message.findOrFail(id)
     assert.equal(orange.flagColor, 'orange')
   })
 
-  test('labels tag messages in any folder and list them', async ({ client, assert }) => {
-    await localUser()
+  test('labels tag messages in any folder and list them; a rule can add one', async ({
+    client,
+    assert,
+  }) => {
+    const user = await localUser()
     await send(client, { to: 'ada@example.com', subject: 'Trip plans' })
     await send(client, { to: 'ada@example.com', subject: 'Invoice' })
-    const inbox = await client.get('/api/mail/messages').qs({ folder: 'inbox' })
+    const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     const [invoice, trip] = inbox.body().messages
-    const created = await client
-      .post('/api/mail/labels')
-      .json({ name: 'Travel', color: 'green' })
-      .withCsrfToken()
+    const created = await api(client).post('/api/mail/labels', { name: 'Travel', color: 'green' })
     created.assertStatus(201)
     const label = created.body().label
-    const twice = await client
-      .post('/api/mail/labels')
-      .json({ name: 'Travel', color: 'blue' })
-      .withCsrfToken()
+    const twice = await api(client).post('/api/mail/labels', { name: 'Travel', color: 'blue' })
     twice.assertStatus(422)
 
-    const tagged = await client
-      .put(`/api/mail/messages/${trip.id}/labels`)
-      .json({ labelIds: [label.id] })
-      .withCsrfToken()
+    const tagged = await api(client).put(`/api/mail/messages/${trip.id}/labels`, {
+      labelIds: [label.id],
+    })
     assert.deepEqual(tagged.body().message.labelIds, [label.id])
     // It keeps its label when archived, and the label's list still has it.
-    await client.patch(`/api/mail/messages/${trip.id}`).json({ folder: 'archive' }).withCsrfToken()
-    const listed = await client.get('/api/mail/messages').qs({ folder: 'all', label: label.id })
+    await api(client).patch(`/api/mail/messages/${trip.id}`, { folder: 'archive' })
+    const listed = await api(client).get('/api/mail/messages', { folder: 'all', label: label.id })
     assert.deepEqual(
       listed.body().messages.map((m: any) => m.subject),
       ['Trip plans']
     )
-    const labels = await client.get('/api/mail/labels')
+    const labels = await api(client).get('/api/mail/labels')
     assert.include(labels.body().labels[0], { name: 'Travel', color: 'green', total: 1 })
 
-    await client
-      .post('/api/mail/messages/bulk')
-      .json({ ids: [invoice.id, trip.id], action: 'label', labelId: label.id })
-      .withCsrfToken()
-    const both = await client.get('/api/mail/messages').qs({ folder: 'all', label: label.id })
+    await api(client).post('/api/mail/messages/bulk', {
+      ids: [invoice.id, trip.id],
+      action: 'label',
+      labelId: label.id,
+    })
+    const both = await api(client).get('/api/mail/messages', { folder: 'all', label: label.id })
     assert.lengthOf(both.body().messages, 2)
-    await client
-      .post('/api/mail/messages/bulk')
-      .json({ ids: [invoice.id], action: 'unlabel', labelId: label.id })
-      .withCsrfToken()
-    const one = await client.get('/api/mail/messages').qs({ folder: 'all', label: label.id })
+    await api(client).post('/api/mail/messages/bulk', {
+      ids: [invoice.id],
+      action: 'unlabel',
+      labelId: label.id,
+    })
+    const one = await api(client).get('/api/mail/messages', { folder: 'all', label: label.id })
     assert.lengthOf(one.body().messages, 1)
 
     // Deleting the label leaves the message where it is.
-    await client.delete(`/api/mail/labels/${label.id}`).withCsrfToken()
+    await api(client).delete(`/api/mail/labels/${label.id}`)
     const kept = await Message.findOrFail(trip.id)
     assert.equal(kept.folder, 'archive')
-    const shown = await client.get(`/api/mail/messages/${trip.id}`)
+    const shown = await api(client).get(`/api/mail/messages/${trip.id}`)
     assert.deepEqual(shown.body().message.labelIds, [])
-  })
 
-  test('a rule can add a label to new mail', async ({ client, assert }) => {
-    const user = await localUser()
-    const created = await client
-      .post('/api/mail/labels')
-      .json({ name: 'News', color: 'purple' })
-      .withCsrfToken()
-    const labelId = created.body().label.id
-    const rule = await client
-      .post('/api/mail/rules')
-      .json({
-        name: 'Newsletters',
-        match: 'all',
-        conditions: [{ field: 'from', op: 'contains', value: 'list.example' }],
-        actions: [{ type: 'label', labelId }],
-      })
-      .withCsrfToken()
+    // A rule can add a label to new mail.
+    const secondCreated = await api(client).post('/api/mail/labels', {
+      name: 'News',
+      color: 'purple',
+    })
+    const labelId = secondCreated.body().label.id
+    const rule = await api(client).post('/api/mail/rules', {
+      name: 'Newsletters',
+      match: 'all',
+      conditions: [{ field: 'from', op: 'contains', value: 'list.example' }],
+      actions: [{ type: 'label', labelId }],
+    })
     rule.assertStatus(201)
-    const message = (await storeRawMessage(user.id, rawMail({}, 'Hi'), {
-      folder: 'inbox',
-      source: 'imap',
-    }))!
+    const message = await arrive(user, {}, 'Hi')
     await drainBackground()
-    const shown = await client.get(`/api/mail/messages/${message.id}`)
-    assert.deepEqual(shown.body().message.labelIds, [labelId])
+    const secondShown = await api(client).get(`/api/mail/messages/${message.id}`)
+    assert.deepEqual(secondShown.body().message.labelIds, [labelId])
   })
 })
 
@@ -674,62 +614,43 @@ test.group('Folders of your own', (group) => {
     assert,
   }) => {
     const user = await localUser()
-    const created = await client
-      .post('/api/mail/custom-folders')
-      .json({ name: 'Receipts' })
-      .withCsrfToken()
+    const created = await api(client).post('/api/mail/custom-folders', { name: 'Receipts' })
     created.assertStatus(201)
     const folder = created.body().folder
-    const twice = await client
-      .post('/api/mail/custom-folders')
-      .json({ name: 'Receipts' })
-      .withCsrfToken()
+    const twice = await api(client).post('/api/mail/custom-folders', { name: 'Receipts' })
     twice.assertStatus(422)
 
     await send(client, { to: 'ada@example.com', subject: 'Order 1' })
-    const inbox = await client.get('/api/mail/messages').qs({ folder: 'inbox' })
+    const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     const [order] = inbox.body().messages
-    const moved = await client
-      .patch(`/api/mail/messages/${order.id}`)
-      .json({ folder: 'custom', customFolderId: folder.id })
-      .withCsrfToken()
+    const moved = await api(client).patch(`/api/mail/messages/${order.id}`, {
+      folder: 'custom',
+      customFolderId: folder.id,
+    })
     assert.include(moved.body().message, { folder: 'custom', customFolderId: folder.id })
 
-    await client.delete(`/api/mail/messages/${order.id}`).withCsrfToken()
-    const restored = await client.post(`/api/mail/messages/${order.id}/restore`).withCsrfToken()
+    await api(client).delete(`/api/mail/messages/${order.id}`)
+    const restored = await api(client).post(`/api/mail/messages/${order.id}/restore`)
     assert.include(restored.body().message, { folder: 'custom', customFolderId: folder.id })
 
-    const rule = await client
-      .post('/api/mail/rules')
-      .json({
-        name: 'File receipts',
-        match: 'all',
-        conditions: [{ field: 'subject', op: 'contains', value: 'receipt' }],
-        actions: [{ type: 'move', folder: 'custom', customFolderId: folder.id }],
-      })
-      .withCsrfToken()
+    const rule = await api(client).post('/api/mail/rules', {
+      name: 'File receipts',
+      match: 'all',
+      conditions: [{ field: 'subject', op: 'contains', value: 'receipt' }],
+      actions: [{ type: 'move', folder: 'custom', customFolderId: folder.id }],
+    })
     rule.assertStatus(201)
-    const incoming = (await storeRawMessage(
-      user.id,
-      rawMail({ Subject: 'Your receipt' }, 'Thanks'),
-      {
-        folder: 'inbox',
-        source: 'imap',
-      }
-    ))!
+    const incoming = await arrive(user, { Subject: 'Your receipt' }, 'Thanks')
     await drainBackground()
     const filed = await Message.findOrFail(incoming.id)
     assert.equal(filed.folder, 'custom')
     assert.equal(filed.customFolderId, folder.id)
 
-    const list = await client.get('/api/mail/custom-folders')
+    const list = await api(client).get('/api/mail/custom-folders')
     assert.include(list.body().folders[0], { name: 'Receipts', total: 2 })
 
-    await client
-      .put(`/api/mail/custom-folders/${folder.id}`)
-      .json({ name: 'Bills' })
-      .withCsrfToken()
-    const removed = await client.delete(`/api/mail/custom-folders/${folder.id}`).withCsrfToken()
+    await api(client).put(`/api/mail/custom-folders/${folder.id}`, { name: 'Bills' })
+    const removed = await api(client).delete(`/api/mail/custom-folders/${folder.id}`)
     assert.equal(removed.body().moved, 2)
     assert.equal(await folderOf(incoming.id), 'archive')
   })
@@ -739,10 +660,11 @@ test.group('Vacation reply', (group) => {
   freshMail(group)
 
   async function turnOn(client: any, extra: Record<string, unknown> = {}) {
-    const response = await client
-      .put('/api/mail/vacation')
-      .json({ enabled: true, body: 'Away until Monday.', ...extra })
-      .withCsrfToken()
+    const response = await api(client).put('/api/mail/vacation', {
+      enabled: true,
+      body: 'Away until Monday.',
+      ...extra,
+    })
     response.assertStatus(200)
     return response
   }
@@ -821,10 +743,7 @@ test.group('Vacation reply', (group) => {
     await incoming(user, { From: 'Eve <eve@else.example>' })
     assert.equal(smtp.received.length, before + 1)
 
-    const refused = await client
-      .put('/api/mail/vacation')
-      .json({ enabled: true, body: '' })
-      .withCsrfToken()
+    const refused = await api(client).put('/api/mail/vacation', { enabled: true, body: '' })
     refused.assertStatus(422)
   })
 })
@@ -889,7 +808,7 @@ test.group('Calendar invites', (group) => {
       mailAccountId: await accountOf(user),
     }))!
 
-    const shown = await client.get(`/api/mail/messages/${message.id}`)
+    const shown = await api(client).get(`/api/mail/messages/${message.id}`)
     const event = shown.body().message.invite
     assert.include(event, {
       method: 'REQUEST',
@@ -902,10 +821,9 @@ test.group('Calendar invites', (group) => {
     })
     assert.include(event.organizer, { name: 'Priya Raman', address: 'priya@cal.example' })
 
-    const answered = await client
-      .post(`/api/mail/messages/${message.id}/rsvp`)
-      .json({ response: 'accepted' })
-      .withCsrfToken()
+    const answered = await api(client).post(`/api/mail/messages/${message.id}/rsvp`, {
+      response: 'accepted',
+    })
     answered.assertStatus(200)
     assert.lengthOf(smtp.received, 1)
     const reply = smtp.received[0]
@@ -916,9 +834,9 @@ test.group('Calendar invites', (group) => {
     assert.match(unfolded, /ATTENDEE;PARTSTAT=ACCEPTED;CN=[^:]+:mailto:ada@example\.com/)
     assert.include(unfolded, 'UID:planning-42@cal.example')
 
-    const again = await client.get(`/api/mail/messages/${message.id}`)
+    const again = await api(client).get(`/api/mail/messages/${message.id}`)
     assert.equal(again.body().message.invite.response, 'accepted')
-    const file = await client.get(`/api/mail/messages/${message.id}/invite.ics`)
+    const file = await api(client).get(`/api/mail/messages/${message.id}/invite.ics`)
     file.assertStatus(200)
     assert.include(file.text() || Buffer.from(file.body()).toString(), 'BEGIN:VCALENDAR')
   })

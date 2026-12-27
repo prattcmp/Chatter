@@ -5,9 +5,8 @@ import {
   assertRedirect,
   fakeMagicLinks,
   givePassword,
-  overrideConfig,
   passwordProof,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 const EMAIL = 'ada@example.com'
@@ -35,8 +34,7 @@ function postLogin(
 }
 
 test.group('Password login', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('the password step needs an email, shows a fresh challenge and offers a link', async ({
     client,

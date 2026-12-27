@@ -41,33 +41,26 @@ const bytes = (text: string) => new Uint8Array(Buffer.from(text, 'base64'))
 const SALT = bytes('yKlc5/CvObfoiw==')
 
 test.group('Proton SRP', () => {
-  test('accepts the modulus only with Proton’s signature and nothing after it', async ({
-    assert,
-  }) => {
+  test('checks the modulus, and hashes and proves passwords like go-srp', async ({ assert }) => {
     const modulus = await verifiedModulus(SIGNED_MODULUS)
     assert.equal(modulus.length, 256)
     const tampered = SIGNED_MODULUS.replace('W2z5', 'W2z6')
     await assert.rejects(() => verifiedModulus(tampered))
     await assert.rejects(() => verifiedModulus(`${SIGNED_MODULUS}\nmore`), /extra data/)
-  })
 
-  test('hashes passwords like go-srp for every auth version', async ({ assert }) => {
-    const modulus = await verifiedModulus(SIGNED_MODULUS)
+    // Hashes passwords like go-srp for every auth version.
     for (const version of [0, 1, 2, 3, 4]) {
       const hashed = hashPassword(version, 'abc123 ä', 'Jakub.QA', SALT, modulus)
       assert.equal(b64(hashed), vectors.hashes[String(version)], `version ${version}`)
     }
-  }).timeout(10_000)
 
-  test('hashes the mailbox password like go-srp', ({ assert }) => {
+    // Hashes the mailbox password like go-srp.
     assert.equal(
       mailboxPassword('mailbox pw ✓', bytes('6Lg0JGXX7m0P0VkkqWvAqQ==')),
       vectors.mailboxPassword
     )
-  })
 
-  test('makes the same proofs as go-srp from the same secret', async ({ assert }) => {
-    const modulus = await verifiedModulus(SIGNED_MODULUS)
+    // Makes the same proofs as go-srp from the same secret.
     const hashed = hashPassword(4, 'abc123 ä', 'Jakub.QA', SALT, modulus)
     // Go's rand.Int read these bytes big-endian.
     const secret = BigInt(`0x${Buffer.from(vectors.clientSecretSource, 'base64').toString('hex')}`)

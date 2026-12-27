@@ -1,48 +1,21 @@
 import { test } from '@japa/runner'
-import type { ApiClient } from '@japa/api-client'
-import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
-import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
 import AddressProofService from '#services/address_proof_service'
 import PushService from '#services/push_service'
 import { claimedHashes, makeClaim, proofKeyOf } from '#shared/chat/address_proof'
 import { generateIdentity } from '#shared/e2ee/keys'
-import { TestBrowser } from '#tests/chat_helpers'
+import { type TestBrowser, person, caughtUp as browserOf, to } from '#tests/chat_helpers'
 import { TestDevice } from '#tests/e2ee_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
-
-const person = (name: string, extra: Partial<User> = {}) =>
-  User.create({
-    email: `${name.toLowerCase()}@example.com`,
-    fullName: `${name} Full`,
-    emailVerifiedAt: DateTime.now(),
-    ...extra,
-  })
-
-/** A browser that has caught up once, as the app does on opening. */
-async function browserOf(client: ApiClient, name: string, extra: Partial<User> = {}) {
-  const browser = await TestBrowser.open(client, await person(name, extra))
-  await browser.chat.catchUp()
-  return browser
-}
-
-const to = (name: string) => {
-  const address = `${name.toLowerCase()}@example.com`
-  return { address, label: address }
-}
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 async function setRequests(browser: TestBrowser, value: 'open' | 'ask' | 'block') {
   await User.query().where('id', browser.device.user.id).update({ messageRequests: value })
 }
 
 test.group('Message requests', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test('ask holds requests: accepted ones open, declined ones are erased for good', async ({
     client,

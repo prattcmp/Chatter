@@ -6,15 +6,17 @@ import { overrideConfig, resetDatabase } from '#tests/helpers'
 test.group('DefaultUserService', (group) => {
   group.each.setup(resetDatabase)
 
-  test('is active only when auth is disabled', ({ assert, cleanup }) => {
+  test('creates a passwordless default user once, only when auth is disabled', async ({
+    assert,
+    cleanup,
+  }) => {
     cleanup(overrideConfig('chatter.auth.enabled', false))
     assert.isTrue(DefaultUserService.isActive())
 
     cleanup(overrideConfig('chatter.auth.enabled', true))
     assert.isFalse(DefaultUserService.isActive())
-  })
 
-  test('creates a passwordless default user once, findable only after that', async ({ assert }) => {
+    // Creates a passwordless default user once, findable only after that.
     assert.isNull(await DefaultUserService.find())
     const first = await DefaultUserService.create('Ada')
     // A double submit must not create a second user or rename the first.

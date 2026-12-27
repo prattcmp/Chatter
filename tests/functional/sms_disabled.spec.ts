@@ -4,7 +4,7 @@ import User from '#models/user'
 import SmsService from '#services/sms_service'
 import TwoFactorService from '#services/two_factor_service'
 import { smsDriver } from '#config/chatter'
-import { assertRedirect, overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
+import { assertRedirect, overrideConfig, recentlyConfirmed, withSignIn } from '#tests/helpers'
 
 /**
  * Texting turned off (SMS_ENABLED=false, or no provider in production):
@@ -31,8 +31,7 @@ const person = (extra: Partial<User> = {}) =>
   })
 
 test.group('SMS disabled', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => overrideConfig('chatter.sms.driver', 'none'))
   /** Captures anything that would be texted: nothing should be. */
   let sent: { body: string }[] = []

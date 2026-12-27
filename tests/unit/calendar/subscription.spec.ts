@@ -41,7 +41,9 @@ END:VCALENDAR
 `
 
 test.group('Subscribed calendar events', () => {
-  test('ids match the ones the server made before', async ({ assert }) => {
+  test('ids stay the same, moved occurrences point at the series, old events are left out', async ({
+    assert,
+  }) => {
     for (const [calendar, uid, original] of [
       ['c1', 'a@b', null],
       ['5b1e7c1c-0000-4000-8000-000000000001', 'x', '2026-01-01T10:00:00.000Z'],
@@ -49,11 +51,8 @@ test.group('Subscribed calendar events', () => {
     ] as const) {
       assert.equal(await stableId(calendar, uid, original), nodeStableId(calendar, uid, original))
     }
-  })
 
-  test('stable ids, moved occurrences point at the series, old events left out', async ({
-    assert,
-  }) => {
+    // Stable ids, moved occurrences point at the series, old events left out.
     let n = 0
     const makeId = () => `tmp-${++n}`
     const { events } = await subscriptionEvents('cal', ics, makeId)

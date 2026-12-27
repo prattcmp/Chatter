@@ -119,7 +119,9 @@ test.group('On-device search copy', () => {
     assert.notProperty(summary, 'text')
   })
 
-  test('takes only what changed, and drops what was deleted', async ({ assert }) => {
+  test('takes only what changed, drops what was deleted, and shows a change made here at once', async ({
+    assert,
+  }) => {
     const server = fakeServer(MAIL)
     const index = await openIndex('b')
     await index.sync(server.page, server.ids)
@@ -141,16 +143,14 @@ test.group('On-device search copy', () => {
     // Nothing new: nothing changes.
     const quiet = await index.sync(server.page, server.ids)
     assert.equal(quiet.changed, 0)
-  })
 
-  test('a change made here shows at once', async ({ assert }) => {
-    const server = fakeServer(MAIL)
-    const index = await openIndex('c')
-    await index.sync(server.page, server.ids)
-    const [summary] = await index.summaries([1])
-    await index.patch({ ...summary, isStarred: true, folder: 'archive' })
-    assert.deepEqual(await index.search('archive', 'invoice is:starred'), [1])
-    assert.deepEqual(await index.search('inbox', 'march'), [])
+    // A change made here shows at once.
+    const secondIndex = await openIndex('c')
+    await secondIndex.sync(server.page, server.ids)
+    const [summary] = await secondIndex.summaries([1])
+    await secondIndex.patch({ ...summary, isStarred: true, folder: 'archive' })
+    assert.deepEqual(await secondIndex.search('archive', 'invoice is:starred'), [1])
+    assert.deepEqual(await secondIndex.search('inbox', 'march'), [])
   })
 
   test('looks at one mailbox, or at all but some', async ({ assert }) => {

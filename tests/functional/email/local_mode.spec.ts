@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import User from '#models/user'
 import Message from '#models/mail/message'
 import LocalAi from '#services/mail/local_ai'
@@ -37,9 +38,9 @@ test.group('Local mail mode (the desktop app’s mail engine)', (group) => {
     })
   )
 
-  test('the Email tab’s data needs the token', async ({ client }) => {
+  test('serves only mail, and only with the token', async ({ client }) => {
     const accounts = (authorization?: string) => {
-      const request = client.get('/api/mail/accounts').accept('json')
+      const request = api(client).get('/api/mail/accounts')
       return authorization ? request.header('authorization', authorization) : request
     }
     for (const wrong of [undefined, 'Bearer wrong', TOKEN, `Basic ${TOKEN}`]) {
@@ -49,9 +50,8 @@ test.group('Local mail mode (the desktop app’s mail engine)', (group) => {
     const ok = await accounts(bearer)
     ok.assertStatus(200)
     ok.assertBody({ accounts: [] })
-  })
 
-  test('nothing but mail is served, with or without the token', async ({ client }) => {
+    // Nothing but mail is served, with or without the token.
     for (const path of ['/', '/chats', '/login', '/app-state', '/settings/security', '/m/x']) {
       const page = await client.get(path).header('authorization', bearer)
       page.assertStatus(404)
@@ -220,9 +220,10 @@ test.group('Local mail mode: settings copied from the server, Proton brought ove
     ...overrides,
   })
 
-  test('copies labels, rules, templates, trusted senders and the vacation reply', async ({
+  test('copies labels, rules, templates, senders and the vacation reply, but never onto the server', async ({
     client,
     assert,
+    cleanup,
   }) => {
     const mirrored = await client
       .put('/api/mail/mirror')
@@ -281,14 +282,13 @@ test.group('Local mail mode: settings copied from the server, Proton brought ove
     assert.isNull(await Label.find(7))
     assert.isNull(await Rule.find(11))
     assert.isNull(await Template.find(4))
-  })
 
-  test('nothing is copied onto the Chatter server itself', async ({ client, cleanup }) => {
+    // Nothing is copied onto the Chatter server itself.
     cleanup(overrideConfig('local_mail', { enabled: false, token: '', origin: '', name: '' }))
     await localUser({ account: false })
-    const refused = await client.put('/api/mail/mirror').json(settings()).withCsrfToken()
+    const refused = await api(client).put('/api/mail/mirror', settings())
     refused.assertStatus(404)
-    const adopt = await client.post('/api/mail/proton/adopt').json({}).withCsrfToken()
+    const adopt = await api(client).post('/api/mail/proton/adopt', {})
     adopt.assertStatus(404)
   })
 

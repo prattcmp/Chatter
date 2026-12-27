@@ -6,7 +6,7 @@ import {
   fakeMagicLinks,
   overrideConfig,
   redeemMagicLink,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
 import { NATIVE_ORIGIN } from '#services/client_request'
@@ -25,8 +25,7 @@ const challengeFor = (verifier: string) => createHash('sha256').update(verifier)
  */
 test.group('Keep me signed in', (group) => {
   let links: ReturnType<typeof fakeMagicLinks>
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => {
     links = fakeMagicLinks()
     return () => links.restore()
@@ -48,7 +47,10 @@ test.group('Keep me signed in', (group) => {
     older.assertSessionMissing('auth.remember')
   })
 
-  test('a browser stays signed in only when the box was ticked', async ({ client, assert }) => {
+  test('a browser stays signed in only when the box was ticked, and app state says so', async ({
+    client,
+    assert,
+  }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
     // Ticked: a "stay signed in" token, and the choice is used up.
@@ -75,11 +77,8 @@ test.group('Keep me signed in', (group) => {
       assert.notOk(plain.cookie('remember_web')?.value)
       plain.assertSession('auth.remembered', false)
     }
-  })
 
-  test('app state says whether this session stays signed in', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-
+    // App state says whether this session stays signed in.
     const remembered = await client
       .get('/app-state')
       .loginAs(ada)
@@ -96,8 +95,7 @@ test.group('Keep me signed in', (group) => {
 })
 
 test.group('Keep me signed in: iOS app', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => overrideConfig('chatter.auth.providers', ['google']))
   let providers: ReturnType<typeof mockOAuthProviders>
   group.each.setup(() => {

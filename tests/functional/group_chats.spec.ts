@@ -1,27 +1,9 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
-import { DateTime } from 'luxon'
-import mail from '@adonisjs/mail/services/main'
-import User from '#models/user'
 import { type Photo, boardKeys, chatKeys } from '#shared/chat/protocol'
 import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
-import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
-
-const person = (name: string) =>
-  User.create({
-    email: `${name.toLowerCase()}@example.com`,
-    fullName: `${name} Full`,
-    emailVerifiedAt: DateTime.now(),
-  })
-
-const browserOf = async (client: ApiClient, name: string) =>
-  TestBrowser.open(client, await person(name))
-
-const to = (name: string) => {
-  const address = `${name.toLowerCase()}@example.com`
-  return { address, label: address }
-}
+import { TestBrowser, person, browserOf, to } from '#tests/chat_helpers'
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 const photo = (): Photo => ({ mime: 'image/jpeg', data: toB64(randomBytes(300)) })
 
@@ -41,12 +23,8 @@ async function group(client: ApiClient) {
 }
 
 test.group('Group chats', (g) => {
-  g.each.setup(resetDatabase)
-  g.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  g.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(g)
+  g.each.setup(fakeMail)
 
   test('who makes admins, names the group, sets its photo and deletes messages', async ({
     client,
@@ -226,12 +204,8 @@ const boxOf = async (browser: TestBrowser, chatId: string) =>
   (await browser.store.get<{ box: { id: string; send: string } }>(`local/${chatId}`))!.box
 
 test.group('Group chats: new keys when someone goes', (g) => {
-  g.each.setup(resetDatabase)
-  g.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  g.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(g)
+  g.each.setup(fakeMail)
 
   test('removing someone moves the group to a board, and send tokens, they never get', async ({
     client,

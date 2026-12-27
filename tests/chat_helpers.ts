@@ -7,7 +7,8 @@ import { isGone } from '#shared/chat/protocol'
 import type { Anonymous, LocalStore } from '#shared/chat/vault'
 import { TestDevice, call } from '#tests/e2ee_helpers'
 import env from '#start/env'
-import type User from '#models/user'
+import { DateTime } from 'luxon'
+import User from '#models/user'
 import PassService, { type Pass } from '#services/pass_service'
 
 /** IndexedDB stand-in: values are copied, as they would be. */
@@ -32,22 +33,31 @@ export class MemoryStore implements LocalStore {
  * Passes signed directly with the server's key. Blinding them as a browser
  * does takes a few hundred milliseconds of pure-JS RSA per browser, so
  * test browsers start with a stock; tests/functional/mailboxes.spec.ts
- * covers the real, blinded way.
+ * covers the real, blinded way. The same ones go round, more than any test
+ * uses: what was spent is forgotten when the database is emptied.
  */
+const PASS_RING_SIZE = 600
+let passRing: Pass[] = []
+let nextPass = 0
+
 export async function signedPasses(count: number): Promise<Pass[]> {
   const key = await PassService['current']()
+  if (passRing[0]?.keyId !== key.id) passRing = []
   return Array.from({ length: count }, () => {
+    const slot = nextPass++ % PASS_RING_SIZE
+    if (passRing[slot]) return passRing[slot]
     const message = randomBytes(64)
     const signature = sign('sha384', message, {
       key: key.privateKey,
       padding: constants.RSA_PKCS1_PSS_PADDING,
       saltLength: 48,
     })
-    return {
+    passRing[slot] = {
       keyId: key.id,
       message: message.toString('base64url'),
       signature: signature.toString('base64url'),
     }
+    return passRing[slot]
   })
 }
 
@@ -139,4 +149,30 @@ export class TestBrowser {
       .filter((m) => m.payload.type === 'text' && !isGone(m.payload))
       .map((m) => `${names.get(m.memberId) ?? 'me'}: ${m.payload.body}`)
   }
+}
+
+/** An account named "Ada Full", ada@example.com. */
+export const person = (name: string, extra: Partial<User> = {}) =>
+  User.create({
+    email: `${name.toLowerCase()}@example.com`,
+    fullName: `${name} Full`,
+    emailVerifiedAt: DateTime.now(),
+    ...extra,
+  })
+
+/** That person's first browser. */
+export const browserOf = async (client: ApiClient, name: string, extra: Partial<User> = {}) =>
+  TestBrowser.open(client, await person(name, extra))
+
+/** The same, having caught up once, as the app does on opening. */
+export async function caughtUp(client: ApiClient, name: string, extra: Partial<User> = {}) {
+  const browser = await browserOf(client, name, extra)
+  await browser.chat.catchUp()
+  return browser
+}
+
+/** How a chat names that person when it's started. */
+export function to(name: string) {
+  const address = `${name.toLowerCase()}@example.com`
+  return { address, label: address }
 }

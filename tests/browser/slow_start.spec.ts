@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import type { Page } from 'playwright'
 import User from '#models/user'
-import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
+import { givePassword, withSignIn } from '#tests/helpers'
 import { fill, follow, submit } from './helpers.js'
 
 /**
@@ -30,8 +30,7 @@ async function stallServer(page: Page) {
  * real once the server answers.
  */
 test.group('Browser: slow start', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('opens from the saved copy, then loads for real', async ({ visit }) => {
     await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada' }))

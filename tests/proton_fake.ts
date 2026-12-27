@@ -76,14 +76,68 @@ function withoutData(attachment: StoredAttachment) {
   return shown as Omit<StoredAttachment, 'data'>
 }
 
+/**
+ * An account's login and keys, as Proton stores them. Deriving them is slow
+ * on purpose (bcrypt, SRP), so each account is made once for all tests.
+ */
+async function makeAccount(email: string, password: string) {
+  const salt = randomBytes(10)
+  const keySalt = randomBytes(16)
+  const modulus = await verifiedModulus(SIGNED_MODULUS)
+  const userKey = await newKey(email)
+  const addressKey = await newKey(email)
+  const token = randomBytes(32).toString('hex')
+  const lock = async (privateKey: openpgp.PrivateKey, passphrase: string) => {
+    const locked = await openpgp.encryptKey({ privateKey, passphrase })
+    return locked.armor()
+  }
+  const message = await openpgp.createMessage({ binary: Buffer.from(token) })
+  return {
+    salt,
+    keySalt,
+    modulus,
+    verifier: SrpServer.verifier(password, salt, modulus),
+    userKey,
+    addressKey,
+    armoredUserKey: await lock(userKey, keyPassphrase(password, b64(keySalt))),
+    armoredAddressKey: await lock(addressKey, token),
+    addressToken: await openpgp.encrypt({ message, encryptionKeys: userKey.toPublic() }),
+    addressTokenSignature: await openpgp.sign({
+      message: await openpgp.createMessage({ binary: Buffer.from(token) }),
+      signingKeys: userKey,
+      detached: true,
+    }),
+  }
+}
+
+async function newKey(email: string) {
+  const { privateKey } = await openpgp.generateKey({
+    type: 'curve25519',
+    userIDs: [{ email }],
+    format: 'object',
+  })
+  return privateKey
+}
+
+const accounts = new Map<string, ReturnType<typeof makeAccount>>()
+
+function accountFor(email: string, password: string) {
+  const key = `${email} ${password}`
+  if (!accounts.has(key)) accounts.set(key, makeAccount(email, password))
+  return accounts.get(key)!
+}
+
+let graceKey: Promise<openpgp.PrivateKey> | null = null
+const friendKey = () => (graceKey ??= newKey('grace@proton.me'))
+
 export class FakeProton {
   readonly username: string
   readonly password: string
   readonly email: string
   readonly addressId = 'addr-1'
   readonly userId = 'user-1'
-  private salt = randomBytes(10)
-  private keySalt = randomBytes(16)
+  private salt!: Uint8Array
+  private keySalt!: Uint8Array
   private modulus!: Uint8Array
   private verifier!: Uint8Array
   private srp = new Map<string, SrpServer>()
@@ -127,51 +181,8 @@ export class FakeProton {
   }
 
   async start() {
-    this.modulus = await verifiedModulus(SIGNED_MODULUS)
-    this.verifier = SrpServer.verifier(this.password, this.salt, this.modulus)
-    const keyPass = keyPassphrase(this.password, b64(this.keySalt))
-
-    const user = await openpgp.generateKey({
-      type: 'curve25519',
-      userIDs: [{ email: this.email }],
-      format: 'object',
-    })
-    this.userKey = user.privateKey
-    const lockedUser = await openpgp.encryptKey({
-      privateKey: user.privateKey,
-      passphrase: keyPass,
-    })
-    this.armoredUserKey = lockedUser.armor()
-
-    const token = randomBytes(32).toString('hex')
-    const address = await openpgp.generateKey({
-      type: 'curve25519',
-      userIDs: [{ email: this.email }],
-      format: 'object',
-    })
-    this.addressKey = address.privateKey
-    const lockedAddress = await openpgp.encryptKey({
-      privateKey: address.privateKey,
-      passphrase: token,
-    })
-    this.armoredAddressKey = lockedAddress.armor()
-    const tokenMessage = await openpgp.createMessage({ binary: Buffer.from(token) })
-    this.addressToken = (await openpgp.encrypt({
-      message: tokenMessage,
-      encryptionKeys: this.userKey.toPublic(),
-    })) as string
-    this.addressTokenSignature = (await openpgp.sign({
-      message: await openpgp.createMessage({ binary: Buffer.from(token) }),
-      signingKeys: this.userKey,
-      detached: true,
-    })) as string
-
-    const friend = await openpgp.generateKey({
-      type: 'curve25519',
-      userIDs: [{ email: 'grace@proton.me' }],
-      format: 'object',
-    })
-    this.directory.set('grace@proton.me', friend.privateKey)
+    Object.assign(this, await accountFor(this.email, this.password))
+    this.directory.set('grace@proton.me', await friendKey())
 
     this.labels.set('folder-work', {
       ID: 'folder-work',

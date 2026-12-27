@@ -7,7 +7,9 @@ import {
 } from '#shared/chat/follow_ups'
 
 test.group('Reminders about unread messages', () => {
-  test('six of them, only the first for every message', ({ assert }) => {
+  test('six reminders, three on until changed; any can be, and nothing else is kept', ({
+    assert,
+  }) => {
     assert.deepEqual(
       FOLLOW_UPS.map((f) => f.id),
       ['10m', '1h', '24h', '3d', '7d', '1mo']
@@ -16,15 +18,13 @@ test.group('Reminders about unread messages', () => {
       FOLLOW_UPS.filter((f) => f.each).map((f) => f.id),
       ['10m']
     )
-  })
 
-  test('the first three are on until turned off', ({ assert }) => {
+    // The first three are on until turned off.
     assert.deepEqual(enabledFollowUps(DEFAULT_FOLLOW_UPS), ['10m', '1h', '24h'])
     assert.deepEqual(followUpSettings(null), DEFAULT_FOLLOW_UPS)
     assert.deepEqual(followUpSettings('nonsense'), DEFAULT_FOLLOW_UPS)
-  })
 
-  test('any or all can be turned on or off, and nothing else is kept', ({ assert }) => {
+    // Any or all can be turned on or off, and nothing else is kept.
     const none = followUpSettings(Object.fromEntries(FOLLOW_UPS.map((f) => [f.id, false])))
     assert.deepEqual(enabledFollowUps(none), [])
     const all = followUpSettings(Object.fromEntries(FOLLOW_UPS.map((f) => [f.id, true])))

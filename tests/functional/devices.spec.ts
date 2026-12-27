@@ -6,13 +6,12 @@ import User from '#models/user'
 import { MAX_DEVICES_PER_USER, MAX_PASSKEYS_PER_USER } from '#services/e2ee_service'
 import { EPOCHS, generateDevice } from '#shared/e2ee/keys'
 import { TestDevice, call } from '#tests/e2ee_helpers'
-import { overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
+import { recentlyConfirmed, withSignIn } from '#tests/helpers'
 import E2eeUnlockMethod from '#models/e2ee_unlock_method'
 import { randomBytes, toB64 } from '#shared/e2ee/bytes'
 
 test.group('Encryption devices', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('at the limit, the device used least recently makes room', async ({ client, assert }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })

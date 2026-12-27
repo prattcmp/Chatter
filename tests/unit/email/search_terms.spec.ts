@@ -15,11 +15,12 @@ const message = {
 }
 
 test.group('Search terms', () => {
-  test('words are folded to lower case without accents', ({ assert }) => {
+  test('words are folded to lower case without accents; text without spaces is paired', ({
+    assert,
+  }) => {
     assert.deepEqual(words('Café, NAÏVE résumé!'), ['cafe', 'naive', 'resume'])
-  })
 
-  test('text written without spaces is split into pairs of characters', ({ assert }) => {
+    // Text written without spaces is split into pairs of characters.
     assert.deepEqual(words('東京都'), ['東京', '京都'])
     assert.deepEqual(words('mail送信'), ['mail', '送信'])
     assert.deepEqual(words('東'), ['東'])

@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import type { ApiClient, ApiResponse } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import MailAccount from '#models/mail/mail_account'
@@ -14,13 +15,7 @@ import MailSyncService from '#services/mail/mail_sync_service'
 import PhoneMail, { WAKE_EVERY_MS } from '#services/mail/phone_mail'
 import PushService, { NEW_MAIL } from '#services/push_service'
 import { freshMail, localUser } from '#tests/email_helpers'
-import {
-  changePasswordRequest,
-  givePassword,
-  overrideConfig,
-  recentlyConfirmed,
-  resetDatabase,
-} from '#tests/helpers'
+import { changePasswordRequest, givePassword, recentlyConfirmed, withSignIn } from '#tests/helpers'
 import { rawMessage, startImapServer } from '#tests/imap'
 
 const PHONE = 'cd'.repeat(32)
@@ -89,7 +84,7 @@ const imapAccount = (user: User, port: number, fields: Partial<MailAccount> = {}
 test.group('Mail ready on the iPhone: what it fetches', (group) => {
   freshMail(group)
 
-  test('the key reads the Inbox whole, and reading it changes nothing', async ({
+  test('the key reads the Inbox whole, changes nothing, and gets nothing when nothing changed', async ({
     client,
     assert,
   }) => {
@@ -122,19 +117,14 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
     assert.isFalse(stored.isRead)
     const opened = await phone.send('get', `/api/mail/messages/${first.id}`)
     assert.deepEqual({ ...first, isRead: true }, opened.body().message)
-  })
 
-  test('nothing is sent when nothing changed', async ({ client, assert }) => {
-    const user = await localUser()
-    await arrive(user, rawMessage(1))
-    const phone = iphone(client)
-    const { key } = await phone.open()
+    // Nothing is sent when nothing changed.
     const before = await phone.fetch(key!)
     const etag = before.header('etag')!
     const same = await phone.fetch(key!, etag)
     same.assertStatus(304)
     assert.isEmpty(same.text() ?? '')
-    await arrive(user, rawMessage(2))
+    await arrive(user, rawMessage(3))
     const changed = await phone.fetch(key!, etag)
     changed.assertStatus(200)
     assert.notEqual(changed.header('etag'), etag)
@@ -195,13 +185,16 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
     )
   })
 
-  test('only good keys work, and opening the app keeps one going', async ({ client, assert }) => {
+  test('only good keys work, until they expire; opening the app keeps one going', async ({
+    client,
+    assert,
+  }) => {
     const user = await localUser()
     await arrive(user, rawMessage(1))
     const phone = iphone(client)
     const { key } = await phone.open()
     for (const bad of ['', 'x'.repeat(43), `${key}x`]) await refused(phone, bad)
-    const keyless = await client.get('/api/mail/ready')
+    const keyless = await api(client).get('/api/mail/ready')
     keyless.assertStatus(401)
     // Opening the app again keeps the same key going.
     await MailDevice.query().update({ expiresAt: sqlTime(DateTime.now().plus({ days: 1 })) })
@@ -214,21 +207,16 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
     await refused(phone, key)
     await readyOn(phone, second.key)
     assert.lengthOf(await MailDevice.all(), 1)
-  })
 
-  test('an old key stops working', async ({ client }) => {
-    await localUser()
-    const phone = iphone(client)
-    const { key } = await phone.open()
+    // An old key stops working.
     const device = await MailDevice.firstOrFail()
     await device.merge({ expiresAt: DateTime.now().minus({ minutes: 1 }) }).save()
-    await refused(phone, key)
+    await refused(phone, second.key)
   })
 })
 
 test.group('Mail ready on the iPhone: signing out', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   const phoneOf = async (client: ApiClient, user: User, remembered = true, cookie?: string) => {
     const request = client
@@ -248,20 +236,24 @@ test.group('Mail ready on the iPhone: signing out', (group) => {
     return response.status()
   }
 
-  test('the key opens nothing else', async ({ client, assert }) => {
+  test('the key opens only this, and stops on sign-out, another sign-in or without staying signed in', async ({
+    client,
+    assert,
+  }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const { key } = await phoneOf(client, ada)
     assert.equal(await status(client, key), 200)
     for (const path of ['/api/mail/folders', '/api/mail/messages?folder=sent']) {
       assert.equal(await status(client, key, path), 401)
     }
-  })
 
-  test('a phone stops when it signs out, and when someone else signs in on it', async ({
-    client,
-    assert,
-  }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    // Without "Keep me signed in" a phone gets no key.
+    const kept = await phoneOf(client, ada)
+    const phone = await phoneOf(client, ada, false, kept.cookie)
+    assert.deepInclude(phone, { allowed: false, key: null })
+    assert.equal(await status(client, kept.key), 401)
+
+    // A phone stops when it signs out, and when someone else signs in on it.
     const bob = await User.create({ email: 'bob@example.com', fullName: 'Bob' })
     const adas = await phoneOf(client, ada)
     const bobs = await phoneOf(client, bob, true, adas.cookie)
@@ -274,14 +266,6 @@ test.group('Mail ready on the iPhone: signing out', (group) => {
       .withCsrfToken()
       .redirects(0)
     assert.equal(await status(client, bobs.key), 401)
-  })
-
-  test('without "Keep me signed in" a phone gets no key', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const kept = await phoneOf(client, ada)
-    const phone = await phoneOf(client, ada, false, kept.cookie)
-    assert.deepInclude(phone, { allowed: false, key: null })
-    assert.equal(await status(client, kept.key), 401)
   })
 
   test('changing the password stops every other phone', async ({ client, assert }) => {
@@ -406,7 +390,11 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     assert.deepEqual(ready.mailboxes, { [account.id]: { total: 1, unread: 1 } })
   })
 
-  test('two syncs at once bring each message in once', async ({ assert, cleanup }) => {
+  test('two syncs at once bring each message in once, and what was opened stays read', async ({
+    assert,
+    cleanup,
+    client,
+  }) => {
     const user = await localUser({ account: false })
     const imap = await startImapServer([{ raw: rawMessage(1) }, { raw: rawMessage(2) }])
     cleanup(() => imap.close())
@@ -416,20 +404,10 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     assert.deepEqual(results[0], { fetched: 2, error: null })
     assert.deepEqual(results[1], results[0])
     assert.lengthOf(await Message.all(), 2)
-  })
 
-  test('a message opened in Chatter stays read after the next sync', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const user = await localUser({ account: false })
-    const imap = await startImapServer([{ raw: rawMessage(1) }])
-    cleanup(() => imap.close())
-    const account = await imapAccount(user, imap.port)
-    await MailSyncService.sync(account)
+    // A message opened in Chatter stays read after the next sync.
     const message = await Message.firstOrFail()
-    await client.get(`/api/mail/messages/${message.id}`)
+    await api(client).get(`/api/mail/messages/${message.id}`)
     await drainBackground()
     await MailSyncService.sync(account)
     await message.refresh()

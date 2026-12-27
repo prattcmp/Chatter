@@ -1,10 +1,9 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
-import mail from '@adonisjs/mail/services/main'
 import User from '#models/user'
-import { TestBrowser } from '#tests/chat_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { TestBrowser, to } from '#tests/chat_helpers'
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 const HOUR = 3600
 const DAY = 24 * HOUR
@@ -18,11 +17,6 @@ const person = (name: string) =>
 
 const browserOf = async (client: ApiClient, name: string) =>
   TestBrowser.open(client, await person(name))
-
-const to = (name: string) => {
-  const address = `${name.toLowerCase()}@example.com`
-  return { address, label: address }
-}
 
 /** Ada's chat with the others, after everyone has written. */
 async function chatOf(ada: TestBrowser, ...others: [string, TestBrowser][]) {
@@ -55,12 +49,8 @@ const later = (seconds: number) => {
 }
 
 test.group('Disappearing messages', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
   group.each.teardown(() => {
     Date.now = realNow
   })

@@ -1,21 +1,14 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
-import {
-  assertRedirect,
-  fakeMagicLinks,
-  overrideConfig,
-  redeemMagicLink,
-  resetDatabase,
-} from '#tests/helpers'
+import { assertRedirect, fakeMagicLinks, redeemMagicLink, withSignIn } from '#tests/helpers'
 
 /**
  * Clicking an emailed link: signup confirmation and passwordless login.
  */
 test.group('Magic links', (group) => {
   let links: ReturnType<typeof fakeMagicLinks>
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => {
     links = fakeMagicLinks()
     return () => links.restore()

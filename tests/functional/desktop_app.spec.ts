@@ -22,20 +22,17 @@ test.group('Desktop app', (group) => {
       }
     })
 
-  test('a sign-in in the browser hands back to the app', async ({ client, assert }) => {
-    const token = 'a-token_'.repeat(5)
-    const response = await client.get('/auth/app-callback').qs({ token })
-    response.assertStatus(200)
-    assert.include(response.text(), `href="chatter://auth/app-callback?token=${token}"`)
-    assert.equal(response.header('cache-control'), 'no-store')
-  })
-
-  test('that page looks like the app, and its style is allowed by the CSP', async ({
+  test('a sign-in in the browser hands back to the app, on a page that looks like it', async ({
     client,
     assert,
   }) => {
     const token = 'a-token_'.repeat(5)
     const response = await client.get('/auth/app-callback').qs({ token })
+    response.assertStatus(200)
+    assert.include(response.text(), `href="chatter://auth/app-callback?token=${token}"`)
+    assert.equal(response.header('cache-control'), 'no-store')
+
+    // That page looks like the app, and its style is allowed by the CSP.
     const html = response.text()
     // The app's colors, in light and dark, and its font.
     assert.include(html, '--paper:light-dark(#f6f6fa,#0a0815)')
@@ -57,11 +54,12 @@ test.group('Desktop app', (group) => {
 
     const font = await client.get('/fonts/lato-latin-700-normal.woff2')
     font.assertStatus(200)
-  })
 
-  test('only a token can end up on that page', async ({ client, assert }) => {
-    const response = await client.get('/auth/app-callback').qs({ token: '"><script>x</script>' })
-    response.assertStatus(200)
-    assert.notInclude(response.text(), 'script')
+    // Only a token can end up on that page.
+    const secondResponse = await client
+      .get('/auth/app-callback')
+      .qs({ token: '"><script>x</script>' })
+    secondResponse.assertStatus(200)
+    assert.notInclude(secondResponse.text(), 'script')
   })
 })

@@ -5,7 +5,7 @@ import {
   fakeMagicLinks,
   givePassword,
   overrideConfig,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 /**
@@ -13,8 +13,7 @@ import {
  * between a password form, a login link and a signup link.
  */
 test.group('Email entry', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('visitors are sent to the right step, which lists only configured providers', async ({
     client,

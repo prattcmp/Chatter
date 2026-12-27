@@ -22,11 +22,10 @@ import {
   justSignedIn,
   newPasswordProof,
   passwordProof,
-  overrideConfig,
   passwordIs,
   passwordKeys,
   recentlyConfirmed,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 const OLD = 'old-password'
@@ -93,8 +92,7 @@ function postChange(
 }
 
 test.group('Password-wrapped encryption keys', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   // Each new password is an Argon2id derivation at the real parameters.
   group.each.timeout(20_000)
 
@@ -231,8 +229,7 @@ function putIdentity(client: any, user: User, session: object, body: object) {
  * one password that both signs in and unlocks the keys.
  */
 test.group('Creating the password with encryption', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.timeout(20_000)
 
   const passwordless = () => User.create({ email: 'grace@example.com', fullName: 'Grace' })
@@ -351,8 +348,7 @@ test.group('Creating the password with encryption', (group) => {
  * a computer the owner just signed in on could take the account.
  */
 test.group('Replacing a forgotten password', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.timeout(20_000)
 
   /** A phone-only account whose first encryption setup created its password. */

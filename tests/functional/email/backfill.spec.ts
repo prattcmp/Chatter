@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
@@ -85,6 +86,11 @@ test.group('Older mail, newest first, in batches', (group) => {
     // Nothing older is left: another sync brings nothing.
     const again = await MailSyncService.sync(mailbox)
     assert.equal(again.fetched, 0)
+
+    // A message deleted on the server goes here too.
+    imap.remove('INBOX', 'Inbox 7')
+    await MailSyncService.sync(mailbox)
+    assert.deepEqual(await held('inbox'), [...range(1, 6), ...range(8, 60)].reverse())
   })
 
   test('stops at exactly what the account keeps, across its folders', async ({
@@ -107,31 +113,6 @@ test.group('Older mail, newest first, in batches', (group) => {
     assert.lengthOf(await held('custom'), 5)
     assert.deepEqual(await held('junk'), range(8, 12).reverse())
     assert.equal(await MailSyncService.kept(mailbox.id), 30)
-  })
-
-  test('keeping fewer removes the oldest from Chatter only; keeping more brings them back', async ({
-    assert,
-    cleanup,
-  }) => {
-    const imap = await startImapServer(seed('Inbox', range(1, 40)))
-    cleanup(() => imap.close())
-    const mailbox = await account(imap.port, 30)
-    await MailSyncService.sync(mailbox)
-    await drainBackground()
-    assert.deepEqual(await held('inbox'), range(11, 40).reverse())
-
-    mailbox.keepCount = 12
-    await mailbox.save()
-    assert.equal(await MailSyncService.trimToKeep(mailbox), 18)
-    assert.deepEqual(await held('inbox'), range(29, 40).reverse())
-    // The mail server keeps them all.
-    assert.lengthOf(imap.contents('INBOX'), 40)
-
-    mailbox.keepCount = 30
-    await mailbox.save()
-    await MailSyncService.sync(mailbox)
-    await drainBackground()
-    assert.deepEqual(await held('inbox'), range(11, 40).reverse())
   })
 
   test('gaps in the numbering don’t shrink a batch', async ({ assert, cleanup }) => {
@@ -173,17 +154,6 @@ test.group('Older mail, newest first, in batches', (group) => {
     assert.deepEqual(await held('archive'), [6])
   })
 
-  test('a message deleted on the server goes here too', async ({ assert, cleanup }) => {
-    const imap = await startImapServer(seed('Inbox', range(1, 8)))
-    cleanup(() => imap.close())
-    const mailbox = await account(imap.port, 1000)
-    await MailSyncService.sync(mailbox)
-    await drainBackground()
-    imap.remove('INBOX', 'Inbox 4')
-    await MailSyncService.sync(mailbox)
-    assert.deepEqual(await held('inbox'), [8, 7, 6, 5, 3, 2, 1])
-  })
-
   test('Settings sees how far it has come, and changes how many to keep', async ({
     client,
     assert,
@@ -195,14 +165,14 @@ test.group('Older mail, newest first, in batches', (group) => {
     await MailSyncService.sync(mailbox)
     await drainBackground()
 
-    const listed = await client.get('/api/mail/accounts').accept('json')
+    const listed = await api(client).get('/api/mail/accounts')
     const shown = listed.body().accounts[0]
     assert.equal(shown.keepCount, 20)
     assert.equal(shown.kept, 20)
     assert.isFalse(shown.backfilling)
     assert.isString(shown.oldestKept)
 
-    const state = await client.get('/api/mail/state').accept('json')
+    const state = await api(client).get('/api/mail/state')
     assert.isAbove(state.body().mail.storage.used, 0)
     assert.isAbove(state.body().mail.storage.limit, state.body().mail.storage.used)
 
@@ -214,19 +184,20 @@ test.group('Older mail, newest first, in batches', (group) => {
       imapUsername: 'testuser',
     }
     // Fewer: the oldest go at once (from Chatter only).
-    const fewer = await client
-      .put(`/api/mail/accounts/${mailbox.id}`)
-      .json({ ...form, keepCount: 7 })
-      .withCsrfToken()
+    const fewer = await api(client).put(`/api/mail/accounts/${mailbox.id}`, {
+      ...form,
+      keepCount: 7,
+    })
     fewer.assertStatus(200)
     assert.equal(fewer.body().account.kept, 7)
     assert.deepEqual(await held('inbox'), range(34, 40).reverse())
+    assert.lengthOf(imap.contents('INBOX'), 40)
 
     // All: older mail comes in, in the background.
-    const all = await client
-      .put(`/api/mail/accounts/${mailbox.id}`)
-      .json({ ...form, keepCount: null })
-      .withCsrfToken()
+    const all = await api(client).put(`/api/mail/accounts/${mailbox.id}`, {
+      ...form,
+      keepCount: null,
+    })
     assert.isNull(all.body().account.keepCount)
     assert.isTrue(all.body().account.backfilling)
     await drainBackground()
