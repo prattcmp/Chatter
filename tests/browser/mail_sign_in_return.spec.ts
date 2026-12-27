@@ -19,10 +19,10 @@ declare const sessionStorage: {
 const QUIET = '/site.webmanifest'
 
 async function away(page: Page, state: string, back: string) {
-  await page.evaluate(
-    ([key, value]) => sessionStorage.setItem(key, value),
-    [AWAY, JSON.stringify({ state, back, provider: 'google', at: Date.now() })] as const
-  )
+  await page.evaluate(([key, value]) => sessionStorage.setItem(key, value), [
+    AWAY,
+    JSON.stringify({ state, back, provider: 'google', at: Date.now() }),
+  ] as const)
 }
 
 const kept = async (page: Page) =>
@@ -42,7 +42,8 @@ test.group('Browser: back from a provider’s sign-in page', () => {
     await away(page, 'abc', `${QUIET}?back=1`)
     await comeBack(page, 'state=abc&access_token=t0ken&expires_in=3599')
     await page.waitForURL((url) => url.search === '?back=1')
-    assert.equal((await kept(page))?.answer, 'state=abc&access_token=t0ken&expires_in=3599')
+    const after = await kept(page)
+    assert.equal(after?.answer, 'state=abc&access_token=t0ken&expires_in=3599')
     assert.notInclude(page.url(), 't0ken')
   })
 
