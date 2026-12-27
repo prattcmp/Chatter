@@ -1,7 +1,8 @@
 import { test } from '@japa/runner'
+import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import User from '#models/user'
-import { TestBrowser, browserOf, to } from '#tests/chat_helpers'
+import { TestBrowser, to } from '#tests/chat_helpers'
 import { withSignIn, fakeMail } from '#tests/helpers'
 
 const HOUR = 3600
@@ -13,6 +14,9 @@ const person = (name: string) =>
     fullName: name,
     emailVerifiedAt: DateTime.now(),
   })
+
+const browserOf = async (client: ApiClient, name: string) =>
+  TestBrowser.open(client, await person(name))
 
 /** Ada's chat with the others, after everyone has written. */
 async function chatOf(ada: TestBrowser, ...others: [string, TestBrowser][]) {

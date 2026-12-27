@@ -13,7 +13,7 @@
     "build": "node ace build",
     "dev": "node ace serve --hmr",
     "test": "node scripts/test.mjs",
-    "test:all": "node ace test",
+    "test:all": "pnpm test && pnpm test:browser",
     "test:browser": "node ace test browser",
     "lint": "eslint .",
     "format": "prettier --write .",

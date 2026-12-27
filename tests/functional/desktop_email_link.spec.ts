@@ -66,16 +66,17 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert.lengthOf(await AppSignIn.all(), 0)
 
     // Someone else’s app gets nothing: the token is useless without the verifier.
+    const { token: leaked } = await openInBrowser(client, assert)
     const theirs = await client
       .post('/auth/app-handoff')
-      .json({ token, verifier: 'someone-elses-verifier-that-does-not-match-0000' })
+      .json({ token: leaked, verifier: 'someone-elses-verifier-that-does-not-match-0000' })
       .withCsrfToken()
       .redirects(0)
     assert.isUndefined(theirs.session('auth_web'))
     // Used up even so.
     const again = await client
       .post('/auth/app-handoff')
-      .json({ token, verifier: VERIFIER })
+      .json({ token: leaked, verifier: VERIFIER })
       .withCsrfToken()
       .redirects(0)
     assert.isUndefined(again.session('auth_web'))

@@ -210,7 +210,7 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
     // An old key stops working.
     const device = await MailDevice.firstOrFail()
     await device.merge({ expiresAt: DateTime.now().minus({ minutes: 1 }) }).save()
-    await refused(phone, key)
+    await refused(phone, second.key)
   })
 })
 
@@ -405,14 +405,10 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     assert.lengthOf(await Message.all(), 2)
 
     // A message opened in Chatter stays read after the next sync.
-    const secondImap = await startImapServer([{ raw: rawMessage(1) }])
-    cleanup(() => secondImap.close())
-    const secondAccount = await imapAccount(user, secondImap.port)
-    await MailSyncService.sync(secondAccount)
     const message = await Message.firstOrFail()
     await api(client).get(`/api/mail/messages/${message.id}`)
     await drainBackground()
-    await MailSyncService.sync(secondAccount)
+    await MailSyncService.sync(account)
     await message.refresh()
     assert.isTrue(message.isRead)
   })

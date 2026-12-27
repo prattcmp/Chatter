@@ -478,6 +478,15 @@ pnpm test:all            # unit, functional and browser tests (deploys run this)
 pnpm test:browser        # browser tests only
 ```
 
+`pnpm test` splits the files over several processes, up to 6 or the number of
+CPU cores (`TEST_PROCESSES` changes that), each with its own database. A process
+that fails shows all its output. With arguments (`pnpm test --files users`) it
+runs in one process instead, showing every test.
+
+Functional tests sign with Node's own crypto, which is several times faster than
+the JavaScript the app needs in browsers (`tests/native_crypto.ts`). Unit and
+browser tests use the app's own.
+
 Browser tests need `npx playwright install chromium` once, or Google Chrome with
 `PLAYWRIGHT_CHANNEL=chrome`. Tests never contact real services: `.env.test`
 blanks out SMTP and OAuth settings, email goes to a local SMTP server

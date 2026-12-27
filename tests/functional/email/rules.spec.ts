@@ -141,6 +141,7 @@ test.group('Mail rules', (group) => {
     assert.deepEqual(asked, ['Big news', 'Dinner'])
 
     // A rule whose model is not downloaded is skipped, not stuck.
+    LocalAi.fake = null
     await api(client).post('/api/mail/rules', {
       name: 'Needs a model',
       match: 'all',
