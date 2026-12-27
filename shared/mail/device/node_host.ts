@@ -79,9 +79,17 @@ export class NodeSocket implements Socket {
   }
 }
 
+/**
+ * A name goes out as SNI; an IP address can't (Node 26 throws), so its
+ * certificate is checked against that address instead, also after STARTTLS,
+ * where Node wouldn't know it.
+ */
 function secured(options: tls.ConnectionOptions, name: string) {
+  const naming: tls.ConnectionOptions = net.isIP(name)
+    ? { checkServerIdentity: (_, cert) => tls.checkServerIdentity(name, cert) }
+    : { servername: name }
   return new Promise<tls.TLSSocket>((resolve, reject) => {
-    const socket = tls.connect({ ...options, servername: name }, () => {
+    const socket = tls.connect({ ...options, ...naming }, () => {
       socket.setTimeout(0)
       resolve(socket)
     })
