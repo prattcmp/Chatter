@@ -52,6 +52,12 @@ export type Engine = {
     address?: string
     /** Asks to change the person's vacation reply at the provider, too. */
     vacation?: boolean
+    /**
+     * The website, if it can't open a window: what to finish once the whole
+     * tab is back from the provider (Resume, as JSON). Without, it says the
+     * window was blocked. The apps never need it.
+     */
+    resume?: string
   }): Promise<{
     ticket: string | null
     address: string | null
@@ -165,12 +171,30 @@ async function keepWaking() {
 /* -------------------------------- Signing in ------------------------------- */
 
 export type SignIn =
-  { access: MailboxAccess } | { provider: OAuthProvider; address?: string; vacation?: boolean }
+  | { access: MailboxAccess }
+  | { provider: OAuthProvider; address?: string; vacation?: boolean }
+  /** Signed in already: the website, back from the provider's page (lib/sign_in_return.ts). */
+  | SignedIn
+
+export type SignedIn = { provider: OAuthProvider; ticket: string; address: string | null }
+
+/**
+ * What a sign-in was for, to be finished after the website's tab went to the
+ * provider's page and came back (lib/sign_in_return.ts). Only what can be done
+ * again from scratch: making a mailbox Private moves drafts, and asks for a window.
+ */
+export type Resume =
+  | { kind: 'add'; form: Record<string, unknown> }
+  | { kind: 'again'; account: { id: number; emailAddress: string | null } }
+  | { kind: 'vacation'; id: number; address: string }
 
 /** Null if the person closed the provider's page. Throws what's wrong. */
-async function signIn(how: SignIn) {
+async function signIn(how: SignIn, resume?: Resume) {
+  if ('ticket' in how) return { ticket: how.ticket, address: how.address }
   const { ticket, address, problem } = await engine!.signIn(
-    'access' in how ? { access: JSON.stringify(how.access) } : how
+    'access' in how
+      ? { access: JSON.stringify(how.access) }
+      : { ...how, ...(resume && { resume: JSON.stringify(resume) }) }
   )
   if (problem) throw new Error(sentence(problem))
   return ticket ? { ticket, address } : null
@@ -184,10 +208,11 @@ export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.sl
  */
 export async function connectHere(
   how: SignIn,
-  mailbox: (address: string | null) => number | Promise<number>
+  mailbox: (address: string | null) => number | Promise<number>,
+  resume?: Resume
 ): Promise<number | null> {
   if (!engine) throw new Error('Update Chatter on this device to fetch mail here.')
-  const signedIn = await signIn(how)
+  const signedIn = await signIn(how, resume)
   if (!signedIn) return null
   const here = await startPrivateMail()
   const id = await mailbox(signedIn.address)
@@ -336,9 +361,19 @@ export async function vacationHere(id: number, set?: Vacation) {
   return JSON.parse(result) as JobResults['vacation']
 }
 
-/** Signs in once more, to be allowed to change it. False if the person closed the page. */
-export async function allowVacationHere(id: number, provider: OAuthProvider, address: string) {
-  const signedIn = await signIn({ provider, address, vacation: true })
+/**
+ * Signs in once more, to be allowed to change it. False if the person closed
+ * the page. `already`: the website, back from the provider's page.
+ */
+export async function allowVacationHere(
+  id: number,
+  provider: OAuthProvider,
+  address: string,
+  already?: SignedIn
+) {
+  const signedIn =
+    already ??
+    (await signIn({ provider, address, vacation: true }, { kind: 'vacation', id, address }))
   if (!signedIn) return false
   if (signedIn.address && signedIn.address.toLowerCase() !== address.toLowerCase()) {
     throw new Error(`That’s ${signedIn.address}. Sign in as ${address}.`)

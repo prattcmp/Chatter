@@ -173,6 +173,12 @@ export async function refreshAppState(timeoutMs?: number) {
   await loadMailKeys()
   await openPrivateMail()
   await loadDeviceMailboxes(next.mail?.website).catch(() => undefined)
+  // The website, back from a provider's sign-in page that the whole tab went to.
+  if (next.mail?.website) {
+    void import('~/mail/lib/sign_in_return').then(({ finishSignInReturn }) =>
+      finishSignInReturn(() => refreshAppState())
+    )
+  }
   // Settings go where they belong now, and copies of them are brought up to date.
   void import('~/mail/lib/mail').then(({ settleHome, mirrorSettings }) => {
     if (privateMail.here) return settleOnce(settleHome)
