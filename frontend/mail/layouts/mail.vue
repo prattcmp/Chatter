@@ -58,11 +58,14 @@ import {
 import AppLayout from '~/layouts/app.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import AskDialog from '~/mail/components/ask_dialog.vue'
+import MailGate from '~/mail/components/mail_gate.vue'
 import MessageList from '~/mail/components/message_list.vue'
+import SignInHere from '~/mail/components/sign_in_here.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { whenLabel } from '~/mail/lib/when'
-import { appState, type AccountSummary } from '~/mail/lib/app_state'
+import { appState, mailGated, type AccountSummary } from '~/mail/lib/app_state'
 import { onReselect } from '~/lib/areas'
+import { privateMail } from '~/mail/lib/private_mail'
 import { mail, type ListFilter } from '~/mail/lib/mail'
 import {
   bulkChange,
@@ -87,6 +90,7 @@ const router = useRouter()
 const { openDraft } = useOpen()
 
 const folder = computed(() => route.params.folder as ListFolder)
+/** Mail is kept encrypted, and this device can't open it (yet). */
 /** Older mail still coming in for some account (the list fills as batches land, watch_mail.ts). */
 const olderMailComing = computed(() =>
   Boolean(appState.mail?.accounts.some((account) => account.backfilling))
@@ -328,7 +332,8 @@ function onDrop(event: DragEvent, name: DropName) {
   const ids = raw
     .split(',')
     .map(Number)
-    .filter((id) => Number.isInteger(id) && id > 0)
+    // Mail kept on this computer has negative ids.
+    .filter((id) => Number.isInteger(id) && id !== 0)
   if (!ids.length) return
   // Onto a label: the messages get it. Onto a folder: they move there.
   if (labelId) void bulkChange('label', undefined, ids, undefined, { labelId })
@@ -412,6 +417,13 @@ onBeforeUnmount(() => {
     class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--tabs-space))] w-full overflow-hidden"
     data-testid="mail-layout"
   >
+    <div
+      v-if="mailGated"
+      class="absolute inset-0 z-40 flex flex-col overflow-y-auto bg-paper"
+      data-testid="mail-gate"
+    >
+      <MailGate />
+    </div>
     <!-- Phone: tap outside the drawer to close it. -->
     <div
       v-if="drawerOpen"
@@ -858,8 +870,15 @@ onBeforeUnmount(() => {
           {{ f.label }}
         </button>
       </div>
+      <p
+        v-if="privateMail.filling && !store.messages.length"
+        class="px-6 py-12 text-center text-px-13.5 text-muted"
+        data-testid="filling"
+      >
+        Getting your mail…
+      </p>
       <div
-        v-if="appState.mail && !appState.mail.accounts.length && !store.messages.length"
+        v-else-if="appState.mail && !appState.mail.accounts.length && !store.messages.length"
         class="flex flex-col items-center gap-3 px-6 py-12 text-center"
         data-testid="no-accounts"
       >
@@ -871,7 +890,10 @@ onBeforeUnmount(() => {
           Add a mail account
         </RouterLink>
       </div>
-      <MessageList v-else />
+      <template v-else>
+        <SignInHere v-if="store.folder === 'inbox'" />
+        <MessageList />
+      </template>
     </section>
 
     <section
@@ -883,7 +905,7 @@ onBeforeUnmount(() => {
       ]"
       aria-label="Message"
     >
-      <RouterView :key="paneKey(route)" />
+      <RouterView v-if="!mailGated" :key="paneKey(route)" />
     </section>
     <AskDialog />
   </div>

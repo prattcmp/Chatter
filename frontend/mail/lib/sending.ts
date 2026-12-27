@@ -7,6 +7,7 @@
 import { toast } from 'vue-sonner'
 import { ApiError } from '~/mail/lib/http'
 import { mail, type FullMessage } from '~/mail/lib/mail'
+import { sendingProblem, sentence } from '~/mail/lib/device_mail'
 import { announceChange } from '~/mail/lib/windows'
 import { whenLabel } from '~/mail/lib/when'
 
@@ -44,25 +45,46 @@ export function offerUndo(id: number, seconds: number, onUndone: (draft: FullMes
   )
 }
 
-/** Says whether a scheduled send went out, once it should have. */
+/** A device may be a while at a large message. */
+const LOOKS = 60
+
+/** Says whether a send went out, once it should have. */
 export async function checkSent(id: number, attempt: number, notice = `send-${id}`) {
   try {
     const message = await mail.show(id)
-    if (message.folder === 'sent') {
+    const { folder, sending, sendError } = message
+    const waits = sending === 'waiting' && attempt >= 2
+    if (folder === 'sent') {
       toast.dismiss(notice)
       toast.success('Sent')
       announceChange()
-    } else if (message.folder === 'drafts' && message.sendError) {
+    } else if (folder === 'drafts' && sendError) {
       toast.dismiss(notice)
-      toast.error('Not sent', { description: message.sendError })
+      toast.error('Not sent', { description: sendError })
       announceChange()
-    } else if (message.folder === 'scheduled' && attempt < 5) {
+    } else if (sending === 'unsure') {
+      toast.dismiss(notice)
+      toast.error('Chatter can’t tell whether it went', { description: UNSURE, duration: 20_000 })
+      announceChange()
+    } else if (folder === 'scheduled' && waits) {
+      const problem = sendingProblem()
+      toast.dismiss(notice)
+      toast.warning('Not sent yet', {
+        description: problem
+          ? `${sentence(problem)} It stays in Scheduled, and Chatter keeps trying.`
+          : 'One of your devices sends it once Chatter runs there.',
+        duration: 10_000,
+      })
+      announceChange()
+    } else if (folder === 'scheduled' && attempt < (sending ? LOOKS : 5)) {
       setTimeout(() => void checkSent(id, attempt + 1, notice), 3000)
     }
   } catch {
     // Can't tell from here; the folders show where it is.
   }
 }
+
+const UNSURE = 'It’s in Scheduled. Look there before you send it again.'
 
 export function scheduledNotice(at: Date) {
   toast.success(`Scheduled for ${whenLabel(at)}`, {

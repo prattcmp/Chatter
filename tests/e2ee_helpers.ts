@@ -16,7 +16,7 @@ import {
 import type { LocalDevice } from '#shared/e2ee/session'
 import type User from '#models/user'
 
-type Method = 'get' | 'post' | 'put' | 'delete'
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 
 /**
  * Key generation takes ~75 ms per account, so test accounts take theirs

@@ -31,26 +31,39 @@ export default class MailDeviceService {
   /**
    * Called when the app opens. With `renew`, the phone says it still has its
    * key: if that's this account's, it just lasts longer, and null comes back.
-   * Otherwise returns a new key, which is never shown again.
+   * Otherwise returns a new key, which is never shown again. With `fetches`,
+   * it has Private mailboxes to look after, and would like to be woken for
+   * that now and then (PhoneMail.wakeFetchers). Not which, or how many.
    */
-  static async keep(ctx: HttpContext, user: User, renew: boolean) {
+  static async keep(
+    ctx: HttpContext,
+    user: User,
+    { renew = false, fetches = false }: { renew?: boolean; fetches?: boolean }
+  ) {
     const id = this.currentId(ctx)
     const current = id ? await MailDevice.find(id) : null
     const expiresAt = DateTime.now().plus({ days: LIFETIME_DAYS })
     if (current && renew && current.userId === user.id && current.expiresAt > DateTime.now()) {
-      await current.merge({ expiresAt }).save()
+      await current.merge({ expiresAt, fetches }).save()
       return null
     }
     // Someone else's before, expired, or the phone lost its key.
     await current?.delete()
     const key = randomBytes(32).toString('base64url')
-    const device = await MailDevice.create({ userId: user.id, keyHash: hashOf(key), expiresAt })
+    const keyHash = hashOf(key)
+    const device = await MailDevice.create({ userId: user.id, keyHash, fetches, expiresAt })
     ctx.response.encryptedCookie(CURRENT_COOKIE, device.id, {
       httpOnly: true,
       sameSite: 'lax',
       maxAge: '400 days',
     })
     return key
+  }
+
+  /** The device whose key came with a request (Authorization: Bearer …). */
+  static async fromRequest(request: HttpContext['request']) {
+    const [, key] = /^Bearer ([\w-]{43})$/.exec(request.header('authorization') ?? '') ?? []
+    return key ? this.find(key) : null
   }
 
   /** The phone this key belongs to, if it's still good. */

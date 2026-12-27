@@ -33,7 +33,9 @@ export const WAKE_EVERY_MS = 20 * 60_000
  * - checks their mail accounts every few minutes (EMAIL_CHECK_MINUTES),
  *   except ones an open app has just checked;
  * - wakes their phones when something new is in the Inbox, with a silent
- *   notification that says nothing about it.
+ *   notification that says nothing about it;
+ * - wakes phones that fetch mail themselves every so often, with the same
+ *   notification (wakeFetchers).
  *
  * When iPhones were last woken is kept in memory: after a restart, one may be
  * woken a little early.
@@ -74,6 +76,7 @@ export default class PhoneMail {
   private static async tick() {
     if (this.running) return
     this.running = this.wakeWaiting()
+      .then(() => this.wakeFetchers())
       .then(() => this.checkDue())
       .catch((error) => logger.warn({ err: error }, 'Checking mail for phones failed'))
       .finally(() => (this.running = null))
@@ -140,6 +143,17 @@ export default class PhoneMail {
     if (!device) return
     this.wokenAt.set(userId, now)
     await PushService.wakeForMail(userId)
+  }
+
+  /**
+   * Wakes phones to look for new mail themselves, in Private mailboxes. This
+   * server doesn't know of any, only that these phones asked to be woken.
+   */
+  static async wakeFetchers(now = Date.now()) {
+    const due = await MailDeviceService.owners().where('fetches', true).distinct('userId')
+    for (const { userId } of due) {
+      if (now - (this.wokenAt.get(userId) ?? 0) >= WAKE_EVERY_MS) await this.arrived(userId, now)
+    }
   }
 
   /** Wakes the phones whose turn has come. */

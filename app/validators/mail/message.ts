@@ -8,7 +8,25 @@ const recipients = () => vine.string().maxLength(10_000).optional()
 /** Which account it's sent from: a mail account's id, or null for none yet. */
 const from = () => vine.number().positive().withoutDecimals().nullable().optional()
 
+/** One message's key, base64url (32 bytes). */
+const itemKey = () => vine.string().regex(/^[A-Za-z0-9_-]{43}$/)
+
+/**
+ * The keys to a message kept encrypted, for something only the server can do
+ * with it (MailSeal.release). Older apps send none.
+ */
+const itemKeys = () =>
+  vine
+    .object({
+      message: itemKey(),
+      files: vine.record(itemKey()).maxLength(500).optional(),
+    })
+    .optional()
+
+export const itemKeysValidator = vine.create({ keys: itemKeys() })
+
 export const draftValidator = vine.create({
+  keys: itemKeys(),
   from: from(),
   to: recipients(),
   cc: recipients(),
@@ -21,6 +39,7 @@ export const draftValidator = vine.create({
 
 /** Sending: now, after a few seconds to undo it, or at a time. */
 export const sendValidator = vine.create({
+  keys: itemKeys(),
   from: from(),
   to: recipients(),
   cc: recipients(),
@@ -36,6 +55,8 @@ export const sendValidator = vine.create({
 })
 
 export const newDraftValidator = vine.create({
+  /** Those of the message in `replyTo`. */
+  keys: itemKeys(),
   from: from(),
   to: recipients(),
   cc: recipients(),
@@ -47,6 +68,9 @@ export const newDraftValidator = vine.create({
   /** Start as a reply or forward of this message. */
   replyTo: vine.number().positive().withoutDecimals().optional(),
   mode: vine.enum(['reply', 'replyAll', 'forward']).optional(),
+  /** A draft that was in the person's vault until now: the conversation it's in. */
+  inReplyTo: vine.string().maxLength(998).nullable().optional(),
+  references: vine.string().maxLength(20_000).nullable().optional(),
 })
 
 export const listValidator = vine.create({
@@ -109,6 +133,8 @@ export const muteValidator = vine.create({
 export const showValidator = vine.create({
   /** Show pictures from elsewhere this time. */
   images: vine.boolean().optional(),
+  /** Not opened by the person: it stays unread. */
+  peek: vine.boolean().optional(),
 })
 
 export const folderValidator = vine.create({
@@ -128,6 +154,8 @@ export const trustedSenderValidator = vine.create({
 })
 
 export const mailAccountValidator = vine.create({
+  /** The person was told its mail is stored encrypted: refused if it wouldn't be. */
+  encrypted: vine.boolean().optional(),
   emailAddress: vine.string().trim().toLowerCase().email().maxLength(254),
   displayName: vine.string().trim().maxLength(100).nullable().optional(),
   signature: vine.string().maxLength(5000).nullable().optional(),
@@ -164,8 +192,42 @@ export const reorderValidator = vine.create({
 })
 
 export const aiTryValidator = vine.create({
+  keys: itemKeys(),
   question: vine.string().trim().minLength(1).maxLength(500),
   messageId: vine.number().positive().withoutDecimals(),
+})
+
+/** Messages in the Inbox a device found a rule matches. */
+export const applyRuleValidator = vine.create({
+  ids: vine.array(vine.number().positive().withoutDecimals()).maxLength(1000),
+})
+
+/** A question about an email that's only on the device asking (the desktop app's engine). */
+export const aiAskValidator = vine.create({
+  question: vine.string().trim().minLength(1).maxLength(500),
+  // Empty text comes as null.
+  email: vine.object({
+    from: vine.string().maxLength(10_000).nullable(),
+    to: vine.string().maxLength(10_000).nullable(),
+    subject: vine.string().maxLength(10_000).nullable(),
+    body: vine.string().maxLength(10_000).nullable(),
+  }),
+})
+
+export const imagesValidator = vine.create({
+  urls: vine
+    .array(
+      vine
+        .string()
+        .maxLength(8000)
+        .regex(/^https?:\/\//i)
+    )
+    .maxLength(60),
+})
+
+export const blockValidator = vine.create({
+  /** The sender, for a message this server can't read. */
+  address: vine.string().trim().toLowerCase().email().maxLength(254).optional(),
 })
 
 export const labelValidator = vine.create({
@@ -200,4 +262,8 @@ export const rsvpValidator = vine.create({
 })
 
 /** An iPhone asking for its key: whether it still has the one it got. */
-export const mailDeviceValidator = vine.create({ renew: vine.boolean().optional() })
+export const mailDeviceValidator = vine.create({
+  renew: vine.boolean().optional(),
+  /** It fetches Private mailboxes, so it'd like to be woken for that. */
+  fetches: vine.boolean().optional(),
+})

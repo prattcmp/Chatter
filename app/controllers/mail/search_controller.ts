@@ -3,7 +3,7 @@ import vine from '@vinejs/vine'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import Message from '#models/mail/message'
-import { listItem } from '#services/mail/message_presenter'
+import { listItem, sealedSummary } from '#services/mail/message_presenter'
 import { withLabelIds } from '#services/mail/labels'
 import { SEARCH_TEXT_LIMIT } from '#shared/mail/search_terms'
 
@@ -95,9 +95,11 @@ export default class SearchController {
     return {
       messages: page.map((message) => ({
         ...listItem(message),
-        cc: message.cc,
-        bcc: message.bcc,
+        cc: message.sealKey ? [] : message.cc,
+        bcc: message.sealKey ? [] : message.bcc,
         text: message.textBody.slice(0, SEARCH_TEXT_LIMIT),
+        // Kept encrypted: the words come out on the device.
+        ...(message.sealKey && { sealed: sealedSummary(message, { text: true }) }),
       })),
       cursor: next ? writeCursor(next) : null,
       more,

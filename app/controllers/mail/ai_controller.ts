@@ -2,7 +2,9 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { formatAddressList } from '#shared/mail/addresses'
 import Message from '#models/mail/message'
 import LocalAi, { LocalAiError } from '#services/mail/local_ai'
-import { aiTryValidator } from '#validators/mail/message'
+import MailSeal from '#services/mail/mail_seal'
+import LocalMailMode from '#services/local_mail_mode'
+import { aiAskValidator, aiTryValidator } from '#validators/mail/message'
 
 /**
  * Local AI models for mail rules (Settings → Local AI): which Qwen models
@@ -51,11 +53,12 @@ export default class AiController {
 
   /** Asks a model a question about one of your messages, and says how long it took. */
   async try({ auth, params, request, response }: HttpContext) {
-    const { question, messageId } = await request.validateUsing(aiTryValidator)
+    const { question, messageId, keys } = await request.validateUsing(aiTryValidator)
     const message = await Message.query()
       .where('userId', auth.getUserOrFail().id)
       .where('id', messageId)
       .firstOrFail()
+    await MailSeal.release(message, keys)
     const started = Date.now()
     try {
       const answer = await LocalAi.ask(String(params.key), question, {
@@ -63,6 +66,28 @@ export default class AiController {
         to: formatAddressList(message.to),
         subject: message.subject,
         body: message.textBody,
+      })
+      return { answer, ms: Date.now() - started }
+    } catch (error) {
+      return response.unprocessableEntity({ error: (error as Error).message })
+    }
+  }
+
+  /**
+   * Asks about an email the desktop app sends along: one it opened itself, as
+   * nothing else can. Only in its own engine, on the same computer. No
+   * Chatter server takes one.
+   */
+  async ask({ params, request, response }: HttpContext) {
+    if (!LocalMailMode.enabled) return response.notFound({ error: 'Not served here.' })
+    const { question, email } = await request.validateUsing(aiAskValidator)
+    const started = Date.now()
+    try {
+      const answer = await LocalAi.ask(String(params.key), question, {
+        from: email.from ?? '',
+        to: email.to ?? '',
+        subject: email.subject ?? '',
+        body: email.body ?? '',
       })
       return { answer, ms: Date.now() - started }
     } catch (error) {

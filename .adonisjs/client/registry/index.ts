@@ -572,6 +572,24 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"state"]],
     types: placeholder as Registry['mail.state']['types'],
   },
+  'mail.encryption.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/encryption',
+    tokens: [[0,"api"],[0,"mail"],[0,"encryption"]],
+    types: placeholder as Registry['mail.encryption.show']['types'],
+  },
+  'mail.encryption.update': {
+    methods: ["PUT"],
+    pattern: '/api/mail/encryption',
+    tokens: [[0,"api"],[0,"mail"],[0,"encryption"]],
+    types: placeholder as Registry['mail.encryption.update']['types'],
+  },
+  'mail.messages.images': {
+    methods: ["POST"],
+    pattern: '/api/mail/images',
+    tokens: [[0,"api"],[0,"mail"],[0,"images"]],
+    types: placeholder as Registry['mail.messages.images']['types'],
+  },
   'mail.device': {
     methods: ["POST"],
     pattern: '/api/mail/device',
@@ -656,6 +674,12 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"messages"],[1,"id"],[0,"eml"]],
     types: placeholder as Registry['mail.messages.eml']['types'],
   },
+  'mail.messages.open_eml': {
+    methods: ["POST"],
+    pattern: '/api/mail/messages/:id/eml',
+    tokens: [[0,"api"],[0,"mail"],[0,"messages"],[1,"id"],[0,"eml"]],
+    types: placeholder as Registry['mail.messages.open_eml']['types'],
+  },
   'mail.messages.unsubscribe': {
     methods: ["POST"],
     pattern: '/api/mail/messages/:id/unsubscribe',
@@ -698,11 +722,47 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"vacation"]],
     types: placeholder as Registry['mail.vacation.update']['types'],
   },
+  'mail.responders.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/responders',
+    tokens: [[0,"api"],[0,"mail"],[0,"responders"]],
+    types: placeholder as Registry['mail.responders.index']['types'],
+  },
+  'mail.responders.store': {
+    methods: ["POST"],
+    pattern: '/api/mail/responders',
+    tokens: [[0,"api"],[0,"mail"],[0,"responders"]],
+    types: placeholder as Registry['mail.responders.store']['types'],
+  },
+  'mail.responders.destroy': {
+    methods: ["DELETE"],
+    pattern: '/api/mail/responders/:id',
+    tokens: [[0,"api"],[0,"mail"],[0,"responders"],[1,"id"]],
+    types: placeholder as Registry['mail.responders.destroy']['types'],
+  },
   'mail.mirror.update': {
     methods: ["PUT"],
     pattern: '/api/mail/mirror',
     tokens: [[0,"api"],[0,"mail"],[0,"mirror"]],
     types: placeholder as Registry['mail.mirror.update']['types'],
+  },
+  'mail.settings_home.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/settings',
+    tokens: [[0,"api"],[0,"mail"],[0,"settings"]],
+    types: placeholder as Registry['mail.settings_home.show']['types'],
+  },
+  'mail.settings_home.store': {
+    methods: ["POST"],
+    pattern: '/api/mail/settings',
+    tokens: [[0,"api"],[0,"mail"],[0,"settings"]],
+    types: placeholder as Registry['mail.settings_home.store']['types'],
+  },
+  'mail.settings_home.destroy': {
+    methods: ["DELETE"],
+    pattern: '/api/mail/settings',
+    tokens: [[0,"api"],[0,"mail"],[0,"settings"]],
+    types: placeholder as Registry['mail.settings_home.destroy']['types'],
   },
   'mail.custom_folders.index': {
     methods: ["GET","HEAD"],
@@ -775,6 +835,12 @@ const routes = {
     pattern: '/api/mail/search/ids',
     tokens: [[0,"api"],[0,"mail"],[0,"search"],[0,"ids"]],
     types: placeholder as Registry['mail.search.ids']['types'],
+  },
+  'mail.wakes.store': {
+    methods: ["POST"],
+    pattern: '/api/mail/wakes',
+    tokens: [[0,"api"],[0,"mail"],[0,"wakes"]],
+    types: placeholder as Registry['mail.wakes.store']['types'],
   },
   'mail.drafts.store': {
     methods: ["POST"],
@@ -908,6 +974,12 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"oauth"],[0,"claim"]],
     types: placeholder as Registry['mail.oauth.claim']['types'],
   },
+  'mail.yahoo.sign_in': {
+    methods: ["POST"],
+    pattern: '/api/mail/yahoo/sign-in',
+    tokens: [[0,"api"],[0,"mail"],[0,"yahoo"],[0,"sign-in"]],
+    types: placeholder as Registry['mail.yahoo.sign_in']['types'],
+  },
   'mail.proton.begin': {
     methods: ["POST"],
     pattern: '/api/mail/proton/login',
@@ -956,6 +1028,18 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"rules"],[0,"preview"]],
     types: placeholder as Registry['mail.rules.preview']['types'],
   },
+  'mail.rules.inbox': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/rules/inbox',
+    tokens: [[0,"api"],[0,"mail"],[0,"rules"],[0,"inbox"]],
+    types: placeholder as Registry['mail.rules.inbox']['types'],
+  },
+  'mail.rules.apply': {
+    methods: ["POST"],
+    pattern: '/api/mail/rules/:id/apply',
+    tokens: [[0,"api"],[0,"mail"],[0,"rules"],[1,"id"],[0,"apply"]],
+    types: placeholder as Registry['mail.rules.apply']['types'],
+  },
   'mail.rules.reorder': {
     methods: ["POST"],
     pattern: '/api/mail/rules/reorder',
@@ -1003,6 +1087,12 @@ const routes = {
     pattern: '/api/mail/ai/models/:key/try',
     tokens: [[0,"api"],[0,"mail"],[0,"ai"],[0,"models"],[1,"key"],[0,"try"]],
     types: placeholder as Registry['mail.ai.try']['types'],
+  },
+  'mail.ai.ask': {
+    methods: ["POST"],
+    pattern: '/api/mail/ai/models/:key/ask',
+    tokens: [[0,"api"],[0,"mail"],[0,"ai"],[0,"models"],[1,"key"],[0,"ask"]],
+    types: placeholder as Registry['mail.ai.ask']['types'],
   },
   'calendar': {
     methods: ["GET","HEAD"],

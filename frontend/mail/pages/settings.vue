@@ -9,6 +9,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import AskDialog from '~/mail/components/ask_dialog.vue'
+import EncryptionSection from '~/mail/components/settings/encryption_section.vue'
 import AccountsSection from '~/mail/components/settings/accounts_section.vue'
 import RulesSection from '~/mail/components/settings/rules_section.vue'
 import AiSection from '~/mail/components/settings/ai_section.vue'
@@ -85,6 +86,7 @@ const check = 'size-4 accent-[var(--btn)]'
     </nav>
 
     <template v-if="tab === 'accounts'">
+      <EncryptionSection />
       <AccountsSection />
     </template>
     <RulesSection v-else-if="tab === 'rules'" @open-ai="router.replace('/settings/email/ai')" />

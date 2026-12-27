@@ -4,6 +4,7 @@ import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import { DateTime } from 'luxon'
 import { sqlTime } from '#services/mail/scheduler'
+import MailSealing, { NOT_CHOSEN, NOT_ENCRYPTED } from '#services/mail/mail_sealing'
 import MailSyncService from '#services/mail/mail_sync_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { mailAccountValidator } from '#validators/mail/message'
@@ -75,8 +76,9 @@ async function progressOf(accountIds: number[]) {
  * Mail accounts kept in sync through this server: each an address to send
  * as (SMTP) and a mailbox to sync with (IMAP). Passwords are write-only:
  * the app only learns whether one is saved. Gmail and Microsoft 365
- * accounts are made by OAuth (MailOAuthController), Proton ones by signing
- * in to the bridge (ProtonController).
+ * accounts are made by OAuth (MailOAuthController), Yahoo ones by OAuth or
+ * an app password (YahooController), Proton ones by signing in to the
+ * bridge (ProtonController).
  */
 export default class MailAccountsController {
   async index({ auth }: HttpContext) {
@@ -91,6 +93,10 @@ export default class MailAccountsController {
 
   async store({ auth, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
+    if (MailSealing.mustChoose(request.input('alwaysOn'))) return response.conflict(NOT_CHOSEN)
+    if (request.input('encrypted') && !(await MailSealing.on(user.id))) {
+      return response.conflict(NOT_ENCRYPTED)
+    }
     const account = new MailAccount()
     account.userId = user.id
     await this.fill(account, request)
@@ -125,8 +131,23 @@ export default class MailAccountsController {
    * at Proton too. If it was left out of the unified Inbox, what was in its
    * own Inbox goes to Archive, or it would all turn up in the unified one.
    */
-  async destroy({ auth, params }: HttpContext) {
+  async destroy({ auth, params, request, response }: HttpContext) {
     const account = await this.find(auth.getUserOrFail().id, params.id)
+    // It's Private from now on: its owner's devices have its mail, so the
+    // copies here would show it twice.
+    if (request.input('copies') === 'true') {
+      const scheduled = await Message.query()
+        .where('mailAccountId', account.id)
+        .where('folder', 'scheduled')
+        .first()
+      if (scheduled) {
+        const error = 'Mail is scheduled to go from this mailbox. Send it or cancel it first.'
+        return response.conflict({ error })
+      }
+      // It may be in the middle of a sync, which would bring some of it back.
+      await MailSyncService.settled(account.id)
+      await Message.query().where('mailAccountId', account.id).whereNotNull('imapUid').delete()
+    }
     await ProtonBridgeService.removeFor(account)
     if (!account.inUnifiedInbox) {
       const archive = Message.query()
@@ -176,7 +197,7 @@ export default class MailAccountsController {
   private async fill(account: MailAccount, request: HttpContext['request']) {
     const input = await request.validateUsing(mailAccountValidator)
     if (account.$isPersisted && account.provider !== 'imap') {
-      // Gmail, Microsoft 365 and Proton: the servers and sign-in are the provider's.
+      // Gmail, Microsoft 365, Yahoo and Proton: the servers and sign-in are the provider's.
       if (input.displayName !== undefined) account.displayName = input.displayName ?? null
       if (input.signature !== undefined) account.signature = input.signature ?? null
       if (input.keepCount !== undefined) account.keepCount = input.keepCount ?? null
@@ -186,6 +207,8 @@ export default class MailAccountsController {
     }
 
     const { imapPassword, smtpPassword, isDefault, ...rest } = input
+    // Dealt with already, and not something an account keeps.
+    delete rest.encrypted
     // A different server or login starts syncing over.
     if (
       account.$isPersisted &&

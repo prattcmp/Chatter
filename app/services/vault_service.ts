@@ -9,12 +9,16 @@ export const MAX_VAULT_BYTES = 2_000_000_000
 /** Most a single sync response carries (the client asks again for more). */
 const PAGE_ITEMS = 200
 
+/** Most characters of blobs one answer carries, unless it's a single one. */
+const ANSWER_CHARACTERS = 8_000_000
+
 export type VaultWrite = { key: string; base: number; body: string }
 
 /**
  * Encrypted storage for someone's chat list, chat keys, contacts and
- * history. Its id and token come from their encryption keys, so their
- * browsers can all find it and nothing here says whose it is.
+ * history, or in one of its own for their Private mail (shared/mail/vault).
+ * Its id and token come from their encryption keys, so their browsers can
+ * all find it and nothing here says whose it is, or what it's for.
  */
 export default class VaultService {
   static async create(input: { pass: Pass; id: string; token: string }) {
@@ -119,6 +123,92 @@ export default class VaultService {
       if (bytes > MAX_VAULT_BYTES) throw new AnonymousError(413, 'full')
       await trx.table('vault_blobs').insert({ ...where, body: input.body })
       await trx.from('vaults').where('id', input.id).update({ bytes })
+    })
+  }
+
+  /** Several at once, in one step. */
+  static async putBlobs(input: {
+    id: string
+    token: string
+    blobs: { key: string; body: string }[]
+  }) {
+    await transact(async (trx) => {
+      const vault = await this.owned(trx, input)
+      const keys = input.blobs.map(({ key }) => key)
+      const there = await trx
+        .from('vault_blobs')
+        .where('vault_id', input.id)
+        .whereIn('key', keys)
+        .select('key')
+      const known = new Set(there.map((row) => row.key as string))
+      let { bytes } = vault
+      for (const { key, body } of input.blobs) {
+        if (known.has(key)) continue
+        known.add(key)
+        bytes += body.length
+        await trx.table('vault_blobs').insert({ vault_id: input.id, key, body })
+      }
+      if (bytes > MAX_VAULT_BYTES) throw new AnonymousError(413, 'full')
+      await trx.from('vaults').where('id', input.id).update({ bytes })
+    })
+  }
+
+  /**
+   * Several at once, as many as fit in one answer (`body` null: there's no
+   * such one). The browser asks again for those that aren't in it.
+   */
+  static async getBlobs(input: { id: string; token: string; keys: string[] }) {
+    await this.owned(db, input)
+    const sizes = await db
+      .from('vault_blobs')
+      .where('vault_id', input.id)
+      .whereIn('key', input.keys)
+      .select('key', db.raw('length(body) as size'))
+    const size = new Map(sizes.map((row) => [row.key as string, Number(row.size)]))
+    const blobs: { key: string; body: string | null }[] = []
+    let characters = 0
+    for (const key of new Set(input.keys)) {
+      characters += size.get(key) ?? 0
+      if (blobs.length && characters > ANSWER_CHARACTERS) break
+      blobs.push({ key, body: null })
+    }
+    const rows = await db
+      .from('vault_blobs')
+      .where('vault_id', input.id)
+      .whereIn(
+        'key',
+        blobs.map(({ key }) => key)
+      )
+      .select('key', 'body')
+    const bodies = new Map(rows.map((row) => [row.key as string, row.body as string]))
+    return { blobs: blobs.map(({ key }) => ({ key, body: bodies.get(key) ?? null })) }
+  }
+
+  /** Deletes items for good, if they haven't changed since `base`. */
+  static async forget(input: {
+    id: string
+    token: string
+    items: { key: string; base: number }[]
+  }) {
+    await transact(async (trx) => {
+      const vault = await this.owned(trx, input)
+      let freed = 0
+      for (const { key, base } of input.items) {
+        const where = { vault_id: input.id, key, seq: base }
+        const row = await trx
+          .from('vault_items')
+          .where(where)
+          .select(trx.raw('length(body) as size'))
+          .first()
+        if (!row) continue
+        await trx.from('vault_items').where(where).delete()
+        freed += Number(row.size)
+      }
+      if (!freed) return
+      await trx
+        .from('vaults')
+        .where('id', input.id)
+        .update({ bytes: Math.max(0, vault.bytes - freed) })
     })
   }
 

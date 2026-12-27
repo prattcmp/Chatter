@@ -5,9 +5,10 @@ import Message from '#models/mail/message'
 import MailAccount from '#models/mail/mail_account'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { SendFailedError } from '#services/mail/mail_errors'
+import MailSeal from '#services/mail/mail_seal'
 import { inviteFile, inviteOf } from '#services/mail/message_presenter'
-import { inviteReply, type InviteAnswer } from '#services/mail/ical'
-import { rsvpValidator } from '#validators/mail/message'
+import { inviteReply, type InviteAnswer } from '#shared/mail/ical'
+import { itemKeysValidator, rsvpValidator } from '#validators/mail/message'
 
 const ANSWERED: Record<InviteAnswer, string> = {
   accepted: 'Accepted',
@@ -25,6 +26,9 @@ export default class InvitesController {
   async rsvp({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const message = await this.find(user.id, params.id)
+    const { keys } = await request.validateUsing(itemKeysValidator)
+    await MailSeal.release(message, keys)
+    await MailSeal.openFiles(message, { some: true })
     const invite = inviteOf(message)
     if (!invite || invite.method !== 'REQUEST' || !invite.organizer) {
       return response.unprocessableEntity({ error: 'This message has no invite to answer.' })
@@ -68,11 +72,11 @@ export default class InvitesController {
     return { response: answer }
   }
 
-  /** The event, to open in (or add to) a calendar app. */
+  /** The event, to open in (or add to) a calendar app. (The app has its own, for mail kept encrypted.) */
   async ics({ auth, params, response }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
     const file = inviteFile(message.attachments)
-    if (!file) return response.notFound({ error: 'No invite here.' })
+    if (!file || file.sealKey) return response.notFound({ error: 'No invite here.' })
     response.header('Content-Type', 'text/calendar; charset=utf-8')
     response.header('Content-Disposition', 'attachment; filename="invite.ics"')
     return response.send(Buffer.from(file.content))

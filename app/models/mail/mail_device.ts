@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon'
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 
-/** An iPhone that fetches mail while the app is closed. See MailDeviceService. */
+/** An iPhone that has mail ready before its app opens. See MailDeviceService. */
 export default class MailDevice extends BaseModel {
   static table = 'mail_devices'
 
@@ -13,6 +13,10 @@ export default class MailDevice extends BaseModel {
 
   @column({ serializeAs: null })
   declare keyHash: string
+
+  /** It fetches mail itself, for Private mailboxes this server knows nothing of. */
+  @column({ consume: Boolean })
+  declare fetches: boolean
 
   @column.dateTime()
   declare expiresAt: DateTime

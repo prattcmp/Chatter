@@ -53,6 +53,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(alarms)
         bridge?.registerPluginInstance(AlarmKitPlugin())
         bridge?.registerPluginInstance(ReadyMailPlugin())
+        bridge?.registerPluginInstance(MailEnginePlugin())
         BackgroundSender.shared.controller = self
 
         // An opaque WKWebView paints white until a page renders. Capacitor makes
@@ -97,6 +98,10 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
             let mail = Task { await MailFetcher.shared.fetch() }
             BackgroundSender.schedule(after: await sendPendingInPage())
             _ = await mail.value
+            // An email sent a moment ago still waits for its Undo to run out.
+            while MailEngine.shared.sendsSoon(within: 25), task.id != .invalid {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
             task.end()
         }
     }
@@ -1039,7 +1044,7 @@ final class BackgroundSender {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         let earliest = Date().addingTimeInterval(soonest)
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        if ReadyMail.access != nil {
+        if ReadyMail.access != nil || DeviceMailboxes.read()?.mailboxes.isEmpty == false {
             request.earliestBeginDate = earliest
         } else if let next {
             request.earliestBeginDate = max(Date(timeIntervalSince1970: next / 1000), earliest)
@@ -1064,7 +1069,10 @@ final class BackgroundSender {
             task.setTaskCompleted(success: success)
         }
         let work = Task { @MainActor in
-            let mail = Task { await MailFetcher.shared.fetch() }
+            let mail = Task {
+                await MailEngine.shared.work(for: 12)
+                return await MailFetcher.shared.fetch()
+            }
             // With no page loaded (the app was relaunched in the background),
             // sending waits until it's opened, which sends everything.
             if let controller { BackgroundSender.schedule(after: await controller.sendPendingInPage()) }

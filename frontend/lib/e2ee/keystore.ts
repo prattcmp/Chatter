@@ -180,6 +180,11 @@ export class Keystore {
     return new Keystore(userId, key, false)
   }
 
+  /** Opens the store only if this device has one already (it never makes one). */
+  static async openExisting(userId: number) {
+    return (await rawGet(`u${userId}/storage-key`)) ? Keystore.open(userId) : null
+  }
+
   /* ---------------------------------- PIN ---------------------------------- */
 
   get locked() {

@@ -10,7 +10,12 @@
 */
 
 import { middleware } from '#start/kernel'
-import { mailAccountThrottle, mailReadyThrottle, mailSyncThrottle } from '#start/limiter'
+import {
+  mailAccountThrottle,
+  mailReadyThrottle,
+  mailSyncThrottle,
+  mailTunnelThrottle,
+} from '#start/limiter'
 import { controllers } from '#generated/controllers'
 import router from '@adonisjs/core/services/router'
 
@@ -21,7 +26,7 @@ router
   .use(mailReadyThrottle)
 
 /*
-| The browser's half of connecting Gmail or Microsoft 365. Not behind
+| The browser's half of connecting Gmail, Microsoft 365 or Yahoo. Not behind
 | sign-in: the iOS sign-in sheet and the desktop's browser have no Chatter
 | session. The ticket says whose account it is (MailOAuthController).
 | Before the mail/* pages below, which would otherwise take these paths.
@@ -46,8 +51,27 @@ router
         // Your accounts, and what this server offers, for the tab to start with.
         router.get('state', [controllers.mail.State, 'show']).as('mail.state')
 
+        // Keeping mail so that only its owner's devices can read it.
+        router.get('encryption', [controllers.mail.Encryption, 'show']).as('mail.encryption.show')
+        router
+          .put('encryption', [controllers.mail.Encryption, 'update'])
+          .as('mail.encryption.update')
+          .use(mailAccountThrottle)
+        router.post('images', [controllers.mail.Messages, 'images']).as('mail.messages.images')
+
         // An iPhone asks for its key when the app opens.
         router.post('device', [controllers.mail.Ready, 'keep']).as('mail.device')
+
+        // The website's way to mail servers, for Private mailboxes there (TunnelController).
+        router
+          .group(() => {
+            router.post('', [controllers.mail.Tunnel, 'open']).as('open').use(mailTunnelThrottle)
+            router.get(':id', [controllers.mail.Tunnel, 'hear']).as('hear')
+            router.post(':id', [controllers.mail.Tunnel, 'say']).as('say')
+            router.delete(':id', [controllers.mail.Tunnel, 'close']).as('close')
+          })
+          .prefix('tunnel')
+          .as('mail.tunnel')
 
         router.get('folders', [controllers.mail.Messages, 'folders']).as('mail.messages.folders')
         router.get('messages', [controllers.mail.Messages, 'index']).as('mail.messages.index')
@@ -81,6 +105,9 @@ router
           .as('mail.messages.mute')
         router.get('messages/:id/eml', [controllers.mail.Messages, 'eml']).as('mail.messages.eml')
         router
+          .post('messages/:id/eml', [controllers.mail.Messages, 'eml'])
+          .as('mail.messages.open_eml')
+        router
           .post('messages/:id/unsubscribe', [controllers.mail.Messages, 'unsubscribe'])
           .as('mail.messages.unsubscribe')
           .use(mailAccountThrottle)
@@ -98,9 +125,29 @@ router
         // The vacation auto-reply.
         router.get('vacation', [controllers.mail.Vacation, 'show']).as('mail.vacation.show')
         router.put('vacation', [controllers.mail.Vacation, 'update']).as('mail.vacation.update')
+        // For a Private mailbox whose provider has none of its own.
+        router.get('responders', [controllers.mail.Responders, 'index']).as('mail.responders.index')
+        router
+          .post('responders', [controllers.mail.Responders, 'store'])
+          .as('mail.responders.store')
+          .use(mailAccountThrottle)
+        router
+          .delete('responders/:id', [controllers.mail.Responders, 'destroy'])
+          .as('mail.responders.destroy')
 
         // The desktop app's mail engine only: copies of the settings kept on the Chatter server.
         router.put('mirror', [controllers.mail.Mirror, 'update']).as('mail.mirror.update')
+
+        // Labels, folders, rules and the like at once: to the person's vault, and back.
+        router
+          .get('settings', [controllers.mail.SettingsHome, 'show'])
+          .as('mail.settings_home.show')
+        router
+          .post('settings', [controllers.mail.SettingsHome, 'store'])
+          .as('mail.settings_home.store')
+        router
+          .delete('settings', [controllers.mail.SettingsHome, 'destroy'])
+          .as('mail.settings_home.destroy')
 
         // Folders of your own.
         router
@@ -129,6 +176,9 @@ router
         // The feed the desktop and phone apps search on the device from.
         router.get('search/changes', [controllers.mail.Search, 'changes']).as('mail.search.changes')
         router.get('search/ids', [controllers.mail.Search, 'ids']).as('mail.search.ids')
+
+        // Private mail that's scheduled: when to wake this person's phones (MailWakes).
+        router.post('wakes', [controllers.mail.Wakes, 'store']).as('mail.wakes.store')
 
         router.post('drafts', [controllers.mail.Drafts, 'store']).as('mail.drafts.store')
         router.put('drafts/:id', [controllers.mail.Drafts, 'update']).as('mail.drafts.update')
@@ -189,7 +239,7 @@ router
           .as('mail.accounts.sync_all')
           .use(mailSyncThrottle)
 
-        // Gmail and Microsoft 365 by OAuth: a ticket for the browser to start with.
+        // Gmail, Microsoft 365 and Yahoo by OAuth: a ticket for the browser to start with.
         router
           .post('oauth/:provider/start', [controllers.mail.MailOauth, 'start'])
           .as('mail.oauth.start')
@@ -198,6 +248,12 @@ router
         router
           .post('oauth/claim', [controllers.mail.MailOauth, 'claim'])
           .as('mail.oauth.claim')
+          .use(mailAccountThrottle)
+
+        // Yahoo Mail with an app password.
+        router
+          .post('yahoo/sign-in', [controllers.mail.Yahoo, 'signIn'])
+          .as('mail.yahoo.sign_in')
           .use(mailAccountThrottle)
 
         // Proton Mail through the bridge in this server, signed in a step at a time.
@@ -222,6 +278,9 @@ router
         router.get('rules', [controllers.mail.Rules, 'index']).as('mail.rules.index')
         router.post('rules', [controllers.mail.Rules, 'store']).as('mail.rules.store')
         router.post('rules/preview', [controllers.mail.Rules, 'preview']).as('mail.rules.preview')
+        // For mail kept encrypted, which only a device can match a rule to.
+        router.get('rules/inbox', [controllers.mail.Rules, 'inbox']).as('mail.rules.inbox')
+        router.post('rules/:id/apply', [controllers.mail.Rules, 'apply']).as('mail.rules.apply')
         router.post('rules/reorder', [controllers.mail.Rules, 'reorder']).as('mail.rules.reorder')
         router.put('rules/:id', [controllers.mail.Rules, 'update']).as('mail.rules.update')
         router.delete('rules/:id', [controllers.mail.Rules, 'destroy']).as('mail.rules.destroy')
@@ -237,6 +296,8 @@ router
           .post('ai/models/:key/try', [controllers.mail.Ai, 'try'])
           .as('mail.ai.try')
           .use(mailSyncThrottle)
+        // The desktop app's mail engine only: mail that no server can read.
+        router.post('ai/models/:key/ask', [controllers.mail.Ai, 'ask']).as('mail.ai.ask')
       })
       .prefix('api/mail')
   })

@@ -87,6 +87,50 @@ function handback(waitMs: number | null) {
   return { listen, stop }
 }
 
+/**
+ * A page the provider itself sends back here, for a sign-in this app does
+ * without the server (device_mail.ts): the whole address, or null when nothing
+ * comes. What it says is checked by whoever asked (its `state`).
+ */
+export function listenForPage(): Promise<{
+  port: number
+  answer: Promise<string | null>
+  stop: () => void
+}> {
+  return new Promise((resolve, reject) => {
+    let done: (callback: string | null) => void
+    const answer = new Promise<string | null>((settle) => (done = settle))
+    const listener = createServer((request, response) => {
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+      if (request.method !== 'GET' || url.pathname !== '/' || !url.searchParams.has('state')) {
+        response.writeHead(404).end()
+        return
+      }
+      response
+        .writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+        })
+        .end(PAGE)
+      finish(url.toString())
+    })
+    const finish = (callback: string | null) => {
+      clearTimeout(giveUp)
+      listener.close()
+      done(callback)
+    }
+    const giveUp = setTimeout(() => finish(null), WAIT_MS)
+    listener.once('error', reject)
+    listener.listen(0, '127.0.0.1', () => {
+      const address = listener.address()
+      if (address && typeof address !== 'string') {
+        resolve({ port: address.port, answer, stop: () => finish(null) })
+      } else reject(new Error('No port for the sign-in'))
+    })
+  })
+}
+
 const flow = handback(WAIT_MS)
 const emailLink = handback(null)
 let emailLinkPort: Promise<number> | null = null

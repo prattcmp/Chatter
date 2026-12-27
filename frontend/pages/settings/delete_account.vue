@@ -2,7 +2,7 @@
 // Settings → Security → Delete account. The server never knew which chats
 // are whose, so this browser does the chat part first: each group you own
 // goes to whoever was added to it first and is still in, you leave every
-// chat, and your encrypted vault is deleted. Only then does the server
+// chat, and your encrypted vaults (settings, Private mail) are deleted. Only then does the server
 // delete the account itself (after a recent "confirm it's you").
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAppState, forgetSavedAppState } from '~/lib/app_state'
@@ -10,6 +10,7 @@ import { Link, goTo } from '~/components/navigation'
 import AppLayout from '~/layouts/app.vue'
 import SettingsLayout from '~/layouts/settings.vue'
 import Section from '~/components/section.vue'
+import { forgetAreaData } from '~/lib/area_data'
 import { useChat } from '~/composables/use_chat'
 import { forgetThisDevice, useE2ee } from '~/composables/use_e2ee'
 import { forgetUnlock } from '~/lib/password'
@@ -73,12 +74,17 @@ async function deleteAccount(withoutChats = false) {
       await run((c) => c.leaveEverything((p) => (progress.value = p)))
     }
     step.value = 'deleting'
+    // The server couldn't tell which sealed mail is theirs either.
+    const { removePrivateMail } = await import('~/mail/lib/private_mail')
+    await removePrivateMail()
     stop()
     if (!(await askServer(false))) return
     // Nothing of the account stays on this device.
     forgetUnlock()
     forgetSavedAppState()
-    await forgetThisDevice(appState.user ?? undefined).catch(() => undefined)
+    await Promise.all([forgetThisDevice(appState.user ?? undefined), forgetAreaData()]).catch(
+      () => undefined
+    )
     window.location.href = '/'
   } catch (error) {
     failure.value = (error as Error).message || "That didn't work. Try again."
@@ -99,7 +105,7 @@ async function deleteAccount(withoutChats = false) {
           Each group you own goes to whoever was added to it first and is still in it, or is deleted
           if nobody is. Then you leave every chat.
         </li>
-        <li>Your encrypted messages and settings are deleted from the server.</li>
+        <li>Your encrypted messages, mail and settings are deleted from the server.</li>
         <li>Your sign-in methods, devices and phone number are removed.</li>
       </ul>
 

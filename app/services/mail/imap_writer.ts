@@ -164,7 +164,7 @@ export default class ImapWriter {
     try {
       await work()
     } catch (error) {
-      account.lastSyncError = `Couldn't make a change on the mail server: ${mailServerProblem(error, 'incoming')}`
+      account.lastSyncError = `Couldn't make a change on the mail server: ${mailServerProblem(error, 'incoming', account)}`
       await account.save()
       throw error
     }

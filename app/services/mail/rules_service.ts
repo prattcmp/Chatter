@@ -1,11 +1,7 @@
 import type { Folder } from '#shared/mail/folders'
+import { applyActions } from '#shared/mail/filing'
 import { formatAddressList } from '#shared/mail/addresses'
-import {
-  matchesText,
-  type RuleAction,
-  type RuleCondition,
-  type RuleSubject,
-} from '#shared/mail/rules'
+import { ruleMatches, type RuleAction, type RuleSubject } from '#shared/mail/rules'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import LocalAi from '#services/mail/local_ai'
@@ -13,6 +9,7 @@ import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import ImapWriter from '#services/mail/imap_writer'
 import { runInBackground } from '#services/mail/background'
+import MailSeal from '#services/mail/mail_seal'
 
 type RuleLike = Pick<Rule, 'match' | 'conditions' | 'actions' | 'stopProcessing'> & {
   id?: number
@@ -34,97 +31,44 @@ function subjectOf(message: Message): RuleSubject {
   }
 }
 
-/** Plain conditions are checked first; a local AI question only when it can still matter. */
-const isAi = (condition: RuleCondition) => condition.field === 'ai'
-
 /**
  * Mail rules, in order, on new mail in the Inbox (and on demand). Each
  * matching rule's actions run; a rule can stop the ones after it. A move
  * on a message from an IMAP account is made on its server too.
  */
 export default class RulesService {
-  /** Whether one condition matches. Throws if a local AI question can't be asked. */
-  static async check(condition: RuleCondition, message: Message): Promise<boolean> {
+  /** Throws if a local AI question can't be asked. */
+  static matches(rule: RuleLike, message: Message) {
     const subject = subjectOf(message)
-    switch (condition.field) {
-      case 'has_attachments':
-        return subject.hasAttachments === condition.value
-      case 'account':
-        return subject.accountId === condition.value
-      case 'ai':
-        return LocalAi.ask(condition.model, condition.question, {
-          from: subject.from,
-          to: subject.to,
-          subject: subject.subject,
-          body: subject.body,
-        })
-      case 'anywhere':
-        return condition.op === 'not_contains'
-          ? [subject.from, subject.to, subject.cc, subject.subject, subject.body].every((text) =>
-              matchesText(text, 'not_contains', condition.value)
-            )
-          : [subject.from, subject.to, subject.cc, subject.subject, subject.body].some((text) =>
-              matchesText(text, condition.op, condition.value)
-            )
-      default:
-        return matchesText(subject[condition.field], condition.op, condition.value)
-    }
-  }
-
-  static async matches(rule: RuleLike, message: Message) {
-    const ordered = [...rule.conditions].sort((a, b) => Number(isAi(a)) - Number(isAi(b)))
-    for (const condition of ordered) {
-      const hit = await this.check(condition, message)
-      if (rule.match === 'all' && !hit) return false
-      if (rule.match === 'any' && hit) return true
-    }
-    return rule.match === 'all'
+    return ruleMatches(rule, subject, (condition) =>
+      LocalAi.ask(condition.model, condition.question, {
+        from: subject.from,
+        to: subject.to,
+        subject: subject.subject,
+        body: subject.body,
+      })
+    )
   }
 
   /** Does what a rule says to a message. Returns whether anything changed. */
   static async apply(actions: RuleAction[], message: Message) {
-    let changed = false
-    let movedTo: Folder | null = null
-    for (const action of actions) {
-      if (action.type === 'mark_read' && !message.isRead) {
-        message.isRead = true
-        changed = true
-      } else if (action.type === 'star' && !message.isStarred) {
-        message.isStarred = true
-        message.flagColor = message.flagColor ?? 'red'
-        changed = true
-      } else if (action.type === 'label') {
-        const label = await Label.query()
-          .where('id', action.labelId)
-          .where('userId', message.userId)
-          .first()
-        if (label) {
-          await message.related('labels').sync([label.id], false)
-          changed = true
-        }
-      } else if (action.type === 'move' && action.folder === 'custom') {
-        const folder = await CustomFolder.query()
-          .where('id', action.customFolderId)
-          .where('userId', message.userId)
-          .first()
-        if (folder && !(message.folder === 'custom' && message.customFolderId === folder.id)) {
-          message.merge({ folder: 'custom', customFolderId: folder.id, previousFolder: null })
-          movedTo = 'custom'
-          changed = true
-        }
-      } else if (action.type === 'move' && message.folder !== action.folder) {
-        message.previousFolder = action.folder === 'trash' ? message.folder : null
-        message.folder = action.folder
-        if (action.folder !== 'trash') message.customFolderId = null
-        movedTo = action.folder
-        changed = true
-      }
-    }
-    if (changed) {
+    const { userId } = message
+    const ids = (type: RuleAction['type']) => actions.some((action) => action.type === type)
+    const labels = ids('label') ? await Label.query().where('userId', userId).select('id') : []
+    const folders = ids('move')
+      ? await CustomFolder.query().where('userId', userId).select('id')
+      : []
+    const has = (rows: { id: number }[], id: number) => rows.some((row) => row.id === id)
+    const did = applyActions(actions, message, {
+      label: (id) => has(labels, id),
+      folder: (id) => has(folders, id),
+    })
+    if (did.labels.length) await message.related('labels').sync(did.labels, false)
+    if (did.changed) {
       await message.save()
-      ImapWriter.queueSync(message, { moved: movedTo !== null })
+      ImapWriter.queueSync(message, { moved: did.moved })
     }
-    return changed
+    return did.changed
   }
 
   /**
@@ -166,7 +110,8 @@ export default class RulesService {
   static queue(message: Message) {
     runInBackground(`rules for message ${message.id}`, async () => {
       const fresh = await Message.find(message.id)
-      if (fresh && fresh.folder === 'inbox') await this.run(fresh)
+      // Its text is only here, in memory, if it's kept encrypted.
+      if (fresh?.folder === 'inbox' && (await MailSeal.carry(message, fresh))) await this.run(fresh)
     })
   }
 
@@ -192,6 +137,27 @@ export default class RulesService {
       }
     }
     return { messages, results }
+  }
+
+  /**
+   * Does what a rule says to messages a device found it matches: it's the one
+   * that can read them, when they're kept encrypted.
+   */
+  static async applyTo(userId: number, rule: Rule, ids: number[]) {
+    const messages = await Message.query()
+      .where('userId', userId)
+      .where('folder', 'inbox')
+      .whereIn('id', ids)
+    let changed = 0
+    for (const message of messages) {
+      if (!(await this.apply(rule.actions, message))) continue
+      changed++
+      if (!message.filteredByRuleId) {
+        message.filteredByRuleId = rule.id
+        await message.save()
+      }
+    }
+    return { changed }
   }
 
   /** Runs one rule on everything in a folder now. */

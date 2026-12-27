@@ -4,7 +4,7 @@
  * windows don't keep a list; they announce their changes (lib/windows.ts)
  * and every main window refreshes.
  */
-import { reactive } from 'vue'
+import { reactive, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import {
   accountOfList,
@@ -24,10 +24,12 @@ import {
   type MessageSummary,
 } from '~/mail/lib/mail'
 import { announceChange } from '~/mail/lib/windows'
-import { localMail } from '~/mail/lib/sources'
+import { privateMail } from '~/mail/lib/private_mail'
+import { localMail, serverMail } from '~/mail/lib/sources'
 import { appState, leftOutOfInbox } from '~/mail/lib/app_state'
 import { OfflineError } from '~/mail/lib/http'
 import { patchReady, readReadyMail } from '~/mail/lib/ready_mail'
+import { mailLock } from '~/mail/lib/encryption_state'
 import {
   forgetLocalResults,
   onLocalSearchChanged,
@@ -108,16 +110,18 @@ async function listPage(
   // Search on the device keeps to the same mailboxes as the server's list.
   const scope = account ? { only: account } : system === 'inbox' ? { except: leftOutOfInbox() } : {}
   // The copy on the device has the server's mail only: with mailboxes kept on
-  // this computer too, both are searched where they are (mail.list).
-  if (query && !localMail.inUse) {
+  // this computer too, or Private ones, each is searched where it is (mail.list).
+  if (query && !localMail.inUse && !privateMail.here) {
     const local = await searchLocally(system, query, filter, page, false, scope).catch(() => null)
     if (local) return { ...local, on: 'device' as const }
   }
   try {
     const result = await mail.list(system, { q: query || undefined, page, filter, account })
-    return { ...result, on: query ? ('server' as const) : null }
+    const here = !serverMail.keeps || mailLock.value !== 'off'
+    return { ...result, on: query ? (here ? ('device' as const) : ('server' as const)) : null }
   } catch (error) {
     if (query && error instanceof OfflineError) {
+      if (mailLock.value !== 'off') throw error
       const partial = await searchLocally(system, query, filter, page, true, scope).catch(
         () => null
       )
@@ -126,6 +130,11 @@ async function listPage(
     throw error
   }
 }
+
+// This device's keys were unlocked (or reset): the list can be read now.
+watch(mailLock, (now, before) => {
+  if (before !== 'off' && now === 'ready') void refresh()
+})
 
 // The copy on the device changed: a search on screen runs again.
 onLocalSearchChanged(() => {

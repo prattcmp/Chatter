@@ -74,3 +74,9 @@ export function replyRecipients(original: Original, me: string | string[], all: 
   const cc = all ? take([...original.to, ...original.cc]) : []
   return { to, cc }
 }
+
+/** A signature goes below what you write, above any quote, after the usual "-- " line. */
+export function withSignature(body: string, signature: string | null | undefined) {
+  if (!signature?.trim()) return body
+  return `\n\n-- \n${signature.trim()}${body}`
+}

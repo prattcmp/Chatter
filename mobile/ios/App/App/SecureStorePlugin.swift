@@ -66,6 +66,7 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
                 }
                 try? NotificationChats.clear()
                 ReadyMail.forget()
+                DeviceMailboxes.forget()
             }
             UserDefaults.standard.set(true, forKey: Self.installedKey)
         }

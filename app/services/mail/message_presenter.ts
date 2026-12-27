@@ -1,52 +1,52 @@
 import type Message from '#models/mail/message'
 import type Attachment from '#models/mail/attachment'
-import { sanitizeComposedHtml, sanitizeMessageHtml } from '#services/mail/message_html'
-import { parseListUnsubscribe } from '#shared/mail/unsubscribe'
-import { parseInvite } from '#services/mail/ical'
+import { inviteIn, presentMessage, unsubscribeIn, type PresentedFile } from '#shared/mail/present'
+import {
+  SEALED_SUBJECT,
+  type SealedFile,
+  type SealedMessage,
+  type SealedSummary,
+} from '#shared/mail/sealed'
 
-/** Pictures sent inside a message up to this size are shown in it (as data: URLs). */
-const INLINE_IMAGE_BYTES = 2 * 1024 * 1024
+export { inviteFile, isInlineImage } from '#shared/mail/files'
 
-/** Whether a file is a picture shown inside its message, rather than listed below it. */
-export function isInlineImage(file: Attachment) {
-  return (
-    Boolean(file.contentId) &&
-    file.size <= INLINE_IMAGE_BYTES &&
-    file.contentType.startsWith('image/')
-  )
-}
-
-/** A calendar file sent with a message (an invite), if there is one. */
-export function inviteFile(attachments: Attachment[]) {
-  return (
-    attachments.find(
-      (file) =>
-        /^(text\/calendar|application\/ics)/i.test(file.contentType) ||
-        file.filename.toLowerCase().endsWith('.ics')
-    ) ?? null
-  )
-}
+const presentedFile = (file: Attachment): PresentedFile => ({
+  id: file.id,
+  filename: file.filename,
+  contentType: file.contentType,
+  size: file.size,
+  contentId: file.contentId,
+  content: file.content,
+})
 
 /** The meeting a message invites you to, if it carries one. */
-export function inviteOf(message: Message) {
-  if (message.folder === 'drafts' || message.folder === 'sent') return null
-  const file = inviteFile(message.attachments ?? [])
-  if (!file || file.size > 512 * 1024) return null
-  const invite = parseInvite(Buffer.from(file.content).toString('utf8'))
-  if (!invite) return null
-  return { ...invite, response: message.inviteResponse ?? null }
-}
+export const inviteOf = (message: Message) =>
+  inviteIn(
+    message.folder,
+    (message.attachments ?? []).map(presentedFile),
+    message.inviteResponse ?? null
+  )
 
-/** A message as the list shows it. */
+export const unsubscribeOption = (message: Message) => unsubscribeIn(message)
+
+/**
+ * A message as the list shows it. One kept encrypted goes out as it's kept,
+ * even if it's open here: the app opens it (frontend/mail/lib/sealed.ts).
+ */
 export function listItem(message: Message) {
+  const shown = message.sealKey
+    ? { from: null, to: [], subject: SEALED_SUBJECT, snippet: '', sealed: sealedSummary(message) }
+    : {
+        from: message.from,
+        to: message.to,
+        subject: message.subject,
+        snippet: message.snippet,
+      }
   return {
     id: message.id,
     folder: message.folder,
     mailAccountId: message.mailAccountId ?? null,
-    from: message.from,
-    to: message.to,
-    subject: message.subject,
-    snippet: message.snippet,
+    ...shown,
     isRead: message.isRead,
     isStarred: message.isStarred,
     flagColor: message.isStarred ? (message.flagColor ?? 'red') : null,
@@ -61,77 +61,65 @@ export function listItem(message: Message) {
   }
 }
 
-/**
- * How a mailing list's message can be unsubscribed from: one click (a POST
- * the server makes), an email Chatter sends, or a web page to open.
- */
-export function unsubscribeOption(message: Message) {
-  const options = parseListUnsubscribe(message.listUnsubscribe)
-  if (options.web && message.listUnsubscribePost) {
-    return { method: 'one-click' as const, target: new URL(options.web).hostname }
+export function sealedSummary(message: Message, { text = false } = {}): SealedSummary {
+  return {
+    key: message.sealKey!,
+    salt: message.sealSalt!,
+    head: message.sealedHead!,
+    ...(text && { text: message.sealedText! }),
   }
-  if (options.email) return { method: 'email' as const, target: options.email.address }
-  if (options.web) return { method: 'web' as const, target: options.web }
-  return null
 }
 
-function attachmentInfo(file: Attachment) {
+/** A file as the app lists it; one kept encrypted, for the app to open. */
+export function sealedFile(file: Attachment): SealedFile | null {
+  if (!file.sealKey) return null
   return {
     id: file.id,
-    filename: file.filename,
-    contentType: file.contentType,
     size: file.size,
-    inline: Boolean(file.contentId),
+    sealed: { key: file.sealKey, salt: file.sealSalt!, meta: file.sealedMeta! },
   }
 }
 
 /**
  * A whole message, for reading or editing. HTML is cleaned here (see
  * sanitizeMessageHtml); pictures sent inside it become data: URLs, so the
- * app can show them without asking the server again.
+ * app can show them without asking the server again. For one kept encrypted
+ * the app does all that, once it has opened it.
  */
 export function fullMessage(
   message: Message,
   options: { remoteImages?: Map<string, string> } = {}
 ) {
   const attachments = message.attachments ?? []
-  const byCid = new Map(
-    attachments.filter((file) => file.contentId).map((file) => [file.contentId!, file])
-  )
-  const usedCids = new Set<string>()
-  const html = message.htmlBody
-    ? sanitizeMessageHtml(
-        message.htmlBody,
-        (cid) => {
-          const file = byCid.get(cid)
-          if (!file || !isInlineImage(file)) return null
-          usedCids.add(cid)
-          return `data:${file.contentType};base64,${Buffer.from(file.content).toString('base64')}`
-        },
-        (url) => options.remoteImages?.get(url) ?? null
-      )
-    : null
-
+  if (!message.sealKey) {
+    return {
+      ...listItem(message),
+      ...presentMessage(message, attachments.map(presentedFile), options),
+    }
+  }
+  const sealed: SealedMessage = {
+    ...sealedSummary(message),
+    text: message.sealedText!,
+    body: message.sealedBody!,
+    files: attachments.map(sealedFile).filter((file): file is SealedFile => file !== null),
+  }
   return {
     ...listItem(message),
     hasAttachments: attachments.length > 0,
-    cc: message.cc,
-    bcc: message.bcc,
-    replyTo: message.replyTo,
-    textBody: message.textBody,
-    html: html?.html ?? null,
-    blockedImages: html?.blockedImages ?? 0,
-    // A draft's formatted text, for the editor (written in Chatter, so only its safe set).
-    editHtml:
-      message.folder === 'drafts' ? sanitizeComposedHtml(message.htmlBody ?? '') || null : null,
-    imagesShown: Boolean(options.remoteImages),
-    unsubscribe: message.folder === 'drafts' ? null : unsubscribeOption(message),
-    invite: inviteOf(message),
+    cc: [],
+    bcc: [],
+    replyTo: [],
+    textBody: '',
+    html: null,
+    blockedImages: 0,
+    editHtml: null,
+    imagesShown: false,
+    unsubscribe: null,
+    invite: null,
+    inviteResponse: message.inviteResponse ?? null,
     previousFolder: message.previousFolder,
-    inReplyTo: message.inReplyTo,
-    // Files shown inside the message aren't listed again below it.
-    attachments: attachments
-      .filter((file) => !file.contentId || !usedCids.has(file.contentId))
-      .map(attachmentInfo),
+    inReplyTo: null,
+    attachments: [],
+    sealed,
   }
 }

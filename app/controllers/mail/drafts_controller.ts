@@ -1,39 +1,34 @@
 import { DateTime } from 'luxon'
 import type { HttpContext } from '@adonisjs/core/http'
-import { parseAddressList, type Address } from '#shared/mail/addresses'
+import { withSignature } from '#shared/mail/compose'
 import {
-  forwardSubject,
-  forwarded,
-  quote,
-  replyRecipients,
-  replySubject,
-  type Original,
-} from '#shared/mail/compose'
+  type DraftFields,
+  type FieldError,
+  applyFields,
+  senderFor,
+  startFrom,
+} from '#shared/mail/drafting'
 import Message from '#models/mail/message'
 import MailAccount from '#models/mail/mail_account'
 import type User from '#models/user'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
+import { loadFiles } from '#services/mail/mailbox_view'
 import { fullMessage } from '#services/mail/message_presenter'
-import { composedHtmlToText, sanitizeComposedHtml, snippetOf } from '#services/mail/message_html'
+import { sanitizeComposedHtml } from '#shared/mail/message_html'
 import { textToComposedHtml } from '#shared/mail/compose_html'
-import { draftValidator, newDraftValidator, sendValidator } from '#validators/mail/message'
+import {
+  draftValidator,
+  itemKeysValidator,
+  newDraftValidator,
+  sendValidator,
+} from '#validators/mail/message'
 import { NoRecipientsError, NoSenderError } from '#services/mail/mail_errors'
-import { futureTime, sqlTime } from '#services/mail/scheduler'
+import { futureTime } from '#services/mail/scheduler'
+import MailSeal from '#services/mail/mail_seal'
 
-type DraftFields = {
-  from?: number | null
-  to?: string
-  cc?: string
-  bcc?: string
-  subject?: string
-  body?: string
-  html?: string
-}
-
-/** A signature goes below what you write, above any quote, after the usual "-- " line. */
-export function withSignature(body: string, signature: string | null | undefined) {
-  if (!signature?.trim()) return body
-  return `\n\n-- \n${signature.trim()}${body}`
+function ofMessage(message: Message) {
+  const { subject, from, to, cc, replyTo, textBody, messageId, references } = message
+  return { subject, from, to, cc, replyTo, textBody, messageId, references }
 }
 
 /**
@@ -65,6 +60,8 @@ export default class DraftsController {
 
     const accounts = await MailAccount.query().where('userId', user.id)
 
+    draft.inReplyTo = input.inReplyTo ?? null
+    draft.references = input.references ?? null
     let original: Message | null = null
     if (input.replyTo) {
       original = await Message.query()
@@ -72,17 +69,18 @@ export default class DraftsController {
         .where('id', input.replyTo)
         .preload('attachments')
         .firstOrFail()
-      await this.startFrom(draft, original, input.mode ?? 'reply', accounts)
+      await MailSeal.release(original, input.keys)
+      if (input.mode === 'forward') await MailSeal.openFiles(original)
+      const own = accounts.flatMap((a) => a.emailAddress ?? [])
+      const source = { ...ofMessage(original), date: original.date.toISO()! }
+      startFrom(draft, source, input.mode ?? 'reply', own)
     }
 
     // From: what was asked, else the account the original came to, else the default account.
     const account =
       input.from !== undefined
         ? (accounts.find((a) => a.id === input.from) ?? null)
-        : (accounts.find((a) => a.id === original?.mailAccountId) ??
-          accounts.find((a) => a.isDefault && a.canSend) ??
-          accounts.find((a) => a.canSend) ??
-          null)
+        : senderFor(accounts, original?.mailAccountId)
     draft.mailAccountId = account?.id ?? null
     if (input.body === undefined) draft.textBody = withSignature(draft.textBody, account?.signature)
     delete input.from
@@ -108,19 +106,20 @@ export default class DraftsController {
       }
     }
 
-    await draft.load('attachments')
+    await loadFiles(draft)
     return response.created({ message: fullMessage(draft) })
   }
 
   async update({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const draft = await this.find(user, params.id)
-    const input = await request.validateUsing(draftValidator)
+    const { keys, ...input } = await request.validateUsing(draftValidator)
+    await MailSeal.release(draft, keys)
     const errors = await this.apply(draft, input, user)
     if (errors) return response.unprocessableEntity({ errors })
     draft.date = DateTime.now()
     await draft.save()
-    await draft.load('attachments')
+    await loadFiles(draft)
     return { message: fullMessage(draft) }
   }
 
@@ -133,7 +132,8 @@ export default class DraftsController {
   async send({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const draft = await this.find(user, params.id)
-    const { sendAt, delay, ...input } = await request.validateUsing(sendValidator)
+    const { sendAt, delay, keys, ...input } = await request.validateUsing(sendValidator)
+    await MailSeal.release(draft, keys)
     const errors = await this.apply(draft, input, user)
     if (errors) return response.unprocessableEntity({ errors })
     draft.sendError = null
@@ -147,15 +147,22 @@ export default class DraftsController {
       }
       if (![...draft.to, ...draft.cc, ...draft.bcc].length) throw new NoRecipientsError()
       if (!draft.mailAccountId) throw new NoSenderError()
+      await draft.load('attachments')
+      // All of it has to open when it goes: better to find out now that it doesn't.
+      await MailSeal.openFiles(draft)
+      // Under keys known here, if it wasn't sealed until now.
+      if (!draft.sealKey) await MailSeal.reseal(draft)
+      await draft.save()
+      MailSeal.hold(draft)
       draft.merge({ folder: 'scheduled', sendAt: at })
       await draft.save()
-      await draft.load('attachments')
+      await loadFiles(draft)
       return { message: fullMessage(draft), scheduled: true }
     }
 
     await draft.save()
     await MailDeliveryService.send(user, draft)
-    await draft.load('attachments')
+    await loadFiles(draft)
     return { message: fullMessage(draft) }
   }
 
@@ -166,32 +173,48 @@ export default class DraftsController {
   async cancelSend({ auth, params, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const id = Number(params.id)
-    const cancel = Message.query()
-    const changed = await cancel
+    const waiting = await Message.query()
+      .where('userId', user.id)
+      .where('id', id)
+      .preload('attachments')
+      .firstOrFail()
+    const changed = await Message.query()
       .where('userId', user.id)
       .where('id', id)
       .where('folder', 'scheduled')
       .whereNotNull('sendAt')
-      .update({ folder: 'drafts', sendAt: null, updatedAt: sqlTime(cancel, DateTime.now()) })
+      .update({ folder: 'drafts', sendAt: null, releasedKeys: null })
     if (!Number(Array.isArray(changed) ? changed[0] : changed)) {
       const message = await Message.query().where('userId', user.id).where('id', id).firstOrFail()
+      await loadFiles(message)
       return response.conflict({
         error: message.folder === 'sent' ? 'It has already been sent.' : 'It’s being sent now.',
         message: fullMessage(message),
       })
     }
-    const draft = await Message.query().where('id', id).preload('attachments').firstOrFail()
-    return { message: fullMessage(draft) }
+    waiting.merge({ folder: 'drafts', sendAt: null })
+    if (waiting.sealKey) {
+      // Under new keys: this server had the ones it was waiting with.
+      await MailSeal.openHeld(waiting)
+      await MailSeal.openFiles(waiting)
+      await MailSeal.reseal(waiting)
+    }
+    await waiting.save()
+    await loadFiles(waiting)
+    return { message: fullMessage(waiting) }
   }
 
   /** A sent message (or any other) as a new draft, to change and send again. */
-  async editAsNew({ auth, params, response }: HttpContext) {
+  async editAsNew({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
+    const { keys } = await request.validateUsing(itemKeysValidator)
     const original = await Message.query()
       .where('userId', user.id)
       .where('id', Number(params.id))
       .preload('attachments')
       .firstOrFail()
+    await MailSeal.release(original, keys)
+    await MailSeal.openFiles(original)
     const draft = await Message.create({
       userId: user.id,
       folder: 'drafts',
@@ -224,43 +247,13 @@ export default class DraftsController {
         content: file.content,
       })
     }
-    await draft.load('attachments')
+    await loadFiles(draft)
     return response.created({ message: fullMessage(draft) })
   }
 
-  private async startFrom(
-    draft: Message,
-    original: Message,
-    mode: 'reply' | 'replyAll' | 'forward',
-    accounts: MailAccount[]
-  ) {
-    const source: Original = {
-      subject: original.subject,
-      from: original.from,
-      to: original.to,
-      cc: original.cc,
-      replyTo: original.replyTo,
-      date: original.date.toISO()!,
-      textBody: original.textBody,
-    }
-    if (mode === 'forward') {
-      draft.subject = forwardSubject(original.subject)
-      draft.textBody = forwarded(source)
-      return
-    }
-    const own = accounts.map((a) => a.emailAddress).filter((a): a is string => !!a)
-    const { to, cc } = replyRecipients(source, own, mode === 'replyAll')
-    draft.to = to
-    draft.cc = cc
-    draft.subject = replySubject(original.subject)
-    draft.textBody = quote(source)
-    draft.inReplyTo = original.messageId
-    draft.references = [original.references, original.messageId].filter(Boolean).join(' ') || null
-  }
-
   /** Copies the form onto the draft. Returns field errors for addresses it can't read. */
-  private async apply(draft: Message, input: DraftFields, user: User) {
-    const errors: { field: string; message: string }[] = []
+  private async apply(draft: Message, input: DraftFields & { from?: number | null }, user: User) {
+    const errors: FieldError[] = []
     if (input.from !== undefined) {
       if (input.from === null) draft.mailAccountId = null
       else {
@@ -272,30 +265,7 @@ export default class DraftsController {
         else errors.push({ field: 'from', message: 'Choose who it’s from.' })
       }
     }
-    const list = (field: 'to' | 'cc' | 'bcc') => {
-      const value = input[field]
-      if (value === undefined) return
-      const { addresses, invalid } = parseAddressList(value ?? '')
-      if (invalid.length) {
-        errors.push({ field, message: `Check this address: ${invalid[0]}` })
-        return
-      }
-      draft[field] = addresses satisfies Address[]
-    }
-    list('to')
-    list('cc')
-    list('bcc')
-    if (input.subject !== undefined) draft.subject = input.subject ?? ''
-    if (input.html !== undefined) {
-      draft.htmlBody = sanitizeComposedHtml(input.html ?? '')
-      draft.textBody = composedHtmlToText(draft.htmlBody)
-      draft.snippet = snippetOf(draft.textBody)
-    } else if (input.body !== undefined) {
-      // Plain text (older apps, the API): sent as text, with no formatting.
-      draft.textBody = input.body ?? ''
-      draft.htmlBody = null
-      draft.snippet = snippetOf(draft.textBody)
-    }
+    errors.push(...applyFields(draft, input))
     return errors.length ? errors : null
   }
 

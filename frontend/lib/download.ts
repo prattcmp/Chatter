@@ -5,17 +5,23 @@ import { saveFile } from '~/lib/images'
 /** A big file over a slow connection. */
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 
-/** A file from the server, fetched with the app's own session. */
-export async function fetchFile(path: string) {
+/** A file from the server, fetched with the app's own session. With a `body`, it's asked for by POST. */
+export async function fetchFile(path: string, body?: object) {
   const response = await fetch(apiUrl(path), {
-    headers: await authHeaders(),
+    ...(body && { method: 'POST', body: JSON.stringify(body) }),
+    headers: {
+      ...(await authHeaders()),
+      ...(body && { 'Accept': 'application/json', 'Content-Type': 'application/json' }),
+    },
     credentials: bundled ? 'omit' : 'same-origin',
     signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
   }).catch(() => {
     throw new OfflineError()
   })
   await keepSession(response)
-  if (!response.ok) throw new ApiError(response.status, null)
+  if (!response.ok) {
+    throw new ApiError(response.status, await response.json().catch(() => null))
+  }
   return response.blob()
 }
 
