@@ -62,7 +62,7 @@ export function mapFolders(list: Listed[]) {
   return map
 }
 
-/** Folders on a server that aren't Chatter's usual ones, or Gmail's own views, or drafts. */
+/** Folders on a server that aren't Chatter's usual ones, or Gmail's or Proton's own views, or drafts. */
 const NOT_CUSTOM_USE = new Set(['\\All', '\\Drafts', '\\Flagged', '\\Important'])
 const NOT_CUSTOM_NAMES = new Set(['drafts', 'draft', 'outbox', 'notes', 'templates'])
 
@@ -73,6 +73,8 @@ export function customFolders(list: Listed[], mapped: Set<string>) {
       !entry.flags?.has('\\NonExistent') &&
       !mapped.has(entry.path) &&
       !(entry.specialUse && NOT_CUSTOM_USE.has(entry.specialUse)) &&
+      // Only among its flags, for some (Proton's All Mail and Starred, by way of ImapFlow).
+      ![...NOT_CUSTOM_USE].some((use) => entry.flags?.has(use)) &&
       !(entry.specialUse && SPECIAL_USE[entry.specialUse]) &&
       !/^\[(Gmail|Google Mail)\](\/|$)/i.test(entry.path) &&
       !NOT_CUSTOM_NAMES.has(entry.name.toLowerCase()) &&

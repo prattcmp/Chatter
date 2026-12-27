@@ -1230,7 +1230,7 @@ export type MailAccountForm = {
   keepCount?: number | null
 }
 
-/** How an account signs in: its own servers and password, OAuth, Yahoo's app password, or the Proton bridge. */
+/** How an account signs in: its own servers and password, OAuth, Yahoo's app password, or Proton Mail Bridge. */
 export type MailProvider = 'imap' | 'google' | 'microsoft' | 'yahoo' | 'proton'
 
 /** The ones that sign in on their own page. Yahoo only where the server's app may (MailProviders). */
@@ -1647,17 +1647,20 @@ export const accounts = {
     }
   },
 
-  /** Proton Mail, signed in a step at a time through the server's bridge or this computer's. */
-  protonLogin: (username: string, password: string, home: AccountHome = 'server') =>
-    at(home).post<ProtonStep>('/api/mail/proton/login', {
+  /**
+   * Proton Mail, signed in to a step at a time through Proton Mail Bridge on
+   * the server (proton_sign_in.vue). `again`: to one that's here already.
+   */
+  protonSignIn: (username: string, password: string, again = false) =>
+    api.post<ProtonStep>('/api/mail/proton-mail/sign-in', {
       username,
       password,
-      ...promised(home),
+      ...(again ? { alwaysOn: true } : promised('server')),
     }),
-  protonContinue: (loginId: string, input: ProtonContinue, home: AccountHome = 'server') =>
-    at(home).post<ProtonStep>(`/api/mail/proton/login/${encodeURIComponent(loginId)}`, input),
-  protonCancel: (loginId: string, home: AccountHome = 'server') =>
-    at(home).delete(`/api/mail/proton/login/${encodeURIComponent(loginId)}`),
+  protonContinue: (loginId: string, input: ProtonContinue) =>
+    api.post<ProtonStep>(`/api/mail/proton-mail/sign-in/${encodeURIComponent(loginId)}`, input),
+  protonCancel: (loginId: string) =>
+    api.delete(`/api/mail/proton-mail/sign-in/${encodeURIComponent(loginId)}`),
   /** How to use a Proton account's bridge from another mail app (when it's offered). */
   mailApps: (id: number) =>
     on<MailAppSettings>(id, 'GET', (n) => `/api/mail/accounts/${n}/mail-apps`),

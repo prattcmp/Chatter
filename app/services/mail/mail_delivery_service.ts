@@ -162,9 +162,11 @@ export default class MailDeliveryService {
         ...(target.servername ? { tls: { servername: target.servername } } : {}),
         port: target.port,
         secure: target.secure,
-        // The bridge is on loopback without TLS. An OAuth token never goes
-        // out unencrypted (Microsoft's port 587 is STARTTLS).
-        ...(account.provider === 'proton' ? { ignoreTLS: true } : {}),
+        // The built-in bridge is on loopback without TLS. An OAuth token never
+        // goes out unencrypted (Microsoft's port 587 is STARTTLS), and nor does
+        // anything to Proton Mail Bridge.
+        ...(account.protonAccountId ? { ignoreTLS: true } : {}),
+        ...(target.certificate ? { requireTLS: true, tls: { ca: target.certificate } } : {}),
         ...(account.isOAuth && !target.secure ? { requireTLS: true } : {}),
         ...(auth
           ? 'accessToken' in auth

@@ -13,6 +13,7 @@ import { Monitor, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import ConnectAccount from '~/mail/components/settings/connect_account.vue'
+import ProtonSignIn from '~/mail/components/settings/proton_sign_in.vue'
 import SwitchMode from '~/mail/components/settings/switch_mode.vue'
 import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
 import KeepCountField from '~/mail/components/settings/keep_count_field.vue'
@@ -62,12 +63,15 @@ const byDevices = (account: MailAccount) => Boolean(account.private)
 const offersProviders = computed(() => {
   const providers = appState.mail?.providers
   return Boolean(
-    providers && (providers.google || providers.microsoft || providers.yahoo || providers.proton)
+    providers &&
+    (providers.google || providers.microsoft || providers.yahoo || providers.protonMail)
   )
 })
 const mailApps = ref<MailAppSettings | null>(null)
 /** The servers and password are being typed, to sign in on this device. */
 const signingIn = ref(false)
+/** Signing in to Proton again, for the one being edited. */
+const signingInToProton = ref(false)
 const showServers = computed(() => !managed.value || signingIn.value)
 const busy = ref('')
 const errors = ref<Record<string, string>>({})
@@ -212,6 +216,13 @@ async function reconnect(account: MailAccount) {
   }
 }
 
+async function protonAgain(account: MailAccount) {
+  editing.value = null
+  toast.success(`${account.label} is connected again.`)
+  await reloadAll()
+  void sync(account)
+}
+
 /** Signs in on this device, to a mailbox that another one of this person's added. */
 async function signInHere(account: MailAccount) {
   const { provider, emailAddress: address } = account
@@ -308,6 +319,7 @@ async function showMailApps(account: MailAccount) {
 
 function edit(account: MailAccount | null) {
   signingIn.value = false
+  signingInToProton.value = false
   mailApps.value = null
   errors.value = {}
   Object.assign(form, blank())
@@ -588,6 +600,14 @@ const check = 'size-4 accent-[var(--btn)]'
       @back="editing = yahooAgain.id"
     />
 
+    <ProtonSignIn
+      v-else-if="signingInToProton && current"
+      class="mt-5"
+      :account="current"
+      @done="protonAgain"
+      @back="signingInToProton = false"
+    />
+
     <form v-else class="mt-5 flex flex-col gap-4" @submit.prevent="save">
       <div
         v-if="managed && current"
@@ -610,8 +630,11 @@ const check = 'size-4 accent-[var(--btn)]'
             }}
           </template>
           <template v-else-if="current.provider === 'proton'">
-            Proton Mail, through the bridge
-            {{ current.local ? 'in this app, on this computer' : 'on the Chatter server' }}.
+            {{
+              current.local
+                ? 'Proton Mail, through the bridge in this app, on this computer.'
+                : 'Proton Mail, through Proton Mail Bridge on the Chatter server. Bridge keeps a copy of the whole mailbox there, encrypted, which the server can open. Removing the account here signs Bridge out and deletes it.'
+            }}
             <template v-if="current.protonAddresses && current.protonAddresses.length > 1">
               It can also send as
               {{ current.protonAddresses.filter((a) => a !== current!.emailAddress).join(', ') }}.
@@ -650,6 +673,19 @@ const check = 'size-4 accent-[var(--btn)]'
             type="button"
             :class="button({ variant: 'secondary', size: 'sm' })"
             @click="reconnect(current)"
+          >
+            Sign in again
+          </button>
+          <button
+            v-if="
+              current.provider === 'proton' &&
+              !current.local &&
+              appState.mail?.providers?.protonMail
+            "
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="proton-again"
+            @click="signingInToProton = true"
           >
             Sign in again
           </button>

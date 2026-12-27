@@ -19,7 +19,7 @@ const secret = {
 /**
  * How an account signs in: a host and password (imap), OAuth with Google
  * or Microsoft (XOAUTH2), Yahoo's OAuth or an app password made there, or
- * the Proton bridge built into this server.
+ * Proton Mail Bridge on this server.
  */
 export const MAIL_PROVIDERS = ['imap', 'google', 'microsoft', 'yahoo', 'proton'] as const
 export type MailProvider = (typeof MAIL_PROVIDERS)[number]
@@ -54,9 +54,13 @@ export default class MailAccount extends BaseModel {
   @column.dateTime()
   declare oauthExpiresAt: DateTime | null
 
-  /** Proton: the bridge account (proton_accounts) this mail account logs in to. */
+  /** Proton, through the bridge that was once built into this server (proton_accounts). */
   @column()
   declare protonAccountId: number | null
+
+  /** Proton: the account in Proton Mail Bridge on this server (services/mail/proton_mail/). */
+  @column({ serializeAs: null })
+  declare bridgeUserId: string | null
 
   /** The address this account sends as (and the IMAP login, unless one is set). */
   @column()
@@ -161,7 +165,9 @@ export default class MailAccount extends BaseModel {
   /** Whether this server can. */
   get canFetch() {
     if (this.isOAuth) return Boolean(this.emailAddress && this.oauthRefreshToken)
-    if (this.provider === 'proton') return Boolean(this.protonAccountId && this.imapPassword)
+    if (this.provider === 'proton') {
+      return Boolean((this.bridgeUserId || this.protonAccountId) && this.imapPassword)
+    }
     return Boolean(this.imapHost && this.imapUsername && this.imapPassword)
   }
 

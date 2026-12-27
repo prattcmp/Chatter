@@ -436,8 +436,10 @@ export class MailAccountFolderSchema extends BaseModel {
 }
 
 export class MailAccountSchema extends BaseModel {
-  static $columns = ['createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'keepCount', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
+  static $columns = ['bridgeUserId', 'createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'keepCount', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
   $columns = MailAccountSchema.$columns
+  @column()
+  declare bridgeUserId: string | null
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()

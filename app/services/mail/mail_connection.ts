@@ -3,6 +3,7 @@ import type MailAccount from '#models/mail/mail_account'
 import type { OAuthProvider } from '#models/mail/mail_account'
 import MailOAuthService, { OAUTH_PROVIDERS } from '#services/mail/mail_oauth_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
+import ProtonMail from '#services/mail/proton_mail/proton_mail_service'
 import { resolvePublicHost } from '#services/public_net'
 
 /** Where to connect for a mail server, once it's known to be allowed (config/email.ts). */
@@ -22,6 +23,8 @@ export type MailTarget = {
   port: number
   secure: boolean
   auth: MailAuth | null
+  /** Always encrypted, and only with a certificate signed by this one (Proton Mail Bridge's own). */
+  certificate?: string
   /** The name to show in errors. */
   label: string
 }
@@ -32,12 +35,13 @@ export type MailTarget = {
  * - imap: its own servers, only on public addresses (config/email.ts), with its password;
  * - google, microsoft: their servers, with an OAuth access token;
  * - yahoo: its servers, with an OAuth access token or an app password;
- * - proton: the bridge in this server, on loopback, with the bridge password.
+ * - proton: Proton Mail Bridge on this server, on loopback, with the bridge password.
  *
  * The provider's servers are fixed here, never taken from the account's
  * row, so an OAuth token, app password or bridge password only ever goes where it belongs.
  */
 export async function imapTarget(account: MailAccount): Promise<MailTarget> {
+  if (account.bridgeUserId) return bridgeTarget(account, 'imapPort')
   if (account.provider === 'proton') {
     const { host, port } = ProtonBridgeService.localImap()
     return { host, port, secure: false, auth: bridgeAuth(account), label: 'Proton bridge' }
@@ -58,6 +62,7 @@ export async function imapTarget(account: MailAccount): Promise<MailTarget> {
 }
 
 export async function smtpTarget(account: MailAccount): Promise<MailTarget> {
+  if (account.bridgeUserId) return bridgeTarget(account, 'smtpPort')
   if (account.provider === 'proton') {
     const { host, port } = ProtonBridgeService.localSmtp()
     return { host, port, secure: false, auth: bridgeAuth(account), label: 'Proton bridge' }
@@ -85,6 +90,25 @@ async function providerAuth(account: MailAccount): Promise<MailAuth> {
   const user = account.emailAddress!
   if (!account.isOAuth) return { user, pass: account.imapPassword! }
   return { user, accessToken: await MailOAuthService.accessToken(account) }
+}
+
+/**
+ * Proton Mail Bridge: only ever on this machine, at the port it has now. It
+ * makes its own certificate, so that very one is what's checked for.
+ */
+async function bridgeTarget(
+  account: MailAccount,
+  port: 'imapPort' | 'smtpPort'
+): Promise<MailTarget> {
+  const address = await ProtonMail.address()
+  return {
+    host: '127.0.0.1',
+    port: address[port],
+    secure: false,
+    certificate: address.certificate,
+    auth: bridgeAuth(account),
+    label: 'Proton Mail Bridge',
+  }
 }
 
 function bridgeAuth(account: MailAccount): MailAuth {
