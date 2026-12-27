@@ -13,7 +13,7 @@ import { reactive } from 'vue'
 import { randomBytes, toB64 } from '@shared/e2ee/bytes'
 import { type Host, mailProblem } from '@shared/mail/device/host'
 import type { JobResults, MailboxAccess } from '@shared/mail/device/jobs'
-import { SignedOutError } from '@shared/mail/device/oauth'
+import { SignedOutError, type SignInStart } from '@shared/mail/device/oauth'
 import { type Fetch, GmailApi, GraphApi, type ProviderApi } from '@shared/mail/device/provider_api'
 import { NotAllowedError, readVacation, writeVacation } from '@shared/mail/device/vacation'
 import { type Attempt, dueFrom, nextDue } from '@shared/mail/private/outbox'
@@ -209,13 +209,23 @@ function answerTo(start: ReturnType<typeof startWebsiteSignIn>, page: Window) {
   })
 }
 
-async function signIn(provider: OAuthProvider, address?: string, vacation = false) {
-  const nothing = { ticket: null, address: null, problem: null }
+const nothing = { ticket: null, address: null, problem: null }
+
+async function signIn(
+  provider: OAuthProvider,
+  address?: string,
+  vacation = false,
+  resume?: string
+) {
   const clientId = apps[provider]
   if (!clientId) return { ...nothing, problem: 'That provider isn’t set up on this website yet.' }
   const redirect = location.origin + RETURN
   const start = startWebsiteSignIn(provider, clientId, redirect, { address, vacation })
   const page = window.open(start.url, '_blank', 'popup,width=520,height=680')
+  if (!page && resume && leaveFor(provider, redirect, start, vacation, resume)) {
+    // The tab is on its way to the provider: nothing answers here.
+    return new Promise<never>(() => {})
+  }
   if (!page) {
     const problem =
       'Your browser blocked the sign-in window. Allow pop-ups for Chatter and try again.'
@@ -223,6 +233,17 @@ async function signIn(provider: OAuthProvider, address?: string, vacation = fals
   }
   const answer = await answerTo(start, page)
   if (answer === null) return nothing
+  return finish(provider, clientId, redirect, start, answer, vacation)
+}
+
+async function finish(
+  provider: OAuthProvider,
+  clientId: string,
+  redirect: string,
+  start: SignInStart,
+  answer: string,
+  vacation: boolean
+) {
   try {
     const args = [fetcher, provider, clientId, redirect, start, answer, vacation] as const
     const login = await finishWebsiteSignIn(...args)
@@ -233,6 +254,97 @@ async function signIn(provider: OAuthProvider, address?: string, vacation = fals
   } catch (error) {
     const said = error instanceof Error && !('kind' in error) ? error.message : null
     return { ...nothing, problem: said ?? mailProblem(error, 'incoming') }
+  }
+}
+
+/* ------------------- Signing in without a window: the tab goes ------------------- */
+
+/**
+ * A blocked window (often: the click was too long ago, waiting for the keys)
+ * needn't stop it. The tab itself goes to the provider's page, and comes back
+ * through mail-signed-in.html to where it was, with what's here kept in the
+ * tab's own storage, which outlasts the trip. Only this tab sees it.
+ */
+const AWAY = 'chatter:mail-sign-in'
+
+type Away = {
+  /** Which sign-in the answer has to be for (mail-signed-in.js checks). */
+  state: string
+  /** Where in Chatter to come back to (mail-signed-in.js goes there). */
+  back: string
+  provider: OAuthProvider
+  redirect: string
+  start: SignInStart
+  vacation: boolean
+  /** Resume (lib/device_mail.ts), as JSON. */
+  resume: string
+  at: number
+  /** What came after the "#", put here by mail-signed-in.js. */
+  answer?: string
+}
+
+/** False if the tab can't keep it, and so can't go. */
+function leaveFor(
+  provider: OAuthProvider,
+  redirect: string,
+  start: SignInStart,
+  vacation: boolean,
+  resume: string
+) {
+  const back = location.pathname + location.search
+  const away: Away = {
+    state: start.state,
+    back,
+    provider,
+    redirect,
+    start,
+    vacation,
+    resume,
+    at: Date.now(),
+  }
+  try {
+    sessionStorage.setItem(AWAY, JSON.stringify(away))
+  } catch {
+    return false
+  }
+  location.assign(start.url)
+  return true
+}
+
+/**
+ * Back from the provider's page: its sign-in, finished, with what it was for.
+ * Null if this tab didn't go, or came back without an answer (the person went
+ * back instead): that one's dropped. Taken once.
+ */
+export async function takeSignInReturn(): Promise<{
+  provider: OAuthProvider
+  resume: string
+  ticket: string | null
+  address: string | null
+  problem: string | null
+} | null> {
+  let away: Away | null = null
+  try {
+    away = JSON.parse(sessionStorage.getItem(AWAY) ?? 'null') as Away | null
+    sessionStorage.removeItem(AWAY)
+  } catch {
+    return null
+  }
+  if (!away?.answer || Date.now() - away.at > WAIT_MS) return null
+  const { provider, redirect, start, answer, vacation, resume } = away
+  const clientId = apps[provider]
+  if (!clientId) {
+    return {
+      provider,
+      resume,
+      ...nothing,
+      problem: 'That provider isn’t set up on this website yet.',
+    }
+  }
+  return {
+    provider,
+    resume,
+    ...(await finish(provider, clientId, redirect, start, answer, vacation)),
   }
 }
 
@@ -282,13 +394,13 @@ export const websiteEngine: Engine = {
   /** The page has the vault open itself. */
   async useKeys() {},
 
-  async signIn({ access, provider, address, vacation }) {
+  async signIn({ access, provider, address, vacation, resume }) {
     if (access && others) return signInWith(JSON.parse(access) as MailboxAccess)
     if (!provider) {
       const problem = 'The website can’t sign in there. Use Chatter’s iPhone or computer app.'
       return { ticket: null, address: null, problem }
     }
-    return signIn(provider, address, vacation)
+    return signIn(provider, address, vacation, resume)
   },
 
   async keep({ ticket, account, mailbox }) {

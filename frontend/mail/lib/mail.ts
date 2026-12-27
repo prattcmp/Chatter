@@ -1509,12 +1509,17 @@ export const accounts = {
 
   /** Signs in on this device to a mailbox that's Private already. False: the person closed the page. */
   signInHere: async (account: { id: number; emailAddress: string | null }, how: SignIn) => {
-    const id = await connectHere(how, (address) => {
-      if (address && !sameAddress(address, account.emailAddress)) {
-        throw new Error(`That’s ${address}. Sign in as ${account.emailAddress}.`)
-      }
-      return account.id
-    })
+    const { id: number, emailAddress } = account
+    const id = await connectHere(
+      how,
+      (address) => {
+        if (address && !sameAddress(address, emailAddress)) {
+          throw new Error(`That’s ${address}. Sign in as ${emailAddress}.`)
+        }
+        return number
+      },
+      { kind: 'again', account: { id: number, emailAddress } }
+    )
     return id !== null
   },
 
@@ -1522,37 +1527,44 @@ export const accounts = {
    * Signs in to a mailbox on this device, and adds it. The server hears
    * nothing of it. One that's Private already is signed in to here. Answers
    * with its number, or null if the person closed the provider's page.
-   * `instead`: it takes the place of this one.
+   * `instead`: it takes the place of this one (makePrivate, which can't be
+   * picked up again after the website's tab has been to the provider's page).
    */
   addHere: (
     how: SignIn,
     form: Partial<MailAccountForm> = {},
     instead?: number
   ): Promise<number | null> =>
-    connectHere(how, (signedIn) => {
-      const address = signedIn ?? form.emailAddress ?? ''
-      if (instead && signedIn && !sameAddress(signedIn, form.emailAddress)) {
-        throw new Error(`That’s ${signedIn}. Sign in as ${form.emailAddress}.`)
-      }
-      const all = appState.mail?.accounts ?? []
-      const same = all.find((one) => one.id !== instead && sameAddress(one.emailAddress, address))
-      if (same && isVaultNumber(same.id)) return same.id
-      if (same) {
-        throw new Error('That mailbox is in Chatter already. Open it to make it Private.')
-      }
-      const { displayName, signature, isDefault, inUnifiedInbox, notify, keepCount } = form
-      const about = { displayName, signature, isDefault, inUnifiedInbox, notify, keepCount }
-      const access = 'access' in how ? how.access : null
-      const servers = access && {
-        incoming: access.incoming,
-        outgoing: access.outgoing,
-        user: access.login.user,
-      }
-      const given = Object.fromEntries(Object.entries(about).filter(([, one]) => one !== undefined))
-      return inPrivate((here) =>
-        here.settings.addMailbox(address, providerOf(how), { ...given, servers })
-      )
-    }),
+    connectHere(
+      how,
+      (signedIn) => {
+        const address = signedIn ?? form.emailAddress ?? ''
+        if (instead && signedIn && !sameAddress(signedIn, form.emailAddress)) {
+          throw new Error(`That’s ${signedIn}. Sign in as ${form.emailAddress}.`)
+        }
+        const all = appState.mail?.accounts ?? []
+        const same = all.find((one) => one.id !== instead && sameAddress(one.emailAddress, address))
+        if (same && isVaultNumber(same.id)) return same.id
+        if (same) {
+          throw new Error('That mailbox is in Chatter already. Open it to make it Private.')
+        }
+        const { displayName, signature, isDefault, inUnifiedInbox, notify, keepCount } = form
+        const about = { displayName, signature, isDefault, inUnifiedInbox, notify, keepCount }
+        const access = 'access' in how ? how.access : null
+        const servers = access && {
+          incoming: access.incoming,
+          outgoing: access.outgoing,
+          user: access.login.user,
+        }
+        const given = Object.fromEntries(
+          Object.entries(about).filter(([, one]) => one !== undefined)
+        )
+        return inPrivate((here) =>
+          here.settings.addMailbox(address, providerOf(how), { ...given, servers })
+        )
+      },
+      instead === undefined ? { kind: 'add', form: { ...form } } : undefined
+    ),
 
   /** Gmail, Microsoft 365 and Yahoo: the address to open in a browser to connect. */
   oauthStart: (
