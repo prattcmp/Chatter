@@ -5,12 +5,7 @@ import RulesService from '#services/mail/rules_service'
 import { listItem, sealedSummary } from '#services/mail/message_presenter'
 import Message from '#models/mail/message'
 import MailSealing from '#services/mail/mail_sealing'
-import {
-  applyRuleValidator,
-  reorderValidator,
-  ruleValidator,
-  settleRulesValidator,
-} from '#validators/mail/message'
+import { applyRuleValidator, reorderValidator, ruleValidator } from '#validators/mail/message'
 
 function ruleJson(rule: Rule) {
   return {
@@ -90,16 +85,10 @@ export default class RulesController {
    * here for mail that isn't kept encrypted).
    */
   async inbox({ auth, request }: HttpContext) {
-    // Or these ones, which wait for the local AI.
-    const ids = String(request.qs().ids ?? '')
-      .split(',')
-      .map(Number)
-      .filter((id) => Number.isInteger(id) && id > 0)
     const page = Math.min(Math.max(1, Number(request.qs().page) || 1), 20)
     const result = await Message.query()
       .where('userId', auth.getUserOrFail().id)
       .where('folder', 'inbox')
-      .if(ids.length, (query) => query.whereIn('id', ids.slice(0, 50)))
       .withCount('attachments')
       .orderBy('date', 'desc')
       .orderBy('id', 'desc')
@@ -113,16 +102,6 @@ export default class RulesController {
       })),
       hasMore: result.hasMorePages && page < 20,
     }
-  }
-
-  /** New mail whose rules ask the local AI: the person's desktop app has yet to. */
-  async waiting({ auth }: HttpContext) {
-    return { waiting: await RulesService.waiting(auth.getUserOrFail().id) }
-  }
-
-  async settle({ auth, params, request }: HttpContext) {
-    const { checked, matched } = await request.validateUsing(settleRulesValidator)
-    return RulesService.settle(auth.getUserOrFail().id, Number(params.id), checked, matched)
   }
 
   /** Does what a rule says to the messages a device found it matches. */

@@ -80,7 +80,7 @@ export type MailJob =
 export type TurnOutcome = SyncOutcome & {
   /** Messages that went out, or didn't: what became of each attempt. */
   sent: Attempt[]
-  /** When the next message is due from any mailbox (ms since 1970). */
+  /** When its next message is due (ms since 1970). */
   next: number | null
 }
 
@@ -172,7 +172,7 @@ async function withAccess(
         { name, incoming: access.incoming, login: access.login },
         { until, older }
       )
-  return { ...synced, sent, next: nextDue(vault) }
+  return { ...synced, sent, next: nextDue(vault, job.mailbox) }
 }
 
 async function vacation(

@@ -9,7 +9,8 @@ import { setBadge } from '~/lib/areas'
 import { appState as app } from '~/lib/app_state'
 import { sortWaiting } from '~/mail/lib/ai_here'
 import { appState, ensureAppState, listWith, refreshAppState } from '~/mail/lib/app_state'
-import { deviceMailboxes, mailLock } from '~/mail/lib/encryption_state'
+import { mailLock } from '~/mail/lib/encryption_state'
+import { privateMail } from '~/mail/lib/private_mail'
 import { folderState } from '~/mail/lib/folders_store'
 import { labelState } from '~/mail/lib/labels_store'
 import { mail } from '~/mail/lib/mail'
@@ -29,10 +30,7 @@ import { router } from '~/router'
 
 const CHECK_EVERY_MS = 3 * 60_000
 
-/** Mail written on another device that this one may have to send. */
-const OUTBOX_EVERY_MS = 60_000
-
-/** Mail another device brought in, which waits for this computer's AI. */
+/** Private mail, which waits for this computer's AI whichever device brought it in. */
 const AI_EVERY_MS = 60_000
 
 let timer: ReturnType<typeof setInterval> | undefined
@@ -44,7 +42,8 @@ async function check() {
   await showReadyMail()
   await ensureAppState()
   if (!appState.mail) return
-  void keepMailReady(appState.mail.canFetch)
+  // The phone has the server's mail ready. Private mail it looks for itself (lib/device_mail.ts).
+  void keepMailReady({ server: appState.mail.accounts.some((one) => !one.private && one.canFetch) })
   if (!appState.mail.accounts.length) return
   // Quiet: only the button in the Email tab says when a check fails.
   if (appState.mail.canFetch) await checkMail({ quiet: true })
@@ -55,7 +54,7 @@ async function check() {
 async function lookForNew() {
   const account = app.user?.id
   // Not until this device can say what's in it.
-  if (!['off', 'ready'].includes(mailLock.value)) return
+  if (!privateMail.here && !['off', 'ready'].includes(mailLock.value)) return
   if (!notificationsOn.value || !account || !appState.mail?.accounts.length) return
   // Not reached: the next check asks again.
   const newest = await mail.list('inbox', { notify: true }).catch(() => null)
@@ -83,28 +82,28 @@ export function watchMail() {
   onMailChecked(() => void askAboutMail())
   timer = setInterval(() => void check(), CHECK_EVERY_MS)
   if (fetchesMailWhileClosed) document.addEventListener('visibilitychange', onReturn)
-  // Also while the window is hidden: that's when a computer sends what waits.
-  setInterval(() => void lookAtOutbox(), OUTBOX_EVERY_MS)
   setInterval(() => void askAboutMail(), AI_EVERY_MS)
   void check()
 }
 
-async function lookAtOutbox() {
-  if (!app.user || !deviceMailboxes.value.size || mailLock.value !== 'ready') return
-  const { holdWaiting } = await import('~/mail/lib/device_drafts')
-  await holdWaiting().catch(() => undefined)
+/** New mail that a rule asks AI about. Only the desktop app can. */
+async function askAboutMail() {
+  if (app.user && privateMail.here) await sortWaiting().catch(() => false)
 }
 
-/** New mail that a rule asks AI about, whichever device brought it in. Only the desktop app can. */
-async function askAboutMail() {
-  if (!app.user || !deviceMailboxes.value.size || mailLock.value !== 'ready') return
-  if (await sortWaiting().catch(() => false)) await refreshQuietly()
-}
-// Once this device's keys are unlocked, or it has signed in to such a mailbox.
-watch([mailLock, deviceMailboxes], () => {
-  void lookAtOutbox()
-  void askAboutMail()
-})
+// Private mail changed, here or on another device: the list and the counts follow.
+let following: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => privateMail.version,
+  () => {
+    if (!privateMail.here) return
+    following ??= setTimeout(() => {
+      following = undefined
+      void refreshQuietly()
+      void lookForNew()
+    }, 200)
+  }
+)
 
 watch(
   () => store.counts?.inbox?.unread ?? 0,

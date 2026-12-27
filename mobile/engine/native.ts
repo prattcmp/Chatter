@@ -26,18 +26,21 @@ export type Native = {
   close(socket: number): void
   /** Text in an IANA character set; null for one it doesn't know. */
   decode(bytes: Uint8Array, charset: string): string | null
-  /** To the Chatter server, with this phone's key. `body` is JSON. */
-  request(
-    method: string,
-    path: string,
-    body: string | null,
+  /**
+   * POST /m/<operation> at the Chatter server, with nothing that says who's
+   * asking: no key, no cookies. `body` is JSON.
+   */
+  post(
+    operation: string,
+    body: string,
     done: (problem: string | null, status: number, body: string) => void
   ): void
-  upload(
-    path: string,
-    bytes: Uint8Array,
-    done: (problem: string | null, status: number, body: string) => void
-  ): void
+  /** This phone's copy of the vault: one file, sealed by the engine. */
+  readLog(): Uint8Array | null
+  /** These two answer whether it's written. */
+  appendLog(bytes: Uint8Array): boolean
+  /** Anew, or as it was. Null: it goes. */
+  writeLog(bytes: Uint8Array | null): boolean
   /** An HTTPS POST of a form, to Google's or Microsoft's sign-in only. */
   postForm(
     url: string,
@@ -55,6 +58,8 @@ export type Native = {
   random(length: number): Uint8Array
   /** AES-256-GCM: ciphertext, then the 16-byte tag. */
   seal(key: Uint8Array, iv: Uint8Array, plaintext: Uint8Array, ad: Uint8Array): Uint8Array
+  /** The other way round. Null: it isn't what was sealed. */
+  open(key: Uint8Array, iv: Uint8Array, sealed: Uint8Array, ad: Uint8Array): Uint8Array | null
 }
 
 /** Set on the context before the engine's script runs. */

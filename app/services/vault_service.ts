@@ -185,7 +185,11 @@ export default class VaultService {
   }
 
   /** Deletes items for good, if they haven't changed since `base`. */
-  static async forget(input: { id: string; token: string; items: { key: string; base: number }[] }) {
+  static async forget(input: {
+    id: string
+    token: string
+    items: { key: string; base: number }[]
+  }) {
     await transact(async (trx) => {
       const vault = await this.owned(trx, input)
       let freed = 0

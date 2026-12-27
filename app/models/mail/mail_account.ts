@@ -42,20 +42,6 @@ export default class MailAccount extends BaseModel {
   @column()
   declare provider: MailProvider
 
-  /**
-   * Who talks to its mail server: this server, or its owner's own devices
-   * (CourierService). For those, there's no sign-in here to do it with.
-   */
-  @column()
-  declare fetchedBy: 'server' | 'devices'
-
-  /**
-   * A Private mailbox that's Always on for a while, so a vacation reply can
-   * go out: when it's Private again (CourierService.privateAgain).
-   */
-  @column.dateTime()
-  declare privateAgainAt: DateTime | null
-
   /** Google and Microsoft: the long-lived token that gets new access tokens. */
   @column({ serializeAs: null, ...secret })
   declare oauthRefreshToken: string | null
@@ -163,20 +149,14 @@ export default class MailAccount extends BaseModel {
     return this.provider === 'google' || this.provider === 'microsoft'
   }
 
-  get byDevices() {
-    return this.fetchedBy === 'devices'
-  }
-
   /** Whether this server can. */
   get canFetch() {
-    if (this.byDevices) return false
     if (this.isOAuth) return Boolean(this.emailAddress && this.oauthRefreshToken)
     if (this.provider === 'proton') return Boolean(this.protonAccountId && this.imapPassword)
     return Boolean(this.imapHost && this.imapUsername && this.imapPassword)
   }
 
   get canSend() {
-    if (this.byDevices) return false
     if (this.provider !== 'imap') return this.canFetch
     return Boolean(this.smtpHost && this.emailAddress)
   }

@@ -9,20 +9,22 @@
  * - Private, Gmail or Microsoft 365: they have one of their own, which this
  *   device sets (shared/mail/device/vacation.ts). The Chatter server hears
  *   nothing of it;
- * - Private, anyone else's: nobody but the Chatter server could, so the
- *   mailbox is Always on until the last day, if its owner agrees.
+ * - Private, anyone else's: nobody but the Chatter server could, so it gets
+ *   the mailbox's sign-in until the last day, if its owner agrees
+ *   (app/services/mail/mail_responders.ts). The mailbox stays Private.
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import TextField from '~/mail/components/text_field.vue'
-import { appState, refreshAppState } from '~/mail/lib/app_state'
-import { allowVacationHere, signedInHere, tryAccess, vacationHere } from '~/mail/lib/device_mail'
+import { appState } from '~/mail/lib/app_state'
+import { allowVacationHere, signedInHere, vacationHere } from '~/mail/lib/device_mail'
 import { ApiError } from '~/mail/lib/http'
 import {
-  accessOf,
   accounts as accountsApi,
   type MailAccount,
+  type Responder,
   type Vacation,
+  responders,
   vacation as vacationApi,
 } from '~/mail/lib/mail'
 import { toLocalInput, whenLabel } from '~/mail/lib/when'
@@ -48,16 +50,14 @@ const iso = (value: string) => (value ? new Date(value).toISOString() : null)
 /* ------------------------------- Whose reply ------------------------------- */
 
 const mailboxes = computed(() => appState.mail?.accounts ?? [])
-const isPrivate = (one: { fetchedBy?: string; privateAgainAt?: string | null }) =>
-  one.fetchedBy === 'devices' || Boolean(one.privateAgainAt)
-const alwaysOn = computed(() => mailboxes.value.filter((one) => !isPrivate(one)))
+const alwaysOn = computed(() => mailboxes.value.filter((one) => !one.private))
 
 /** 'server': one reply for every mailbox that's Always on. Or a Private mailbox's id. */
 const targets = computed(() => [
   ...(alwaysOn.value.length || !mailboxes.value.length
     ? [{ id: 'server' as const, label: 'All mailboxes that are Always on' }]
     : []),
-  ...mailboxes.value.filter(isPrivate).map(({ id, label }) => ({ id, label })),
+  ...mailboxes.value.filter((one) => one.private).map(({ id, label }) => ({ id, label })),
 ])
 const target = ref<'server' | number>('server')
 watch(
@@ -76,6 +76,10 @@ const provider = computed(() => {
 })
 const providerName = computed(() => (provider.value === 'google' ? 'Gmail' : 'Microsoft'))
 const here = computed(() => mailbox.value !== null && signedInHere(mailbox.value.id))
+/** A Private mailbox whose provider has none: the server has to send it. */
+const byServer = computed(() => !provider.value && mailbox.value !== null)
+/** What it has now for that. */
+const responder = ref<Responder | null>(null)
 /** The provider wants to hear once more that Chatter may change it. */
 const asks = ref(false)
 
@@ -86,16 +90,28 @@ function show(saved: Vacation) {
   loaded.value = true
 }
 
+function showResponder(now: Responder | null) {
+  responder.value = now
+  if (now) show({ ...now, enabled: true, contactsOnly: false })
+  loaded.value = true
+}
+
 async function load() {
   const asked = target.value
   Object.assign(form, NOTHING)
   loaded.value = false
   asks.value = false
+  responder.value = null
   agreeing.value = false
   problem.value = null
   errors.value = {}
   if (provider.value && !here.value) return
   try {
+    if (byServer.value) {
+      const now = await responders.show(mailbox.value!.emailAddress!)
+      if (target.value === asked) showResponder(now)
+      return
+    }
     if (!provider.value) {
       const saved = await vacationApi.show()
       if (target.value === asked) show(saved)
@@ -123,14 +139,34 @@ async function allow() {
   }
 }
 
-/* ------------------ Always on for a while, if nobody else can ------------------ */
+/* ----------------------- The server's, for its dates ---------------------- */
 
 const agreeing = ref(false)
 const servers = reactive({ imapHost: '', smtpHost: '', user: '', password: '' })
-/** It takes the server, and the server hasn't got the mailbox yet. */
-const needsServer = computed(
-  () => !provider.value && mailbox.value !== null && mailbox.value.fetchedBy === 'devices'
-)
+let account: MailAccount | null = null
+
+/** What it would get, to look over and agree to. */
+async function askFirst() {
+  const { id, emailAddress } = mailbox.value!
+  const list = await accountsApi.list()
+  account = list.find((one) => one.id === id) ?? null
+  servers.imapHost ||= account?.imapHost ?? ''
+  servers.smtpHost ||= account?.smtpHost ?? ''
+  servers.user ||= account?.imapUsername ?? emailAddress ?? ''
+  agreeing.value = true
+}
+
+async function saveResponder(vacation: Vacation) {
+  if (vacation.enabled) {
+    if (!agreeing.value) return askFirst()
+    showResponder(await responders.save(account!, servers, vacation))
+    agreeing.value = false
+  } else {
+    if (responder.value) await responders.remove(responder.value.id)
+    responder.value = null
+  }
+  saidSo(vacation.enabled)
+}
 
 watch(target, () => void load(), { immediate: true })
 
@@ -151,8 +187,8 @@ function wrong(vacation: Vacation) {
   if (enabled && startsAt && !endsAt && provider.value === 'microsoft') {
     found.endsAt = 'Microsoft needs a last day too, if there’s a first one.'
   }
-  if (enabled && needsServer.value && !endsAt) {
-    found.endsAt = 'Pick a last day: that’s when this mailbox is Private again.'
+  if (enabled && byServer.value && !endsAt) {
+    found.endsAt = 'Pick a last day: the server deletes the sign-in then.'
   }
   if (enabled && endsAt && Date.parse(endsAt) <= Date.now()) found.endsAt = 'That’s over already.'
   errors.value = found
@@ -165,11 +201,6 @@ const saidSo = (on: boolean) =>
 async function save() {
   const vacation = filled()
   if (wrong(vacation)) return
-  if (vacation.enabled && needsServer.value && !agreeing.value) {
-    servers.user ||= mailbox.value!.emailAddress ?? ''
-    agreeing.value = true
-    return
-  }
   busy.value = true
   try {
     if (provider.value) {
@@ -180,29 +211,17 @@ async function save() {
       if (now.allowed) saidSo(vacation.enabled)
       return
     }
-    if (agreeing.value) await lend(vacation)
+    if (byServer.value) return await saveResponder(vacation)
     const saved = await vacationApi.save(vacation)
     form.startsAt = local(saved.startsAt)
-    agreeing.value = false
     saidSo(saved.enabled)
-    if (typeof target.value === 'number') await refreshAppState()
   } catch (error) {
-    if (error instanceof ApiError) errors.value = error.fields
+    if (error instanceof ApiError && error.status === 422) errors.value = error.fields
     else toast.error((error as Error).message)
   } finally {
     servers.password = ''
     busy.value = false
   }
-}
-
-/** The server signs in to the mailbox, until the last day. */
-async function lend({ endsAt }: Vacation) {
-  const { id } = mailbox.value!
-  const list = await accountsApi.list()
-  const account = list.find((one) => one.id === id) as MailAccount
-  // Here first: a wrong password shows now, not when mail stops coming.
-  await tryAccess(accessOf(account, servers))
-  await accountsApi.makeAlwaysOn(account, servers, endsAt!)
 }
 
 const section = 'rounded-card border border-line bg-card p-6'
@@ -264,13 +283,12 @@ const check = 'size-4 accent-[var(--btn)]'
     </p>
     <p v-else-if="!loaded" class="mt-4 text-px-13.5 text-muted">Loading…</p>
     <template v-else>
-      <p
-        v-if="mailbox?.privateAgainAt"
-        class="mt-4 text-px-13.5 font-medium"
-        data-testid="vacation-until"
-      >
-        {{ mailbox.label }} is Always on for this until {{ whenLabel(mailbox.privateAgainAt) }}, or
-        until you turn the reply off. Then it's Private again.
+      <p v-if="responder" class="mt-4 text-px-13.5 font-medium" data-testid="vacation-until">
+        The Chatter server has the sign-in for {{ responder.address }} until
+        {{ whenLabel(responder.endsAt) }}, or until you turn the reply off.
+      </p>
+      <p v-if="responder?.problem" class="mt-1 text-px-13 text-danger">
+        It couldn't look for new mail the last time: {{ responder.problem }}
       </p>
       <div class="mt-4 flex flex-col gap-4">
         <label class="flex items-center gap-2 text-px-13.5 font-medium">
@@ -294,7 +312,7 @@ const check = 'size-4 accent-[var(--btn)]'
           </div>
           <div :class="field.wrapper">
             <label for="vacation-end" :class="field.label">
-              Last day{{ needsServer ? '' : ' (optional)' }}
+              Last day{{ byServer ? '' : ' (optional)' }}
             </label>
             <input
               id="vacation-end"
@@ -324,7 +342,7 @@ const check = 'size-4 accent-[var(--btn)]'
           />
           <p v-if="errors.body" :class="field.error">{{ errors.body }}</p>
         </div>
-        <label class="flex items-center gap-2 text-px-13.5">
+        <label v-if="!byServer" class="flex items-center gap-2 text-px-13.5">
           <input v-model="form.contactsOnly" type="checkbox" :class="check" />
           {{
             provider
@@ -340,20 +358,20 @@ const check = 'size-4 accent-[var(--btn)]'
       class="mt-5 flex flex-col gap-3 rounded-lg border border-line px-4 py-3"
       data-testid="vacation-agree"
     >
-      <h3 class="text-sm font-medium">{{ mailbox?.label }} has to be Always on for this</h3>
+      <h3 class="text-sm font-medium">The Chatter server has to send this one</h3>
       <p class="text-px-13">
-        Your mail provider has no vacation reply that Chatter could turn on, so the Chatter server
-        would have to send it. For that it signs in to the mailbox, from now until
-        {{ whenLabel(iso(form.endsAt)!) }}.
+        Your mail provider has no vacation reply that Chatter could turn on. So the server signs in
+        to {{ mailbox?.label }} itself until {{ whenLabel(iso(form.endsAt)!) }}, reads who each new
+        message is from and where to reply, and sends your message there.
       </p>
       <p class="text-px-13 font-medium">
-        While that's on, the server can read the whole mailbox, not only who wrote to you. Your
-        vacation message is also kept there unencrypted.
+        It gets the mailbox's sign-in for that, which could open the whole mailbox. It only reads
+        the lines at the top of new mail, such as who wrote, to whom and the subject, and keeps none
+        of them. Your vacation message is kept there too.
       </p>
       <p class="text-px-13">
-        After that, or once you turn the reply off, the mailbox is Private again and the server
-        deletes its sign-in. If mail is still scheduled to go from it, that waits until the mail has
-        gone.
+        On the last day, or once you turn the reply off, the server deletes the sign-in and your
+        message.
       </p>
       <div class="grid gap-3 min-[560px]:grid-cols-2">
         <TextField v-model="servers.imapHost" label="Incoming server" name="vacationImapHost" />

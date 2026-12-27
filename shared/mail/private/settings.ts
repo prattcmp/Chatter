@@ -21,10 +21,11 @@ import type {
   OwnFolderRecord,
   RemovalRecord,
   RuleRecord,
+  SettingsHome,
   TemplateRecord,
   TrustedRecord,
 } from './records.js'
-import type { Counts, One } from './shown.js'
+import { type Counts, type One, onServer } from './shown.js'
 import { blobsOf } from './take_in.js'
 
 const NONE: Counts = { total: 0, unread: 0 }
@@ -56,6 +57,10 @@ export type Copied = {
   templates: TemplateRecord[]
   trustedSenders: string[]
 }
+
+const HOME = 'settings/home'
+/** How many messages a new mailbox keeps, as the server's do (models/mail/mail_account.ts). */
+const KEEP = 1000
 
 export class PrivateSettings {
   private vault: MailVault
@@ -395,7 +400,7 @@ export class PrivateSettings {
     const name = newName('mailbox')
     this.vault.set(name, {
       ...{ displayName: null, signature: null, isDefault: !all.length, inUnifiedInbox: true },
-      ...{ notify: true, keepCount: null, servers: null },
+      ...{ notify: true, keepCount: KEEP, servers: null },
       ...form,
       ...{ provider, emailAddress: address, createdAt: new Date().toISOString() },
     } satisfies MailboxRecord)
@@ -415,6 +420,15 @@ export class PrivateSettings {
     if (form.isDefault) this.onlyDefault(name)
   }
 
+  /**
+   * It's to be Always on: once the server has it, `leaving` gives its number
+   * here, for it to go. (Signing in at the provider leaves the website's page.)
+   */
+  leave(id: number, leaving: boolean) {
+    const [name, box] = this.box(id)
+    this.vault.set(name, { ...box, leaving })
+  }
+
   /** The default is another one: `name`, or (null) one that the server fetches. */
   onlyDefault(name: string | null) {
     for (const [one, box] of [...this.vault.all<MailboxRecord>('mailbox')]) {
@@ -425,19 +439,23 @@ export class PrivateSettings {
   /**
    * A mailbox goes. Its mail stays, in Archive if it wasn't in the unified
    * Inbox. With `mail`, that goes too, but for what the person wrote and hasn't
-   * sent (it's Always on from now on: the server brings it in again).
+   * sent (it's Always on from now on: the server brings it in again). Those
+   * drafts are then from `now`, the server's number for it.
    */
-  removeMailbox(id: number, { mail = false } = {}) {
+  removeMailbox(id: number, { mail = false, now }: { mail?: boolean; now?: number } = {}) {
     const [name, box] = this.box(id)
     for (const [one, message] of [...this.vault.all<MessageRecord>('message')]) {
       if (message.mailbox !== name) continue
       const { folder } = message
+      const mailbox = now ? onServer(now) : null
       if (mail && folder !== 'drafts' && folder !== 'scheduled') {
         this.vault.set(one, null)
         discard(this.vault, blobsOf(message))
       } else if (folder === 'scheduled') {
         // Nothing would send it any more.
-        this.vault.set(one, { ...message, folder: 'drafts', sending: null })
+        this.vault.set(one, { ...message, folder: 'drafts', sending: null, mailbox })
+      } else if (folder === 'drafts') {
+        this.vault.set(one, { ...message, mailbox })
       } else if (folder === 'inbox' && !box.inUnifiedInbox) {
         this.vault.set(one, { ...message, folder: 'archive' })
       }
@@ -511,6 +529,18 @@ export class PrivateSettings {
       ...{ labels, folders, rules: this.rules(), templates: this.templates() },
       trustedSenders: this.trustedSenders(),
     }
+  }
+
+  /**
+   * Where the person's settings are kept: here, or on the server while that has
+   * mail of theirs to use them on.
+   */
+  get home(): 'vault' | 'server' {
+    return this.vault.get<SettingsHome>(HOME)?.at ?? 'vault'
+  }
+
+  set home(at: 'vault' | 'server') {
+    if (at !== this.home) this.vault.set(HOME, { at } satisfies SettingsHome)
   }
 
   /** The server took them over, and numbered labels anew: messages follow. */

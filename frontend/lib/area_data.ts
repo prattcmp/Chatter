@@ -4,8 +4,8 @@
  * use_e2ee.ts's.)
  */
 export async function forgetAreaData() {
-  const { clearLocalSearch } = await import('~/mail/lib/local_search')
-  await clearLocalSearch()
+  const { forgetSearch } = await import('~/mail/lib/local_search')
+  await forgetSearch()
   const { forgetReadyMail } = await import('~/mail/lib/ready_mail')
   await forgetReadyMail()
   const { forgetStore } = await import('~/calendar/lib/store')

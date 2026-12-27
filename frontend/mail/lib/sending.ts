@@ -7,6 +7,7 @@
 import { toast } from 'vue-sonner'
 import { ApiError } from '~/mail/lib/http'
 import { mail, type FullMessage } from '~/mail/lib/mail'
+import { sendingProblem, sentence } from '~/mail/lib/device_mail'
 import { announceChange } from '~/mail/lib/windows'
 import { whenLabel } from '~/mail/lib/when'
 
@@ -66,10 +67,12 @@ export async function checkSent(id: number, attempt: number, notice = `send-${id
       toast.error('Chatter can’t tell whether it went', { description: UNSURE, duration: 20_000 })
       announceChange()
     } else if (folder === 'scheduled' && waits) {
-      const problem = await problemHere(id)
+      const problem = sendingProblem()
       toast.dismiss(notice)
       toast.warning('Not sent yet', {
-        description: problem ?? 'One of your devices sends it once Chatter runs there.',
+        description: problem
+          ? `${sentence(problem)} It stays in Scheduled, and Chatter keeps trying.`
+          : 'One of your devices sends it once Chatter runs there.',
         duration: 10_000,
       })
       announceChange()
@@ -82,16 +85,6 @@ export async function checkSent(id: number, attempt: number, notice = `send-${id
 }
 
 const UNSURE = 'It’s in Scheduled. Look there before you send it again.'
-
-/** Why this device couldn't send it yet, if it tried. */
-async function problemHere(id: number) {
-  const { heldHere } = await import('~/mail/lib/device_mail')
-  const held = await heldHere()
-  const one = held.find(({ message }) => message === id)
-  if (!one?.problem) return null
-  const { problem } = one
-  return `${problem.charAt(0).toUpperCase()}${problem.slice(1)} It stays in Scheduled, and Chatter keeps trying.`
-}
 
 export function scheduledNotice(at: Date) {
   toast.success(`Scheduled for ${whenLabel(at)}`, {

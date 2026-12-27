@@ -4,16 +4,17 @@
  * script by `pnpm mobile:sync`, and run by MailEngine.swift, which calls
  * `runMail` with a job as JSON.
  */
-import './polyfill.js'
-import type { Chatter } from '../../shared/mail/device/courier_api.js'
+import { whole } from './polyfill.js'
+import { Engine } from '../../shared/mail/device/engine.js'
 import {
   type Host,
   MailServerError,
   type MailServerErrorKind,
   type Socket,
 } from '../../shared/mail/device/host.js'
-import { type MailJob, runMailJob } from '../../shared/mail/device/jobs.js'
+import type { MailJob } from '../../shared/mail/device/jobs.js'
 import type { OAuthApps } from '../../shared/mail/device/oauth.js'
+import { FileLog, type LogFile } from '../../shared/mail/vault/log_store.js'
 import { native } from './native.js'
 
 const failure = (kind: string) => new MailServerError(kind as MailServerErrorKind)
@@ -52,10 +53,6 @@ class NativeSocket implements Socket {
   }
 }
 
-/** Swift takes an array's buffer from its start: a view into a larger one is copied out. */
-const whole = (bytes: Uint8Array) =>
-  bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice()
-
 const host: Host = {
   connect: ({ host: name, port, secure }, timeoutMs) =>
     new Promise((resolve, reject) =>
@@ -79,32 +76,23 @@ const host: Host = {
     native.decode(whole(bytes), charset) ?? native.decode(whole(bytes), 'windows-1252') ?? '',
 }
 
-const answer =
-  (resolve: (reply: { status: number; body: unknown }) => void, reject: (error: Error) => void) =>
-  (problem: string | null, status: number, text: string) => {
-    if (problem) return reject(new Error('Chatter didn’t answer. Try again in a moment.'))
-    let body: unknown = null
-    try {
-      body = JSON.parse(text)
-    } catch {
-      // A page from something in between: its status says enough.
-    }
-    resolve({ status, body })
-  }
+const post = (operation: string, body: string) =>
+  new Promise<{ status: number; body: string }>((resolve, reject) =>
+    native.post(operation, body, (problem, status, text) =>
+      problem ? reject(new Error(problem)) : resolve({ status, body: text })
+    )
+  )
 
-const chatter: Chatter = {
-  request: (method, path, body) =>
-    new Promise((resolve, reject) =>
-      native.request(
-        method,
-        path,
-        body === undefined ? null : JSON.stringify(body),
-        answer(resolve, reject)
-      )
-    ),
-  upload: (path, bytes) =>
-    new Promise((resolve, reject) => native.upload(path, whole(bytes), answer(resolve, reject))),
+const written = (there: boolean) => {
+  if (!there) throw new Error('This iPhone couldn’t save your mail. It may be full.')
 }
+const file: LogFile = {
+  read: async () => native.readLog(),
+  append: async (bytes) => written(native.appendLog(whole(bytes))),
+  write: async (bytes) => written(native.writeLog(bytes && whole(bytes))),
+}
+
+const engine = new Engine(host, post, new FileLog(file))
 
 /** `done` gets what went wrong, in words, or the job's result as JSON and any new refresh token. */
 function runMail(
@@ -112,7 +100,7 @@ function runMail(
   apps: string,
   done: (problem: string | null, result: string | null, refreshToken: string | null) => void
 ) {
-  runMailJob(host, chatter, JSON.parse(apps) as OAuthApps, JSON.parse(job) as MailJob).then(
+  engine.run(JSON.parse(apps) as OAuthApps, JSON.parse(job) as MailJob).then(
     ({ result, refreshToken }) => done(null, JSON.stringify(result), refreshToken),
     (error: Error) => done(error.message, null, null)
   )

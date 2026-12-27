@@ -208,14 +208,6 @@ export const mailReadyThrottle = limiter.define('mail_ready', (ctx) => {
     .usingKey(`ip:${networkOf(ctx.request.ip())}`)
 })
 
-/** A device bringing in mail, a message or a file to a request, by its key. */
-export const mailCourierThrottle = limiter.define('mail_courier', (ctx) => {
-  return limiter
-    .allowRequests(1200)
-    .every('1 minute')
-    .usingKey(`ip:${networkOf(ctx.request.ip())}`)
-})
-
 /** Reading a calendar link someone gave (subscribing, refreshing), per account. */
 export const calendarLinkThrottle = limiter.define('calendar_link', (ctx) => {
   return limiter

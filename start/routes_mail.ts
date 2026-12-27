@@ -10,12 +10,7 @@
 */
 
 import { middleware } from '#start/kernel'
-import {
-  mailAccountThrottle,
-  mailCourierThrottle,
-  mailReadyThrottle,
-  mailSyncThrottle,
-} from '#start/limiter'
+import { mailAccountThrottle, mailReadyThrottle, mailSyncThrottle } from '#start/limiter'
 import { controllers } from '#generated/controllers'
 import router from '@adonisjs/core/services/router'
 
@@ -24,43 +19,6 @@ router
   .get('api/mail/ready', [controllers.mail.Ready, 'show'])
   .as('mail.ready')
   .use(mailReadyThrottle)
-
-/*
-| Mailboxes people's own devices fetch: what the device brings in, sealed, and
-| the changes it's to make on the mail server. By the device's key too.
-*/
-// Sending from a device, too. Before the group below, which would take these paths.
-router
-  .group(() => {
-    router.post('claim', [controllers.mail.Outbox, 'claim']).as('claim')
-    router.post('release', [controllers.mail.Outbox, 'release']).as('release')
-    router.post('unsure', [controllers.mail.Outbox, 'unsure']).as('unsure')
-    router.post('sent', [controllers.mail.Outbox, 'sent']).as('sent')
-  })
-  .prefix('api/mail/courier/outbox/:id')
-  .as('mail.courier.outbox')
-  .use(mailCourierThrottle)
-
-router
-  .group(() => {
-    const at = 'folders/:folder'
-    router.post('begin', [controllers.mail.Courier, 'begin']).as('begin')
-    router.post('begin-website', [controllers.mail.Courier, 'beginWebsite']).as('begin_website')
-    router.post('inbox/known', [controllers.mail.Courier, 'inInbox']).as('in_inbox')
-    router.post('inbox/marks', [controllers.mail.Courier, 'marked']).as('marked')
-    router.post('inbox/messages', [controllers.mail.Courier, 'storeFound']).as('store_found')
-    router.post('end', [controllers.mail.Courier, 'end']).as('end')
-    router.put('folders', [controllers.mail.Courier, 'folders']).as('folders')
-    router.put(`${at}/cursor`, [controllers.mail.Courier, 'cursor']).as('cursor')
-    router.get(`${at}/known`, [controllers.mail.Courier, 'known']).as('known')
-    router.post(`${at}/seen`, [controllers.mail.Courier, 'seen']).as('seen')
-    router.post(`${at}/messages`, [controllers.mail.Courier, 'store']).as('store')
-    router.post('files/:file', [controllers.mail.Courier, 'storeFile']).as('file')
-    router.post('changes/:change', [controllers.mail.Courier, 'done']).as('done')
-  })
-  .prefix('api/mail/courier/:account')
-  .as('mail.courier')
-  .use(mailCourierThrottle)
 
 /*
 | The browser's half of connecting Gmail or Microsoft 365. Not behind
@@ -151,9 +109,29 @@ router
         // The vacation auto-reply.
         router.get('vacation', [controllers.mail.Vacation, 'show']).as('mail.vacation.show')
         router.put('vacation', [controllers.mail.Vacation, 'update']).as('mail.vacation.update')
+        // For a Private mailbox whose provider has none of its own.
+        router.get('responders', [controllers.mail.Responders, 'index']).as('mail.responders.index')
+        router
+          .post('responders', [controllers.mail.Responders, 'store'])
+          .as('mail.responders.store')
+          .use(mailAccountThrottle)
+        router
+          .delete('responders/:id', [controllers.mail.Responders, 'destroy'])
+          .as('mail.responders.destroy')
 
         // The desktop app's mail engine only: copies of the settings kept on the Chatter server.
         router.put('mirror', [controllers.mail.Mirror, 'update']).as('mail.mirror.update')
+
+        // Labels, folders, rules and the like at once: to the person's vault, and back.
+        router
+          .get('settings', [controllers.mail.SettingsHome, 'show'])
+          .as('mail.settings_home.show')
+        router
+          .post('settings', [controllers.mail.SettingsHome, 'store'])
+          .as('mail.settings_home.store')
+        router
+          .delete('settings', [controllers.mail.SettingsHome, 'destroy'])
+          .as('mail.settings_home.destroy')
 
         // Folders of your own.
         router
@@ -183,26 +161,8 @@ router
         router.get('search/changes', [controllers.mail.Search, 'changes']).as('mail.search.changes')
         router.get('search/ids', [controllers.mail.Search, 'ids']).as('mail.search.ids')
 
-        // Drafts a device seals itself, and sends itself (fetchedBy: 'devices').
-        router
-          .post('sealed-drafts', [controllers.mail.SealedDrafts, 'store'])
-          .as('mail.sealed_drafts.store')
-        router
-          .put('sealed-drafts/:id', [controllers.mail.SealedDrafts, 'update'])
-          .as('mail.sealed_drafts.update')
-        router
-          .post('sealed-drafts/:id/files', [controllers.mail.SealedDrafts, 'attach'])
-          .as('mail.sealed_drafts.attach')
-        // One of the devices sends each (SealedOutbox).
-        router
-          .post('sealed-drafts/:id/schedule', [controllers.mail.Outbox, 'schedule'])
-          .as('mail.outbox.schedule')
-        router.get('outbox', [controllers.mail.Outbox, 'index']).as('mail.outbox.index')
-        router.post('outbox/:id/went', [controllers.mail.Outbox, 'went']).as('mail.outbox.went')
-        router.post('outbox/:id/again', [controllers.mail.Outbox, 'again']).as('mail.outbox.again')
-        router
-          .put('messages/:id/invite-response', [controllers.mail.SealedDrafts, 'answered'])
-          .as('mail.sealed_drafts.answered')
+        // Private mail that's scheduled: when to wake this person's phones (MailWakes).
+        router.post('wakes', [controllers.mail.Wakes, 'store']).as('mail.wakes.store')
 
         router.post('drafts', [controllers.mail.Drafts, 'store']).as('mail.drafts.store')
         router.put('drafts/:id', [controllers.mail.Drafts, 'update']).as('mail.drafts.update')
@@ -298,8 +258,6 @@ router
         router.post('rules/preview', [controllers.mail.Rules, 'preview']).as('mail.rules.preview')
         // For mail kept encrypted, which only a device can match a rule to.
         router.get('rules/inbox', [controllers.mail.Rules, 'inbox']).as('mail.rules.inbox')
-        router.get('rules/waiting', [controllers.mail.Rules, 'waiting']).as('mail.rules.waiting')
-        router.post('rules/waiting/:id', [controllers.mail.Rules, 'settle']).as('mail.rules.settle')
         router.post('rules/:id/apply', [controllers.mail.Rules, 'apply']).as('mail.rules.apply')
         router.post('rules/reorder', [controllers.mail.Rules, 'reorder']).as('mail.rules.reorder')
         router.put('rules/:id', [controllers.mail.Rules, 'update']).as('mail.rules.update')

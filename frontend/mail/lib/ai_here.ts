@@ -4,14 +4,14 @@
  *
  * It answers rules' yes-or-no questions about mail that only this person's
  * devices can read. The page opens a message and asks the engine, on the same
- * computer. The Chatter server only hears which rules matched. The website and
- * the iPhone have no such engine: what their rules ask waits for the desktop
- * app (`sortWaiting`), up to 30 days.
+ * computer. The website and the iPhone have no such engine: what rules ask
+ * about new Private mail waits for the desktop app (`sortWaiting`), up to 30
+ * days.
  */
 import { computed } from 'vue'
 import { api } from '~/mail/lib/http'
 import { appState } from '~/mail/lib/app_state'
-import { deviceMailboxes, mailLock } from '~/mail/lib/encryption_state'
+import { inPrivate, privateMail } from '~/mail/lib/private_mail'
 import {
   engineId,
   isLocalId,
@@ -23,7 +23,8 @@ import {
 import type { AiModel } from '~/mail/lib/mail'
 import { openWithText } from '~/mail/lib/sealed'
 import { formatAddressList, type Address } from '@shared/mail/addresses'
-import { ruleMatches, type RuleCondition } from '@shared/mail/rules'
+import { type RuleCondition, type RuleSubject, ruleMatches } from '@shared/mail/rules'
+import { isVaultNumber } from '@shared/mail/vault/seal'
 
 export type AiInfo = {
   enabled: boolean
@@ -48,32 +49,28 @@ type Opened = {
 
 /* ----------------------------- Where it can run ---------------------------- */
 
-const isPrivate = (id: number) => deviceMailboxes.value.has(id)
-
 /** Mailboxes whose rules only the desktop app can ask it about. */
 export const privateMailboxes = computed(() =>
-  (appState.mail?.accounts ?? []).some(({ id }) => isPrivate(id))
+  (appState.mail?.accounts ?? []).some(({ id }) => isVaultNumber(id))
 )
 
 /** This computer can run it, and has mail for it. */
 export const aiHere = computed(
   () =>
     localMailOffered &&
-    (appState.mail?.accounts ?? []).some(({ id }) => isPrivate(id) || isLocalId(id))
+    (appState.mail?.accounts ?? []).some(({ id }) => isVaultNumber(id) || isLocalId(id))
 )
 
 /** The Chatter server runs it, and fetches mail it can ask about. */
 export const aiOnServer = computed(() => {
   const accounts = appState.mail?.accounts ?? []
-  const fetches = accounts.some(({ id }) => !isPrivate(id) && !isLocalId(id))
+  const fetches = accounts.some(({ id }) => !isVaultNumber(id) && !isLocalId(id))
   return Boolean(appState.ai?.enabled) && (fetches || !accounts.length)
 })
 
 /** Whether the local AI there can be asked about a message. */
-export const readableAt = (
-  home: 'server' | 'here',
-  { id, mailAccountId }: { id: number; mailAccountId: number | null }
-) => (isLocalId(id) || isPrivate(mailAccountId ?? 0)) === (home === 'here')
+export const readableAt = (home: 'server' | 'here', { id }: { id: number }) =>
+  (isLocalId(id) || isVaultNumber(id)) === (home === 'here')
 
 /* --------------------------------- Models --------------------------------- */
 
@@ -96,25 +93,28 @@ async function downloadedHere() {
 const MAX_PART = 10_000
 
 /** Asks about a message this device opened. */
-export async function askHere(message: Omit<Opened, 'id'>, question: string, model: string) {
-  const email = {
-    from: formatAddressList(message.from ? [message.from] : []),
-    to: formatAddressList(message.to),
-    subject: message.subject,
-    body: message.text,
-  }
+function askHere(subject: RuleSubject, question: string, model: string) {
+  const { from, to, subject: line, body } = subject
+  const email = Object.fromEntries(
+    Object.entries({ from, to, subject: line, body }).map(([part, text]) => [
+      part,
+      text.slice(0, MAX_PART),
+    ])
+  )
+  const path = `/api/mail/ai/models/${model}/ask`
   return localRequest<{ answer: boolean; ms: number }>(
     'POST',
-    `/api/mail/ai/models/${model}/ask`,
-    {
-      question,
-      email: Object.fromEntries(
-        Object.entries(email).map(([part, text]) => [part, text.slice(0, MAX_PART)])
-      ),
-    },
+    path,
+    { question, email },
     ANSWER_WITHIN_MS
   )
 }
+
+/** For rules on Private mail (lib/private_mail.ts). */
+export const answersHere = localMailOffered
+  ? async ({ question, model }: AiQuestion, subject: RuleSubject) =>
+      askHere(subject, question, model).then(({ answer }) => answer)
+  : undefined
 
 /** Messages in the Inbox, opened with their text. */
 const openInbox = async (ids: number[]) => {
@@ -131,10 +131,24 @@ export async function tryHere(id: number, question: string, model: string) {
     const path = `/api/mail/ai/models/${model}/try`
     return localRequest<{ answer: boolean; ms: number }>('POST', path, body, ANSWER_WITHIN_MS)
   }
+  if (isVaultNumber(id)) {
+    const subject = await inPrivate(({ mail }) => mail.subjectOf(mail.find(id)[1]))
+    return askHere(subject, question, model)
+  }
   const [message] = await openInbox([id])
   if (!message) throw new Error('That message isn’t in your Inbox any more.')
-  return askHere(message, question, model)
+  return askHere(subjectOf(message), question, model)
 }
+
+const subjectOf = (message: Omit<Opened, 'id'>): RuleSubject => ({
+  from: formatAddressList(message.from ? [message.from] : []),
+  to: formatAddressList(message.to),
+  cc: formatAddressList(message.cc),
+  subject: message.subject,
+  body: message.text,
+  hasAttachments: message.hasAttachments,
+  accountId: message.mailAccountId,
+})
 
 /** Why it can't be asked about mail that's encrypted. */
 export const ONLY_THE_DESKTOP_APP =
@@ -145,44 +159,22 @@ export function matchesHere(
   rule: { match: 'all' | 'any'; conditions: RuleCondition[] },
   message: Omit<Opened, 'id'>
 ) {
-  return ruleMatches(
-    rule,
-    {
-      from: formatAddressList(message.from ? [message.from] : []),
-      to: formatAddressList(message.to),
-      cc: formatAddressList(message.cc),
-      subject: message.subject,
-      body: message.text,
-      hasAttachments: message.hasAttachments,
-      accountId: message.mailAccountId,
-    },
-    async ({ question, model }) => {
-      if (!localMailOffered) throw new Error(ONLY_THE_DESKTOP_APP)
-      const { answer } = await askHere(message, question, model)
-      return answer
-    }
-  )
+  const subject = subjectOf(message)
+  return ruleMatches(rule, subject, async ({ question, model }) => {
+    if (!localMailOffered) throw new Error(ONLY_THE_DESKTOP_APP)
+    const { answer } = await askHere(subject, question, model)
+    return answer
+  })
 }
 
 /* --------------------------- Mail that waited for it -------------------------- */
 
-type SavedRule = {
-  id: number
-  enabled: boolean
-  match: 'all' | 'any'
-  conditions: RuleCondition[]
-  stopProcessing: boolean
-}
-
-/** As many at once as the server gives with their text. */
-const AT_ONCE = 50
-
 let sorting: Promise<boolean> | null = null
 
 /**
- * Asks about new mail that a rule has a question on, and has the server do
- * what the rules say. Mail that came while this app was closed too, whichever
- * device brought it in. Says whether anything changed.
+ * Asks about new Private mail that a rule has a question on, and does what the
+ * rules say. Mail that came while this app was closed too, whichever device
+ * brought it in. Says whether anything changed.
  */
 export function sortWaiting() {
   sorting ??= sort().finally(() => (sorting = null))
@@ -190,57 +182,14 @@ export function sortWaiting() {
 }
 
 async function sort() {
-  if (!aiHere.value || mailLock.value !== 'ready') return false
-  const models = await downloadedHere()
-  if (!models.length) return false
-  const { waiting } = await api.get<{ waiting: { id: number; rules: number[] }[] }>(
-    '/api/mail/rules/waiting'
-  )
-  if (!waiting.length) return false
-
-  const { rules } = await api.get<{ rules: SavedRule[] }>('/api/mail/rules')
-  const byId = new Map(rules.map((rule) => [rule.id, rule]))
-  const asked = (rule: SavedRule) =>
-    rule.conditions.filter((condition): condition is AiQuestion => condition.field === 'ai')
-  // A rule whose model isn't downloaded here goes on waiting. One that's gone or off doesn't.
-  const canCheck = (id: number) => {
-    const rule = byId.get(id)
-    return !rule?.enabled || asked(rule).every(({ model }) => models.includes(model))
-  }
-  const ready = waiting.filter(({ rules: ids }) => ids.some(canCheck))
-
+  const { here } = privateMail
+  if (!localMailOffered || !here) return false
+  const waiting = here.settings.waiting()
+  if (!waiting.length || !(await downloadedHere().then(({ length }) => length))) return false
   let changed = false
-  for (let from = 0; from < ready.length; from += AT_ONCE) {
-    const some = ready.slice(from, from + AT_ONCE)
-    const opened = await openInbox(some.map(({ id }) => id))
-    const messages = new Map(opened.map((message) => [message.id, message]))
-    for (const { id, rules: ids } of some) {
-      const message = messages.get(id)
-      if (!message) continue
-      const checked: number[] = []
-      const matched: number[] = []
-      for (const ruleId of ids.filter(canCheck)) {
-        const rule = byId.get(ruleId)
-        if (rule?.enabled) {
-          // Trouble with the model: it's asked again next time.
-          const matches = await matchesHere(rule, message).catch(() => null)
-          if (matches === null) continue
-          if (matches) matched.push(ruleId)
-          if (matches && rule.stopProcessing) {
-            // Those below it aren't run on this message.
-            checked.push(...ids.slice(ids.indexOf(ruleId)))
-            break
-          }
-        }
-        checked.push(ruleId)
-      }
-      if (!checked.length) continue
-      const settled = await api.post<{ changed: boolean }>(`/api/mail/rules/waiting/${id}`, {
-        checked,
-        matched,
-      })
-      changed ||= settled.changed
-    }
+  for (const { id } of waiting) {
+    // Gone meanwhile: nothing to sort.
+    changed = (await here.settings.sort(id).catch(() => false)) || changed
   }
   return changed
 }

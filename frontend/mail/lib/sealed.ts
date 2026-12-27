@@ -9,7 +9,6 @@
  */
 import { watch } from 'vue'
 import type { Address } from '@shared/mail/addresses'
-import type { Folder } from '@shared/mail/folders'
 import type { SealedFile, SealedMessage, SealedSummary } from '@shared/mail/sealed'
 import { type Bytes, toB64 } from '@shared/e2ee/bytes'
 import {
@@ -30,7 +29,6 @@ import { fetchFile } from '~/lib/download'
 import { mailKeysOf } from '~/lib/e2ee/client'
 import {
   type EncryptionStatus,
-  deviceMailboxes,
   encryption,
   mailKeys,
   mailLock,
@@ -158,39 +156,6 @@ async function openSummary<M extends Sealed<SealedSummary>>(raw: M): Promise<M> 
 
 type FileSource = { filename: string; contentType: string; size: number; contentId: string | null }
 
-/** What a message says, all of it, straight from its sealed parts. */
-export type OpenedParts = {
-  id: number
-  /** Changes with what the message says. */
-  salt: string
-  folder: Folder
-  date: string
-  mailAccountId: number | null
-  head: SealedHead
-  text: SealedText
-  body: SealedBody
-  files: Awaited<ReturnType<typeof openFile>>[]
-}
-
-export async function openedParts(id: number): Promise<OpenedParts> {
-  type Whole = Sealed<SealedMessage> & Pick<OpenedParts, 'folder' | 'date' | 'mailAccountId'>
-  const { message } = await request<{ message: Whole }>('GET', `/api/mail/messages/${id}?peek=1`)
-  if (!message.sealed) throw new Error('This message isn’t encrypted yet. Try again in a moment.')
-  const { sealed, folder, date, mailAccountId } = message
-  const item = keyFor(sealed)
-  const [head, text, body, files] = await Promise.all([
-    openJson<SealedHead>(item, 'head', sealed.head),
-    openJson<SealedText>(item, 'text', sealed.text),
-    openJson<SealedBody>(item, 'body', sealed.body),
-    Promise.all(sealed.files.map(openFile)),
-  ])
-  const { salt } = sealed
-  return { id, salt, folder, date, mailAccountId: mailAccountId ?? null, head, text, body, files }
-}
-
-export const openedFileContent = (file: { id: number; item: Bytes }) =>
-  fileContent(file.id, file.item)
-
 /** Files opened lately, so opening the same message again doesn't fetch them again. */
 const fileInfo = new Map<number, FileSource & { item: Bytes }>()
 
@@ -286,9 +251,7 @@ async function openWhole<M extends Sealed<SealedMessage> & Record<string, any>>(
           replyTo: body.replyTo,
           inReplyTo: body.inReplyTo,
           listUnsubscribe: body.listUnsubscribe,
-          // One click is a request the server makes: not for mail it never opens.
-          listUnsubscribePost:
-            body.listUnsubscribePost && !deviceMailboxes.value.has(raw.mailAccountId),
+          listUnsubscribePost: body.listUnsubscribePost,
         },
         files.map((file) => ({ ...file, content: contents.get(file.id) ?? null })),
         { remoteImages }
@@ -305,9 +268,11 @@ async function openWhole<M extends Sealed<SealedMessage> & Record<string, any>>(
 /** Pictures from elsewhere, fetched by the server so the sender doesn't see this device. */
 async function picturesFor(html: string) {
   const { remoteImageUrls } = await import('@shared/mail/message_html')
-  const urls = remoteImageUrls(html)
-    .filter((url) => url.length <= 8000)
-    .slice(0, 60)
+  return picturesOf(remoteImageUrls(html))
+}
+
+export async function picturesOf(all: string[]) {
+  const urls = all.filter((url) => url.length <= 8000).slice(0, 60)
   if (!urls.length) return new Map<string, string>()
   const reply = await request<{ images: Record<string, string> }>('POST', '/api/mail/images', {
     urls,

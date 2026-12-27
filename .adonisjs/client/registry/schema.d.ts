@@ -1139,175 +1139,6 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ready_controller').default['show']>>>
     }
   }
-  'mail.courier.outbox.claim': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/outbox/:id/claim'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['claim']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['claim']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['claim']>>>
-    }
-  }
-  'mail.courier.outbox.release': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/outbox/:id/release'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['release']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['release']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['release']>>>
-    }
-  }
-  'mail.courier.outbox.unsure': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/outbox/:id/unsure'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['unsure']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['unsure']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['unsure']>>>
-    }
-  }
-  'mail.courier.outbox.sent': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/outbox/:id/sent'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['sent']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['sent']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['sent']>>>
-    }
-  }
-  'mail.courier.begin': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/:account/begin'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { account: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['begin']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['begin']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['begin']>>>
-    }
-  }
-  'mail.courier.end': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/:account/end'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { account: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['end']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['end']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['end']>>>
-    }
-  }
-  'mail.courier.folders': {
-    methods: ["PUT"]
-    pattern: '/api/mail/courier/:account/folders'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { account: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['folders']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['folders']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['folders']>>>
-    }
-  }
-  'mail.courier.cursor': {
-    methods: ["PUT"]
-    pattern: '/api/mail/courier/:account/folders/:folder/cursor'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue, ParamValue]
-      params: { account: ParamValue; folder: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['cursor']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['cursor']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['cursor']>>>
-    }
-  }
-  'mail.courier.known': {
-    methods: ["GET","HEAD"]
-    pattern: '/api/mail/courier/:account/folders/:folder/known'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue, ParamValue]
-      params: { account: ParamValue; folder: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['known']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['known']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['known']>>>
-    }
-  }
-  'mail.courier.seen': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/:account/folders/:folder/seen'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue, ParamValue]
-      params: { account: ParamValue; folder: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['seen']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['seen']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['seen']>>>
-    }
-  }
-  'mail.courier.store': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/:account/folders/:folder/messages'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue, ParamValue]
-      params: { account: ParamValue; folder: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['store']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['store']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['store']>>>
-    }
-  }
-  'mail.courier.file': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/:account/files/:file'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue, ParamValue]
-      params: { account: ParamValue; file: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['storeFile']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['storeFile']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['storeFile']>>>
-    }
-  }
-  'mail.courier.done': {
-    methods: ["POST"]
-    pattern: '/api/mail/courier/:account/changes/:change'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue, ParamValue]
-      params: { account: ParamValue; change: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['done']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['done']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/courier_controller').default['done']>>>
-    }
-  }
   'mail.oauth.go': {
     methods: ["GET","HEAD"]
     pattern: '/mail/oauth/:provider/go'
@@ -1724,6 +1555,45 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'mail.responders.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/responders'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['index']>>>
+    }
+  }
+  'mail.responders.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/responders'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['store']>>>
+    }
+  }
+  'mail.responders.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/responders/:id'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/responders_controller').default['destroy']>>>
+    }
+  }
   'mail.mirror.update': {
     methods: ["PUT"]
     pattern: '/api/mail/mirror'
@@ -1735,6 +1605,45 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/mirror_controller').default['update']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/mirror_controller').default['update']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/mirror_controller').default['update']>>>
+    }
+  }
+  'mail.settings_home.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/settings'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['show']>>>
+    }
+  }
+  'mail.settings_home.store': {
+    methods: ["POST"]
+    pattern: '/api/mail/settings'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['store']>>>
+    }
+  }
+  'mail.settings_home.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/mail/settings'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/settings_home_controller').default['destroy']>>>
     }
   }
   'mail.custom_folders.index': {
@@ -1893,108 +1802,17 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/search_controller').default['ids']>>>
     }
   }
-  'mail.sealed_drafts.store': {
+  'mail.wakes.store': {
     methods: ["POST"]
-    pattern: '/api/mail/sealed-drafts'
+    pattern: '/api/mail/wakes'
     types: {
       body: {}
       paramsTuple: []
       params: {}
       query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['store']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['store']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['store']>>>
-    }
-  }
-  'mail.sealed_drafts.update': {
-    methods: ["PUT"]
-    pattern: '/api/mail/sealed-drafts/:id'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['update']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['update']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['update']>>>
-    }
-  }
-  'mail.sealed_drafts.attach': {
-    methods: ["POST"]
-    pattern: '/api/mail/sealed-drafts/:id/files'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['attach']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['attach']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['attach']>>>
-    }
-  }
-  'mail.outbox.schedule': {
-    methods: ["POST"]
-    pattern: '/api/mail/sealed-drafts/:id/schedule'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['schedule']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['schedule']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['schedule']>>>
-    }
-  }
-  'mail.outbox.index': {
-    methods: ["GET","HEAD"]
-    pattern: '/api/mail/outbox'
-    types: {
-      body: {}
-      paramsTuple: []
-      params: {}
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['index']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['index']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['index']>>>
-    }
-  }
-  'mail.outbox.went': {
-    methods: ["POST"]
-    pattern: '/api/mail/outbox/:id/went'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['went']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['went']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['went']>>>
-    }
-  }
-  'mail.outbox.again': {
-    methods: ["POST"]
-    pattern: '/api/mail/outbox/:id/again'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['again']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['again']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/outbox_controller').default['again']>>>
-    }
-  }
-  'mail.sealed_drafts.answered': {
-    methods: ["PUT"]
-    pattern: '/api/mail/messages/:id/invite-response'
-    types: {
-      body: {}
-      paramsTuple: [ParamValue]
-      params: { id: ParamValue }
-      query: {}
-      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['answered']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['answered']>>>
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/sealed_drafts_controller').default['answered']>>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/wakes_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/wakes_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/wakes_controller').default['store']>>>
     }
   }
   'mail.drafts.store': {
@@ -2515,6 +2333,19 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['try']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['try']>>> | { status: 422; response: { errors: SimpleError[] } }
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['try']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'mail.ai.ask': {
+    methods: ["POST"]
+    pattern: '/api/mail/ai/models/:key/ask'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').aiAskValidator)>>
+      paramsTuple: [ParamValue]
+      params: { key: ParamValue }
+      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').aiAskValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['ask']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['ask']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/ai_controller').default['ask']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
   'calendar': {

@@ -1,8 +1,4 @@
-import { createHash } from 'node:crypto'
 import type { ApiClient } from '@japa/api-client'
-import db from '@adonisjs/lucid/services/db'
-import { DateTime } from 'luxon'
-import MailDevice from '#models/mail/mail_device'
 import type User from '#models/user'
 import { randomBytes, toB64 } from '#shared/e2ee/bytes'
 import {
@@ -19,64 +15,12 @@ import {
   openJson,
   signMailKey,
 } from '#shared/e2ee/mail'
-import type { Chatter } from '#shared/mail/device/courier_api'
-import type { SealingKeys } from '#shared/mail/device/seal_message'
 import type { SealedFile, SealedMessage } from '#shared/mail/sealed'
 import { TestDevice, call } from '#tests/e2ee_helpers'
+import { SECRETS as WORDS, databaseText } from '#tests/private_mail'
 
-/** Words that are in the test mail, and must be nowhere in the database once it's sealed. */
-export const SECRETS = [
-  'Quarterly secret',
-  'the treasure is under the oak',
-  'grace@example.org',
-  'Grace Hopper',
-  'map-of-the-garden.txt',
-  'dig here',
-  'secret-id-1@example.org',
-  'leave@list.example',
-]
-
-export const secretMail = (extra: string[] = []) =>
-  [
-    'From: Grace Hopper <grace@example.org>',
-    'To: Ada <ada@example.com>',
-    'Subject: Quarterly secret',
-    'Message-ID: <secret-id-1@example.org>',
-    `Date: ${new Date().toUTCString()}`,
-    'List-Unsubscribe: <mailto:leave@list.example>',
-    ...extra,
-    'MIME-Version: 1.0',
-    'Content-Type: multipart/mixed; boundary="b"',
-    '',
-    '--b',
-    'Content-Type: text/html; charset=utf-8',
-    '',
-    '<p>the treasure is <b>under the oak</b></p>',
-    '--b',
-    'Content-Type: text/plain; name="map-of-the-garden.txt"',
-    'Content-Disposition: attachment; filename="map-of-the-garden.txt"',
-    '',
-    'dig here',
-    '--b--',
-  ].join('\r\n')
-
-/** Everything the database holds, as text (blobs too). */
-export async function databaseText() {
-  const tables: { name: string }[] = await db
-    .from('sqlite_master')
-    .where('type', 'table')
-    .whereNot('name', 'like', 'sqlite_%')
-    .select('name')
-  let text = ''
-  for (const { name } of tables) {
-    for (const row of await db.from(name)) {
-      for (const value of Object.values(row)) {
-        text += `${Buffer.isBuffer(value) ? value.toString('latin1') : String(value)}\n`
-      }
-    }
-  }
-  return text
-}
+/** What's in the test mail, but for the mailbox's own address, which the server knows here. */
+export const SECRETS = WORDS.filter((word) => word !== 'ada@example.com' && word !== 'testpass')
 
 export const leaked = async () => {
   const text = await databaseText()
@@ -86,8 +30,6 @@ export const leaked = async () => {
 /** One of someone's devices: it has their keys, and opens what the server hands it. */
 export class Phone {
   readonly keys: MailKeys
-  /** All it needs for sealing mail, even while it's locked. */
-  readonly sealing: SealingKeys
 
   private constructor(
     readonly user: User,
@@ -95,7 +37,6 @@ export class Phone {
   ) {
     const historyKey = randomBytes(32)
     this.keys = deriveMailKeys(historyKey)
-    this.sealing = { publicKey: this.keys.public, hashKey: this.keys.hashKey }
   }
 
   static async create(client: ApiClient, user: User) {
@@ -172,36 +113,5 @@ export class Phone {
     const response = await call(client, this.user, null, 'get', `/api/mail/messages/${id}`)
     response.assertStatus(200)
     return response.body().message
-  }
-}
-
-/** The key a phone fetches with (MailDeviceService.keep hands these out). */
-export async function deviceKey(user: User) {
-  const key = toB64(randomBytes(32))
-  await MailDevice.create({
-    userId: user.id,
-    keyHash: createHash('sha256').update(key).digest('hex'),
-    expiresAt: DateTime.now().plus({ days: 90 }),
-  })
-  return key
-}
-
-/** What the iPhone app asks Chatter with: only the key, nothing of the session. */
-export function chatterWith(client: ApiClient, key: string): Chatter {
-  return {
-    async request(method, path, body) {
-      const verb = method.toLowerCase() as 'get' | 'post' | 'put'
-      const request = client[verb](path).header('authorization', `Bearer ${key}`).accept('json')
-      const response = await (body === undefined ? request : request.json(body as object))
-      return { status: response.status(), body: response.body() }
-    },
-    async upload(path, bytes) {
-      const response = await client
-        .post(path)
-        .header('authorization', `Bearer ${key}`)
-        .accept('json')
-        .file('file', Buffer.from(bytes), { filename: 'file' })
-      return { status: response.status(), body: response.body() }
-    },
   }
 }

@@ -210,7 +210,7 @@ async function rsvp(response: 'accepted' | 'tentative' | 'declined') {
   if (!invite || answering.value) return
   answering.value = true
   try {
-    await mail.rsvp(id, response, message.value?.mailAccountId)
+    await mail.rsvp(id, response)
     invite.response = response
     toast.success(
       { accepted: 'Accepted.', tentative: 'Answered maybe.', declined: 'Declined.' }[response],
@@ -421,7 +421,7 @@ async function unsubscribe() {
   if (!confirm(askFirst)) return
   unsubscribing.value = true
   try {
-    await mail.unsubscribe(id, message.value?.mailAccountId)
+    await mail.unsubscribe(id)
     unsubscribed.value = true
     toast.success('Unsubscribed. It can take the sender a few days to stop.')
     announceChange()
@@ -511,12 +511,7 @@ async function downloadEml(close: () => void) {
   close()
   const name = (message.value?.subject || 'message').replace(/[\\/:*?"<>|]+/g, ' ').trim()
   try {
-    await downloadMessageFile(
-      id,
-      'eml',
-      `${name.slice(0, 80) || 'message'}.eml`,
-      message.value?.mailAccountId
-    )
+    await downloadMessageFile(id, 'eml', `${name.slice(0, 80) || 'message'}.eml`)
   } catch (error) {
     toast.error((error as Error).message)
   }

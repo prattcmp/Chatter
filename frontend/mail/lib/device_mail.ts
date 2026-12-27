@@ -1,44 +1,44 @@
 /**
- * Mailboxes this device fetches and sends from itself, so the Chatter server
- * only ever keeps what it can't read.
+ * Private mailboxes: this device fetches and sends from them itself.
  *
- * The app's own code does it, not this page (on the iPhone,
- * mobile/ios/App/App/MailEngine.swift): it keeps each mailbox's sign-in, which
- * the page can't get back, talks to the mail servers, and goes on fetching
- * while the app is closed. The page says when to look, hands over what to send,
- * and shows what came. On the website the page does what it can itself, while
- * it's open (lib/website_mail.ts), and shows what the others brought in.
+ * The app's own code does it, not this page (desktop/src/device_mail.ts, and
+ * on the iPhone mobile/ios/App/App/MailEngine.swift): it keeps each mailbox's
+ * sign-in, which the page can't get back, talks to the mail servers, and goes
+ * on while the app is closed. What it brings in goes to the person's vault,
+ * and this page shows it from there (lib/private_mail.ts). On the website the
+ * page does what it can itself, while it's open (lib/website_mail.ts).
  */
-import { computed, reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { MailPublicKey } from '@shared/e2ee/mail'
-import { toB64 } from '@shared/e2ee/bytes'
-import type { JobResults, MailboxAccess, OutgoingDraft } from '@shared/mail/device/jobs'
+import type { JobResults, MailboxAccess } from '@shared/mail/device/jobs'
 import type { Vacation } from '@shared/mail/device/vacation'
+import { nextDue } from '@shared/mail/private/outbox'
+import type { MailboxRecord } from '@shared/mail/private/records'
+import { keysToText } from '@shared/mail/vault/seal'
 import { appState as app } from '~/lib/app_state'
 import { desktop } from '~/lib/desktop'
-import { deviceMailboxes, mailKeys } from '~/mail/lib/encryption_state'
 import { api } from '~/mail/lib/http'
+import {
+  around,
+  flushPrivateMail,
+  privateMail,
+  startPrivateMail,
+  syncPrivateMail,
+} from '~/mail/lib/private_mail'
 import { setWebsiteApps, websiteEngine, type WebsiteApps } from '~/mail/lib/website_mail'
 
 export type OAuthProvider = 'google' | 'microsoft'
 
+/** `mailbox`: its name in the vault, the same on every device. */
 export type Engine = {
   /** Whose mailboxes it has, which, and which providers it can sign in to. */
   status(): Promise<{
     account: number | null
-    mailboxes: number[]
+    mailboxes: string[]
     providers: OAuthProvider[]
-    /** Whether it has its key for the Chatter server (the desktop app; the iPhone's is lib/ready_mail.ts's). */
-    hasKey?: boolean
   }>
-  /** What it seals mail with. It can't open any with these. */
-  useKeys(options: {
-    account: number
-    publicKey?: string
-    hashKey?: string
-    key?: string
-  }): Promise<void>
+  /** What opens the vault (MailVaultKeysText as JSON), and nothing else of the person's. */
+  useKeys(options: { account: number; vault: string }): Promise<void>
   /**
    * Signs in: with these servers and this password, or on the provider's own
    * page. The ticket stands for the sign-in until `keep`. Neither ticket nor
@@ -56,27 +56,15 @@ export type Engine = {
     problem: string | null
   }>
   /** Keeps a sign-in for a mailbox. */
-  keep(options: { ticket: string; account: number; mailbox: number }): Promise<void>
-  forget(options: { mailbox?: number }): Promise<void>
+  keep(options: { ticket: string; account: number; mailbox: string }): Promise<void>
+  /** One mailbox's sign-in, or everything. */
+  forget(options: { mailbox?: string }): Promise<void>
   /** Reads the provider's own vacation reply, or with `set` (JSON) changes it. Answers with JSON. */
-  vacation(options: { mailbox: number; set?: string }): Promise<{ result: string }>
-  /** Answers with JSON (JobResults). */
-  sync(options: { mailbox: number; older: boolean }): Promise<{ result: string }>
-  /**
-   * Mail that waits to go, for the engine to send in `in` milliseconds, also
-   * if no window shows by then. It keeps it in memory only. The Chatter server
-   * says at each attempt whether this device may (shared/mail/device/outbox.ts).
-   */
-  hold(options: {
-    message: number
-    salt: string
-    mailbox: number
-    in: number
-    draft: string
-    sentFolder: string | null
-  }): Promise<void>
-  letGo(options: { message: number }): Promise<void>
-  held(): Promise<{ messages: { message: number; salt: string; problem: string | null }[] }>
+  vacation(options: { mailbox: string; set?: string }): Promise<{ result: string }>
+  /** Sends what's due, and unless `onlySend` fetches too. Answers with JSON (JobResults). */
+  turn(options: { mailbox: string; older: boolean; onlySend: boolean }): Promise<{ result: string }>
+  /** Something waits to go, in `in` milliseconds, also if no window shows by then. Null: nothing. */
+  due(options: { mailbox: string; in: number | null }): Promise<void>
 }
 
 const inApp: Engine | null =
@@ -94,18 +82,26 @@ const engine: Engine | null = inApp ?? (onWebsite ? websiteEngine : null)
 /** Whether this is an app, which can fetch and send for any mailbox itself. */
 export const fetchesMail = inApp !== null
 
+const state = reactive({
+  mailboxes: [] as string[],
+  providers: [] as OAuthProvider[],
+  /** Why a mailbox couldn't be fetched the last time, by name. */
+  problems: {} as Record<string, string | null>,
+})
+
 /** Whether this device can sign in to a provider's mailboxes itself. */
 export const canSignInHere = (provider: 'imap' | 'google' | 'microsoft' | 'proton') =>
   provider === 'imap' ? fetchesMail : provider !== 'proton' && state.providers.includes(provider)
 
-const state = reactive<{ mailboxes: number[]; providers: OAuthProvider[] }>({
-  mailboxes: [],
-  providers: [],
-})
+/** The Email tab knows a mailbox by its number, the vault and the engine by its name. */
+const nameOf = (id: number) => privateMail.here?.mail.shown.mailboxCalled(id) ?? null
 
-/** Mailboxes signed in to on this device. */
-export const signedInHere = (id: number) => state.mailboxes.includes(id)
+/** Whether this device is signed in to a Private mailbox. */
+export const signedInHere = (id: number) => state.mailboxes.includes(nameOf(id) ?? '')
+export const problemHere = (id: number) => state.problems[nameOf(id) ?? ''] ?? null
 export const deviceProviders = computed(() => state.providers)
+
+/* --------------------------- What this device has -------------------------- */
 
 /** Looks at what this device is signed in to. Another person's sign-ins aren't theirs: they go. */
 export async function loadDeviceMailboxes(website?: WebsiteApps) {
@@ -115,147 +111,221 @@ export async function loadDeviceMailboxes(website?: WebsiteApps) {
   const { account, mailboxes, providers } = await engine.status()
   if (account !== null && account !== user) await engine.forget({})
   Object.assign(state, { mailboxes: account === user ? mailboxes : [], providers })
-  await giveKeys()
-  if (state.mailboxes.length) await keepKey().catch(() => undefined)
+  await settle()
 }
 
-let given: string | null = null
-
-/** Gives the engine what it seals with, once this device's keys are unlocked. */
-export async function giveKeys() {
-  const user = app.user?.id
-  const keys = mailKeys.value
-  if (!engine || !user || !keys || !state.mailboxes.length || given === keys.id) return
-  const publicKey: MailPublicKey = keys.public
-  await engine.useKeys({
-    account: user,
-    publicKey: JSON.stringify(publicKey),
-    hashKey: toB64(keys.hashKey),
-  })
-  given = keys.id
-}
-
-/** When the Chatter server last heard that this app still fetches (its key ends 90 days after). */
-let keptAt = 0
-
-/**
- * The key this device brings mail in with, so it can while no window is open.
- * Asked for once, then kept daily.
- */
-async function keepKey() {
-  const user = app.user?.id
-  // The page asks for its own when it needs one.
-  if (!engine || !user || onWebsite) return
-  if (!desktop) {
-    const { keepMailReady } = await import('~/mail/lib/ready_mail')
-    return keepMailReady(true)
+/** Once the vault is open: the engine gets what opens it, and lets go of mailboxes that are gone. */
+async function settle() {
+  const { here } = privateMail
+  if (!engine || !here || !state.mailboxes.length) return
+  await engine.useKeys({ account: here.account, vault: JSON.stringify(keysToText(here.keys)) })
+  for (const name of [...state.mailboxes]) {
+    if (!here.vault.get<MailboxRecord>(name)) await disconnect(name).catch(() => undefined)
   }
-  if (Date.now() - keptAt < 24 * 60 * 60_000) return
-  const { account, hasKey } = await engine.status()
-  const { allowed, key } = await api.post<{ allowed: boolean; key: string | null }>(
-    '/api/mail/device',
-    { renew: account === user && Boolean(hasKey) }
-  )
-  if (app.user?.id !== user) return
-  if (key) await engine.useKeys({ account: user, key })
-  if (!allowed) throw new Error('Sign in to Chatter with “Keep me signed in” to fetch mail here.')
-  keptAt = Date.now()
+  watchDue()
+  void keepWaking()
 }
+// Another device may have removed one, or it was opened just now.
+watch(
+  () => privateMail.here,
+  () => void settle().catch(() => undefined)
+)
 
-/** When this device last signed in to a mailbox. */
-let connectedAt = 0
-
-/** Null if the person closed the provider's page. Throws what's wrong. */
-async function signIn(
-  how: { access: MailboxAccess } | { provider: OAuthProvider; address?: string; vacation?: boolean }
-) {
-  const { ticket, address, problem } = await engine!.signIn(
-    'access' in how ? { access: JSON.stringify(how.access) } : how
-  )
-  if (problem) throw new Error(problem.charAt(0).toUpperCase() + problem.slice(1))
-  return ticket ? { ticket, address } : null
-}
-
-/**
- * Signs in to a mailbox on this device. `mailbox` makes its place on the
- * Chatter server (or says which one it is), once the sign-in worked.
- */
-export async function connectHere(
-  how: { access: MailboxAccess } | { provider: OAuthProvider; address?: string },
-  mailbox: (address: string | null) => Promise<number>
-): Promise<number | null> {
-  const user = app.user!.id
-  const signedIn = await signIn(how)
-  if (!signedIn) return null
-  const id = await mailbox(signedIn.address)
-  await engine!.keep({ ticket: signedIn.ticket, account: user, mailbox: id })
-  connectedAt = Date.now()
-  given = null
-  await loadDeviceMailboxes()
-  await keepKey()
-  return id
+async function disconnect(name: string) {
+  await engine?.forget({ mailbox: name })
+  state.mailboxes = state.mailboxes.filter((one) => one !== name)
 }
 
 export async function disconnectHere(id: number) {
-  if (!engine || !signedInHere(id)) return
-  await engine.forget({ mailbox: id })
-  state.mailboxes = state.mailboxes.filter((one) => one !== id)
-}
-
-/** Lets go of sign-ins to any other mailbox than these. */
-export async function keepOnlyDevices(mailboxes: ReadonlySet<number>) {
-  // What the server said may be from just before one was added here.
-  if (Date.now() - connectedAt < 60_000) return
-  for (const id of state.mailboxes) {
-    if (!mailboxes.has(id)) await disconnectHere(id).catch(() => undefined)
-  }
+  const name = nameOf(id)
+  if (name && state.mailboxes.includes(name)) await disconnect(name)
 }
 
 /** Signing out: no sign-in stays. */
 export async function forgetDeviceMailboxes() {
-  Object.assign(state, { mailboxes: [] })
-  given = null
-  keptAt = 0
+  Object.assign(state, { mailboxes: [], problems: {} })
   await engine?.forget({}).catch(() => undefined)
 }
 
-/** Brings mail in from one mailbox. */
-export async function syncHere(id: number, older = true) {
-  await giveKeys()
-  const { result } = await engine!.sync({ mailbox: id, older })
-  return JSON.parse(result) as JobResults['sync']
+/** The iPhone asks the server to wake it now and then: it looks for new mail then. */
+async function keepWaking() {
+  if (!Capacitor.isNativePlatform()) return
+  const { keepMailReady } = await import('~/mail/lib/ready_mail')
+  await keepMailReady({ own: state.mailboxes.length > 0 })
 }
 
-/** From every mailbox this device has. Problems with one don't stop the others. */
-export async function syncAllHere() {
-  const outcomes = await Promise.all(
-    // Not one that's Always on for a while (a vacation reply): the server has it.
-    state.mailboxes
-      .filter((id) => deviceMailboxes.value.has(id))
-      .map((id) => syncHere(id).catch((error: Error) => ({ fetched: 0, problem: error.message })))
+/* -------------------------------- Signing in ------------------------------- */
+
+export type SignIn =
+  { access: MailboxAccess } | { provider: OAuthProvider; address?: string; vacation?: boolean }
+
+/** Null if the person closed the provider's page. Throws what's wrong. */
+async function signIn(how: SignIn) {
+  const { ticket, address, problem } = await engine!.signIn(
+    'access' in how ? { access: JSON.stringify(how.access) } : how
   )
-  return {
-    fetched: outcomes.reduce((sum, { fetched }) => sum + fetched, 0),
-    error:
-      outcomes
-        .map(({ problem }) => problem)
-        .filter(Boolean)
-        .join('; ') || null,
-  }
+  if (problem) throw new Error(sentence(problem))
+  return ticket ? { ticket, address } : null
 }
 
-/** The vacation reply that Gmail or Microsoft sends for a mailbox signed in to here. */
-export async function vacationHere(id: number, set?: Vacation) {
-  const { result } = await engine!.vacation({
-    mailbox: id,
-    ...(set && { set: JSON.stringify(set) }),
-  })
-  return JSON.parse(result) as JobResults['vacation']
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/**
+ * Signs in to a mailbox on this device. `mailbox` gives it its place in the
+ * vault (or says which one it is), once the sign-in worked.
+ */
+export async function connectHere(
+  how: SignIn,
+  mailbox: (address: string | null) => number | Promise<number>
+): Promise<number | null> {
+  if (!engine) throw new Error('Update Chatter on this device to fetch mail here.')
+  const signedIn = await signIn(how)
+  if (!signedIn) return null
+  const here = await startPrivateMail()
+  const id = await mailbox(signedIn.address)
+  // The engine has its own copy of the vault: the mailbox has to be in it.
+  await flushPrivateMail()
+  const name = nameOf(id)!
+  await engine.useKeys({ account: here.account, vault: JSON.stringify(keysToText(here.keys)) })
+  await engine.keep({ ticket: signedIn.ticket, account: here.account, mailbox: name })
+  delete state.problems[name]
+  if (!state.mailboxes.includes(name)) state.mailboxes = [...state.mailboxes, name]
+  void keepWaking()
+  return id
 }
 
 /** Whether this device can sign in with these servers and this password. Throws what's wrong. */
 export async function tryAccess(access: MailboxAccess) {
   if (engine) await signIn({ access })
+}
+
+/* --------------------------------- Fetching -------------------------------- */
+
+async function takeTurn(name: string, options: { older?: boolean; onlySend?: boolean } = {}) {
+  const { older = false, onlySend = false } = options
+  const { result } = await engine!.turn({ mailbox: name, older, onlySend })
+  const outcome = JSON.parse(result) as JobResults['turn']
+  state.problems[name] = outcome.problem
+  // What it did is in the vault.
+  await syncPrivateMail()
+  return outcome
+}
+
+/** Brings mail in from one mailbox. */
+export const syncHere = (id: number) => takeTurn(nameOf(id)!, { older: true })
+
+/** From every mailbox this device has. Problems with one don't stop the others. */
+export async function syncAllHere() {
+  if (!privateMail.here) return { fetched: 0, error: null }
+  await flushPrivateMail().catch(() => undefined)
+  const outcomes = await Promise.all(
+    state.mailboxes.map((name) =>
+      takeTurn(name, { older: true }).catch((error: Error) => {
+        state.problems[name] = error.message
+        return { fetched: 0, problem: error.message }
+      })
+    )
+  )
+  // Signed in to none of them here: what the others brought in.
+  if (!outcomes.length) await syncPrivateMail()
+  const problems = outcomes.flatMap(({ problem }) => problem ?? [])
+  return {
+    fetched: outcomes.reduce((sum, { fetched }) => sum + fetched, 0),
+    error: [...new Set(problems)].join('; ') || null,
+  }
+}
+
+/** Changes made here are made at the provider soon after, and what waits goes out. */
+const CHANGE_AFTER_MS = 2500
+let changing: ReturnType<typeof setTimeout> | undefined
+around.changed = () => {
+  watchDue()
+  clearTimeout(changing)
+  changing = setTimeout(() => {
+    for (const name of state.mailboxes) void takeTurn(name).catch(() => undefined)
+  }, CHANGE_AFTER_MS)
+}
+
+/* --------------------------------- Sending -------------------------------- */
+
+let sending: ReturnType<typeof setTimeout> | undefined
+const RETRY_MS = 30_000
+
+/**
+ * Tells the engine when each mailbox next has something to send, and has it
+ * done then, so this page hears of it at once. The engine does it by itself if
+ * this page is gone.
+ */
+export function watchDue() {
+  clearTimeout(sending)
+  const { here } = privateMail
+  if (!engine || !here) return
+  let first: number | null = null
+  for (const name of state.mailboxes) {
+    const at = nextDue(here.vault, name)
+    void engine
+      .due({ mailbox: name, in: at === null ? null : Math.max(0, at - Date.now()) })
+      .catch(() => undefined)
+    if (at !== null && (first === null || at < first)) first = at
+  }
+  if (first !== null)
+    sending = setTimeout(sendDue, Math.min(Math.max(0, first - Date.now()), 2 ** 31 - 1))
+}
+
+async function sendDue() {
+  const { here } = privateMail
+  if (!here) return
+  const due = state.mailboxes.filter(
+    (name) => (nextDue(here.vault, name) ?? Infinity) <= Date.now()
+  )
+  const outcomes = await Promise.all(
+    due.map((name) => takeTurn(name, { onlySend: true }).catch((error: Error) => error))
+  )
+  const stuck = outcomes.some(
+    (one) => one instanceof Error || one.sent.some(({ state: how }) => how === 'waiting')
+  )
+  for (const one of outcomes) {
+    if (one instanceof Error) lastProblem = one.message
+    else lastProblem = one.sent.flatMap((a) => (a.state === 'waiting' ? (a.problem ?? []) : []))[0]
+  }
+  if (stuck) {
+    clearTimeout(sending)
+    sending = setTimeout(sendDue, RETRY_MS)
+  } else watchDue()
+}
+
+let lastProblem: string | undefined
+/** Why this device couldn't send what waits, the last time it tried. */
+export const sendingProblem = () => lastProblem ?? null
+
+/** Whether something goes within a minute, from this page. */
+export function sendsSoon() {
+  const { here } = privateMail
+  if (!here || lastProblem) return false
+  return state.mailboxes.some(
+    (name) => (nextDue(here.vault, name) ?? Infinity) <= Date.now() + 60_000
+  )
+}
+
+around.waits = ({ at, wake }) => {
+  lastProblem = undefined
+  watchDue()
+  // So a phone is woken for it. All the server hears is a random ID and when.
+  if (wake) {
+    const body = { id: wake, at: new Date(at).toISOString() }
+    void api.post('/api/mail/wakes', body).catch(() => undefined)
+  }
+}
+
+/* -------------------------------- Vacations ------------------------------- */
+
+/** The vacation reply that Gmail or Microsoft sends for a mailbox signed in to here. */
+export async function vacationHere(id: number, set?: Vacation) {
+  const { result } = await engine!.vacation({
+    mailbox: nameOf(id)!,
+    ...(set && { set: JSON.stringify(set) }),
+  })
+  return JSON.parse(result) as JobResults['vacation']
 }
 
 /** Signs in once more, to be allowed to change it. False if the person closed the page. */
@@ -265,36 +335,6 @@ export async function allowVacationHere(id: number, provider: OAuthProvider, add
   if (signedIn.address && signedIn.address.toLowerCase() !== address.toLowerCase()) {
     throw new Error(`That’s ${signedIn.address}. Sign in as ${address}.`)
   }
-  await engine!.keep({ ticket: signedIn.ticket, account: app.user!.id, mailbox: id })
+  await engine!.keep({ ticket: signedIn.ticket, account: app.user!.id, mailbox: nameOf(id)! })
   return true
-}
-
-/** Hands over mail to send, in `after` milliseconds. */
-export async function holdHere(
-  message: { id: number; salt: string; mailbox: number },
-  draft: OutgoingDraft,
-  after: number,
-  sentFolder: string | null
-) {
-  const { id, salt, mailbox } = message
-  await engine!.hold({
-    message: id,
-    salt,
-    mailbox,
-    in: after,
-    draft: JSON.stringify(draft),
-    sentFolder,
-  })
-}
-
-/** What the engine has to send, and why something hasn't gone yet. */
-export async function heldHere() {
-  if (!engine) return []
-  const { messages } = await engine.held()
-  return messages
-}
-
-/** Called back, or changed: not from here. */
-export async function letGoHere(id: number) {
-  await engine?.letGo({ message: id }).catch(() => undefined)
 }

@@ -1,18 +1,12 @@
 import { runInContext } from 'node:vm'
 import { test } from '@japa/runner'
-import type { Chatter } from '#shared/mail/device/courier_api'
 import type { MailJob } from '#shared/mail/device/jobs'
 import { startImapServer } from '#tests/imap'
 import { phoneEngine } from '#tests/phone_engine'
 
-const noChatter: Chatter = {
-  request: () => Promise.reject(new Error('Not asked')),
-  upload: () => Promise.reject(new Error('Not asked')),
-}
-
 test.group('The iPhone’s mail engine', () => {
   test('its UTF-8 is what a browser’s is', async ({ assert }) => {
-    const { context } = await phoneEngine(noChatter)
+    const { context } = await phoneEngine()
     const theirs = (code: string, value: unknown) => {
       Object.assign(context, { value })
       return runInContext(code, context) as any
@@ -67,7 +61,7 @@ test.group('The iPhone’s mail engine', () => {
   test('says whether a mailbox’s settings work', async ({ assert, cleanup }) => {
     const imap = await startImapServer([], {}, { tls: true })
     cleanup(() => imap.close())
-    const engine = await phoneEngine(noChatter)
+    const engine = await phoneEngine()
     const job = (password: string, port = imap.port): MailJob => ({
       kind: 'check',
       access: {

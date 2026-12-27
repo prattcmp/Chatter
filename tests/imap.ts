@@ -43,7 +43,7 @@ export async function startImapServer(
     deliver: (raw: string, path = 'INBOX') => server.appendMessage(path, [], new Date(), raw),
     /** What the server holds in a folder: each message's subject line and flags. */
     contents: (path: string) =>
-      (server.getMailbox(path)?.messages ?? []).map((m: any) => ({
+      ((server.getMailbox(path)?.messages ?? []) as any[]).map((m) => ({
         subject: /^Subject: (.*)$/m.exec(String(m.raw))?.[1] ?? '',
         flags: [...(m.flags ?? [])] as string[],
         uid: m.uid as number,

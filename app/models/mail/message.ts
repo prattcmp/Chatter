@@ -130,14 +130,6 @@ export default class Message extends BaseModel {
   @column()
   declare filteredByRuleId: number | null
 
-  /** Rules that ask the local AI, which its owner's desktop app has yet to (RulesService.settle). */
-  @column({
-    serializeAs: null,
-    prepare: (value: number[] | null) => (value?.length ? JSON.stringify(value) : null),
-    consume: (value) => (typeof value === 'string' ? JSON.parse(value) : (value ?? null)),
-  })
-  declare rulesWaiting: number[] | null
-
   /** Bytes it took to bring in from its mail server (0: written here). See MailQuota. */
   @column({ consume: (value) => Number(value ?? 0) })
   declare rawSize: number
@@ -149,24 +141,6 @@ export default class Message extends BaseModel {
   /** Why a scheduled send failed (it went back to Drafts). */
   @column()
   declare sendError: string | null
-
-  /** 'devices': one of its owner's devices sends it (SealedOutbox), not this server. */
-  @column()
-  declare sendBy: 'devices' | null
-
-  /** The attempt at sending it, if one began. */
-  @column({ serializeAs: null })
-  declare sendClaim: string | null
-
-  @column.dateTime()
-  declare sendClaimedAt: DateTime | null
-
-  /** That attempt never said how it ended, or couldn't tell. */
-  @column.dateTime()
-  declare sendUnsureAt: DateTime | null
-
-  @column.dateTime()
-  declare sendNotifiedAt: DateTime | null
 
   /** In Snoozed: when it comes back to the Inbox. */
   @column.dateTime()

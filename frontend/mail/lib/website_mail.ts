@@ -9,16 +9,13 @@
  * server. After that it takes a click to go on.
  */
 import { reactive } from 'vue'
-import { fromB64, randomBytes, toB64 } from '@shared/e2ee/bytes'
-import type { MailPublicKey } from '@shared/e2ee/mail'
-import type { Chatter } from '@shared/mail/device/courier_api'
-import { fromBase64, ascii, type Host, mailProblem } from '@shared/mail/device/host'
-import type { JobResults, OutgoingDraft } from '@shared/mail/device/jobs'
+import { randomBytes, toB64 } from '@shared/e2ee/bytes'
+import { type Host, mailProblem } from '@shared/mail/device/host'
+import type { JobResults } from '@shared/mail/device/jobs'
 import { SignedOutError } from '@shared/mail/device/oauth'
-import { type Attempt, type Report, tell } from '@shared/mail/device/outbox'
 import { type Fetch, GmailApi, GraphApi, type ProviderApi } from '@shared/mail/device/provider_api'
-import type { SealingKeys } from '@shared/mail/device/seal_message'
 import { NotAllowedError, readVacation, writeVacation } from '@shared/mail/device/vacation'
+import { type Attempt, dueFrom, nextDue } from '@shared/mail/private/outbox'
 import {
   type WebsiteLogin,
   answers,
@@ -28,8 +25,7 @@ import {
 } from '@shared/mail/device/website_sign_in'
 import { sendThrough, syncInbox } from '@shared/mail/device/website_sync'
 import type { Engine, OAuthProvider } from '~/mail/lib/device_mail'
-import { api } from '~/mail/lib/http'
-import { openedParts } from '~/mail/lib/sealed'
+import { privateMail } from '~/mail/lib/private_mail'
 
 /** How the website is registered with each provider (GET /api/mail/state). */
 export type WebsiteApps = Partial<Record<OAuthProvider, string | null>>
@@ -79,7 +75,7 @@ function keep(next: Kept | null) {
 /** Still good, or good again without asking the person. */
 const usable = (login: WebsiteLogin) => login.until > Date.now() || login.refreshToken !== null
 
-function drop(mailbox: number) {
+function drop(mailbox: string) {
   if (!kept) return
   const mailboxes = { ...kept.mailboxes }
   delete mailboxes[mailbox]
@@ -88,7 +84,7 @@ function drop(mailbox: number) {
 
 /** The provider's service, signed in to for this mailbox. */
 async function serviceFor(
-  mailbox: number
+  mailbox: string
 ): Promise<{ login: WebsiteLogin; provider: ProviderApi }> {
   const login = kept?.mailboxes[mailbox]
   if (!kept || !login) throw new Error('This website isn’t signed in to that mailbox.')
@@ -106,48 +102,7 @@ async function serviceFor(
   }
 }
 
-/* --------------------------- The Chatter server --------------------------- */
-
-let keys: SealingKeys | null = null
-let deviceKey: { key: string; until: number } | null = null
-
-/** The page's own key for bringing mail in: the server gives it for two hours. */
-async function keyNow() {
-  if (!deviceKey || deviceKey.until < Date.now()) {
-    const { key } = await api.post<{ key: string }>('/api/mail/device', { website: true })
-    deviceKey = { key, until: Date.now() + 100 * 60_000 }
-  }
-  return deviceKey.key
-}
-
-async function chatter(): Promise<Chatter> {
-  const headers = { Authorization: `Bearer ${await keyNow()}`, Accept: 'application/json' }
-  const ask = async (path: string, init: RequestInit) => {
-    const reply = await fetch(path, {
-      ...init,
-      headers: { ...headers, ...(init.headers as Record<string, string>) },
-      credentials: 'omit',
-      signal: AbortSignal.timeout(5 * 60_000),
-    })
-    if (reply.status === 401) deviceKey = null
-    return { status: reply.status, body: (await reply.json().catch(() => null)) as unknown }
-  }
-  return {
-    request: (method, path, body) =>
-      ask(path, {
-        method,
-        ...(body !== undefined && {
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        }),
-      }),
-    upload: (path, bytes) => {
-      const body = new FormData()
-      body.append('file', new Blob([new Uint8Array(bytes)]), 'file')
-      return ask(path, { method: 'POST', body })
-    },
-  }
-}
+/* ----------------------------------- Turns --------------------------------- */
 
 const decode: Host['decode'] = (bytes, charset) => {
   try {
@@ -161,97 +116,38 @@ const decode: Host['decode'] = (bytes, charset) => {
 const oneAtATime = <T>(name: string, work: () => Promise<T>): Promise<T> =>
   navigator.locks ? (navigator.locks.request(name, work) as Promise<T>) : work()
 
-async function sync(mailbox: number): Promise<JobResults['sync']> {
-  if (!keys) throw new Error('Unlock your messages to fetch mail here.')
-  const sealing = keys
+async function turn(mailbox: string, onlySend: boolean): Promise<JobResults['turn']> {
+  const vault = privateMail.here?.vault
+  if (!vault) throw new Error('Unlock your messages to fetch mail here.')
+  const nothing = { fetched: 0, more: false, problem: null }
+  const sent: Attempt[] = []
   try {
     const { provider } = await serviceFor(mailbox)
-    const server = await chatter()
-    return await oneAtATime(`chatter-mail-${mailbox}`, () =>
-      syncInbox(provider, server, sealing, {
-        accountId: mailbox,
-        messageIdOf: async (id) => {
-          const { body } = await openedParts(id)
-          return body.messageId
-        },
-        decode,
-      })
-    )
+    return await oneAtATime(`chatter-mail-${mailbox}`, async () => {
+      await vault.sync()
+      for (const name of dueFrom(vault, mailbox)) {
+        sent.push(await sendThrough(provider, vault, name, () => toB64(randomBytes(18))))
+      }
+      const synced = onlySend ? nothing : await syncInbox(provider, vault, mailbox, { decode })
+      return { ...synced, sent, next: nextDue(vault, mailbox) }
+    })
   } catch (error) {
+    // The notice above the Inbox asks to sign in again.
     if (!(error instanceof SignedOutError)) throw error
-    return { fetched: 0, busy: false, more: false, problem: null }
+    return { ...nothing, sent, next: nextDue(vault, mailbox) }
   }
-}
-
-/* --------------------------------- Sending -------------------------------- */
-
-type Held = {
-  salt: string
-  mailbox: number
-  draft: OutgoingDraft
-  at: number
-  problem: string | null
-  /** How it went, if the server couldn't be told yet. */
-  report: Report | null
-  going: boolean
-}
-
-const held = new Map<number, Held>()
-const RETRY_MS = 30_000
-let alarm: ReturnType<typeof setTimeout> | undefined
-
-function lookAgain() {
-  clearTimeout(alarm)
-  const waits = [...held.values()].filter(({ going }) => !going).map(({ at }) => at - Date.now())
-  if (!waits.length) return
-  alarm = setTimeout(sendDue, Math.min(Math.max(0, Math.min(...waits)), 10_000))
-}
-
-function sendDue() {
-  for (const [id, message] of held) {
-    if (!message.going && message.at <= Date.now()) void go(id, message)
-  }
-  lookAgain()
-}
-
-async function attemptNow(id: number, message: Held): Promise<Attempt> {
-  const server = await chatter()
-  if (message.report) return tell(server, id, message.report)
-  const { provider } = await serviceFor(message.mailbox)
-  const { files, ...draft } = message.draft
-  const contents = files.map((file) => ({ ...file, content: fromBase64(ascii(file.content)) }))
-  return sendThrough(
-    provider,
-    server,
-    keys!,
-    { id, salt: message.salt },
-    { ...draft, files: contents },
-    () => toB64(randomBytes(18))
-  )
-}
-
-async function go(id: number, message: Held) {
-  message.going = true
-  const outcome = await attemptNow(id, message).catch((error: unknown): Attempt => ({
-    state: 'waiting',
-    problem: mailProblem(error, 'outgoing'),
-  }))
-  message.going = false
-  if (outcome.state === 'waiting' || outcome.state === 'unreported') {
-    message.report = outcome.state === 'unreported' ? outcome.report : message.report
-    message.problem = outcome.state === 'waiting' ? outcome.problem : null
-    message.at = Date.now() + RETRY_MS
-  } else if (held.get(id) === message) held.delete(id)
-  lookAgain()
 }
 
 // Leaving the page while something goes would leave open whether it went.
 globalThis.addEventListener?.('beforeunload', (event) => {
+  const vault = privateMail.here?.vault
+  if (!vault || !kept) return
   const soon = Date.now() + 60_000
-  const going = [...held.values()].some(
-    ({ going: now, report, problem, at }) => now || report || (!problem && at <= soon)
-  )
-  if (going) event.preventDefault()
+  const goes = Object.entries(kept.mailboxes).some(([mailbox, login]) => {
+    const at = usable(login) ? nextDue(vault, mailbox) : null
+    return at !== null && at <= soon
+  })
+  if (goes) event.preventDefault()
 })
 
 /* -------------------------------- Signing in ------------------------------- */
@@ -331,15 +227,13 @@ export const websiteEngine: Engine = {
     const mailboxes = Object.entries(kept?.mailboxes ?? {})
     return {
       account: kept?.account ?? null,
-      mailboxes: mailboxes.filter(([, login]) => usable(login)).map(([id]) => Number(id)),
+      mailboxes: mailboxes.filter(([, login]) => usable(login)).map(([name]) => name),
       providers: (['google', 'microsoft'] as const).filter((provider) => apps[provider]),
     }
   },
 
-  async useKeys({ publicKey, hashKey }) {
-    if (!publicKey || !hashKey) return
-    keys = { publicKey: JSON.parse(publicKey) as MailPublicKey, hashKey: fromB64(hashKey) }
-  },
+  /** The page has the vault open itself. */
+  async useKeys() {},
 
   async signIn({ provider, address, vacation }) {
     if (!provider) {
@@ -360,14 +254,14 @@ export const websiteEngine: Engine = {
   async forget({ mailbox }) {
     if (mailbox !== undefined) return drop(mailbox)
     keep(null)
-    held.clear()
-    keys = null
-    deviceKey = null
   },
 
-  async sync({ mailbox }) {
-    return { result: JSON.stringify(await sync(mailbox)) }
+  async turn({ mailbox, onlySend }) {
+    return { result: JSON.stringify(await turn(mailbox, onlySend)) }
   },
+
+  /** The page keeps the time itself (lib/device_mail.ts). */
+  async due() {},
 
   async vacation({ mailbox, set }) {
     const answer = { vacation: null, allowed: true, problem: null }
@@ -384,31 +278,5 @@ export const websiteEngine: Engine = {
       }
     }
     return { result: JSON.stringify(await result()) }
-  },
-
-  async hold({ message, salt, mailbox, in: after, draft }) {
-    const now = held.get(message)
-    // The same again, or one that's just going: nothing new.
-    if (now && (now.salt === salt || now.going || now.report)) return
-    held.set(message, {
-      salt,
-      mailbox,
-      draft: JSON.parse(draft) as OutgoingDraft,
-      at: Date.now() + Math.max(0, after),
-      problem: null,
-      report: null,
-      going: false,
-    })
-    lookAgain()
-  },
-
-  async letGo({ message }) {
-    const now = held.get(message)
-    if (now && !now.going && !now.report) held.delete(message)
-  },
-
-  async held() {
-    const messages = [...held].map(([message, { salt, problem }]) => ({ message, salt, problem }))
-    return { messages }
   },
 }

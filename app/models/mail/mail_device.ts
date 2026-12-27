@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon'
 import { BaseModel, column } from '@adonisjs/lucid/orm'
 
-/** A device that brings mail in: an iPhone, a computer, or the website for a while. See MailDeviceService. */
+/** An iPhone that has mail ready before its app opens. See MailDeviceService. */
 export default class MailDevice extends BaseModel {
   static table = 'mail_devices'
 
@@ -14,9 +14,9 @@ export default class MailDevice extends BaseModel {
   @column({ serializeAs: null })
   declare keyHash: string
 
-  /** The website, open in a browser. */
+  /** It fetches mail itself, for Private mailboxes this server knows nothing of. */
   @column({ consume: Boolean })
-  declare website: boolean
+  declare fetches: boolean
 
   @column.dateTime()
   declare expiresAt: DateTime

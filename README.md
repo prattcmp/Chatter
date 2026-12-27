@@ -164,7 +164,7 @@ phone asks once whether to turn them on.
 
 **Deleting your account** (Settings → Security) first hands each group you own
 to whoever was added to it first and is still in it (or deletes the group if
-nobody is), leaves every chat and deletes your encrypted vault. Then the server
+nobody is), leaves every chat and deletes your encrypted vaults. Then the server
 deletes the account. The server can't do the chat part, because it doesn't know
 which chats are yours; it needs your chats unlocked in that browser.
 
@@ -341,62 +341,107 @@ chats.
 Each mailbox is one of two things. You pick when you add it, **Private** unless
 you say otherwise, and can switch in Settings → Email → Accounts.
 
-|                             | **Private**                               | **Always on**                                                 |
-| --------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| Who signs in to the mailbox | Each of your devices, itself              | The Chatter server too                                        |
-| What the server gets        | Copies already encrypted for your devices | Each message as it passes through, then only encrypted copies |
-| Comes in and goes out       | While Chatter runs on one of your devices | Always                                                        |
+|                             | **Private**                                                   | **Always on**                                                 |
+| --------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| Who signs in to the mailbox | Each of your devices, itself                                  | The Chatter server too                                        |
+| Who sorts and searches it   | Your devices                                                  | The server                                                    |
+| What the server gets        | Sealed pieces with random names, to pass between your devices | Each message as it passes through, then only encrypted copies |
+| Comes in and goes out       | While Chatter runs on one of your devices                     | Always                                                        |
 
 Mailboxes from before there was a choice stay as they were until you switch them.
 Ones kept "on this computer only" (Desktop app, below) go on working, and can be
-made Private.
+made Private. With sign-in off (`AUTH_ENABLED`) there are no keys, so every
+mailbox is Always on and stored as it is.
 
-**In a Private mailbox:**
+#### Private mailboxes
+
+Your devices do what the server does for other mail, with the same code
+(`shared/mail/`): they fetch from your provider, file, thread, run your rules,
+search and send. Each keeps a copy, so mail opens and changes offline, and logging
+out deletes it. Search keeps an index beside it.
+
+To stay alike they share a **vault** on the server (`shared/mail/vault/`): one for
+mail, beside the one for chats. Messages, files, drafts, mailboxes, labels,
+folders, rules, templates and signatures go in as pieces sealed with AES-256-GCM.
+Your devices make the vault's id, its token, each piece's name and the key from
+your account's keys, so the names mean nothing to anyone else.
+
+**What the server can tell:**
+
+- **How many pieces there are, about how big, and when each came, changed, went or
+  was asked for.** Sizes are rounded up, by a quarter at most. Mail coming in
+  looks like a few new pieces at once, and opening a message like one being asked
+  for.
+- **That one of its users has a mail vault.** Nothing stored says who: vaults are
+  made with a blind-signed pass and used without a session, through `/m/*`. But
+  they're asked for from the same network address as the rest of your Chatter, so
+  whoever runs the server could guess.
+- **When you'll want to send something later:** a random ID and a time, tied to
+  your account so it can wake your iPhone.
+- **That your iPhone fetches mail itself,** and wants to be woken for it.
+- **Pictures from elsewhere,** when you show them: it fetches them for you, so the
+  sender doesn't see your device's address, but it sees theirs.
+
+It can't tell which mailboxes you have, who wrote or when, which pieces belong
+together, what's read, or what your labels and rules are. It can't change a piece,
+swap two or bring back an older one without your devices noticing. It could
+withhold them.
+
+**On the website** you also trust the server with the page itself: like any web
+app, whoever runs it could change what the page does. The iPhone and desktop apps
+carry their own copy.
+
+**What works how:**
 
 - **Fetching:** the desktop app does it while it's open. The iPhone app does it
   while it's open, and when iOS gives it a moment. The website does it while it's
-  open, for Gmail and Microsoft 365 (below).
-- **Sending, now or later:** the message waits on the server, encrypted. When it's
-  time the server says so to your devices, and the first one to answer sends it.
-  The server lets only one device try, so nobody gets it twice. If that device
-  loses its connection just as the mail server takes it, Chatter can't know
-  whether it went, says so, and leaves it to you.
+  open, for Gmail and Microsoft 365 (below). You sign in to the mailbox once on
+  each device that should.
+- **Sending, now or later:** the message waits in the vault. When it's time, each
+  device that's running tries to claim it, the server lets one claim through, and
+  that one sends it. If it loses its connection just as the mail server takes the
+  message, Chatter can't know whether it went, says so, and leaves it to you:
+  nothing is ever sent twice by itself. If no device is on, it goes once one is,
+  and your iPhone asks you to open Chatter.
 - **Vacation replies:** Gmail and Microsoft send their own, which your device sets
-  up there. Any other mailbox has to be Always on for as long as the reply is, so
-  the server can see who to answer: Chatter asks first, and switches back after.
+  up there. For any other mailbox the server has to: once you've agreed, it gets
+  the mailbox's sign-in for the dates you pick, looks at the header lines of new mail to
+  see who to answer, keeps none of them, and then deletes the sign-in
+  (`app/services/mail/mail_responders.ts`).
 - **Rules** run on the device that brings a message in. **Rules that ask the local
   AI** run in the desktop app, with a model on that computer. Mail that comes in
   elsewhere waits for it, for up to 30 days.
+- **With an Always on mailbox too,** your labels, folders, rules, templates and
+  trusted senders are kept on the server, which needs them for that one. With only
+  Private ones they're in the vault, and the server deletes its copies.
+- **Switching** fetches the mailbox again on the other side. Drafts come along;
+  labels, snoozes and flags that only Chatter knew don't.
 
-**How:** a mail key pair (X25519 + ML-KEM-1024) is derived from the history key
-on each device. The server gets the public half, signed by your account's
-identity. Each message and file is sealed to it, by the device for Private
-mailboxes and by the server for the others, with AES-256-GCM under a key of its
-own. The code is in `shared/e2ee/mail.ts`, `shared/mail/device/` (what devices
-do), `app/services/mail/mail_seal.ts` and `frontend/mail/lib/sealed.ts`. A device
-brings mail in with a key of its own that can't open any
-(`app/services/mail/mail_device_service.ts`, `courier_service.ts`).
+**Space:** a vault holds about 1.5 GB of mail. It's deleted after 24 months in which
+none of your devices opened it.
 
-**What the server can't read of a Private mailbox:** its sign-in, who a message
-is from and to, its subject, text, Message-ID and other headers, and its files'
-names, types and contents. Nor of an Always on one, once its mail is stored.
+**If you reset your encryption** or lose every way to unlock it, nobody can open
+the vault. Add the mailboxes again: their mail comes from your provider. Drafts,
+labels and anything else that was only in Chatter are lost.
 
-**What it knows either way:**
+**On the iPhone,** the keys to the mail vault and your mailboxes' sign-ins are in
+the Keychain, so it can fetch while the app is closed. The app's PIN doesn't lock
+those.
 
-- **About each message:** when it came, its size, its folder, labels and flags,
-  whether it's read, how many files it has, which messages belong together, and
-  when one is to be sent. Message-IDs are kept as keyed hashes, so mail isn't
-  brought in twice. For a Private mailbox only your devices have the key. For an
-  Always on one the server does, and keeps the addresses you've written to the same
-  way: it can check a guess, but not read them back.
-- **What you type into settings:** each mailbox's address and name, rules (a
-  blocked sender is one) and which messages they matched, templates, signatures,
-  trusted senders, and the names of folders and labels.
-- **Pictures from elsewhere,** when you show them: it fetches them for you, so the
-  sender doesn't see your device's address, but it sees theirs.
-- **When your devices ask it for something,** and from which network address.
+The code is in `shared/mail/private/` (what the tab does), `shared/mail/device/`
+(fetching and sending), `frontend/mail/lib/private_mail.ts`,
+`desktop/mail_worker/`, and `mobile/engine/` with `MailEngine.swift`.
 
-**What it also sees of an Always on mailbox:**
+#### Always on mailboxes
+
+What the server stores of these is encrypted, but it does the work, so it sees the
+mail go by. A mail key pair (X25519 + ML-KEM-1024) is derived on each device, and
+the server gets the public half, signed by your account's identity. It seals each
+message and file to it with AES-256-GCM under a key of its own
+(`shared/e2ee/mail.ts`, `app/services/mail/mail_seal.ts`,
+`frontend/mail/lib/sealed.ts`).
+
+**What the server sees of an Always on mailbox:**
 
 - **Its sign-in,** encrypted with `APP_KEY`. Whoever runs the server could use
   that to read the mail at your provider.
@@ -408,22 +453,30 @@ names, types and contents. Nor of an Always on one, once its mail is stored.
   invite, unsubscribe, or try the AI on it. The server doesn't keep the key.
 - **A message waiting to go out:** its key is kept, encrypted with `APP_KEY`, until
   it's sent or called back. Then it's sealed again under a new one.
+- **About each stored message:** when it came, its size, its folder, labels and
+  flags, whether it's read, how many files it has, and which messages belong
+  together. Message-IDs, and the addresses you've written to, are kept as keyed
+  hashes: the server can check a guess, but not read them back.
+- **What you type into settings:** the mailbox's address and name, rules and which
+  messages they matched, templates, signatures, trusted senders, and the names of
+  folders and labels.
 
-**On the website** you also trust the server with the page itself: like any web
-app, whoever runs it could change what the page does. The iPhone and desktop apps
-carry their own copy.
-
-**What's different for you:** search and address suggestions come from a copy on
-each device, so the website keeps one too (deleted when you log out). "Run now"
-and trying a rule happen on your device. In a Private mailbox, replies don't join
-conversations from before a switch, and unsubscribing sends an email or opens the
-list's page.
+**What's different once it's encrypted:** search and address suggestions come from
+a copy on each device, and "Run now" and trying a rule happen there.
 
 **Mail from before encryption** stays as it was until you press **Encrypt my
 stored mail** in Settings → Email → Accounts. **Update the iPhone and desktop apps
-first:** older ones can't open it. It can't be turned off again. With sign-in off
-(`AUTH_ENABLED`) there are no keys, so every mailbox is Always on and stored as it
-is.
+first:** older ones can't open it. It can't be turned off again.
+
+**If you reset your encryption** or lose every way to unlock it, nobody can open
+the stored mail. Chatter offers to fetch it again from your mail accounts.
+Drafts, labels, snoozes and mail of accounts you've removed are lost.
+
+**Older copies:** backups made before you encrypted your mail, or before you made
+a mailbox Private, still hold it as it was. Deploys keep 14 daily ones and 14 from
+before deploys: delete them in `/opt/chatter/backups` once you're happy, along with
+any copies elsewhere. On SQLite the old text is overwritten as it goes; MySQL may
+keep it in its binary logs until they expire.
 
 #### Signing in to Gmail and Microsoft 365
 
@@ -448,15 +501,7 @@ keeps the sign-in in its tab, for about an hour at a time. It looks at the newes
 200 or so messages of the Inbox. It doesn't notice mail that another app moved, and
 deletes only as far as the provider's Trash: a phone or computer does the rest.
 
-**If you reset your encryption** or lose every way to unlock it, nobody can open
-the stored mail. Chatter offers to fetch it again from your mail accounts.
-Drafts, labels, snoozes and mail of accounts you've removed are lost.
-
-**Older copies:** backups made before you encrypted your mail still hold it as
-it was. Deploys keep 14 daily ones and 14 from before deploys: delete them in
-`/opt/chatter/backups` once you're happy, along with any copies elsewhere. On
-SQLite the old text is overwritten as it goes; MySQL may keep it in its binary
-logs until they expire.
+#### Everything else in the tab
 
 **Email** works with the accounts you add in Settings → Email, over IMAP and
 SMTP: folders, labels, conversations, search, formatting, attachments, rules,
@@ -489,7 +534,8 @@ the phone with a silent notification that says nothing about it, at most every
 fetches the Inbox's first page and its 30 newest messages whole, though not big ones or
 attachments. It also fetches when you leave the app, and whenever iOS gives it a
 moment (Background App Refresh). Private mailboxes it fetches from the provider
-itself at those moments, with nobody to wake it for new mail.
+itself at those moments. The server can't know of new mail there, so it wakes the
+phone for a look every so often, whether there's any or not.
 
 - **iOS decides.** It delays or skips these in Low Power Mode, with Background
   App Refresh off, or for an app that's rarely opened. After you swipe the app

@@ -17,7 +17,7 @@ import type { RuleCondition, RuleSubject } from '../rules.js'
 import { SEARCH_TEXT_LIMIT } from '../search_terms.js'
 import type { MailVault } from '../vault/vault.js'
 import { discard, newName } from './litter.js'
-import { bodyOf, fileOf } from './outbox.js'
+import { bodyOf, dropWake, fileOf } from './outbox.js'
 import type { MailboxRecord, MessageRecord, RemovalRecord } from './records.js'
 import { type ListOptions, type One, Shown } from './shown.js'
 import { blobsOf } from './take_in.js'
@@ -32,8 +32,8 @@ export type Around = {
   remoteImages?(urls: string[]): Promise<Map<string, string>>
   /** Asks a local AI model about a message. Without it, rules that ask one can't be tried. */
   ask?(condition: Extract<RuleCondition, { field: 'ai' }>, subject: RuleSubject): Promise<boolean>
-  /** A message waits to go: `at` (ms since 1970) is when. */
-  waits?(name: string, at: number): void
+  /** A message waits to go from a mailbox: `at` (ms since 1970) is when. */
+  waits?(message: { mailbox: string; at: number; wake?: string }): void
 }
 
 /** Something that can't be done, as the server would answer it. */
@@ -168,6 +168,7 @@ export class PrivateMail {
       return { ...next, sending: null }
     })
     if (!changed) throw new Refused(409, 'It’s being sent now.')
+    if (!this.vault.get<MessageRecord>(name)?.sending) dropWake(this.vault, message.sending)
   }
 
   async update(id: number, changes: Changes) {

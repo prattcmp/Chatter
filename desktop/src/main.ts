@@ -448,7 +448,7 @@ if (!app.requestSingleInstanceLock()) {
     createMainWindow()
     // Mailboxes kept on this computer sync while the app runs.
     startEngineIfUsed()
-    // So do the ones it fetches for the Chatter server to keep, sealed.
+    // So do Private ones.
     startDeviceMail({ server, apps: built.mail })
     const link = linkIn(process.argv)
     if (link) openLink(link)

@@ -1,7 +1,7 @@
 /**
- * Mail from two places put together: the Chatter server's and, in the
- * desktop app, its mail engine's for mailboxes kept on the computer
- * (frontend/mail/lib/sources.ts). Pure, so it's tested on its own.
+ * Mail from several places put together: the Chatter server's, Private mail
+ * from the person's vault, and in the desktop app its mail engine's for
+ * mailboxes kept on the computer (frontend/mail/lib/sources.ts). Pure, so it's tested on its own.
  */
 
 export type Count = { total: number; unread: number }
@@ -20,7 +20,7 @@ export function addCounts<K extends string>(
   return out
 }
 
-/** Labels (the same ids in both): their counts added up. */
+/** Labels (the same ids everywhere): their counts added up. */
 export function addCountsById<T extends Count & { id: number }>(server: T[], local: T[] | null) {
   if (!local) return server
   const byId = new Map(local.map((item) => [item.id, item]))

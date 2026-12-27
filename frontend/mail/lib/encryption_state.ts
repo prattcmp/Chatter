@@ -25,9 +25,6 @@ export function setEncryption(status: EncryptionStatus | undefined) {
   Object.assign(encryption, status ?? none)
 }
 
-/** Mailboxes that only their owner's devices fetch and send from (lib/device_mail.ts). */
-export const deviceMailboxes = shallowRef<ReadonlySet<number>>(new Set())
-
 /** This device's keys to it, while they're unlocked. */
 export const mailKeys = shallowRef<MailKeys | null>(null)
 

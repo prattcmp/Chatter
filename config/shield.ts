@@ -70,8 +70,6 @@ const shieldConfig = defineConfig({
      */
     exceptRoutes: (ctx) =>
       ctx.route?.pattern === '/invites/stop/:key/one-click' ||
-      // A device bringing in mail: by its own key in a header, never by a cookie.
-      Boolean(ctx.route?.name?.startsWith('mail.courier.')) ||
       // The desktop app's mail engine: its token can't be forged into a request.
       isLocalMailRequest(ctx.request.request),
 

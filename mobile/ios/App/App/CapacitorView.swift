@@ -1044,7 +1044,7 @@ final class BackgroundSender {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         let earliest = Date().addingTimeInterval(soonest)
         let request = BGAppRefreshTaskRequest(identifier: identifier)
-        if ReadyMail.access != nil {
+        if ReadyMail.access != nil || DeviceMailboxes.read()?.mailboxes.isEmpty == false {
             request.earliestBeginDate = earliest
         } else if let next {
             request.earliestBeginDate = max(Date(timeIntervalSince1970: next / 1000), earliest)

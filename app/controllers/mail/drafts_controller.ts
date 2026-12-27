@@ -1,22 +1,20 @@
 import { DateTime } from 'luxon'
 import type { HttpContext } from '@adonisjs/core/http'
-import { parseAddressList, type Address } from '#shared/mail/addresses'
+import { withSignature } from '#shared/mail/compose'
 import {
-  forwardSubject,
-  forwarded,
-  quote,
-  replyRecipients,
-  replySubject,
-  withSignature,
-  type Original,
-} from '#shared/mail/compose'
+  type DraftFields,
+  type FieldError,
+  applyFields,
+  senderFor,
+  startFrom,
+} from '#shared/mail/drafting'
 import Message from '#models/mail/message'
 import MailAccount from '#models/mail/mail_account'
 import type User from '#models/user'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { loadFiles } from '#services/mail/mailbox_view'
 import { fullMessage } from '#services/mail/message_presenter'
-import { composedHtmlToText, sanitizeComposedHtml, snippetOf } from '#shared/mail/message_html'
+import { sanitizeComposedHtml } from '#shared/mail/message_html'
 import { textToComposedHtml } from '#shared/mail/compose_html'
 import {
   draftValidator,
@@ -28,14 +26,9 @@ import { NoRecipientsError, NoSenderError } from '#services/mail/mail_errors'
 import { futureTime } from '#services/mail/scheduler'
 import MailSeal from '#services/mail/mail_seal'
 
-type DraftFields = {
-  from?: number | null
-  to?: string
-  cc?: string
-  bcc?: string
-  subject?: string
-  body?: string
-  html?: string
+function ofMessage(message: Message) {
+  const { subject, from, to, cc, replyTo, textBody, messageId, references } = message
+  return { subject, from, to, cc, replyTo, textBody, messageId, references }
 }
 
 /**
@@ -67,6 +60,8 @@ export default class DraftsController {
 
     const accounts = await MailAccount.query().where('userId', user.id)
 
+    draft.inReplyTo = input.inReplyTo ?? null
+    draft.references = input.references ?? null
     let original: Message | null = null
     if (input.replyTo) {
       original = await Message.query()
@@ -76,17 +71,16 @@ export default class DraftsController {
         .firstOrFail()
       await MailSeal.release(original, input.keys)
       if (input.mode === 'forward') await MailSeal.openFiles(original)
-      await this.startFrom(draft, original, input.mode ?? 'reply', accounts)
+      const own = accounts.flatMap((a) => a.emailAddress ?? [])
+      const source = { ...ofMessage(original), date: original.date.toISO()! }
+      startFrom(draft, source, input.mode ?? 'reply', own)
     }
 
     // From: what was asked, else the account the original came to, else the default account.
     const account =
       input.from !== undefined
         ? (accounts.find((a) => a.id === input.from) ?? null)
-        : (accounts.find((a) => a.id === original?.mailAccountId) ??
-          accounts.find((a) => a.isDefault && a.canSend) ??
-          accounts.find((a) => a.canSend) ??
-          null)
+        : senderFor(accounts, original?.mailAccountId)
     draft.mailAccountId = account?.id ?? null
     if (input.body === undefined) draft.textBody = withSignature(draft.textBody, account?.signature)
     delete input.from
@@ -189,9 +183,7 @@ export default class DraftsController {
       .where('id', id)
       .where('folder', 'scheduled')
       .whereNotNull('sendAt')
-      // A device has begun sending it.
-      .whereNull('sendClaim')
-      .update({ folder: 'drafts', sendAt: null, releasedKeys: null, sendBy: null })
+      .update({ folder: 'drafts', sendAt: null, releasedKeys: null })
     if (!Number(Array.isArray(changed) ? changed[0] : changed)) {
       const message = await Message.query().where('userId', user.id).where('id', id).firstOrFail()
       await loadFiles(message)
@@ -200,10 +192,8 @@ export default class DraftsController {
         message: fullMessage(message),
       })
     }
-    const ownDevices = waiting.sendBy === 'devices'
-    waiting.merge({ folder: 'drafts', sendAt: null, sendBy: null })
-    // Sealed by a device, and never opened here: it goes back as it is.
-    if (waiting.sealKey && !ownDevices) {
+    waiting.merge({ folder: 'drafts', sendAt: null })
+    if (waiting.sealKey) {
       // Under new keys: this server had the ones it was waiting with.
       await MailSeal.openHeld(waiting)
       await MailSeal.openFiles(waiting)
@@ -261,39 +251,9 @@ export default class DraftsController {
     return response.created({ message: fullMessage(draft) })
   }
 
-  private async startFrom(
-    draft: Message,
-    original: Message,
-    mode: 'reply' | 'replyAll' | 'forward',
-    accounts: MailAccount[]
-  ) {
-    const source: Original = {
-      subject: original.subject,
-      from: original.from,
-      to: original.to,
-      cc: original.cc,
-      replyTo: original.replyTo,
-      date: original.date.toISO()!,
-      textBody: original.textBody,
-    }
-    if (mode === 'forward') {
-      draft.subject = forwardSubject(original.subject)
-      draft.textBody = forwarded(source)
-      return
-    }
-    const own = accounts.map((a) => a.emailAddress).filter((a): a is string => !!a)
-    const { to, cc } = replyRecipients(source, own, mode === 'replyAll')
-    draft.to = to
-    draft.cc = cc
-    draft.subject = replySubject(original.subject)
-    draft.textBody = quote(source)
-    draft.inReplyTo = original.messageId
-    draft.references = [original.references, original.messageId].filter(Boolean).join(' ') || null
-  }
-
   /** Copies the form onto the draft. Returns field errors for addresses it can't read. */
-  private async apply(draft: Message, input: DraftFields, user: User) {
-    const errors: { field: string; message: string }[] = []
+  private async apply(draft: Message, input: DraftFields & { from?: number | null }, user: User) {
+    const errors: FieldError[] = []
     if (input.from !== undefined) {
       if (input.from === null) draft.mailAccountId = null
       else {
@@ -301,38 +261,11 @@ export default class DraftsController {
           .where('userId', user.id)
           .where('id', input.from)
           .first()
-        if (account?.byDevices) {
-          // It would be in readable form here: such drafts come sealed (SealedDraftsController).
-          const message = 'Update Chatter on this device to send from this mailbox.'
-          errors.push({ field: 'from', message })
-        } else if (account) draft.mailAccountId = account.id
+        if (account) draft.mailAccountId = account.id
         else errors.push({ field: 'from', message: 'Choose who it’s from.' })
       }
     }
-    const list = (field: 'to' | 'cc' | 'bcc') => {
-      const value = input[field]
-      if (value === undefined) return
-      const { addresses, invalid } = parseAddressList(value ?? '')
-      if (invalid.length) {
-        errors.push({ field, message: `Check this address: ${invalid[0]}` })
-        return
-      }
-      draft[field] = addresses satisfies Address[]
-    }
-    list('to')
-    list('cc')
-    list('bcc')
-    if (input.subject !== undefined) draft.subject = input.subject ?? ''
-    if (input.html !== undefined) {
-      draft.htmlBody = sanitizeComposedHtml(input.html ?? '')
-      draft.textBody = composedHtmlToText(draft.htmlBody)
-      draft.snippet = snippetOf(draft.textBody)
-    } else if (input.body !== undefined) {
-      // Plain text (older apps, the API): sent as text, with no formatting.
-      draft.textBody = input.body ?? ''
-      draft.htmlBody = null
-      draft.snippet = snippetOf(draft.textBody)
-    }
+    errors.push(...applyFields(draft, input))
     return errors.length ? errors : null
   }
 

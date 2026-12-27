@@ -1,6 +1,5 @@
 import { test } from '@japa/runner'
 import { type Host, MailServerError } from '#shared/mail/device/host'
-import type { Chatter } from '#shared/mail/device/courier_api'
 import { type MailJob, runMailJob } from '#shared/mail/device/jobs'
 import { type Vacation, plainText } from '#shared/mail/device/vacation'
 
@@ -38,12 +37,9 @@ function provider(reply: { settings: any; status?: number; scope?: string }) {
       return { status: 200, body: JSON.stringify(reply.settings) }
     },
   }
-  const chatter: Chatter = {
-    request: () => Promise.reject(new Error('The Chatter server hears nothing of it')),
-    upload: () => Promise.reject(new Error('Nor this')),
-  }
+  const noVault = () => Promise.reject(new Error('The Chatter server hears nothing of it'))
   const apps = { google: { clientId: 'g' }, microsoft: { clientId: 'm' } }
-  const run = <J extends MailJob>(job: J) => runMailJob(host, chatter, apps, job)
+  const run = <J extends MailJob>(job: J) => runMailJob(host, noVault, apps, job)
   return { asked, forms, run }
 }
 

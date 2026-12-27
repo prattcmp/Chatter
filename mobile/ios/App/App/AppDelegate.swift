@@ -39,9 +39,12 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             return
         }
         Task { @MainActor in
-            // This phone's own mailboxes first: what they bring in is then fetched too.
-            await MailEngine.shared.work(for: 12)
-            switch await MailFetcher.shared.fetch() {
+            // Private mailboxes, which this phone fetches from itself, and the
+            // Inbox that the server fetched.
+            async let own: Void = MailEngine.shared.work(for: 12)
+            let outcome = await MailFetcher.shared.fetch()
+            await own
+            switch outcome {
             case .changed: completionHandler(.newData)
             case .same: completionHandler(.noData)
             case .failed: completionHandler(.failed)

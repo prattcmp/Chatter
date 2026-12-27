@@ -62,22 +62,11 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
   },
 
   /**
-   * Mailboxes this computer fetches and sends from itself (src/device_mail.ts).
+   * Private mailboxes, which this computer fetches and sends from itself (src/device_mail.ts).
    * As the iPhone's MailEngine plugin (frontend/mail/lib/device_mail.ts).
    */
   deviceMail: Object.fromEntries(
-    [
-      'status',
-      'useKeys',
-      'signIn',
-      'keep',
-      'forget',
-      'sync',
-      'hold',
-      'letGo',
-      'held',
-      'vacation',
-    ].map((name) => [
+    ['status', 'useKeys', 'signIn', 'keep', 'forget', 'turn', 'due', 'vacation'].map((name) => [
       name,
       (options?: unknown) => ipcRenderer.invoke(`device-mail:${name}`, options),
     ])

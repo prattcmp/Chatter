@@ -6,8 +6,8 @@
  *
  * First the choice of how it works (mailbox_mode.vue): Private, unless the
  * person says otherwise, where this device signs in to the mailbox itself
- * (lib/device_mail.ts); or Always on, where the server does. Encryption is
- * turned on first if it isn't yet. With sign-in off on the server there are
+ * (lib/device_mail.ts); or Always on, where the server does. The person's
+ * keys are unlocked first, and what the server stores is encrypted. With sign-in off on the server there are
  * no keys, and only the server can fetch.
  */
 import { computed, ref } from 'vue'
@@ -31,13 +31,14 @@ import { encryption } from '~/mail/lib/encryption_state'
 import { canSignInHere, deviceProviders, fetchesMail } from '~/mail/lib/device_mail'
 import type { MailboxMode as Mode } from '~/mail/lib/mailbox_modes'
 import { clientKind, openConnectPage } from '~/lib/native'
+import { useE2ee } from '~/composables/use_e2ee'
 import { button, field } from '~/styles'
 
 const emit = defineEmits<{
   /** Set up by hand instead, there. */
   manual: [home: AccountHome]
-  /** An account was added (or is being added in another window). */
-  added: [account: MailAccount | null]
+  /** An account was added (or is being added in another window). A Private one is only a number. */
+  added: [account: MailAccount | number | null]
   cancel: []
 }>()
 
@@ -55,11 +56,13 @@ const error = ref('')
 
 /* -------------------------------- Encryption ------------------------------- */
 
-/** What was chosen, waiting for encryption to be on: nothing is stored before it is. */
+const { status: keysStatus } = useE2ee()
+/** What was chosen, waiting for the keys, and for the server to encrypt what it stores. */
 const next = ref<(() => void) | null>(null)
 
 function encryptedFirst(go: () => void) {
-  if (!encryption.available || encryption.keyId) return go()
+  const ready = home.value === 'device' ? keysStatus.value === 'ready' : encryption.keyId
+  if (!encryption.available || ready) return go()
   next.value = go
 }
 
@@ -92,9 +95,9 @@ async function connect(provider: 'google' | 'microsoft') {
   if (clientKind() === 'desktop') waitingFor.value = provider
   try {
     if (home.value === 'device') {
-      const account = await accounts.addHere({ provider })
+      const id = await accounts.addHere({ provider })
       waitingFor.value = null
-      if (account) emit('added', account)
+      if (id !== null) emit('added', id)
       return
     }
     const result = await accounts.connect(provider, home.value)
@@ -205,7 +208,12 @@ const option =
 
 <template>
   <div class="mt-5" data-testid="connect-account">
-    <EncryptFirst v-if="next" @done="encrypted" @cancel="next = null" />
+    <EncryptFirst
+      v-if="next"
+      :keys-only="home === 'device'"
+      @done="encrypted"
+      @cancel="next = null"
+    />
     <!-- Not before the server has said what it can do: nothing is Always on by default. -->
     <p v-else-if="!appState.mail" class="text-px-13.5 text-muted" data-testid="connect-loading">
       Loading…

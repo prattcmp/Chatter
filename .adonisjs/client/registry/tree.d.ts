@@ -130,23 +130,6 @@ export interface ApiDefinition {
   unsubscribe: typeof routes['unsubscribe']
   mail: typeof routes['mail'] & {
     ready: typeof routes['mail.ready']
-    courier: {
-      outbox: {
-        claim: typeof routes['mail.courier.outbox.claim']
-        release: typeof routes['mail.courier.outbox.release']
-        unsure: typeof routes['mail.courier.outbox.unsure']
-        sent: typeof routes['mail.courier.outbox.sent']
-      }
-      begin: typeof routes['mail.courier.begin']
-      end: typeof routes['mail.courier.end']
-      folders: typeof routes['mail.courier.folders']
-      cursor: typeof routes['mail.courier.cursor']
-      known: typeof routes['mail.courier.known']
-      seen: typeof routes['mail.courier.seen']
-      store: typeof routes['mail.courier.store']
-      file: typeof routes['mail.courier.file']
-      done: typeof routes['mail.courier.done']
-    }
     oauth: {
       go: typeof routes['mail.oauth.go']
       callback: typeof routes['mail.oauth.callback']
@@ -198,8 +181,18 @@ export interface ApiDefinition {
       show: typeof routes['mail.vacation.show']
       update: typeof routes['mail.vacation.update']
     }
+    responders: {
+      index: typeof routes['mail.responders.index']
+      store: typeof routes['mail.responders.store']
+      destroy: typeof routes['mail.responders.destroy']
+    }
     mirror: {
       update: typeof routes['mail.mirror.update']
+    }
+    settingsHome: {
+      show: typeof routes['mail.settings_home.show']
+      store: typeof routes['mail.settings_home.store']
+      destroy: typeof routes['mail.settings_home.destroy']
     }
     customFolders: {
       index: typeof routes['mail.custom_folders.index']
@@ -217,17 +210,8 @@ export interface ApiDefinition {
       changes: typeof routes['mail.search.changes']
       ids: typeof routes['mail.search.ids']
     }
-    sealedDrafts: {
-      store: typeof routes['mail.sealed_drafts.store']
-      update: typeof routes['mail.sealed_drafts.update']
-      attach: typeof routes['mail.sealed_drafts.attach']
-      answered: typeof routes['mail.sealed_drafts.answered']
-    }
-    outbox: {
-      schedule: typeof routes['mail.outbox.schedule']
-      index: typeof routes['mail.outbox.index']
-      went: typeof routes['mail.outbox.went']
-      again: typeof routes['mail.outbox.again']
+    wakes: {
+      store: typeof routes['mail.wakes.store']
     }
     attachments: {
       store: typeof routes['mail.attachments.store']
@@ -279,6 +263,7 @@ export interface ApiDefinition {
       download: typeof routes['mail.ai.download']
       destroy: typeof routes['mail.ai.destroy']
       try: typeof routes['mail.ai.try']
+      ask: typeof routes['mail.ai.ask']
     }
   }
   calendar: typeof routes['calendar'] & {

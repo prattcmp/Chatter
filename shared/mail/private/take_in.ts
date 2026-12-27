@@ -14,6 +14,8 @@ import type { BodyRecord, FileRecord, MessageRecord, RuleRecord } from './record
 /** Largest parts of a message that are kept; what's over is left on the mail server. */
 export const MAX_TEXT = 512 * 1024
 export const MAX_HTML = 2 * 1024 * 1024
+/** Of a message's text and HTML together, as it's kept: some scripts take three bytes for a letter. */
+const MAX_BODY = 5 * 1024 * 1024
 export const MAX_FILE = 25 * 1024 * 1024
 /** A message larger than this is brought in without its files. */
 export const MAX_SOURCE = 40 * 1024 * 1024
@@ -40,6 +42,8 @@ export function fileBlobs(
     })),
   }
 }
+
+export const bodyFits = (body: BodyRecord) => utf8(JSON.stringify(body)).length <= MAX_BODY
 
 export const bodyBlob = (name: string, body: BodyRecord): Blob => ({
   name,
@@ -88,6 +92,7 @@ export function takeApart(
     listUnsubscribe: message.listUnsubscribe?.slice(0, 5000) ?? null,
     listUnsubscribePost: message.listUnsubscribePost,
   }
+  if (!bodyFits(body)) body.html = null
   const files = message.files
     .filter((file) => file.size <= MAX_FILE)
     .map(({ filename, contentType, contentId, content }, index) =>

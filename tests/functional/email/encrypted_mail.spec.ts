@@ -24,7 +24,8 @@ import { accountOf, freshMail, person, posted, sendThrough } from '#tests/email_
 import { call } from '#tests/e2ee_helpers'
 import { overrideConfig } from '#tests/helpers'
 import { startImapServer } from '#tests/imap'
-import { Phone, SECRETS, databaseText, leaked, secretMail } from '#tests/mail_phone'
+import { Phone, SECRETS, leaked } from '#tests/mail_phone'
+import { databaseText, secretMail } from '#tests/private_mail'
 
 /** What a stored message says about itself in the open. */
 async function stillHas<K extends keyof Message>(id: number, what: K) {

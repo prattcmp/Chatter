@@ -1,7 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import config from '@adonisjs/core/services/config'
 import logger from '@adonisjs/core/services/logger'
-import type { Folder } from '#shared/mail/folders'
+import { isElsewhere, moveTo, mute, restoreFrom, setFlag, snoozeUntil } from '#shared/mail/filing'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import MailAccount from '#models/mail/mail_account'
@@ -13,7 +13,6 @@ import { parseListUnsubscribe } from '#shared/mail/unsubscribe'
 import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import { withLabelIds } from '#services/mail/labels'
-import type { FlagColor } from '#shared/mail/flags'
 import {
   folderCounts,
   inboxOnly,
@@ -129,15 +128,12 @@ export default class MessagesController {
       return response.unprocessableEntity({ error: 'Choose a folder.' })
     }
     if (changes.isRead !== undefined) message.isRead = changes.isRead
-    if (changes.isStarred !== undefined) this.flag(message, changes.isStarred)
+    if (changes.isStarred !== undefined) setFlag(message, changes.isStarred)
     if (changes.flagColor !== undefined) {
-      this.flag(message, changes.flagColor !== null, changes.flagColor ?? undefined)
+      setFlag(message, changes.flagColor !== null, changes.flagColor ?? undefined)
     }
-    const moved = Boolean(
-      changes.folder &&
-      (changes.folder !== message.folder || (custom && custom.id !== message.customFolderId))
-    )
-    if (moved) this.move(message, changes.folder!, custom?.id)
+    const moved = Boolean(changes.folder && isElsewhere(message, changes.folder, custom?.id))
+    if (moved) moveTo(message, changes.folder!, custom?.id)
     await message.save()
     ImapWriter.queueSync(message, { moved })
     await withLabelIds([message])
@@ -164,11 +160,7 @@ export default class MessagesController {
   /** Out of Trash, back to where it was. */
   async restore({ auth, params }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
-    if (message.folder === 'trash') {
-      const back = message.previousFolder ?? 'inbox'
-      // A folder of your own that has since been deleted: the Inbox instead.
-      message.folder = back === 'custom' && !message.customFolderId ? 'inbox' : back
-      message.previousFolder = null
+    if (restoreFrom(message)) {
       await message.save()
       ImapWriter.queueSync(message, { moved: true })
     }
@@ -183,7 +175,7 @@ export default class MessagesController {
       await message.delete()
       return { deleted: true }
     }
-    this.move(message, 'trash')
+    moveTo(message, 'trash')
     await message.save()
     ImapWriter.queueSync(message, { moved: true })
     return { deleted: false, message: listItem(message) }
@@ -208,16 +200,16 @@ export default class MessagesController {
     if ((action === 'label' || action === 'unlabel') && !label) {
       return response.unprocessableEntity({ error: 'Choose a label.' })
     }
-    const snoozeUntil = action === 'snooze' ? futureTime(until) : null
-    if (action === 'snooze' && !snoozeUntil) {
+    const snoozed = action === 'snooze' ? futureTime(until) : null
+    if (action === 'snooze' && !snoozed) {
       return response.unprocessableEntity({ error: 'Pick a time in the future.' })
     }
     const messages = await Message.query().where('userId', userId).whereIn('id', ids)
     let deleted = 0
     for (const message of messages) {
       let moved = false
-      if (snoozeUntil) {
-        if (this.snoozeOne(message, snoozeUntil)) await message.save()
+      if (snoozed) {
+        if (snoozeUntil(message, snoozed)) await message.save()
         continue
       }
       if (label) {
@@ -229,14 +221,10 @@ export default class MessagesController {
       }
       if (action === 'read') message.isRead = true
       if (action === 'unread') message.isRead = false
-      if (action === 'star') this.flag(message, true, flagColor)
-      if (action === 'unstar') this.flag(message, false)
-      if (
-        action === 'move' &&
-        folder &&
-        (folder !== message.folder || (custom && custom.id !== message.customFolderId))
-      ) {
-        this.move(message, folder, custom?.id)
+      if (action === 'star') setFlag(message, true, flagColor)
+      if (action === 'unstar') setFlag(message, false)
+      if (action === 'move' && folder && isElsewhere(message, folder, custom?.id)) {
+        moveTo(message, folder, custom?.id)
         moved = true
       }
       if (action === 'delete') {
@@ -246,7 +234,7 @@ export default class MessagesController {
           deleted++
           continue
         }
-        this.move(message, 'trash')
+        moveTo(message, 'trash')
         moved = true
       }
       await message.save()
@@ -265,7 +253,7 @@ export default class MessagesController {
     const { until } = await request.validateUsing(snoozeValidator)
     const at = futureTime(until)
     if (!at) return response.unprocessableEntity({ error: 'Pick a time in the future.' })
-    if (!this.snoozeOne(message, at)) {
+    if (!snoozeUntil(message, at)) {
       return response.unprocessableEntity({ error: 'Only received mail can be snoozed.' })
     }
     await message.save()
@@ -276,7 +264,7 @@ export default class MessagesController {
   async unsnooze({ auth, params }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
     if (message.folder === 'snoozed') {
-      this.move(message, 'inbox')
+      moveTo(message, 'inbox')
       await message.save()
       ImapWriter.queueSync(message, { moved: true })
     }
@@ -291,9 +279,7 @@ export default class MessagesController {
       ? await Message.query().where('userId', message.userId).where('threadKey', message.threadKey)
       : [message]
     for (const each of thread) {
-      each.isMuted = muted
-      const leave = muted && each.folder === 'inbox'
-      if (leave) this.move(each, 'archive')
+      const leave = mute(each, muted)
       await each.save()
       if (leave) ImapWriter.queueSync(each, { moved: true })
     }
@@ -481,21 +467,12 @@ export default class MessagesController {
       position: Number(first?.$extras.min ?? 1) - 1,
     })
     if (message.folder !== 'junk' && !message.isDraft && message.folder !== 'sent') {
-      this.move(message, 'junk')
+      moveTo(message, 'junk')
       message.filteredByRuleId = rule.id
       await message.save()
       ImapWriter.queueSync(message, { moved: true })
     }
     return { rule: { id: rule.id, name: rule.name }, message: listItem(message) }
-  }
-
-  /** Puts a received message in Snoozed until a time. False if it can't be snoozed. */
-  private snoozeOne(message: Message, until: DateTime) {
-    if (!['inbox', 'archive', 'junk', 'snoozed'].includes(message.folder)) return false
-    message.previousFolder = null
-    message.folder = 'snoozed'
-    message.snoozedUntil = until
-    return true
   }
 
   async emptyTrash({ auth }: HttpContext) {
@@ -507,22 +484,6 @@ export default class MessagesController {
       await message.delete()
     }
     return { deleted: messages.length }
-  }
-
-  /** Flags it (in `color`, or the color it had, or red) or takes the flag off. */
-  private flag(message: Message, on: boolean, color?: FlagColor) {
-    message.isStarred = on
-    message.flagColor = on ? (color ?? message.flagColor ?? 'red') : null
-  }
-
-  private move(message: Message, folder: Folder, customFolderId?: number) {
-    message.previousFolder = folder === 'trash' ? message.folder : null
-    // Out of Trash, a message from one of your folders goes back to that folder.
-    if (folder === 'trash' && message.folder !== 'custom') message.customFolderId = null
-    message.folder = folder
-    if (folder === 'custom') message.customFolderId = customFolderId ?? message.customFolderId
-    else if (folder !== 'trash') message.customFolderId = null
-    if (folder !== 'snoozed') message.snoozedUntil = null
   }
 
   /** One of the user's own folders, or null. */

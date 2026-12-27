@@ -10,8 +10,8 @@ export const MODES = {
   'private': {
     name: 'Private',
     icon: Lock,
-    what: 'Your own devices fetch and send this mail. The Chatter server never gets the mailbox’s sign-in, and only keeps encrypted copies it can’t read.',
-    cost: 'New mail comes in, and scheduled mail goes out, while Chatter runs on one of your devices.',
+    what: 'Your own devices fetch, sort and send this mail. The Chatter server never gets the mailbox’s sign-in. It only passes sealed pieces between your devices, and can’t tell what’s in them, not even who wrote or when.',
+    cost: 'You sign in to the mailbox on each device. New mail comes in, and scheduled mail goes out, while Chatter runs on one of them.',
   },
   'always-on': {
     name: 'Always on',
@@ -21,10 +21,10 @@ export const MODES = {
   },
 } as const
 
-type Account = { fetchedBy?: 'server' | 'devices'; local?: boolean }
+type Account = { private?: boolean; local?: boolean }
 
 export const modeOf = (account: Account): MailboxMode | 'this-computer' =>
-  account.local ? 'this-computer' : account.fetchedBy === 'devices' ? 'private' : 'always-on'
+  account.local ? 'this-computer' : account.private ? 'private' : 'always-on'
 
 /** Mailboxes kept on one computer, from before there were two choices: they still work. */
 export const modeName = (account: Account) => {

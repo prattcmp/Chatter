@@ -261,16 +261,6 @@ export default class MailSeal {
     }
   }
 
-  /** Whether a mailbox's mail is never opened here, not even with keys (its devices fetch it). */
-  private static async keptFromServer(accountId: number) {
-    const account = await db
-      .from('mail_accounts')
-      .where('id', accountId)
-      .select('fetched_by')
-      .first()
-    return account?.fetched_by === 'devices'
-  }
-
   /**
    * Opens a message with the keys a device sent. Its files are opened with
    * the same keys once they're loaded (`openFiles`). Nothing to do for a
@@ -278,9 +268,6 @@ export default class MailSeal {
    */
   static async release(message: Message, keys: ItemKeys | null | undefined) {
     if (!message.sealKey) return message
-    if (message.mailAccountId && (await this.keptFromServer(message.mailAccountId))) {
-      throw new MailSealedError('This mailbox’s mail is only opened on your devices.')
-    }
     if (!keys) throw new MailSealedError()
     const item = readKey(keys.message)
     let head: SealedHead

@@ -107,6 +107,8 @@ export class MailVault {
   private numbers = new Map<number, string>()
   private ids = new Map<string, string>()
   private changed = new Set<string>()
+  /** What was last given to the server, in case its answer never comes. */
+  private given = new Map<string, unknown>()
   /** Not in the device's own copy yet. */
   private unsaved = new Set<string>()
   private seq = 0
@@ -115,7 +117,7 @@ export class MailVault {
   private listeners = new Set<(names: string[]) => void>()
   private readonly keys: MailVaultKeys
   private readonly store: VaultStore
-  private readonly ask: Anonymous
+  readonly ask: Anonymous
   private readonly merge: Merge
   private queue: Promise<unknown> = Promise.resolve()
 
@@ -245,6 +247,17 @@ export class MailVault {
     await this.store.save(rows, this.seq, this.syncedAt)
   }
 
+  /** All of it, for a device's own copy that this vault only read so far. */
+  async saveWhole() {
+    this.unsaved.clear()
+    await this.store.save([...this.rows.values()], this.seq, this.syncedAt, true)
+  }
+
+  /** Whether it's ever been in touch with the server, on this device. */
+  get known() {
+    return this.syncedAt > 0
+  }
+
   /** One conversation with the server at a time: what comes back is taken in order. */
   private inTurn<T>(work: () => Promise<T>): Promise<T> {
     const next = this.queue.then(work, work)
@@ -269,6 +282,7 @@ export class MailVault {
           body: await sealItem(this.keys, id, { name, value, version: version + 1 }),
         }))
       )
+      for (const [id, { value }] of sent) this.given.set(id, value)
       const { saved, conflicts } = await this.ask<Written>('vault/write', { ...this.access, items })
       for (const { key, seq } of saved) this.reached(sent.get(key)!, seq)
       for (const { key, seq, body } of conflicts) await this.meet(key, seq, body)
@@ -278,6 +292,7 @@ export class MailVault {
 
   /** The server has it as it was `sent`. It may have changed here again since. */
   private reached(sent: Row, seq: number) {
+    this.given.delete(sent.id)
     const now = this.rows.get(sent.id)!
     const row = withoutChange({ ...now, seq, version: sent.version + 1 })
     this.take(now.value === sent.value ? row : { ...row, before: { value: sent.value } })
@@ -287,8 +302,9 @@ export class MailVault {
   private async meet(id: string, seq: number, body: string | null) {
     const mine = this.rows.get(id)!
     if (body === null) {
-      // It was deleted, and forgotten since. Something new is written as new.
-      const deleted = mine.seq > 0
+      // It was deleted, and forgotten since. Something new is written as new,
+      // also if it was here once and deleted then.
+      const deleted = mine.seq > 0 && mine.before?.value !== null
       this.take(deleted ? { ...withoutChange(mine), value: null, seq: 0 } : { ...mine, seq: 0 })
       if (deleted) this.tell([mine.name])
       return
@@ -315,15 +331,16 @@ export class MailVault {
         const taken = await Promise.all(
           page.items.map(({ key, seq, body }) => this.accept(key, seq, body, false))
         )
-        names.push(...taken.flatMap((name) => name ?? []))
+        const changed = taken.flatMap((name) => name ?? [])
+        names.push(...changed)
         this.seq = page.items.reduce((max, { seq }) => Math.max(max, seq), this.seq)
         more = page.more
+        this.tell(changed)
       }
       this.syncedAt = Date.now()
       const rows = [...this.unsaved].flatMap((id) => this.rows.get(id) ?? [])
       this.unsaved.clear()
       await this.store.save(rows, this.seq, this.syncedAt)
-      this.tell(names)
       await this.forget()
       return names
     })
@@ -360,11 +377,15 @@ export class MailVault {
     }
     const { name, value, version } = theirs
     const row: Row = { id, name, value, version, seq }
+    // What this device wrote itself, though it never heard that it arrived.
+    const given = this.given.get(id)
+    const own = given !== undefined && JSON.stringify(given) === JSON.stringify(value)
+    this.given.delete(id)
     if (now?.before) {
-      const start = now.before.value
+      const start = own ? value : now.before.value
       const merged = this.merge(
         name,
-        start,
+        isGone(start) ? null : start,
         isGone(now.value) ? null : now.value,
         isGone(value) ? null : value
       )

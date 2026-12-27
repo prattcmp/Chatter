@@ -38,7 +38,8 @@ import {
   wrapSecrets,
 } from '@shared/e2ee/backup'
 import type { HybridSig } from '@shared/e2ee/hybrid_sig'
-import { type MailKeys, deriveMailKeys, signMailKey } from '@shared/e2ee/mail'
+import { deriveMailKeys, signMailKey } from '@shared/e2ee/mail'
+import { mailVaultKeys } from '@shared/mail/vault/seal'
 import {
   type LoginPublicKey,
   derivePasswordKeys,
@@ -600,17 +601,25 @@ export class E2eeClient {
  * this device alone, so mail that's here already opens with no connection.
  * Null while it's locked.
  */
-export async function mailKeysOf(
-  userId: number,
-  client: E2eeClient | null
-): Promise<MailKeys | null> {
+export async function mailKeysOf(userId: number, client: E2eeClient | null) {
+  const history = await historyKeyOf(userId, client)
+  return history && deriveMailKeys(history)
+}
+
+/** The keys to the vault with this account's Private mail, the same way. */
+export async function mailVaultKeysOf(userId: number, client: E2eeClient | null) {
+  const history = await historyKeyOf(userId, client)
+  return history && mailVaultKeys(history)
+}
+
+async function historyKeyOf(userId: number, client: E2eeClient | null) {
   let account = client?.user.id === userId ? client.account : null
   if (!account) {
     const store = await Keystore.openExisting(userId)
     if (!store || store.locked) return null
     account = await store.get<LocalAccount>('account').catch(() => null)
   }
-  return account ? deriveMailKeys(account.historyKey) : null
+  return account?.historyKey ?? null
 }
 
 /** Revokes the device this browser registered before, if any. Never fails. */

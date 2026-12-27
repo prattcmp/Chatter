@@ -3,6 +3,9 @@
  * device's IndexedDB, so search runs on the device: as you type, without
  * asking the server, and with no connection at all.
  *
+ * There's another of the same kind for Private mail, filled from this device's
+ * own copy of the vault.
+ *
  * It holds each message's list details (what the list shows) and the words
  * it's found by (shared/search_terms.ts), not whole messages: opening one
  * still fetches it from the server. It's filled from the server's search
@@ -27,6 +30,7 @@ import {
   type QueryTerm,
   type SearchSource,
 } from '../../../shared/mail/search_terms.js'
+import { ID_SUM } from '../../../shared/mail/private/core.js'
 
 /** What the list shows for a message (lib/mail.ts's MessageSummary). */
 export type Summary = {
@@ -208,7 +212,7 @@ export class SearchIndex {
       } while (last.more)
 
       const { count, sum } = await this.totals()
-      if (count === last.count && sum === last.idSum) break
+      if (count === last.count && sum === last.idSum % ID_SUM) break
       const ids = new Set(await fetchIds())
       const local = await this.keys()
       const gone = local.filter((id) => !ids.has(id))
@@ -428,7 +432,10 @@ export class SearchIndex {
 
   private async totals() {
     const keys = await this.keys()
-    return { count: keys.length, sum: keys.reduce((sum, id) => sum + id, 0) }
+    return {
+      count: keys.length,
+      sum: keys.reduce((sum, id) => (sum + (id % ID_SUM)) % ID_SUM, 0),
+    }
   }
 
   private async wipe() {

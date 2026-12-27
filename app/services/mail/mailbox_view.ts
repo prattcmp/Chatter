@@ -3,7 +3,6 @@ import type { ModelQueryBuilderContract } from '@adonisjs/lucid/types/model'
 import { FOLDERS, type Folder } from '#shared/mail/folders'
 import Attachment from '#models/mail/attachment'
 import MailAccount from '#models/mail/mail_account'
-import MailAccountFolder from '#models/mail/mail_account_folder'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import TrustedSender from '#models/mail/trusted_sender'
@@ -29,25 +28,13 @@ export async function mailState(userId: number) {
     .orderBy('isDefault', 'desc')
     .orderBy('id')
   const oauth = MailOAuthService.enabled()
-  const sent = await MailAccountFolder.query()
-    .whereIn(
-      'mailAccountId',
-      accounts.filter((account) => account.byDevices).map((account) => account.id)
-    )
-    .where('folder', 'sent')
-    .orderBy('id', 'desc')
-  const sentFolders = new Map(sent.map((row) => [row.mailAccountId, row.path]))
   const limit = MailQuota.limit
   return {
     mail: {
       canFetch: accounts.some((account) => account.canFetch),
       accounts: accounts.map((account) => ({
-        /** Where a device that sends its mail files the copy (fetchedBy: 'devices'). */
-        ...(account.byDevices && { sentFolder: sentFolders.get(account.id) ?? null }),
         id: account.id,
         provider: account.provider,
-        fetchedBy: account.fetchedBy,
-        privateAgainAt: account.privateAgainAt?.toISO() ?? null,
         label: account.label,
         emailAddress: account.emailAddress,
         displayName: account.displayName,
@@ -69,6 +56,8 @@ export async function mailState(userId: number) {
       },
       /** For Private mailboxes on the website: its client ids. They're no secret. */
       website: config.get<{ google: string | null; microsoft: string | null }>('email.website'),
+      /** Whether this server has any mail of theirs. Without, their settings are in their vault. */
+      keepsMail: await keepsMail(userId),
       /** Synced mail kept here, against the cap (null: no cap, the desktop app's engine). */
       storage: {
         used: await MailQuota.used(userId),
@@ -79,6 +68,12 @@ export async function mailState(userId: number) {
     },
     ai: { enabled: LocalAi.enabled(), downloadsAllowed: LocalAi.downloadsAllowed() },
   }
+}
+
+/** Whether it fetches a mailbox of someone's, or has any of their mail. */
+export async function keepsMail(userId: number) {
+  const has = (table: string) => db.from(table).where('user_id', userId).select('id').first()
+  return Boolean((await has('mail_accounts')) ?? (await has('mail_messages')))
 }
 
 /** The mail accounts with one of their switches off. */

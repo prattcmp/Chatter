@@ -25,6 +25,20 @@ export type IncomingHeaders = {
   listId: string | null
 }
 
+/** What answering a message takes: nothing it says. */
+export type Incoming = IncomingHeaders & {
+  from: Address | null
+  replyTo: Address[]
+  to: Address[]
+  cc: Address[]
+  subject: string
+  messageId: string | null
+  references: string | null
+  listUnsubscribe: string | null
+  /** ISO 8601. */
+  date: string | null
+}
+
 const NO_REPLY =
   /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?|notifications?)([+.-]|@)/i
 
@@ -53,33 +67,12 @@ export default class VacationService {
     if (!settings.vacationEnabled) return false
     if (settings.vacationStartsAt && now < settings.vacationStartsAt) return false
     if (settings.vacationEndsAt && now > settings.vacationEndsAt) return false
-    if (message.date < now.minus({ days: ANSWER_WITHIN_DAYS })) return false
-    if (
-      settings.vacationStartsAt &&
-      message.date < settings.vacationStartsAt.minus({ minutes: 1 })
-    ) {
-      return false
-    }
-
-    // Robots, lists and other auto-replies get nothing.
-    if (headers.autoSubmitted && headers.autoSubmitted.toLowerCase() !== 'no') return false
-    if (headers.precedence && /bulk|list|junk/i.test(headers.precedence)) return false
-    if (headers.listId || message.listUnsubscribe) return false
-
-    const sender = message.replyTo[0] ?? message.from
-    if (!sender?.address || NO_REPLY.test(sender.address)) return false
 
     const accounts = await MailAccount.query().where('userId', message.userId)
-    const mine = new Set(
-      accounts
-        .map((a) => a.emailAddress)
-        .filter(Boolean)
-        .map((a) => a!.toLowerCase())
-    )
-    if (mine.has(sender.address.toLowerCase())) return false
-    // Only mail addressed to you (not Bcc'd, not through a list).
-    const addressed = [...message.to, ...message.cc].some((r) => mine.has(r.address.toLowerCase()))
-    if (!addressed) return false
+    const mine = accounts.flatMap((a) => a.emailAddress ?? [])
+    const letter: Incoming = { ...lettersPart(message), ...headers }
+    const sender = answerable(letter, mine, settings.vacationStartsAt, now)
+    if (!sender) return false
 
     if (settings.vacationContactsOnly) {
       const like = `%${sender.address.toLowerCase().replace(/[!%_]/g, (c) => `!${c}`)}%`
@@ -94,59 +87,75 @@ export default class VacationService {
       if (!known) return false
     }
 
-    // Kept encrypted, who got one is only kept as a hash.
-    const address = message.sealKey
-      ? MailSeal.hash(message.userId, sender.address.toLowerCase())
-      : sender.address.toLowerCase()
-    const last = await db
-      .from('mail_vacation_replies')
-      .where('user_id', message.userId)
-      .where('address', address)
-      .first()
-    if (
-      last &&
-      DateTime.fromJSDate(new Date(last.sent_at)) > now.minus({ days: VACATION_REPEAT_DAYS })
-    ) {
-      return false
-    }
-
+    const reply = { subject: settings.vacationSubject, body: settings.vacationBody }
+    const account = accounts.find((a) => a.id === message.mailAccountId && a.canSend) ?? null
     try {
-      await this.send(settings, accounts, message, sender)
+      // Came to an account that can't send (or has since been removed): there's no right address to answer from.
+      if (!account) throw new Error('That account has no outgoing server.')
+      return await this.once(message.userId, sender, Boolean(message.sealKey), now, () =>
+        this.send(message.userId, account, reply, letter, sender)
+      )
     } catch (error) {
       logger.warn({ err: error, messageId: message.id }, 'Vacation reply failed')
       return false
     }
+  }
+
+  /** The same for a Private mailbox (MailResponders), of which this server has only `letter`. */
+  static async answer(
+    userId: number,
+    account: MailAccount,
+    { startsAt, ...reply }: Reply & { startsAt: DateTime },
+    letter: Incoming,
+    now = DateTime.now()
+  ) {
+    const sender = answerable(letter, [account.emailAddress!], startsAt, now)
+    if (!sender) return false
+    return this.once(userId, sender, true, now, () =>
+      this.send(userId, account, reply, letter, sender)
+    )
+  }
+
+  /** Not again within a few days. `hashed`: who got one is only kept as a hash. */
+  private static async once(
+    userId: number,
+    sender: Address,
+    hashed: boolean,
+    now: DateTime,
+    send: () => Promise<void>
+  ) {
+    const plain = sender.address.toLowerCase()
+    const address = hashed ? MailSeal.hash(userId, plain) : plain
+    const replies = () => db.from('mail_vacation_replies').where({ user_id: userId, address })
+    const last = await replies().first()
+    const repeat = now.minus({ days: VACATION_REPEAT_DAYS })
+    if (last && DateTime.fromJSDate(new Date(last.sent_at)) > repeat) return false
+    await send()
     const sentAt = now.toUTC().toFormat('yyyy-MM-dd HH:mm:ss')
-    if (last) {
-      await db.from('mail_vacation_replies').where('id', last.id).update({ sent_at: sentAt })
-    } else {
-      await db
-        .table('mail_vacation_replies')
-        .insert({ user_id: message.userId, address, sent_at: sentAt })
+    if (last) await replies().update({ sent_at: sentAt })
+    else {
+      await db.table('mail_vacation_replies').insert({ user_id: userId, address, sent_at: sentAt })
     }
     return true
   }
 
   private static async send(
-    settings: MailSettings,
-    accounts: MailAccount[],
-    message: Message,
+    userId: number,
+    account: MailAccount,
+    reply: Reply,
+    letter: Incoming,
     to: Address
   ) {
-    const account = accounts.find((a) => a.id === message.mailAccountId && a.canSend) ?? null
-    // Came to an account that can't send (or has since been removed): there's no right address to answer from.
-    if (!account) throw new Error('That account has no outgoing server.')
-    const user = await User.find(message.userId)
+    const user = await User.find(userId)
     const from = account.sender(user?.fullName ?? null)
-    const subject = settings.vacationSubject?.trim() || `Auto: ${message.subject || '(No subject)'}`
-    const references =
-      [message.references, message.messageId].filter(Boolean).join(' ') || undefined
+    const subject = reply.subject?.trim() || `Auto: ${letter.subject || '(No subject)'}`
+    const references = [letter.references, letter.messageId].filter(Boolean).join(' ') || undefined
     const raw = await new MailComposer({
       from: formatAddress(from),
       to: formatAddress(to),
       subject,
-      text: settings.vacationBody?.trim() || 'I’m away and will reply when I’m back.',
-      inReplyTo: message.messageId ?? undefined,
+      text: reply.body?.trim() || 'I’m away and will reply when I’m back.',
+      inReplyTo: letter.messageId ?? undefined,
       references,
       headers: { 'Auto-Submitted': 'auto-replied', 'X-Auto-Response-Suppress': 'All' },
     })
@@ -155,4 +164,32 @@ export default class VacationService {
 
     await MailDeliveryService.deliverRaw(account, from, [to], raw)
   }
+}
+
+type Reply = { subject: string | null; body: string | null }
+
+const lettersPart = (message: Message) => {
+  const { from, replyTo, to, cc, subject, messageId, references, listUnsubscribe } = message
+  const date = message.date.toISO()
+  return { from, replyTo, to, cc, subject, messageId, references, listUnsubscribe, date }
+}
+
+/** Who gets an answer to a message, if it's from a person, to one of `mine`, and new. */
+function answerable(letter: Incoming, mine: string[], since: DateTime | null, now: DateTime) {
+  const date = letter.date ? DateTime.fromISO(letter.date) : null
+  if (!date?.isValid || date < now.minus({ days: ANSWER_WITHIN_DAYS })) return null
+  if (since && date < since.minus({ minutes: 1 })) return null
+
+  // Robots, lists and other auto-replies get nothing.
+  if (letter.autoSubmitted && letter.autoSubmitted.toLowerCase() !== 'no') return null
+  if (letter.precedence && /bulk|list|junk/i.test(letter.precedence)) return null
+  if (letter.listId || letter.listUnsubscribe) return null
+
+  const sender = letter.replyTo[0] ?? letter.from
+  if (!sender?.address || NO_REPLY.test(sender.address)) return null
+  const own = new Set(mine.map((address) => address.toLowerCase()))
+  if (own.has(sender.address.toLowerCase())) return null
+  // Only mail addressed to you (not Bcc'd, not through a list).
+  if (![...letter.to, ...letter.cc].some((r) => own.has(r.address.toLowerCase()))) return null
+  return sender
 }

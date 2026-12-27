@@ -74,7 +74,6 @@ export default class MailOAuthController {
       const already = await MailAccount.query()
         .where('userId', ctx.auth.getUserOrFail().id)
         .where('provider', provider)
-        .where('fetchedBy', 'server')
         .first()
       if (!already) return ctx.response.conflict(NOT_CHOSEN)
     }

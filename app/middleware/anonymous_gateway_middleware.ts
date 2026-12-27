@@ -14,6 +14,7 @@ import DefaultUserService from '#services/default_user_service'
 import FrontDoorService from '#services/front_door_service'
 import MailboxService, { type ReadBox } from '#services/mailbox_service'
 import PassService from '#services/pass_service'
+import MailWakes from '#services/mail/mail_wakes'
 import VaultService from '#services/vault_service'
 import { anonymousValidators } from '#validators/anonymous'
 
@@ -60,6 +61,7 @@ const handlers: Handlers = {
   'vault/blobs/put': (input) => VaultService.putBlobs(input),
   'vault/blobs/get': (input) => VaultService.getBlobs(input),
   'vault/forget': (input) => VaultService.forget(input),
+  'wake/clear': (input) => MailWakes.clear(input.ids),
   'blob/put': (input) => BlobService.put(input),
   'blob/part': (input) => BlobService.putPart(input),
   'blob/get': (input) => BlobService.get(input),

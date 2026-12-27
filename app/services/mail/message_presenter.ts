@@ -56,10 +56,6 @@ export function listItem(message: Message) {
     date: message.date.toISO(),
     sendAt: message.sendAt?.toISO() ?? null,
     sendError: message.sendError ?? null,
-    /** Sent by one of the person's devices: whether one has begun, or can't tell how it ended. */
-    ...(message.sendBy === 'devices' && {
-      sending: message.sendUnsureAt ? 'unsure' : message.sendClaim ? 'sending' : 'waiting',
-    }),
     snoozedUntil: message.snoozedUntil?.toISO() ?? null,
     isMuted: Boolean(message.isMuted),
   }

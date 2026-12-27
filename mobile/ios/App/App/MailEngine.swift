@@ -6,15 +6,16 @@ import JavaScriptCore
 import Security
 import UIKit
 
-/// Mailboxes this iPhone fetches and sends from itself, so the Chatter server
-/// only ever keeps what it can't read.
+/// Private mailboxes: this iPhone fetches and sends from them itself, and
+/// shares what it has with the person's other devices through a vault that the
+/// Chatter server can't read.
 ///
 /// The mail code is the same as the desktop app's (shared/mail/device), built
 /// into one script (mobile/engine) that runs in a JavaScriptCore context of
 /// its own, not in the page: it works in the background, with no page, and
 /// nothing on the page can reach a mailbox's sign-in. Swift gives it what
 /// JavaScript can't do alone (mobile/engine/native.ts), and does the rest
-/// here: what's kept, when to look, and what waits to be sent.
+/// here: what's kept, when to look, and when something waits to be sent.
 ///
 /// Nothing here is ever logged.
 @MainActor
@@ -22,25 +23,27 @@ final class MailEngine {
     static let shared = MailEngine()
 
     /// How this app is registered with Google and Microsoft (`plugins.MailEngine`
-    /// in capacitor.config.ts), as the engine takes it.
-    var clientIds: [String: String] = [:]
+    /// in capacitor.config.ts), as the engine takes it. Kept for when iOS starts
+    /// the app in the background, with no page. They aren't secrets.
+    var clientIds = UserDefaults.standard.dictionary(forKey: clientIdsKey) as? [String: String] ?? [:] {
+        didSet { UserDefaults.standard.set(clientIds, forKey: Self.clientIdsKey) }
+    }
+    private static let clientIdsKey = "chatterMailClientIds"
     private var apps: String {
         json(clientIds.mapValues { ["clientId": $0] }) ?? "{}"
     }
 
     private let script = MailScript()
-    /// One look at a mailbox at a time. Asked again meanwhile, it answers both.
-    private var syncing: [Int: Task<MailScript.Done, Never>] = [:]
 
     /// Runs a job that needs no mailbox this phone has.
     func run(_ job: [String: Any]) async -> MailScript.Done {
         guard let text = json(job) else { return .failed }
-        return await script.run(job: text, apps: apps, access: ReadyMail.access)
+        return await script.run(job: text, apps: apps, server: DeviceMailboxes.read()?.server)
     }
 
     /// Runs a job on a mailbox this phone is signed in to.
-    func run(_ job: [String: Any], on mailbox: Int) async -> MailScript.Done {
-        guard let access = DeviceMailboxes.read()?.mailboxes[String(mailbox)], let parsed = object(access) else {
+    func run(_ job: [String: Any], on mailbox: String) async -> MailScript.Done {
+        guard let access = DeviceMailboxes.read()?.mailboxes[mailbox], let parsed = object(access) else {
             return .init(problem: "This iPhone isn’t signed in to that mailbox.")
         }
         var whole = job
@@ -49,34 +52,83 @@ final class MailEngine {
         if let token = done.refreshToken {
             // Microsoft gives a new one each time, and the old one ends.
             DeviceMailboxes.change { kept in
-                guard kept.mailboxes[String(mailbox)] == access else { return }
+                guard kept.mailboxes[mailbox] == access else { return }
                 var renewed = parsed
                 var login = renewed["login"] as? [String: Any] ?? [:]
                 login["refreshToken"] = token
                 renewed["login"] = login
-                if let text = json(renewed) { kept.mailboxes[String(mailbox)] = text }
+                if let text = json(renewed) { kept.mailboxes[mailbox] = text }
             }
         }
         return done
     }
 
-    // MARK: - Fetching
+    // MARK: - Turns
 
-    func sync(_ mailbox: Int, older: Bool, until: Date? = nil) async -> MailScript.Done {
-        if let under = syncing[mailbox] { return await under.value }
-        let task = Task { () -> MailScript.Done in
-            guard let kept = DeviceMailboxes.read(), let publicKey = kept.publicKey, let hashKey = kept.hashKey,
-                let key = object(publicKey)
-            else { return .init(problem: "Open the Email tab and unlock your messages to fetch mail here.") }
-            var job: [String: Any] = [
-                "kind": "sync", "accountId": mailbox, "publicKey": key, "hashKey": hashKey, "older": older,
-            ]
-            if let until { job["until"] = until.timeIntervalSince1970 * 1000 }
-            return await run(job, on: mailbox)
+    /// A turn at a mailbox (shared/mail/device/jobs.ts): sends what's due, and
+    /// unless `onlySend`, fetches too.
+    struct Turn {
+        var older = false
+        var onlySend = false
+        var until: Date?
+    }
+    /// One at a time for each mailbox. Asked again meanwhile, one more follows,
+    /// for all who asked.
+    private var turning: [String: Task<MailScript.Done, Never>] = [:]
+    private var following: [String: (ask: Turn, task: Task<MailScript.Done, Never>)] = [:]
+
+    func turn(_ mailbox: String, _ ask: Turn) async -> MailScript.Done {
+        if let next = following[mailbox] {
+            following[mailbox]!.ask.older = next.ask.older || ask.older
+            following[mailbox]!.ask.onlySend = next.ask.onlySend && ask.onlySend
+            // As long as whoever has the most time.
+            following[mailbox]!.ask.until = next.ask.until.flatMap { a in ask.until.map { max(a, $0) } }
+            return await next.task.value
         }
-        syncing[mailbox] = task
+        if let now = turning[mailbox] {
+            let task = Task { () -> MailScript.Done in
+                _ = await now.value
+                let wanted = self.following.removeValue(forKey: mailbox)?.ask ?? ask
+                return await self.begin(mailbox, wanted)
+            }
+            following[mailbox] = (ask, task)
+            return await task.value
+        }
+        return await begin(mailbox, ask)
+    }
+
+    private func begin(_ mailbox: String, _ ask: Turn) async -> MailScript.Done {
+        let task = Task { await self.take(mailbox, ask) }
+        turning[mailbox] = task
         let done = await task.value
-        syncing[mailbox] = nil
+        if turning[mailbox] == task { turning[mailbox] = nil }
+        return done
+    }
+
+    private func take(_ mailbox: String, _ ask: Turn) async -> MailScript.Done {
+        guard let vault = DeviceMailboxes.read()?.vault.flatMap(object) else {
+            return .init(problem: "Open the Email tab and unlock your messages to fetch mail here.")
+        }
+        var job: [String: Any] = [
+            "kind": "turn", "mailbox": mailbox, "vault": vault, "older": ask.older, "onlySend": ask.onlySend,
+        ]
+        if let until = ask.until { job["until"] = until.timeIntervalSince1970 * 1000 }
+        let before = due[mailbox]
+        let done = await run(job, on: mailbox)
+        // The page had something new to send meanwhile: this turn may not have seen it.
+        if let now = due[mailbox], now != before { return done }
+        let outcome = done.result.flatMap(object)
+        let sent = outcome?["sent"] as? [[String: Any]] ?? []
+        let troubled = done.problem != nil || sent.contains { $0["state"] as? String == "waiting" }
+        let next =
+            outcome == nil
+            ? before?.at : (outcome?["next"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+        due[mailbox] = next.map {
+            // What couldn't go is tried again shortly. The vault says at each
+            // attempt which of the person's devices sends.
+            Due(at: troubled ? max($0, Date().addingTimeInterval(Self.retry)) : $0, troubled: troubled)
+        }
+        lookAgain()
         return done
     }
 
@@ -85,114 +137,61 @@ final class MailEngine {
     func work(for seconds: TimeInterval) async {
         guard let kept = DeviceMailboxes.read(), !kept.mailboxes.isEmpty else { return }
         let until = Date().addingTimeInterval(seconds)
-        // What waits first: the look for new mail may use up the time.
-        sendDue()
         await withTaskGroup(of: Void.self) { group in
-            for id in kept.mailboxes.keys.compactMap(Int.init) {
-                group.addTask { _ = await self.sync(id, older: false, until: until) }
+            for mailbox in kept.mailboxes.keys {
+                group.addTask { _ = await self.turn(mailbox, Turn(until: until)) }
             }
-        }
-        while held.values.contains(where: \.going), Date() < until {
-            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
     // MARK: - Sending
 
-    /// An email that waits to go, as the page handed it over. Only in memory.
-    /// Whether this iPhone is the one that sends it is settled with the Chatter
-    /// server at each attempt (shared/mail/device/outbox.ts), so having it
-    /// here and on a computer does no harm.
-    private struct Held {
-        var salt: String
-        var mailbox: Int
-        /// JSON (OutgoingDraft).
-        var draft: String
-        var sentFolder: String?
+    private struct Due: Equatable {
         var at: Date
-        /// Why it hasn't gone yet.
-        var problem: String?
-        /// How an attempt went that the server couldn't be told of (JSON): said
-        /// first, before anything else.
-        var report: String?
-        var going = false
+        /// The last try went wrong.
+        var troubled = false
     }
-
-    private var held: [Int: Held] = [:]
+    /// When each mailbox next has something to send.
+    private var due: [String: Due] = [:]
     private var alarm: Task<Void, Never>?
     private static let retry: TimeInterval = 30
 
-    func hold(message: Int, salt: String, mailbox: Int, after: TimeInterval, draft: String, sentFolder: String?) {
-        // The same again, or one that's just going: nothing new.
-        if let now = held[message], now.salt == salt || now.going || now.report != nil { return }
-        held[message] = Held(
-            salt: salt, mailbox: mailbox, draft: draft, sentFolder: sentFolder,
-            at: Date().addingTimeInterval(max(0, after)))
+    /// The page says so, in seconds from now; nil: there's nothing any more.
+    func sends(_ mailbox: String, in seconds: TimeInterval?) {
+        due[mailbox] = seconds.map {
+            Due(at: Date().addingTimeInterval(max(0, $0)), troubled: due[mailbox]?.troubled ?? false)
+        }
         lookAgain()
     }
 
-    func letGo(message: Int) {
-        guard let now = held[message], !now.going, now.report == nil else { return }
-        held[message] = nil
+    /// Signed out of Chatter.
+    func forget() {
+        due = [:]
+        alarm?.cancel()
+        script.forget()
     }
 
-    func forgetHeld() {
-        held = held.filter { $0.value.going || $0.value.report != nil }
-    }
-
-    var waiting: [[String: Any]] {
-        held.map { ["message": $0.key, "salt": $0.value.salt, "problem": $0.value.problem ?? NSNull()] }
-    }
-
-    /// Whether anything goes within `seconds`, or is just going.
+    /// Whether anything goes within `seconds`, or may be just going.
     func sendsSoon(within seconds: TimeInterval) -> Bool {
         let until = Date().addingTimeInterval(seconds)
-        return held.values.contains { $0.going || $0.report != nil || ($0.problem == nil && $0.at <= until) }
+        return due.values.contains { !$0.troubled && $0.at <= until }
     }
 
     private func lookAgain() {
         alarm?.cancel()
         alarm = nil
-        guard let next = held.values.filter({ !$0.going }).map(\.at).min() else { return }
+        guard let next = due.values.map(\.at).min() else { return }
         alarm = Task { [weak self] in
             // In short steps: one long sleep may stand still while the phone sleeps.
-            try? await Task.sleep(for: .seconds(min(max(0, next.timeIntervalSinceNow), 10)))
+            try? await Task.sleep(for: .seconds(min(max(0.25, next.timeIntervalSinceNow), 10)))
             guard !Task.isCancelled else { return }
             self?.sendDue()
         }
     }
 
-    func sendDue() {
-        for (id, message) in held where !message.going && message.at <= Date() {
-            held[id]?.going = true
-            Task { await self.send(id) }
-        }
-        lookAgain()
-    }
-
-    private func send(_ id: Int) async {
-        guard let message = held[id] else { return }
-        let done: MailScript.Done
-        if let report = message.report.flatMap(object) {
-            done = await run(["kind": "report", "id": id, "report": report])
-        } else {
-            done = await run(
-                [
-                    "kind": "send",
-                    "message": ["id": id, "salt": message.salt],
-                    "draft": object(message.draft) ?? [:],
-                    "sentFolder": message.sentFolder ?? NSNull(),
-                ], on: message.mailbox)
-        }
-        let attempt = done.result.flatMap(object) ?? ["state": "waiting", "problem": done.problem ?? NSNull()]
-        switch attempt["state"] as? String {
-        case "waiting", "unreported":
-            held[id]?.going = false
-            held[id]?.report = (attempt["report"] as? [String: Any]).flatMap(json)
-            held[id]?.problem = attempt["problem"] as? String
-            held[id]?.at = Date().addingTimeInterval(Self.retry)
-        default:
-            held[id] = nil
+    private func sendDue() {
+        for (mailbox, one) in due where one.at <= Date() && turning[mailbox] == nil {
+            Task { _ = await self.turn(mailbox, Turn(onlySend: true)) }
         }
         lookAgain()
     }
@@ -210,23 +209,23 @@ private func object(_ text: String) -> [String: Any]? {
 
 // MARK: - What's kept
 
-/// The mailboxes' sign-ins, and what their mail is sealed with, in the
-/// Keychain: readable after the first unlock, so a locked phone can fetch, and
-/// never synced or restored to another phone. Nothing here opens any mail.
+/// The mailboxes' sign-ins, and what opens the person's vault, in the Keychain:
+/// readable after the first unlock, so a locked phone can fetch, and never
+/// synced or restored to another phone.
 enum DeviceMailboxes {
     struct Kept: Codable {
-        /// Whose, on the Chatter server.
+        /// The Chatter server, and whose account there.
+        var server: URL
         var account: Int
-        /// JSON (MailPublicKey).
-        var publicKey: String?
-        var hashKey: String?
-        /// By id on the Chatter server, JSON (MailboxAccess).
+        /// JSON (MailVaultKeysText).
+        var vault: String?
+        /// By their names in the vault, the same on every device. JSON (MailboxAccess).
         var mailboxes: [String: String] = [:]
     }
 
     private static let item: [CFString: Any] = [
         kSecClass: kSecClassGenericPassword,
-        kSecAttrService: "app.chatter.device-mail",
+        kSecAttrService: "app.chatter.private-mail",
         kSecAttrAccount: "mailboxes",
     ]
 
@@ -257,7 +256,55 @@ enum DeviceMailboxes {
         save(kept)
     }
 
-    static func forget() { SecItemDelete(item as CFDictionary) }
+    /// The phone's copy of the vault goes with them.
+    static func forget() {
+        SecItemDelete(item as CFDictionary)
+        VaultFile.write(nil)
+    }
+}
+
+/// This phone's copy of the vault, as the engine writes it: sealed, with the
+/// key that's in the Keychain. A locked phone can add to it. Not in backups.
+enum VaultFile {
+    private static var folder: URL {
+        URL.applicationSupportDirectory.appending(path: "PrivateMail", directoryHint: .isDirectory)
+    }
+    private static var file: URL { folder.appending(path: "vault.log", directoryHint: .notDirectory) }
+
+    static func read() -> Data? { try? Data(contentsOf: file) }
+
+    static func append(_ data: Data) -> Bool {
+        guard FileManager.default.fileExists(atPath: file.path) else { return write(data) }
+        guard let handle = try? FileHandle(forWritingTo: file) else { return false }
+        defer { try? handle.close() }
+        do {
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Anew, or as it was.
+    @discardableResult
+    static func write(_ data: Data?) -> Bool {
+        guard let data else {
+            try? FileManager.default.removeItem(at: folder)
+            return true
+        }
+        do {
+            var directory = folder
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try directory.setResourceValues(values)
+            try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            return true
+        } catch {
+            return false
+        }
+    }
 }
 
 // MARK: - The script
@@ -277,11 +324,11 @@ final class MailScript: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.chatter.mail-engine", qos: .userInitiated)
     private var context: JSContext?
     private let sockets = MailSockets()
-    /// For requests to the Chatter server. Only used on `queue`.
-    private var access: ReadyMail.Access?
+    /// The Chatter server. Only used on `queue`.
+    private var server: URL?
 
-    /// Keeps nothing on disk, and follows no redirects: the key and the
-    /// sign-ins only ever go where they're for.
+    /// Keeps nothing on disk, and follows no redirects: the sign-ins only ever
+    /// go where they're for.
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
@@ -290,10 +337,10 @@ final class MailScript: @unchecked Sendable {
         return URLSession(configuration: config, delegate: StaysPut(), delegateQueue: nil)
     }()
 
-    func run(job: String, apps: String, access: ReadyMail.Access?) async -> Done {
+    func run(job: String, apps: String, server: URL?) async -> Done {
         await withCheckedContinuation { continuation in
             queue.async {
-                self.access = access
+                self.server = server
                 guard let context = self.ready(), let run = context.objectForKeyedSubscript("runMail"),
                     !run.isUndefined
                 else { return continuation.resume(returning: .failed) }
@@ -314,6 +361,11 @@ final class MailScript: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Closes the vault it has open.
+    func forget() {
+        queue.async { self.context = nil }
     }
 
     private func ready() -> JSContext? {
@@ -375,36 +427,36 @@ final class MailScript: @unchecked Sendable {
         }
         give("decode", decode)
 
-        let request: @convention(block) (String, String, JSValue, JSValue) -> Void = {
-            [weak self] method, path, body, done in
-            guard let self, var request = self.toChatter(method, path) else {
+        let post: @convention(block) (String, String, JSValue) -> Void = { [weak self] operation, body, done in
+            // Nothing says who's asking: no key, and this session has no cookies.
+            guard let self, let server = self.server,
+                operation.range(of: "^(vault|wake)/[a-z/]+$", options: .regularExpression) != nil,
+                let url = URL(string: "/m/\(operation)", relativeTo: server)
+            else {
                 queue.async { done.call(withArguments: ["signed-out", 0, ""]) }
                 return
             }
-            if let text = body.text {
-                request.httpBody = Data(text.utf8)
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.httpBody = Data(body.utf8)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
             self.ask(request, done)
         }
-        give("request", request)
+        give("post", post)
 
-        let upload: @convention(block) (String, JSValue, JSValue) -> Void = { [weak self] path, bytes, done in
-            guard let self, var request = self.toChatter("POST", path) else {
-                queue.async { done.call(withArguments: ["signed-out", 0, ""]) }
-                return
-            }
-            let boundary = "chatter-\(UUID().uuidString)"
-            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-            var form = Data(
-                "--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"file\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-                    .utf8)
-            form.append(bytes.data)
-            form.append(Data("\r\n--\(boundary)--\r\n".utf8))
-            request.httpBody = form
-            self.ask(request, done)
+        let readLog: @convention(block) () -> Any = { [weak context] in
+            VaultFile.read().map { Self.bytes($0, in: context!) } ?? null
         }
-        give("upload", upload)
+        give("readLog", readLog)
+
+        let appendLog: @convention(block) (JSValue) -> Bool = { bytes in VaultFile.append(bytes.data) }
+        give("appendLog", appendLog)
+
+        let writeLog: @convention(block) (JSValue) -> Bool = { bytes in
+            VaultFile.write(bytes.isNull ? nil : bytes.data)
+        }
+        give("writeLog", writeLog)
 
         let postForm: @convention(block) (String, String, JSValue) -> Void = { [weak self] address, form, done in
             guard let self, let url = URL(string: address), url.scheme == "https",
@@ -462,18 +514,20 @@ final class MailScript: @unchecked Sendable {
             }
         }
         give("seal", seal)
-        return native
-    }
 
-    /// Only what devices ask the Chatter server for (start/routes_mail.ts).
-    private func toChatter(_ method: String, _ path: String) -> URLRequest? {
-        guard let access, path.hasPrefix("/api/mail/courier/"), let url = URL(string: path, relativeTo: access.server)
-        else { return nil }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(access.key)", forHTTPHeaderField: "Authorization")
-        return request
+        let open: @convention(block) (JSValue, JSValue, JSValue, JSValue) -> Any = {
+            [weak context] key, iv, sealed, ad in
+            let data = sealed.data
+            guard data.count >= 16,
+                let box = try? AES.GCM.SealedBox(
+                    nonce: AES.GCM.Nonce(data: iv.data), ciphertext: data.dropLast(16), tag: data.suffix(16)),
+                let opened = try? AES.GCM.open(
+                    box, using: SymmetricKey(data: key.data), authenticating: ad.data)
+            else { return null }
+            return Self.bytes(opened, in: context!)
+        }
+        give("open", open)
+        return native
     }
 
     private func ask(_ request: URLRequest, _ done: JSValue) {
@@ -612,7 +666,7 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
     let identifier = "MailEnginePlugin"
     let jsName = "MailEngine"
     let pluginMethods: [CAPPluginMethod] = [
-        "status", "useKeys", "signIn", "keep", "forget", "sync", "hold", "letGo", "held", "vacation",
+        "status", "useKeys", "signIn", "keep", "forget", "turn", "due", "vacation",
     ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
     /// Sign-ins the page never came back for go after this long.
@@ -639,20 +693,18 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
             let kept = DeviceMailboxes.read()
             call.resolve([
                 "account": kept?.account ?? NSNull(),
-                "mailboxes": (kept?.mailboxes.keys.compactMap(Int.init) ?? []).sorted(),
+                "mailboxes": kept?.mailboxes.keys.sorted() ?? [],
                 "providers": MailEngine.shared.clientIds.keys.sorted(),
-                "hasKey": ReadyMail.access != nil,
             ])
         }
     }
 
     @objc func useKeys(_ call: CAPPluginCall) {
-        guard let account = call.getInt("account") else { return call.reject("Expected an account") }
-        let publicKey = call.getString("publicKey")
-        let hashKey = call.getString("hashKey")
+        guard let account = call.getInt("account"), let vault = call.getString("vault"), let server = chatterServer
+        else { return call.reject("Expected an account and its vault") }
         ownSite(call) {
-            var kept = Self.kept(for: account)
-            if let publicKey, let hashKey { (kept.publicKey, kept.hashKey) = (publicKey, hashKey) }
+            var kept = Self.kept(for: account, at: server)
+            kept.vault = vault
             Self.save(kept, call)
         }
     }
@@ -747,36 +799,37 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
 
     @objc func keep(_ call: CAPPluginCall) {
         guard let ticket = call.getString("ticket"), let account = call.getInt("account"),
-            let mailbox = call.getInt("mailbox")
+            let mailbox = call.getString("mailbox"), let server = chatterServer
         else { return call.reject("Expected a ticket, an account and a mailbox") }
         ownSite(call) {
             guard let signedIn = self.tickets.removeValue(forKey: ticket) else { return call.reject("Sign in again.") }
-            var kept = Self.kept(for: account)
-            kept.mailboxes[String(mailbox)] = signedIn.access
+            var kept = Self.kept(for: account, at: server)
+            kept.mailboxes[mailbox] = signedIn.access
             Self.save(kept, call)
         }
     }
 
     @objc func forget(_ call: CAPPluginCall) {
-        let mailbox = call.getInt("mailbox")
+        let mailbox = call.getString("mailbox")
         ownSite(call) {
             if let mailbox {
-                DeviceMailboxes.change { $0.mailboxes[String(mailbox)] = nil }
+                MailEngine.shared.sends(mailbox, in: nil)
+                DeviceMailboxes.change { $0.mailboxes[mailbox] = nil }
             } else {
                 // Signing out of Chatter: everything goes.
+                MailEngine.shared.forget()
                 DeviceMailboxes.forget()
-                MailEngine.shared.forgetHeld()
             }
             call.resolve()
         }
     }
 
-    @objc func sync(_ call: CAPPluginCall) {
-        guard let mailbox = call.getInt("mailbox") else { return call.reject("Which mailbox?") }
-        let older = call.getBool("older", true)
+    @objc func turn(_ call: CAPPluginCall) {
+        guard let mailbox = call.getString("mailbox") else { return call.reject("Which mailbox?") }
+        let ask = MailEngine.Turn(older: call.getBool("older", true), onlySend: call.getBool("onlySend", false))
         ownSite(call) {
             Task { @MainActor in
-                let done = await MailEngine.shared.sync(mailbox, older: older)
+                let done = await MailEngine.shared.turn(mailbox, ask)
                 if let result = done.result {
                     call.resolve(["result": result])
                 } else {
@@ -786,9 +839,19 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
         }
     }
 
+    /// Something waits to go from a mailbox, in so many ms. Null: nothing does.
+    @objc func due(_ call: CAPPluginCall) {
+        guard let mailbox = call.getString("mailbox") else { return call.reject("Which mailbox?") }
+        let ms = call.getDouble("in")
+        ownSite(call) {
+            MailEngine.shared.sends(mailbox, in: ms.map { $0 / 1000 })
+            call.resolve()
+        }
+    }
+
     /// Reads the provider's own vacation reply, or with `set` changes it.
     @objc func vacation(_ call: CAPPluginCall) {
-        guard let mailbox = call.getInt("mailbox") else { return call.reject("Which mailbox?") }
+        guard let mailbox = call.getString("mailbox") else { return call.reject("Which mailbox?") }
         let set = call.getString("set")
         ownSite(call) {
             Task { @MainActor in
@@ -804,34 +867,11 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
         }
     }
 
-    @objc func hold(_ call: CAPPluginCall) {
-        guard let message = call.getInt("message"), let salt = call.getString("salt"),
-            let mailbox = call.getInt("mailbox"), let draft = call.getString("draft")
-        else { return call.reject("Which message?") }
-        let after = (call.getDouble("in") ?? 0) / 1000
-        let sentFolder = call.getString("sentFolder")
-        ownSite(call) {
-            MailEngine.shared.hold(
-                message: message, salt: salt, mailbox: mailbox, after: after, draft: draft, sentFolder: sentFolder)
-            call.resolve()
-        }
-    }
-
-    @objc func letGo(_ call: CAPPluginCall) {
-        guard let message = call.getInt("message") else { return call.reject("Which message?") }
-        ownSite(call) {
-            MailEngine.shared.letGo(message: message)
-            call.resolve()
-        }
-    }
-
-    @objc func held(_ call: CAPPluginCall) {
-        ownSite(call) { call.resolve(["messages": MailEngine.shared.waiting]) }
-    }
-
     /// What's kept for someone. Another person's sign-ins aren't theirs: they go.
-    private static func kept(for account: Int) -> DeviceMailboxes.Kept {
-        guard let kept = DeviceMailboxes.read(), kept.account == account else { return .init(account: account) }
+    private static func kept(for account: Int, at server: URL) -> DeviceMailboxes.Kept {
+        guard let kept = DeviceMailboxes.read(), kept.account == account, kept.server == server else {
+            return .init(server: server, account: account)
+        }
         return kept
     }
 

@@ -34,7 +34,7 @@ export const WAKE_EVERY_MS = 20 * 60_000
  *   except ones an open app has just checked;
  * - wakes their phones when something new is in the Inbox, with a silent
  *   notification that says nothing about it;
- * - wakes phones that fetch a mailbox themselves every so often, with the same
+ * - wakes phones that fetch mail themselves every so often, with the same
  *   notification (wakeFetchers).
  *
  * When iPhones were last woken is kept in memory: after a restart, one may be
@@ -146,18 +146,11 @@ export default class PhoneMail {
   }
 
   /**
-   * Wakes phones to look for new mail themselves, in mailboxes that only their
-   * owner's devices fetch and that none of them has fetched for a while. This
-   * server can't tell whether there is any.
+   * Wakes phones to look for new mail themselves, in Private mailboxes. This
+   * server doesn't know of any, only that these phones asked to be woken.
    */
   static async wakeFetchers(now = Date.now()) {
-    const query = MailAccount.query()
-    const before = sqlTime(query, DateTime.fromMillis(now - WAKE_EVERY_MS))
-    const due = await query
-      .where('fetchedBy', 'devices')
-      .whereIn('userId', MailDeviceService.owners())
-      .where((when) => when.whereNull('lastSyncedAt').orWhere('lastSyncedAt', '<=', before))
-      .distinct('userId')
+    const due = await MailDeviceService.owners().where('fetches', true).distinct('userId')
     for (const { userId } of due) {
       if (now - (this.wokenAt.get(userId) ?? 0) >= WAKE_EVERY_MS) await this.arrived(userId, now)
     }

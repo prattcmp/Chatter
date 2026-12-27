@@ -135,6 +135,7 @@ export const anonymousValidators = {
       .minLength(1)
       .maxLength(100),
   }),
+  'wake/clear': vine.create({ ids: vine.array(token()).minLength(1).maxLength(100) }),
   'blob/put': vine.create({
     pass: pass(),
     id: id(),

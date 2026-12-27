@@ -1,17 +1,21 @@
 <script setup lang="ts">
 /**
- * On the website, above the Inbox: a Private mailbox this page could fetch,
- * once its owner signs in at the provider again (about every hour).
+ * Above the Inbox, what this device could show and doesn't: Private mail, for
+ * someone whose keys are locked here; and on the website, new mail of a
+ * Private mailbox, once its owner signs in at the provider again (about every
+ * hour).
  */
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { X } from '@lucide/vue'
+import { Link } from '~/components/navigation'
 import { appState, refreshAppState } from '~/mail/lib/app_state'
-import { deviceMailboxes } from '~/mail/lib/encryption_state'
-import { canSignInHere, fetchesMail } from '~/mail/lib/device_mail'
+import { type OAuthProvider, canSignInHere, fetchesMail } from '~/mail/lib/device_mail'
 import { accounts } from '~/mail/lib/mail'
 import { checkMail } from '~/mail/lib/mailbox_store'
-import { button } from '~/styles'
+import { device } from '~/mail/lib/platform'
+import { privateLocked } from '~/mail/lib/private_mail'
+import { button, link } from '~/styles'
 
 /** Not now: until the page is loaded again. */
 const later = ref<number[]>([])
@@ -21,8 +25,8 @@ const account = computed(() =>
   fetchesMail
     ? undefined
     : appState.mail?.accounts.find(
-        ({ id, provider, canFetch }) =>
-          deviceMailboxes.value.has(id) &&
+        ({ id, private: isPrivate, provider, canFetch }) =>
+          isPrivate &&
           !canFetch &&
           provider !== 'imap' &&
           canSignInHere(provider) &&
@@ -34,7 +38,10 @@ async function signIn() {
   if (!account.value) return
   busy.value = true
   try {
-    if (!(await accounts.signInHere(account.value))) return
+    const { emailAddress } = account.value
+    const provider = account.value.provider as OAuthProvider
+    const how = { provider, address: emailAddress ?? undefined }
+    if (!(await accounts.signInHere(account.value, how))) return
     await refreshAppState()
     await checkMail()
   } catch (error) {
@@ -46,6 +53,15 @@ async function signIn() {
 </script>
 
 <template>
+  <p
+    v-if="privateLocked"
+    class="border-b border-line px-4 py-2 text-px-12.5 text-muted"
+    data-testid="private-locked"
+  >
+    If you have Private mailboxes,
+    <Link route="chats" :class="link">unlock your messages</Link> on this {{ device }} to see them
+    here.
+  </p>
   <div
     v-if="account"
     class="flex items-center gap-2 border-b border-line bg-paper px-4 py-2 text-px-12.5"

@@ -37,6 +37,21 @@ test.group('What counts as new mail', () => {
     assert.deepEqual(ids(newMail.look([at(5, 21), at(2, 20)])), [5])
   })
 
+  test('Private mail has random ids: what wasn’t there, and is newer, is new', ({ assert }) => {
+    const newMail = new NewMail()
+    const at = (id: number, day: number, isRead = false) => ({
+      id: 2 ** 52 + id,
+      isRead,
+      date: new Date(Date.UTC(2026, 11, day)).toISOString(),
+    })
+    assert.deepEqual(newMail.look([at(700, 20), at(9, 19)]), [])
+    assert.deepEqual(ids(newMail.look([at(3, 21), at(700, 20)])), [2 ** 52 + 3])
+    // Seen before, though it wasn't on the page in between.
+    assert.deepEqual(newMail.look([at(3, 21), at(700, 20), at(9, 19)]), [])
+    // Read on another device already, or from the mailbox's history.
+    assert.deepEqual(newMail.look([at(5, 22, true), at(8, 1), at(3, 21)]), [])
+  })
+
   test('starting over makes what’s there now old', ({ assert }) => {
     const newMail = new NewMail()
     newMail.look(mail(1))

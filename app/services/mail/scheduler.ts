@@ -1,14 +1,15 @@
 import { DateTime } from 'luxon'
 import logger from '@adonisjs/core/services/logger'
+import { wakeUp } from '#shared/mail/filing'
 import Message from '#models/mail/message'
 import User from '#models/user'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mail/mail_errors'
 import ImapWriter from '#services/mail/imap_writer'
 import PhoneMail from '#services/mail/phone_mail'
-import CourierService from '#services/mail/courier_service'
 import MailSeal from '#services/mail/mail_seal'
-import SealedOutbox from '#services/mail/sealed_outbox'
+import MailResponders from '#services/mail/mail_responders'
+import MailWakes from '#services/mail/mail_wakes'
 
 /** How often due messages are looked for (undo send waits a few seconds, so this is short). */
 const EVERY_MS = 1000
@@ -40,6 +41,7 @@ export function futureTime(value: string | undefined, now = DateTime.now()) {
 export default class Scheduler {
   private static timer: ReturnType<typeof setInterval> | null = null
   private static running: Promise<unknown> | null = null
+  private static answering: Promise<unknown> | null = null
 
   static start() {
     if (this.timer) return
@@ -50,10 +52,14 @@ export default class Scheduler {
   static async stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
-    await this.running
+    await Promise.all([this.running, this.answering])
   }
 
   private static async tick() {
+    // On its own: a mail server that doesn't answer mustn't keep anything else waiting.
+    this.answering ??= MailResponders.run()
+      .catch((error) => logger.warn({ err: error }, 'Vacation replies failed'))
+      .finally(() => (this.answering = null))
     if (this.running) return
     this.running = this.runDue()
       .catch((error) => logger.warn({ err: error }, 'Scheduled work failed'))
@@ -64,8 +70,7 @@ export default class Scheduler {
   static async runDue(now = DateTime.now()) {
     await this.recoverStuck(now)
     const sent = await this.sendDue(now)
-    await SealedOutbox.watch(now)
-    await CourierService.privateAgain(now)
+    await MailWakes.run(now)
     const woken = await this.wakeDue(now)
     return { sent, woken }
   }
@@ -75,8 +80,6 @@ export default class Scheduler {
     const due = await query
       .where('folder', 'scheduled')
       .whereNotNull('sendAt')
-      // One of its owner's devices sends it (SealedOutbox).
-      .whereNull('sendBy')
       .where('sendAt', '<=', sqlTime(query, now))
       .orderBy('sendAt', 'asc')
       .limit(20)
@@ -124,7 +127,6 @@ export default class Scheduler {
     await query
       .where('folder', 'scheduled')
       .whereNull('sendAt')
-      .whereNull('sendBy')
       .where('updatedAt', '<', sqlTime(query, now.minus({ minutes: 10 })))
       .update({
         folder: 'drafts',
@@ -151,7 +153,7 @@ export default class Scheduler {
 
 /** Back to the Inbox, unread (and on its IMAP server, if it was snoozed from another folder). */
 export async function wake(message: Message) {
-  message.merge({ folder: 'inbox', snoozedUntil: null, isRead: false, previousFolder: null })
+  wakeUp(message)
   await message.save()
   ImapWriter.queueSync(message, { moved: true })
 }

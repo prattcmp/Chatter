@@ -26,10 +26,10 @@ import { writeMessage } from '../device/write_message.js'
 import type { MailVault } from '../vault/vault.js'
 import { type PrivateMail, Refused, future } from './core.js'
 import { discard, newName } from './litter.js'
-import { bodyOf, fileOf } from './outbox.js'
+import { bodyOf, dropWake, fileOf } from './outbox.js'
 import type { BodyRecord, FileRecord, MailboxRecord, MessageRecord } from './records.js'
 import { type One, onServer } from './shown.js'
-import { MAX_FILE, blobsOf, bodyBlob, fileBlobs } from './take_in.js'
+import { MAX_FILE, blobsOf, bodyBlob, bodyFits, fileBlobs } from './take_in.js'
 
 export type NewFile = {
   filename: string
@@ -58,6 +58,9 @@ export type Source = Original & {
 
 /** A draft's text stays in its item up to this much, so typing doesn't make a blob each time. */
 const SHORT = 40_000
+
+/** Before that, a device is sure to be on: it was just written there. */
+const LATER_MS = 2 * 60_000
 
 const ANSWERED: Record<InviteAnswer, string> = {
   accepted: 'Accepted',
@@ -109,6 +112,9 @@ export class Writing {
     const body: BodyRecord = {
       ...{ text: textBody, html: htmlBody, replyTo: [], inReplyTo, references },
       ...{ listUnsubscribe: null, listUnsubscribePost: false },
+    }
+    if (!bodyFits(body)) {
+      throw new Refused(413, 'This message is too long. Attach part of it as a file.')
     }
     const next = { ...message, to, cc, bcc, subject, snippet, body: body as string | BodyRecord }
     if (utf8(JSON.stringify(next)).length > SHORT) {
@@ -345,6 +351,8 @@ export class Writing {
     const box = message.mailbox && this.vault.get<MailboxRecord>(message.mailbox)
     if (!box) throw new Refused(422, 'Choose a mail account to send it from.')
     const { inReplyTo, references } = await bodyOf(this.vault, message)
+    // Later: the server is asked to wake the person's phones then.
+    const wake = Date.parse(at) > Date.now() + LATER_MS ? toB64(randomBytes(32)) : undefined
     const messageId = `<${toB64(randomBytes(18))}@${box.emailAddress.split('@')[1] || 'chatter.invalid'}>`
     this.vault.set(name, {
       ...message,
@@ -353,13 +361,13 @@ export class Writing {
       messageId,
       thread: threadKeyFor(messageId, inReplyTo, references),
       isRead: true,
-      sending: { at, claim: null, unsure: false },
+      sending: { at, claim: null, unsure: false, ...(wake && { wake }) },
       sendError: null,
     } satisfies MessageRecord)
     // Nothing is sent until every device could know of it. Offline, it waits here.
     await this.vault.save()
     await this.vault.flush().catch(() => undefined)
-    this.mail.around.waits?.(name, Date.parse(at))
+    this.mail.around.waits?.({ mailbox: message.mailbox!, at: Date.parse(at), wake })
   }
 
   /** Undo send, or don't send later after all: back to Drafts, unless a device has begun. */
@@ -371,7 +379,10 @@ export class Writing {
         ? { ...now, folder: 'drafts', sending: null }
         : null
     )
-    if (back) return this.whole(name)
+    if (back) {
+      dropWake(this.vault, message.sending)
+      return this.whole(name)
+    }
     const now = this.vault.get<MessageRecord>(name)
     throw new Refused(
       409,
@@ -390,7 +401,8 @@ export class Writing {
         : { ...message, sending: { at: now, claim: null, unsure: false } }
     })
     if (!settled) throw new Refused(409, 'That has been settled already.')
-    if (!went) this.mail.around.waits?.(name, Date.now())
+    const { mailbox } = this.vault.get<MessageRecord>(name)!
+    if (!went) this.mail.around.waits?.({ mailbox: mailbox!, at: Date.now() })
   }
 
   /** Something Chatter writes itself. Nothing of it stays once it went. */

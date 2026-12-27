@@ -4,8 +4,8 @@
  * ways), each with its own signature; one is the default From. Most sync
  * through the Chatter server. In the desktop app a mailbox can instead be
  * kept on this computer, by the app's mail engine (lib/local_engine.ts):
- * the server never hears of those. In apps that can, a mailbox can also be
- * fetched and sent from by this person's own devices (lib/device_mail.ts).
+ * the server never hears of those. A Private one is fetched and sent from by
+ * this person's own devices (lib/device_mail.ts), and kept in their vault.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -25,7 +25,7 @@ import {
   type MailAppSettings,
 } from '~/mail/lib/mail'
 import { encryption } from '~/mail/lib/encryption_state'
-import { canSignInHere, connectHere, disconnectHere, fetchesMail } from '~/mail/lib/device_mail'
+import { canSignInHere, disconnectHere, fetchesMail } from '~/mail/lib/device_mail'
 import { MODES, modeName, modeOf } from '~/mail/lib/mailbox_modes'
 import { device } from '~/mail/lib/platform'
 import type { MailboxAccess } from '@shared/mail/device/jobs'
@@ -54,7 +54,7 @@ const modeIcon = (account: MailAccount) => {
   const mode = modeOf(account)
   return mode === 'this-computer' ? Monitor : MODES[mode].icon
 }
-const byDevices = (account: MailAccount) => account.fetchedBy === 'devices'
+const byDevices = (account: MailAccount) => Boolean(account.private)
 const offersProviders = computed(() => {
   const providers = appState.mail?.providers
   return Boolean(providers && (providers.google || providers.microsoft || providers.proton))
@@ -96,7 +96,9 @@ const form = reactive(blank())
 const storage = computed(() => appState.mail?.storage ?? null)
 /** Bytes per message kept through the server so far, for the size estimate. */
 const averageBytes = computed(() => {
-  const kept = list.value.filter((a) => !a.local).reduce((sum, a) => sum + (a.kept ?? 0), 0)
+  const kept = list.value
+    .filter((a) => !a.local && !a.private)
+    .reduce((sum, a) => sum + (a.kept ?? 0), 0)
   return storage.value && kept ? storage.value.used / kept : null
 })
 const backfilling = computed(() => list.value.some((a) => a.backfilling))
@@ -141,6 +143,12 @@ async function load() {
   }
 }
 
+// One may turn up from another device, or finish its way to the server.
+watch(
+  () => appState.mail?.accounts.map(({ id }) => id).join(),
+  () => void load()
+)
+
 /** After adding or removing one: the engine may have started (or have nothing left). */
 async function reloadAll() {
   await recheckEngine()
@@ -163,9 +171,10 @@ function add() {
   else edit(null)
 }
 
-async function added(account: MailAccount | null) {
+async function added(made: MailAccount | number | null) {
   editing.value = null
   await reloadAll()
+  const account = typeof made === 'number' ? list.value.find(({ id }) => id === made) : made
   if (account) {
     toast.success(
       account.local
@@ -195,9 +204,10 @@ async function reconnect(account: MailAccount) {
 
 /** Signs in on this device, to a mailbox that another one of this person's added. */
 async function signInHere(account: MailAccount) {
-  if (account.provider === 'imap') return void (signingIn.value = true)
+  const { provider, emailAddress: address } = account
+  if (provider !== 'google' && provider !== 'microsoft') return void (signingIn.value = true)
   try {
-    if (await accounts.signInHere(account)) await signedInTo(account)
+    if (await accounts.signInHere(account, { provider, address })) await signedInTo(account)
   } catch (error) {
     toast.error((error as Error).message)
   }
@@ -205,12 +215,12 @@ async function signInHere(account: MailAccount) {
 
 /** With the servers and password typed in the form. */
 async function signInWithForm() {
-  if (!current.value) return
+  const account = current.value
+  if (!account) return
   busy.value = 'save'
   try {
-    const { id } = current.value
-    await connectHere({ access: accessFrom() }, async () => id)
-    await signedInTo(current.value)
+    await accounts.signInHere(account, { access: accessFrom() })
+    await signedInTo(account)
   } catch (error) {
     toast.error((error as Error).message)
   } finally {
@@ -519,7 +529,11 @@ const check = 'size-4 accent-[var(--btn)]'
       </li>
     </ul>
     <p
-      v-if="editing === null && storage?.limit"
+      v-if="
+        editing === null &&
+        storage?.limit &&
+        (storage.used || list.some((a) => modeOf(a) === 'always-on'))
+      "
       class="mt-2 text-px-12.5 text-muted"
       data-testid="mail-storage"
     >
@@ -544,7 +558,7 @@ const check = 'size-4 accent-[var(--btn)]'
           <template v-if="byDevices(current)">
             {{
               !canSignInHere(current.provider)
-                ? 'Your iPhone or computer fetches its mail and sends from it. This website shows it.'
+                ? 'Your iPhone or computer fetches its mail and sends from it. This website shows it from your vault.'
                 : current.canFetch
                   ? fetchesMail
                     ? `This ${device} is signed in.`
@@ -693,7 +707,11 @@ const check = 'size-4 accent-[var(--btn)]'
         v-if="managed || form.imapHost"
         v-model="form.keepCount"
         :average-bytes="averageBytes"
-        :cap-bytes="current?.local || newHome === 'local' ? null : (storage?.limit ?? null)"
+        :cap-bytes="
+          current?.local || current?.private || newHome !== 'server'
+            ? null
+            : (storage?.limit ?? null)
+        "
       />
 
       <template v-if="showServers">

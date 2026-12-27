@@ -43,7 +43,6 @@ test.group('Mailboxes are Private unless someone picks Always on', (group) => {
       ['accounts', imap],
       // What an app says that knows of one choice only, or got it wrong.
       ['accounts', { ...imap, encrypted: true }],
-      ['accounts', { ...imap, fetchedBy: 'server' }],
       ['accounts', { ...imap, alwaysOn: 'false' }],
       ['oauth/google/start', { client: 'web' }],
       ['oauth/google/start', { client: 'web', encrypted: true }],
@@ -65,21 +64,8 @@ test.group('Mailboxes are Private unless someone picks Always on', (group) => {
         () => MailOAuthService.save(user.id, google('ada@gmail.com', false)),
         NotConnectedError
       )
-      if (keys) continue
-      // Private takes keys first. It isn't made anything else meanwhile.
-      const early = await ask('accounts', { ...imap, fetchedBy: 'devices' })
-      early.assertStatus(409)
-      assert.equal(early.body().code, 'E_MAIL_NOT_ENCRYPTED')
     }
     assert.lengthOf(await MailAccount.query().where('userId', user.id), 0)
-
-    // Private: whatever was typed for the server, it keeps none of it.
-    const made = await ask('accounts', { ...imap, fetchedBy: 'devices' })
-    made.assertStatus(201)
-    const [account] = await MailAccount.query().where('userId', user.id)
-    assert.equal(account.fetchedBy, 'devices')
-    assert.isNull(account.imapHost)
-    assert.isNull(account.imapPassword)
 
     // And picked, it is.
     const picked = await ask('accounts', {
@@ -88,7 +74,6 @@ test.group('Mailboxes are Private unless someone picks Always on', (group) => {
       alwaysOn: true,
     })
     picked.assertStatus(201)
-    assert.equal(picked.body().account.fetchedBy, 'server')
     const start = await ask('oauth/google/start', { client: 'web', alwaysOn: true })
     start.assertStatus(200)
   })
@@ -104,31 +89,20 @@ test.group('Mailboxes are Private unless someone picks Always on', (group) => {
     const phone = await Phone.create(client, user)
     await phone.turnOn(client)
     await MailOAuthService.save(user.id, google('on@gmail.com', true))
-    await call(client, user, null, 'post', '/api/mail/accounts', {
-      emailAddress: 'private@gmail.com',
-      provider: 'google',
-      fetchedBy: 'devices',
-    })
     const start = await call(client, user, null, 'post', '/api/mail/oauth/google/start', {
       client: 'web',
     })
     start.assertStatus(200)
     await MailOAuthService.save(user.id, google('on@gmail.com', false))
     // They sign in at Google as someone else than the button was for.
-    for (const other of ['private@gmail.com', 'new@gmail.com']) {
-      await assert.rejects(
-        () => MailOAuthService.save(user.id, google(other, false)),
-        NotConnectedError
-      )
-    }
-    const accounts = await MailAccount.query().where('userId', user.id).orderBy('emailAddress')
-    assert.deepEqual(
-      accounts.map(({ emailAddress, fetchedBy }) => [emailAddress, fetchedBy]),
-      [
-        ['on@gmail.com', 'server'],
-        ['private@gmail.com', 'devices'],
-      ]
+    await assert.rejects(
+      () => MailOAuthService.save(user.id, google('private@gmail.com', false)),
+      NotConnectedError
     )
-    assert.isNull(accounts[1].oauthRefreshToken)
+    const accounts = await MailAccount.query().where('userId', user.id)
+    assert.deepEqual(
+      accounts.map(({ emailAddress }) => emailAddress),
+      ['on@gmail.com']
+    )
   })
 })

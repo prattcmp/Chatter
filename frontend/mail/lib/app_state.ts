@@ -4,20 +4,16 @@
  * signed in comes from the app's own state (lib/app_state.ts).
  */
 import type { WebsiteApps } from '~/mail/lib/website_mail'
-import { reactive, watch } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import type { Folder } from '@shared/mail/folders'
 import { appState as app } from '~/lib/app_state'
 import { request } from '~/mail/lib/http'
 import { localRequest } from '~/mail/lib/local_engine'
-import { both } from '~/mail/lib/sources'
+import { both, serverMail } from '~/mail/lib/sources'
 import { readReadyMail } from '~/mail/lib/ready_mail'
-import { deviceMailboxes, setEncryption, type EncryptionStatus } from '~/mail/lib/encryption_state'
-import {
-  giveKeys,
-  keepOnlyDevices,
-  loadDeviceMailboxes,
-  signedInHere,
-} from '~/mail/lib/device_mail'
+import { mailLock, setEncryption, type EncryptionStatus } from '~/mail/lib/encryption_state'
+import { loadDeviceMailboxes, problemHere, signedInHere } from '~/mail/lib/device_mail'
+import { openPrivateMail, privateLocked, privateMail } from '~/mail/lib/private_mail'
 import { loadMailKeys } from '~/mail/lib/sealed'
 
 export type AccountSummary = {
@@ -37,12 +33,8 @@ export type AccountSummary = {
   canFetch: boolean
   canSend: boolean
   lastSyncError: string | null
-  /** 'devices': only this person's own devices fetch and send its mail (missing from older servers). */
-  fetchedBy?: 'server' | 'devices'
-  /** Always on only until then, for its vacation reply. */
-  privateAgainAt?: string | null
-  /** With 'devices': where a copy of what's sent is filed. */
-  sentFolder?: string | null
+  /** Only this person's own devices fetch and send its mail (lib/private_mail.ts). */
+  private?: boolean
   /** Older mail is still coming in (missing from older servers). */
   backfilling?: boolean
 }
@@ -65,6 +57,8 @@ export type State = {
     accounts: AccountSummary[]
     providers?: MailProviders
     storage?: MailStorage
+    /** Whether the server has any mail of theirs (missing from an older one: it may). */
+    keepsMail?: boolean
     /** The website's client ids at the providers, for Private mailboxes there. */
     website?: WebsiteApps
     /** Whether the server keeps its mail encrypted (missing from an older one). */
@@ -75,21 +69,67 @@ export type State = {
 
 const state = reactive<State>({ mail: null, ai: null })
 
+/** Private mailboxes, from this device's copy of the vault: the server knows of none. */
+const own = computed((): AccountSummary[] => {
+  void privateMail.version
+  const boxes = privateMail.here?.settings.mailboxes() ?? []
+  return boxes.map((box) => ({
+    id: box.id,
+    private: true,
+    provider: box.provider,
+    label: box.label,
+    emailAddress: box.emailAddress,
+    displayName: box.displayName,
+    signature: box.signature,
+    isDefault: box.isDefault,
+    inUnifiedInbox: box.inUnifiedInbox,
+    notify: box.notify,
+    canFetch: signedInHere(box.id),
+    canSend: true,
+    lastSyncError: problemHere(box.id),
+    backfilling: box.backfilling && signedInHere(box.id),
+  }))
+})
+
+/** All there are, and one default From among them: a Private one's, if there is one. */
+const whole = computed(() => {
+  const { mail } = state
+  if (!mail) return null
+  const others = own.value.some(({ isDefault }) => isDefault)
+    ? mail.accounts.map((account) => ({ ...account, isDefault: false }))
+    : mail.accounts
+  const accounts = [...own.value, ...others]
+  return { ...mail, accounts, canFetch: accounts.some(({ canFetch }) => canFetch) }
+})
+
 export const appState = reactive({
   get user() {
     return app.user
   },
   get mail() {
-    return state.mail
+    return whole.value
   },
   get ai() {
     return state.ai
   },
 })
 
+/**
+ * Whether the tab waits for this device's keys (components/mail_gate.vue): for
+ * mail kept encrypted, or Private mail. Someone with other mail here, who may
+ * have no Private mail at all, isn't kept from it (components/sign_in_here.vue).
+ */
+export const mailGated = computed(
+  () =>
+    mailLock.value === 'locked' ||
+    mailLock.value === 'changed' ||
+    privateLocked.value === 'had' ||
+    (privateLocked.value === 'maybe' && !whole.value?.accounts.length)
+)
+
 /** The mailboxes left out of the unified Inbox: they're only under their own names. */
 export function leftOutOfInbox() {
-  const accounts = state.mail?.accounts ?? []
+  const accounts = whole.value?.accounts ?? []
   return accounts.filter((a) => a.inUnifiedInbox === false).map((a) => a.id)
 }
 
@@ -131,48 +171,41 @@ export async function refreshAppState(timeoutMs?: number) {
     }
   }
   setEncryption(next.mail?.encryption)
-  await loadDeviceMailboxes(next.mail?.website).catch(() => undefined)
-  Object.assign(state, withDeviceMailboxes(next))
-  // Always on now, or gone: this device's sign-in to it goes too.
-  if (next.mail) {
-    // Except one that's only Always on for a while.
-    const back = next.mail.accounts.filter((one) => one.privateAgainAt).map((one) => one.id)
-    await keepOnlyDevices(new Set([...deviceMailboxes.value, ...back]))
-  }
+  serverMail.keeps = next.mail?.keepsMail !== false
+  Object.assign(state, next)
   await loadMailKeys()
-  await giveKeys().catch(() => undefined)
-  // Mail found here: its copies of the server's settings are brought up to date once.
-  if (here && !mirroredOnce) {
-    mirroredOnce = true
-    void import('~/mail/lib/mail').then(({ mirrorSettings }) =>
-      mirrorSettings().catch(() => (mirroredOnce = false))
-    )
-  }
+  await openPrivateMail()
+  await loadDeviceMailboxes(next.mail?.website).catch(() => undefined)
+  // Settings go where they belong now, and copies of them are brought up to date.
+  void import('~/mail/lib/mail').then(({ settleHome, mirrorSettings }) => {
+    if (privateMail.here) return settleOnce(settleHome)
+    if (here && !mirroredOnce) {
+      mirroredOnce = true
+      return mirrorSettings().catch(() => (mirroredOnce = false))
+    }
+  })
 }
 
-/** Mailboxes only devices fetch: this one, if it's signed in. Any can send, through one that is. */
-function withDeviceMailboxes(next: State): State {
-  if (!next.mail) return next
-  const accounts = next.mail.accounts.map((account) =>
-    account.fetchedBy === 'devices'
-      ? { ...account, canFetch: signedInHere(account.id), canSend: true }
-      : account
-  )
-  deviceMailboxes.value = new Set(
-    accounts.filter((account) => account.fetchedBy === 'devices').map((account) => account.id)
-  )
-  const canFetch = next.mail.canFetch || accounts.some((account) => account.canFetch)
-  return { ...next, mail: { ...next.mail, accounts, canFetch } }
-}
+let settling: Promise<unknown> | null = null
+const settleOnce = (settle: () => Promise<void>) =>
+  (settling ??= settle()
+    .catch((error) => console.warn('Settings not settled', error))
+    .finally(() => (settling = null)))
 
-/** Loads it once, before the first page of the tab (see mail/routes.ts). Never throws. */
+/**
+ * Loads it once, before the first page of the tab (see mail/routes.ts). Never
+ * throws. What this device has shows first: Private mail, or what the iPhone
+ * fetched ahead. The server is asked after.
+ */
 export async function ensureAppState() {
   if (state.mail || !app.user) return
-  // The iPhone has it already: the tab opens with that, and asks after.
-  const ready = await readReadyMail()
-  if (ready) {
+  const [ready] = await Promise.all([readReadyMail(), openPrivateMail()])
+  if (ready || privateMail.here) {
     await loadDeviceMailboxes().catch(() => undefined)
-    if (!state.mail) Object.assign(state, withDeviceMailboxes(ready.state))
+    if (ready) serverMail.keeps = ready.state.mail?.keepsMail !== false
+    else if (privateMail.here) serverMail.keeps = privateMail.here.settings.home === 'server'
+    if (!state.mail)
+      Object.assign(state, ready?.state ?? { mail: { canFetch: false, accounts: [] } })
     void refreshAppState().catch(() => undefined)
     return
   }

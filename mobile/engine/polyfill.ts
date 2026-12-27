@@ -39,6 +39,8 @@ class Utf8Encoder {
   }
 }
 
+const LONG = 2000
+
 /** UTF-8 only: other character sets go through the host. */
 class Utf8Decoder {
   readonly encoding = 'utf-8'
@@ -51,9 +53,14 @@ class Utf8Decoder {
 
   decode(input: Uint8Array | ArrayBuffer = new Uint8Array()) {
     const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+    let at = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0
+    if (bytes.length > LONG) {
+      // Swift is much faster at it. What it had to mend is looked at again here.
+      const text = native.decode(bytes.slice(at), 'utf-8')
+      if (text !== null && !text.includes('\ufffd')) return text
+    }
     let out = ''
     let codes: number[] = []
-    let at = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0
     while (at < bytes.length) {
       const [code, length] = character(bytes, at)
       if (code < 0) {
@@ -101,17 +108,24 @@ function character(bytes: Uint8Array, at: number): [code: number, length: number
   return [code, more + 1]
 }
 
-/** WebCrypto, as far as sealing goes. Nothing here can open anything: the engine never does. */
+/** Swift takes an array's buffer from its start: a view into a larger one is copied out. */
+export const whole = (bytes: Uint8Array) =>
+  bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice()
+
+type AesGcm = { iv: Uint8Array; additionalData: Uint8Array }
+
+/** WebCrypto, as far as sealing and opening the vault's pieces goes. */
 const subtle = {
   async importKey(_format: 'raw', key: Uint8Array) {
-    return key
+    return whole(key)
   },
-  async encrypt(
-    { iv, additionalData }: { iv: Uint8Array; additionalData: Uint8Array },
-    key: Uint8Array,
-    plaintext: Uint8Array
-  ) {
-    return native.seal(key, iv, plaintext, additionalData)
+  async encrypt({ iv, additionalData }: AesGcm, key: Uint8Array, plaintext: Uint8Array) {
+    return native.seal(key, whole(iv), whole(plaintext), whole(additionalData))
+  },
+  async decrypt({ iv, additionalData }: AesGcm, key: Uint8Array, sealed: Uint8Array) {
+    const opened = native.open(key, whole(iv), whole(sealed), whole(additionalData))
+    if (!opened) throw new Error('Not what was sealed')
+    return opened
   },
 }
 

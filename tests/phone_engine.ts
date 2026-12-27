@@ -1,8 +1,8 @@
-import { createCipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
 import { build } from 'vite'
-import type { Chatter } from '#shared/mail/device/courier_api'
+import type { Post } from '#shared/mail/device/engine'
 import { MailServerError, type Socket } from '#shared/mail/device/host'
 import type { JobResults, MailJob } from '#shared/mail/device/jobs'
 import type { Native } from '../mobile/engine/native.js'
@@ -29,7 +29,11 @@ const kindOf = (error: unknown) => (error instanceof MailServerError ? error.kin
  * The engine's script in a bare context: only what JavaScript itself has, as in
  * JavaScriptCore, and `native`, done by Node here and by MailEngine.swift there.
  */
-export async function phoneEngine(chatter: Chatter) {
+export async function phoneEngine(
+  post: Post = () => Promise.reject(new Error('Not asked')),
+  /** The phone's file, which outlasts the script. */
+  disk: { log: Uint8Array | null } = { log: null }
+) {
   const { host } = nodeHost()
   const sockets = new Map<number, Socket>()
   let last = 0
@@ -79,14 +83,20 @@ export async function phoneEngine(chatter: Chatter) {
         throw error
       }
     },
-    request: (method, path, body, done) =>
-      void chatter
-        .request(method as 'GET', path, body === null ? undefined : JSON.parse(body))
-        .then((reply) => done(null, reply.status, JSON.stringify(reply.body))),
-    upload: (path, bytes, done) =>
-      void chatter
-        .upload(path, atStart(bytes))
-        .then((reply) => done(null, reply.status, JSON.stringify(reply.body))),
+    post: (operation, body, done) =>
+      void post(operation, body).then(
+        (reply) => done(null, reply.status, reply.body),
+        () => done('closed', 0, '')
+      ),
+    readLog: () => disk.log && own(disk.log),
+    appendLog: (bytes) => {
+      disk.log = Buffer.concat([disk.log ?? new Uint8Array(), atStart(bytes)])
+      return true
+    },
+    writeLog: (bytes) => {
+      disk.log = bytes && atStart(bytes)
+      return true
+    },
     postForm: (url, form, done) =>
       void host.postForm(url, form).then(
         (reply) => done(null, reply.status, reply.body),
@@ -103,6 +113,17 @@ export async function phoneEngine(chatter: Chatter) {
       cipher.setAAD(atStart(ad))
       const sealed = [cipher.update(atStart(plaintext)), cipher.final(), cipher.getAuthTag()]
       return own(Buffer.concat(sealed))
+    },
+    open: (key, iv, sealed, ad) => {
+      const bytes = atStart(sealed)
+      const opening = createDecipheriv('aes-256-gcm', atStart(key), atStart(iv))
+      opening.setAAD(atStart(ad))
+      opening.setAuthTag(bytes.subarray(-16))
+      try {
+        return own(Buffer.concat([opening.update(bytes.subarray(0, -16)), opening.final()]))
+      } catch {
+        return null
+      }
     },
   }
   context = createContext({ native })

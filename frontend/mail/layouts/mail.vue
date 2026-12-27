@@ -63,9 +63,9 @@ import MessageList from '~/mail/components/message_list.vue'
 import SignInHere from '~/mail/components/sign_in_here.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { whenLabel } from '~/mail/lib/when'
-import { appState, type AccountSummary } from '~/mail/lib/app_state'
+import { appState, mailGated, type AccountSummary } from '~/mail/lib/app_state'
 import { onReselect } from '~/lib/areas'
-import { mailLock } from '~/mail/lib/encryption_state'
+import { privateMail } from '~/mail/lib/private_mail'
 import { mail, type ListFilter } from '~/mail/lib/mail'
 import {
   bulkChange,
@@ -91,7 +91,6 @@ const { openDraft } = useOpen()
 
 const folder = computed(() => route.params.folder as ListFolder)
 /** Mail is kept encrypted, and this device can't open it (yet). */
-const gated = computed(() => mailLock.value === 'locked' || mailLock.value === 'changed')
 /** Older mail still coming in for some account (the list fills as batches land, watch_mail.ts). */
 const olderMailComing = computed(() =>
   Boolean(appState.mail?.accounts.some((account) => account.backfilling))
@@ -418,7 +417,7 @@ onBeforeUnmount(() => {
     data-testid="mail-layout"
   >
     <div
-      v-if="gated"
+      v-if="mailGated"
       class="absolute inset-0 z-40 flex flex-col overflow-y-auto bg-paper"
       data-testid="mail-gate"
     >
@@ -870,8 +869,15 @@ onBeforeUnmount(() => {
           {{ f.label }}
         </button>
       </div>
+      <p
+        v-if="privateMail.filling && !store.messages.length"
+        class="px-6 py-12 text-center text-px-13.5 text-muted"
+        data-testid="filling"
+      >
+        Getting your mail…
+      </p>
       <div
-        v-if="appState.mail && !appState.mail.accounts.length && !store.messages.length"
+        v-else-if="appState.mail && !appState.mail.accounts.length && !store.messages.length"
         class="flex flex-col items-center gap-3 px-6 py-12 text-center"
         data-testid="no-accounts"
       >
@@ -898,7 +904,7 @@ onBeforeUnmount(() => {
       ]"
       aria-label="Message"
     >
-      <RouterView v-if="!gated" :key="paneKey(route)" />
+      <RouterView v-if="!mailGated" :key="paneKey(route)" />
     </section>
     <AskDialog />
   </div>

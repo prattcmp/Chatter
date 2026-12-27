@@ -68,6 +68,9 @@ export const newDraftValidator = vine.create({
   /** Start as a reply or forward of this message. */
   replyTo: vine.number().positive().withoutDecimals().optional(),
   mode: vine.enum(['reply', 'replyAll', 'forward']).optional(),
+  /** A draft that was in the person's vault until now: the conversation it's in. */
+  inReplyTo: vine.string().maxLength(998).nullable().optional(),
+  references: vine.string().maxLength(20_000).nullable().optional(),
 })
 
 export const listValidator = vine.create({
@@ -153,12 +156,6 @@ export const trustedSenderValidator = vine.create({
 export const mailAccountValidator = vine.create({
   /** The person was told its mail is stored encrypted: refused if it wouldn't be. */
   encrypted: vine.boolean().optional(),
-  /** "devices": the person's own devices fetch and send its mail, not this server. */
-  fetchedBy: vine.enum(['server', 'devices'] as const).optional(),
-  /** With "server", for a Private mailbox: only until then (ISO 8601), for its vacation reply. */
-  privateAgainAt: vine.string().maxLength(40).optional(),
-  /** With "devices": whose servers it's on, for its icon. */
-  provider: vine.enum(['imap', 'google', 'microsoft'] as const).optional(),
   emailAddress: vine.string().trim().toLowerCase().email().maxLength(254),
   displayName: vine.string().trim().maxLength(100).nullable().optional(),
   signature: vine.string().maxLength(5000).nullable().optional(),
@@ -203,12 +200,6 @@ export const aiTryValidator = vine.create({
 /** Messages in the Inbox a device found a rule matches. */
 export const applyRuleValidator = vine.create({
   ids: vine.array(vine.number().positive().withoutDecimals()).maxLength(1000),
-})
-
-/** What the local AI on the person's computer found about a message that waited for it. */
-export const settleRulesValidator = vine.create({
-  checked: vine.array(vine.number().positive().withoutDecimals()).maxLength(500),
-  matched: vine.array(vine.number().positive().withoutDecimals()).maxLength(500),
 })
 
 /** A question about an email that's only on the device asking (the desktop app's engine). */
@@ -273,5 +264,6 @@ export const rsvpValidator = vine.create({
 /** An iPhone asking for its key: whether it still has the one it got. */
 export const mailDeviceValidator = vine.create({
   renew: vine.boolean().optional(),
-  website: vine.boolean().optional(),
+  /** It fetches Private mailboxes, so it'd like to be woken for that. */
+  fetches: vine.boolean().optional(),
 })

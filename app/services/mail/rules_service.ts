@@ -1,5 +1,5 @@
-import { DateTime } from 'luxon'
 import type { Folder } from '#shared/mail/folders'
+import { applyActions } from '#shared/mail/filing'
 import { formatAddressList } from '#shared/mail/addresses'
 import { ruleMatches, type RuleAction, type RuleSubject } from '#shared/mail/rules'
 import Message from '#models/mail/message'
@@ -9,11 +9,7 @@ import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import ImapWriter from '#services/mail/imap_writer'
 import { runInBackground } from '#services/mail/background'
-import { sqlTime } from '#services/database'
 import MailSeal from '#services/mail/mail_seal'
-
-/** How long new mail waits for the local AI on its owner's computer. */
-const WAITS_DAYS = 30
 
 type RuleLike = Pick<Rule, 'match' | 'conditions' | 'actions' | 'stopProcessing'> & {
   id?: number
@@ -56,48 +52,23 @@ export default class RulesService {
 
   /** Does what a rule says to a message. Returns whether anything changed. */
   static async apply(actions: RuleAction[], message: Message) {
-    let changed = false
-    let movedTo: Folder | null = null
-    for (const action of actions) {
-      if (action.type === 'mark_read' && !message.isRead) {
-        message.isRead = true
-        changed = true
-      } else if (action.type === 'star' && !message.isStarred) {
-        message.isStarred = true
-        message.flagColor = message.flagColor ?? 'red'
-        changed = true
-      } else if (action.type === 'label') {
-        const label = await Label.query()
-          .where('id', action.labelId)
-          .where('userId', message.userId)
-          .first()
-        if (label) {
-          await message.related('labels').sync([label.id], false)
-          changed = true
-        }
-      } else if (action.type === 'move' && action.folder === 'custom') {
-        const folder = await CustomFolder.query()
-          .where('id', action.customFolderId)
-          .where('userId', message.userId)
-          .first()
-        if (folder && !(message.folder === 'custom' && message.customFolderId === folder.id)) {
-          message.merge({ folder: 'custom', customFolderId: folder.id, previousFolder: null })
-          movedTo = 'custom'
-          changed = true
-        }
-      } else if (action.type === 'move' && message.folder !== action.folder) {
-        message.previousFolder = action.folder === 'trash' ? message.folder : null
-        message.folder = action.folder
-        if (action.folder !== 'trash') message.customFolderId = null
-        movedTo = action.folder
-        changed = true
-      }
-    }
-    if (changed) {
+    const { userId } = message
+    const ids = (type: RuleAction['type']) => actions.some((action) => action.type === type)
+    const labels = ids('label') ? await Label.query().where('userId', userId).select('id') : []
+    const folders = ids('move')
+      ? await CustomFolder.query().where('userId', userId).select('id')
+      : []
+    const has = (rows: { id: number }[], id: number) => rows.some((row) => row.id === id)
+    const did = applyActions(actions, message, {
+      label: (id) => has(labels, id),
+      folder: (id) => has(folders, id),
+    })
+    if (did.labels.length) await message.related('labels').sync(did.labels, false)
+    if (did.changed) {
       await message.save()
-      ImapWriter.queueSync(message, { moved: movedTo !== null })
+      ImapWriter.queueSync(message, { moved: did.moved })
     }
-    return changed
+    return did.changed
   }
 
   /**
@@ -187,58 +158,6 @@ export default class RulesService {
       }
     }
     return { changed }
-  }
-
-  /** The rules a device found a message matches. What they do needs none of its text. */
-  static async applyMatched(message: Message, ids: number[]) {
-    if (!ids.length) return false
-    const rules = await Rule.query()
-      .where('userId', message.userId)
-      .where('enabled', true)
-      .whereIn('id', ids)
-    const byId = new Map(rules.map((rule) => [rule.id, rule]))
-    let changed = false
-    for (const id of ids) {
-      const rule = byId.get(id)
-      if (!rule || message.folder !== 'inbox') continue
-      if (!(await this.apply(rule.actions, message))) continue
-      changed = true
-      if (!message.filteredByRuleId) {
-        message.filteredByRuleId = rule.id
-        await message.save()
-      }
-    }
-    return changed
-  }
-
-  /**
-   * New mail that a phone brought in, still to be shown to the local AI: only
-   * the person's desktop app can (the mail is sealed, and it has the models).
-   * Newest first. Not what they've since moved, or what has waited too long
-   * for sorting it to be anything but a surprise.
-   */
-  static async waiting(userId: number) {
-    const messages = await Message.query()
-      .where('userId', userId)
-      .where('folder', 'inbox')
-      .whereNotNull('rulesWaiting')
-      .where('createdAt', '>', sqlTime(DateTime.now().minus({ days: WAITS_DAYS })))
-      .orderBy('date', 'desc')
-      .orderBy('id', 'desc')
-      .limit(500)
-    return messages.map(({ id, rulesWaiting }) => ({ id, rules: rulesWaiting! }))
-  }
-
-  /** What the local AI found, on the desktop app: which it could check, and which of those match. */
-  static async settle(userId: number, id: number, checked: number[], matched: number[]) {
-    const message = await Message.query().where('userId', userId).where('id', id).first()
-    const waiting = message?.rulesWaiting
-    // Another computer was first, or it's gone.
-    if (!message || !waiting) return { changed: false }
-    const left = waiting.filter((rule) => !checked.includes(rule))
-    await message.merge({ rulesWaiting: left.length ? left : null }).save()
-    const found = waiting.filter((rule) => checked.includes(rule) && matched.includes(rule))
-    return { changed: await this.applyMatched(message, found) }
   }
 
   /** Runs one rule on everything in a folder now. */

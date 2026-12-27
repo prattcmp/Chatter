@@ -27,7 +27,7 @@ import type { Outgoing } from '../device/write_message.js'
 import { composedHtmlForSending } from '../message_html.js'
 import type { MailVault } from '../vault/vault.js'
 import { discard } from './litter.js'
-import type { BodyRecord, FileRecord, MessageRecord } from './records.js'
+import type { BodyRecord, FileRecord, MessageRecord, Sending } from './records.js'
 import { blobsOf } from './take_in.js'
 
 /** How long a device has for one attempt, from when it claimed the message. */
@@ -66,6 +66,11 @@ export function nextDue(vault: MailVault, mailbox?: string) {
     if (next === null || at < next) next = at
   }
   return next
+}
+
+/** Nothing to wake a phone for any more. If this gets lost, one is woken for nothing. */
+export function dropWake(vault: MailVault, sending: Sending | null) {
+  if (sending?.wake) void vault.ask('wake/clear', { ids: [sending.wake] }).catch(() => undefined)
 }
 
 /** What a message says, from wherever the vault has it. */
@@ -117,7 +122,7 @@ export async function outgoingOf(
 }
 
 /** Claims whose answer from the server was lost, by message: if one did reach it, it's this device's. */
-const lost = new Map<string, string>()
+const lostClaims = new WeakMap<MailVault, Map<string, string>>()
 
 /** Whether this attempt has the message. Null: not known, the server can't be reached. */
 async function claimed(vault: MailVault, name: string, claim: string): Promise<boolean | null> {
@@ -173,6 +178,7 @@ export async function attempt(
   }
   try {
     const before = Date.now() + SEND_WITHIN_MS
+    const lost = own(lostClaims, vault)
     const earlier = lost.get(name)
     const claim = earlier ?? toB64(randomBytes(18))
     const mine =
@@ -187,6 +193,7 @@ export async function attempt(
     if (!mine) return { state: 'gone' }
     const message = vault.get<MessageRecord>(name)!
     const { sending } = message
+    dropWake(vault, sending)
     let sent
     try {
       sent = await session.send(message, () => {
@@ -233,10 +240,17 @@ export async function attempt(
 const OFFLINE = 'Chatter didn’t answer. It goes out once this device is connected.'
 
 /** When this device first saw each claim that's still there. */
-const watched = new Map<string, { claim: string; since: number }>()
+const watchedClaims = new WeakMap<MailVault, Map<string, { claim: string; since: number }>>()
+
+/** What's remembered for a vault, for as long as it's open. */
+function own<T>(all: WeakMap<MailVault, Map<string, T>>, vault: MailVault) {
+  if (!all.has(vault)) all.set(vault, new Map())
+  return all.get(vault)!
+}
 
 /** Attempts gone silent: whoever claimed them hasn't said how they went, so their owner is asked. */
 export async function settleSilent(vault: MailVault, now = Date.now()) {
+  const watched = own(watchedClaims, vault)
   const open = new Set<string>()
   for (const [name, { folder, sending }] of [...vault.all<MessageRecord>('message')]) {
     if (folder !== 'scheduled' || !sending?.claim || sending.unsure) continue

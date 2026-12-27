@@ -10,6 +10,7 @@ import EncryptFirst from '~/mail/components/settings/encrypt_first.vue'
 import TextField from '~/mail/components/text_field.vue'
 import { accounts, PROVIDER_LABELS, type MailAccount } from '~/mail/lib/mail'
 import { canSignInHere, fetchesMail } from '~/mail/lib/device_mail'
+import { useE2ee } from '~/composables/use_e2ee'
 import { encryption } from '~/mail/lib/encryption_state'
 import { MODES, modeName, modeOf } from '~/mail/lib/mailbox_modes'
 import { device } from '~/mail/lib/platform'
@@ -55,27 +56,32 @@ const changes = computed(() => {
   if (other.value === 'always-on') {
     return [
       'The Chatter server signs in to the mailbox, keeps that sign-in, and sees each message as it passes through.',
-      'It fetches and sends while your devices are off, and you can schedule mail.',
+      'It fetches the mailbox again from your mail server. Labels and snoozes on its mail here don’t carry over.',
+      'It fetches and sends while your devices are off, scheduled mail too.',
     ]
   }
   const here = `This ${device} signs in to the mailbox. Your other devices each sign in once, in this same place.`
   if (mode.value === 'this-computer') {
     return [
       here,
-      'Encrypted copies of its mail go to the Chatter server, which can’t read them, so your other devices show it too.',
+      'Your devices share it through sealed pieces on the Chatter server, which can’t tell what’s in them.',
       'It’s fetched again from your mail server. Labels and snoozes on the copies kept here don’t carry over.',
     ]
   }
   return [
     here,
-    'The Chatter server deletes the sign-in it has, and stops fetching and sending. Mail it already keeps stays, encrypted.',
+    'The Chatter server deletes the sign-in it has and its copies of this mailbox’s mail, and stops fetching and sending.',
+    `This ${device} fetches the mail again from your mail server. Drafts come along. Labels and snoozes don’t. Mail that’s only in Chatter, not on your mail server, stays on the Chatter server, encrypted.`,
     MODES.private.cost,
-    'New replies don’t join conversations from before the switch.',
   ]
 })
 
+const { status: keysStatus } = useE2ee()
+const keysOnly = computed(() => other.value === 'private')
+
 function begin() {
-  step.value = !encryption.keyId ? 'encrypt' : 'agree'
+  const ready = keysOnly.value ? keysStatus.value === 'ready' : encryption.keyId
+  step.value = ready ? 'agree' : 'encrypt'
 }
 
 async function agree() {
@@ -124,6 +130,7 @@ async function agree() {
     <EncryptFirst
       v-else-if="step === 'encrypt'"
       class="mt-3"
+      :keys-only="keysOnly"
       @done="step = 'agree'"
       @cancel="step = 'closed'"
     />

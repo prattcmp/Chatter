@@ -4,6 +4,7 @@
  * (shared/mail/vault/seal.ts).
  */
 import type { Address } from '../addresses.js'
+import type { MailboxAccess } from '../device/jobs.js'
 import type { Filed } from '../filing.js'
 import type { FlagColor } from '../flags.js'
 import type { Folder } from '../folders.js'
@@ -26,8 +27,10 @@ export type MailboxRecord = {
   keepCount: number | null
   /** ISO 8601. Mail from before then isn't new. */
   createdAt: string
-  /** Its servers, so another device can suggest them. */
-  servers: { incoming: string; outgoing: string; user: string } | null
+  /** Its servers, so the person types only the password on another device. */
+  servers: (Pick<MailboxAccess, 'incoming' | 'outgoing'> & { user: string }) | null
+  /** Its owner is just making it Always on. */
+  leaving?: boolean
 }
 
 /**
@@ -80,6 +83,8 @@ export type Sending = {
   claim: string | null
   /** Nobody can tell whether it went: its owner is asked. */
   unsure: boolean
+  /** What the Chatter server knows it by, to wake the person's phones in time. All it knows. */
+  wake?: string
 }
 
 /** "message/<mailbox>/…", or "message/new/<random>" for one written in Chatter. */
@@ -167,6 +172,9 @@ const TOGETHER: Record<string, string[][]> = {
   ],
 }
 
+/** Items that any device names the same way. */
+const MADE_BY_ANY = /^(folder|own-folder|trusted|message\/(?!new\/))/
+
 type Fields = Record<string, unknown>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const further = (pick: (...values: number[]) => number, a: unknown, b: unknown) =>
@@ -179,10 +187,12 @@ export const mergeRecords: Merge = (name, before, mine, theirs) => {
     // The other missed it at the provider because this one was just moving it.
     if (!same((mine as MessageRecord).at, (before as MessageRecord).at)) return mine
   }
-  // Deleted by either: gone. A new item the other device also made: theirs, to start with.
+  // Deleted by either: gone.
   if (mine === null || theirs === null) return null
   const [was, here, there] = [before as Fields | null, mine as Fields, theirs as Fields]
-  if (!was) return theirs
+  // New, and there already. Where both would give it the same name, the other
+  // device made it too: theirs, to start with. Otherwise it's this one's own.
+  if (!was) return MADE_BY_ANY.test(name) ? theirs : mine
   const out: Fields = { ...there }
   const groups = TOGETHER[kind] ?? []
   const grouped = new Set(groups.flat())
