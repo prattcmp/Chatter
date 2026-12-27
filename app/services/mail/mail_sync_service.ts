@@ -347,8 +347,7 @@ export default class MailSyncService {
       last = Math.max(last, item.uid)
       if (since !== null && new Date(item.internalDate ?? 0).getTime() < since) {
         row.backfilled = false
-      }
-      else fresh.push({ uid: item.uid, size: item.size ?? 0 })
+      } else fresh.push({ uid: item.uid, size: item.size ?? 0 })
     }
     const uids: number[] = []
     for (const { uid, size } of fresh.sort((a, b) => a.uid - b.uid)) {

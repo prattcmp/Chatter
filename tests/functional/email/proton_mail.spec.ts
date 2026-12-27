@@ -482,7 +482,13 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     await (ProtonMail as unknown as { tidying: Promise<void> }).tidying
     // Not while Grace signs in.
     assert.deepEqual(inBridge(), ['ada'])
-    await call(client, grace, null, 'delete', `/api/mail/proton-mail/sign-in/${started.body().loginId}`)
+    await call(
+      client,
+      grace,
+      null,
+      'delete',
+      `/api/mail/proton-mail/sign-in/${started.body().loginId}`
+    )
     await (ProtonMail as unknown as { tidying: Promise<void> }).tidying
     assert.deepEqual(inBridge(), [])
   })
