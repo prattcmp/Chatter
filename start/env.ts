@@ -122,6 +122,9 @@ export default await Env.create(new URL('../', import.meta.url), {
   /** Yahoo by OAuth, for an app Yahoo has approved for mail (else: app passwords). */
   YAHOO_MAIL_CLIENT_ID: Env.schema.string.optional(),
   YAHOO_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
+  /** Proton Mail through Proton's own Bridge: its program and its folder. */
+  EMAIL_PROTON_BRIDGE: Env.schema.string.optional(),
+  EMAIL_PROTON_FOLDER: Env.schema.string.optional(),
   /** The Proton bridge built into this server (config/email.ts, proton/). */
   PROTON_BRIDGE_IMAP_PORT: Env.schema.number.optional(),
   PROTON_BRIDGE_SMTP_PORT: Env.schema.number.optional(),

@@ -12,6 +12,7 @@
 import { middleware } from '#start/kernel'
 import {
   mailAccountThrottle,
+  protonSignInThrottle,
   mailReadyThrottle,
   mailSyncThrottle,
   mailTunnelThrottle,
@@ -256,7 +257,20 @@ router
           .as('mail.yahoo.sign_in')
           .use(mailAccountThrottle)
 
-        // Proton Mail through the bridge in this server, signed in a step at a time.
+        // Proton Mail through Proton Mail Bridge on this server, signed in to a step at a time.
+        router
+          .post('proton-mail/sign-in', [controllers.mail.ProtonMail, 'begin'])
+          .as('mail.proton_mail.begin')
+          .use(protonSignInThrottle)
+        router
+          .post('proton-mail/sign-in/:id', [controllers.mail.ProtonMail, 'continue'])
+          .as('mail.proton_mail.continue')
+          .use(protonSignInThrottle)
+        router
+          .delete('proton-mail/sign-in/:id', [controllers.mail.ProtonMail, 'cancel'])
+          .as('mail.proton_mail.cancel')
+
+        // The bridge that was once built into this server: not offered.
         router
           .post('proton/login', [controllers.mail.Proton, 'begin'])
           .as('mail.proton.begin')

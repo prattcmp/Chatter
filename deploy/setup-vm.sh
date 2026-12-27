@@ -12,9 +12,9 @@ ROOT=/opt/chatter
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo." >&2; exit 1; }
 cd "$(dirname "$0")"
 
-echo "==> Packages"
+echo "==> Packages (gnupg and pass: for Proton Mail Bridge's keys, if you use it)"
 apt-get update -q
-DEBIAN_FRONTEND=noninteractive apt-get install -yq ca-certificates curl cron libatomic1 sudo
+DEBIAN_FRONTEND=noninteractive apt-get install -yq ca-certificates curl cron gnupg libatomic1 pass sudo
 
 echo "==> User and folders"
 id chatter >/dev/null 2>&1 || useradd --create-home --shell /bin/bash chatter

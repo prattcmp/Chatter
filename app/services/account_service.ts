@@ -1,5 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
 import type User from '#models/user'
+import ProtonMail from '#services/mail/proton_mail/proton_mail_service'
 import UsernameService from '#services/username_service'
 
 /**
@@ -21,5 +22,7 @@ export default class AccountService {
       await UsernameService.holdForDeletedAccount(trx, user)
       await trx.from('users').where('id', user.id).delete()
     })
+    // Their Proton accounts go from Proton Mail Bridge too. It takes its time.
+    void ProtonMail.tidy()
   }
 }

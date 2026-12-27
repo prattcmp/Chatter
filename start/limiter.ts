@@ -192,6 +192,14 @@ export const mailAccountThrottle = limiter.define('mail_account', (ctx) => {
     .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
 })
 
+/** Signing in to Proton Mail, per account: Proton counts tries against the whole server. */
+export const protonSignInThrottle = limiter.define('proton_sign_in', (ctx) => {
+  return limiter
+    .allowRequests(20)
+    .every('10 minutes')
+    .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+})
+
 /** Fetching mail, per account. The app asks every few minutes, and on Refresh. */
 export const mailSyncThrottle = limiter.define('mail_sync', (ctx) => {
   return limiter

@@ -17,6 +17,12 @@ const ECDSA_SHA256 = seq(oid('2a8648ce3d040302'))
 const nameOf = (text: string) => seq(der(0x31, seq(oid('550403'), der(0x0c, Buffer.from(text)))))
 const time = (at: Date) => der(0x18, Buffer.from(at.toISOString().replace(/[-:T]|\.\d+/g, '')))
 
+/** A server's name, or its address. */
+const altName = (host: string) =>
+  /^[\d.]+$/.test(host)
+    ? der(0x87, Buffer.from(host.split('.').map(Number)))
+    : der(0x82, Buffer.from(host))
+
 export type Signer = { name: string; key: KeyObject }
 export type Certificate = Signer & { der: Buffer; key: KeyObject; cert: string; keyPem: string }
 
@@ -46,7 +52,7 @@ export function certificate(options: {
   const extension = (id: string, value: Buffer, critical = false) =>
     seq(oid(id), ...(critical ? [Buffer.from('0101ff', 'hex')] : []), der(0x04, value))
   const extensions = hosts
-    ? [extension('551d11', seq(...hosts.map((host) => der(0x82, Buffer.from(host)))))]
+    ? [extension('551d11', seq(...hosts.map(altName)))]
     : [
         extension('551d13', seq(Buffer.from('0101ff', 'hex')), true),
         extension('551d0f', Buffer.from('03020204', 'hex'), true),

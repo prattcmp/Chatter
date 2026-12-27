@@ -15,6 +15,7 @@ export async function imapClient(account: MailAccount) {
     servername: target.servername,
     port: target.port,
     secure: target.secure,
+    ...(target.certificate ? { doSTARTTLS: true, tls: { ca: target.certificate } } : {}),
     auth: target.auth ?? undefined,
     logger: false,
     // Yahoo shows only a folder's newest messages (1,000 or so) unless they're
