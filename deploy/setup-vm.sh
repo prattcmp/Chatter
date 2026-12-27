@@ -12,7 +12,7 @@ ROOT=/opt/chatter
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo." >&2; exit 1; }
 cd "$(dirname "$0")"
 
-echo "==> Packages (gnupg and pass: for Proton Mail Bridge's keys, if you use it)"
+echo "==> Packages (gnupg and pass: for Proton Mail Bridge, and checking its packages)"
 apt-get update -q
 DEBIAN_FRONTEND=noninteractive apt-get install -yq ca-certificates curl cron gnupg libatomic1 pass sudo
 
@@ -71,6 +71,36 @@ PATH=/usr/local/bin:/usr/bin:/bin
 15 3 * * * chatter [ ! -e /opt/chatter/current ] || bash /opt/chatter/current/deploy/release.sh maintenance 2>&1 | logger -t chatter-maintenance
 CRON
 chmod 644 /etc/cron.d/chatter
+
+echo "==> Proton Mail Bridge: installed, and kept at Proton's latest release"
+# Owned by root, outside the releases "chatter" can write to.
+install -m 755 update-bridge.sh /usr/local/sbin/chatter-update-bridge
+cat >/etc/systemd/system/chatter-bridge-update.service <<'UNIT'
+[Unit]
+Description=Update Proton Mail Bridge for Chatter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/chatter-update-bridge
+UNIT
+cat >/etc/systemd/system/chatter-bridge-update.timer <<'UNIT'
+[Unit]
+Description=Update Proton Mail Bridge for Chatter, daily at night
+
+[Timer]
+OnCalendar=*-*-* 04:30
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now chatter-bridge-update.timer
+# Now too. If GitHub can't be reached, the rest of the setup still counts.
+/usr/local/sbin/chatter-update-bridge || echo "NOTE: Bridge wasn't updated now; the timer tries again tonight."
 
 echo
 echo "Done."
