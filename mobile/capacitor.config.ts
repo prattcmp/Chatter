@@ -56,10 +56,16 @@ const config: CapacitorConfig = {
     ReadyMail: { server },
     // How the app is registered with Google and Microsoft, for mailboxes the
     // phone signs in to itself (MailEngine.swift). Client IDs aren't secrets.
+    // Microsoft's is the server's unless the apps have their own (one
+    // registration serves both); Google's has to be an iOS client.
     MailEngine: {
       server,
       google: process.env.CHATTER_IOS_GOOGLE_CLIENT_ID ?? '',
-      microsoft: process.env.CHATTER_APPS_MICROSOFT_CLIENT_ID ?? '',
+      microsoft:
+        process.env.CHATTER_APPS_MICROSOFT_CLIENT_ID ||
+        process.env.MICROSOFT_MAIL_CLIENT_ID ||
+        process.env.MICROSOFT_CLIENT_ID ||
+        '',
     },
   },
 }

@@ -484,6 +484,12 @@ keep it in its binary logs until they expire.
 Private mailboxes there sign in with OAuth from each device, so each needs its own
 registration. None of these ids is a secret. What isn't registered isn't offered.
 
+Left unset, the website's ids and `CHATTER_APPS_MICROSOFT_CLIENT_ID` are the ones
+Always on mailboxes use (`GOOGLE_MAIL_CLIENT_ID` or `GOOGLE_CLIENT_ID`,
+`MICROSOFT_MAIL_CLIENT_ID` or `MICROSOFT_CLIENT_ID`): add the redirects and
+platforms below to those apps. Google's iPhone and desktop clients have to be
+their own, since a web client can't sign in from an app.
+
 | Where   | Google                                                            | Microsoft (one app for all)                     | Set                                                                                                                          |
 | ------- | ----------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | iPhone  | iOS client, bundle id `app.tochatter.chatter`                     | iOS / macOS platform, same bundle id            | `CHATTER_IOS_GOOGLE_CLIENT_ID`, `CHATTER_APPS_MICROSOFT_CLIENT_ID` when building                                             |

@@ -23,10 +23,28 @@ const ace = (...args) =>
 const args = process.argv.slice(2).filter((arg) => arg !== '--')
 if (args.length) process.exit(ace('test', 'unit', 'functional', ...args))
 
-// What `node ace test` does first, once instead of in every process.
-const codegen = spawnSync(process.execPath, ['ace', 'codegen'], { cwd: root, encoding: 'utf8' })
-if (codegen.status !== 0) {
-  console.error(codegen.stdout + codegen.stderr)
+/**
+ * What `node ace test` does first, once instead of in every process. It's done
+ * when it says so: `ace codegen` starts the app as the web server does and
+ * never stops it, so once anything has logged, the dev logger's worker
+ * (start/logger/pretty_roll.js) keeps it open for good.
+ */
+const codegen = await new Promise((resolve) => {
+  const child = spawn(process.execPath, ['ace', 'codegen'], { cwd: root })
+  let output = ''
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8')
+    stream.on('data', (chunk) => {
+      output += chunk
+      if (!output.includes('Codegen files generated')) return
+      child.kill()
+      resolve({ ok: true, output })
+    })
+  }
+  child.on('exit', (code) => resolve({ ok: code === 0, output }))
+})
+if (!codegen.ok) {
+  console.error(codegen.output)
   process.exit(1)
 }
 

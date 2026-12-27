@@ -72,11 +72,17 @@ export default defineConfig(({ mode, command }) => {
  * How the desktop app is registered with Google and Microsoft, to sign in to
  * mailboxes itself (desktop/src/device_mail.ts). None of it is secret, not
  * even Google's "client secret" for desktop apps: every copy has it.
+ *
+ * One Microsoft registration serves the apps and the server alike (its
+ * "Mobile and desktop" platform), so without an id of the apps' own it's the
+ * server's. Google's can't be shared: only a Desktop app client signs in here.
+ * mobile/capacitor.config.ts does the same for the iPhone.
  */
 function desktopMailApps(env: Record<string, string | undefined>) {
   const google = env.CHATTER_DESKTOP_GOOGLE_CLIENT_ID
   const clientSecret = env.CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET
-  const microsoft = env.CHATTER_APPS_MICROSOFT_CLIENT_ID
+  const microsoft =
+    env.CHATTER_APPS_MICROSOFT_CLIENT_ID || env.MICROSOFT_MAIL_CLIENT_ID || env.MICROSOFT_CLIENT_ID
   return {
     ...(google && { google: { clientId: google, ...(clientSecret && { clientSecret }) } }),
     ...(microsoft && { microsoft: { clientId: microsoft } }),
