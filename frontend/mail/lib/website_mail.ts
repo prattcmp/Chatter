@@ -1,7 +1,8 @@
 /**
  * Private mailboxes on the website: Gmail and Microsoft 365, fetched and sent
- * from by the page itself, through their own web services (a browser can't
- * speak IMAP, so other providers need the apps).
+ * from by the page itself, through their own web services. A browser can't
+ * open a connection to other providers' mail servers: for those, tunnel/ has
+ * the Chatter server pass encrypted bytes along (if it offers that).
  *
  * It's the same as an app's engine to the rest of the Email tab
  * (lib/device_mail.ts), but only lasts as long as the tab: the token is good
@@ -11,7 +12,7 @@
 import { reactive } from 'vue'
 import { randomBytes, toB64 } from '@shared/e2ee/bytes'
 import { type Host, mailProblem } from '@shared/mail/device/host'
-import type { JobResults } from '@shared/mail/device/jobs'
+import type { JobResults, MailboxAccess } from '@shared/mail/device/jobs'
 import { SignedOutError } from '@shared/mail/device/oauth'
 import { type Fetch, GmailApi, GraphApi, type ProviderApi } from '@shared/mail/device/provider_api'
 import { NotAllowedError, readVacation, writeVacation } from '@shared/mail/device/vacation'
@@ -28,10 +29,33 @@ import type { Engine, OAuthProvider } from '~/mail/lib/device_mail'
 import { privateMail } from '~/mail/lib/private_mail'
 
 /** How the website is registered with each provider (GET /api/mail/state). */
-export type WebsiteApps = Partial<Record<OAuthProvider, string | null>>
+export type WebsiteApps = Partial<Record<OAuthProvider, string | null>> & {
+  /** Whether it reaches other providers (EMAIL_WEBSITE_TUNNEL). */
+  imap?: boolean
+}
 
 const apps = reactive<WebsiteApps>({})
-export const setWebsiteApps = (now: WebsiteApps = {}) => void Object.assign(apps, now)
+
+/** Mailboxes at other providers. Only on the website, if the server offers it. */
+let others: typeof import('~/mail/lib/tunnel/other_providers') | null = null
+const inApp = import.meta.env.MODE === 'native' || import.meta.env.MODE === 'desktop'
+
+export async function setWebsiteApps(now?: WebsiteApps) {
+  if (!now) return
+  Object.assign(apps, now)
+  if (inApp) return
+  if (now.imap) others ??= await import('~/mail/lib/tunnel/other_providers')
+  else {
+    forgetPasswords()
+    others = null
+  }
+}
+
+/** Also what an earlier page kept, whether or not it can be used now. */
+function forgetPasswords() {
+  others?.forget()
+  localStorage.removeItem('chatter:website-mail-passwords')
+}
 
 /** Registered with the providers as this website's return address. */
 const RETURN = '/mail-signed-in.html'
@@ -116,9 +140,17 @@ const decode: Host['decode'] = (bytes, charset) => {
 const oneAtATime = <T>(name: string, work: () => Promise<T>): Promise<T> =>
   navigator.locks ? (navigator.locks.request(name, work) as Promise<T>) : work()
 
-async function turn(mailbox: string, onlySend: boolean): Promise<JobResults['turn']> {
-  const vault = privateMail.here?.vault
-  if (!vault) throw new Error('Unlock your messages to fetch mail here.')
+type Options = { older: boolean; onlySend: boolean }
+
+async function turn(mailbox: string, options: Options): Promise<JobResults['turn']> {
+  const { here } = privateMail
+  if (!here) throw new Error('Unlock your messages to fetch mail here.')
+  const { vault } = here
+  const { onlySend } = options
+  if (others?.hasPassword(mailbox)) {
+    const { turn: takeTurn } = others
+    return oneAtATime(`chatter-mail-${mailbox}`, () => takeTurn(decode, here, mailbox, options))
+  }
   const nothing = { fetched: 0, more: false, problem: null }
   const sent: Attempt[] = []
   try {
@@ -141,10 +173,10 @@ async function turn(mailbox: string, onlySend: boolean): Promise<JobResults['tur
 // Leaving the page while something goes would leave open whether it went.
 globalThis.addEventListener?.('beforeunload', (event) => {
   const vault = privateMail.here?.vault
-  if (!vault || !kept) return
+  if (!vault) return
   const soon = Date.now() + 60_000
-  const goes = Object.entries(kept.mailboxes).some(([mailbox, login]) => {
-    const at = usable(login) ? nextDue(vault, mailbox) : null
+  const goes = signedIn().some((mailbox) => {
+    const at = nextDue(vault, mailbox)
     return at !== null && at <= soon
   })
   if (goes) event.preventDefault()
@@ -152,7 +184,7 @@ globalThis.addEventListener?.('beforeunload', (event) => {
 
 /* -------------------------------- Signing in ------------------------------- */
 
-const tickets = new Map<string, WebsiteLogin>()
+const tickets = new Map<string, WebsiteLogin | MailboxAccess>()
 const WAIT_MS = 10 * 60_000
 
 /** What the provider's page came back with. Null: its window was closed. */
@@ -204,6 +236,15 @@ async function signIn(provider: OAuthProvider, address?: string, vacation = fals
   }
 }
 
+/** With servers and a password: tried now, and kept by `keep`. */
+async function signInWith(access: MailboxAccess) {
+  const problem = await others!.check(decode, access)
+  if (problem) return { ticket: null, address: null, problem }
+  const ticket = toB64(randomBytes(18))
+  tickets.set(ticket, access)
+  return { ticket, address: null, problem: null }
+}
+
 /** Gmail's and Microsoft's vacation replies are set the same way as in the apps. */
 const host = {
   api: async (method: string, url: string, token: string, body: string | null) => {
@@ -222,20 +263,27 @@ const host = {
   },
 } as Host
 
+/** The mailboxes this page can fetch and send for now. */
+const signedIn = () => [
+  ...Object.entries(kept?.mailboxes ?? {}).flatMap(([name, login]) => (usable(login) ? name : [])),
+  ...(others?.kept().mailboxes ?? []),
+]
+
 export const websiteEngine: Engine = {
   async status() {
-    const mailboxes = Object.entries(kept?.mailboxes ?? {})
     return {
-      account: kept?.account ?? null,
-      mailboxes: mailboxes.filter(([, login]) => usable(login)).map(([name]) => name),
+      account: kept?.account ?? others?.kept().account ?? null,
+      mailboxes: signedIn(),
       providers: (['google', 'microsoft'] as const).filter((provider) => apps[provider]),
+      passwords: others !== null,
     }
   },
 
   /** The page has the vault open itself. */
   async useKeys() {},
 
-  async signIn({ provider, address, vacation }) {
+  async signIn({ access, provider, address, vacation }) {
+    if (access && others) return signInWith(JSON.parse(access) as MailboxAccess)
     if (!provider) {
       const problem = 'The website can’t sign in there. Use Chatter’s iPhone or computer app.'
       return { ticket: null, address: null, problem }
@@ -247,17 +295,26 @@ export const websiteEngine: Engine = {
     const login = tickets.get(ticket)
     if (!login) throw new Error('Sign in again.')
     tickets.delete(ticket)
+    if ('incoming' in login) {
+      const { here } = privateMail
+      if (!others || !here) throw new Error('Unlock your messages first.')
+      return others.keep(here.keys, account, mailbox, login)
+    }
     const before = kept?.account === account ? kept.mailboxes : {}
     keep({ account, mailboxes: { ...before, [mailbox]: login } })
   },
 
   async forget({ mailbox }) {
-    if (mailbox !== undefined) return drop(mailbox)
+    if (mailbox !== undefined) {
+      others?.forget(mailbox)
+      return drop(mailbox)
+    }
+    forgetPasswords()
     keep(null)
   },
 
-  async turn({ mailbox, onlySend }) {
-    return { result: JSON.stringify(await turn(mailbox, onlySend)) }
+  async turn({ mailbox, older, onlySend }) {
+    return { result: JSON.stringify(await turn(mailbox, { older, onlySend })) }
   },
 
   /** The page keeps the time itself (lib/device_mail.ts). */

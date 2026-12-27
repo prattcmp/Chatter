@@ -381,6 +381,8 @@ your account's keys, so the names mean nothing to anyone else.
 - **That your iPhone fetches mail itself,** and wants to be woken for it.
 - **Pictures from elsewhere,** when you show them: it fetches them for you, so the
   sender doesn't see your device's address, but it sees theirs.
+- **Which mail server you use,** when and how much, if you use another provider
+  than Gmail or Microsoft 365 on the website (below).
 
 It can't tell which mailboxes you have, who wrote or when, which pieces belong
 together, what's read, or what your labels and rules are. It can't change a piece,
@@ -395,8 +397,7 @@ carry their own copy.
 
 - **Fetching:** the desktop app does it while it's open. The iPhone app does it
   while it's open, and when iOS gives it a moment. The website does it while it's
-  open, for Gmail and Microsoft 365 (below). You sign in to the mailbox once on
-  each device that should.
+  open (below). You sign in to the mailbox once on each device that should.
 - **Sending, now or later:** the message waits in the vault. When it's time, each
   device that's running tries to claim it, the server lets one claim through, and
   that one sends it. If it loses its connection just as the mail server takes the
@@ -500,6 +501,49 @@ registration. None of these ids is a secret. What isn't registered isn't offered
 keeps the sign-in in its tab, for about an hour at a time. It looks at the newest
 200 or so messages of the Inbox. It doesn't notice mail that another app moved, and
 deletes only as far as the provider's Trash: a phone or computer does the rest.
+
+#### Other providers on the website
+
+A browser can't open a connection to a mail server. For Yahoo, iCloud and any
+other provider with IMAP and SMTP, the server opens it and passes bytes along
+(`app/controllers/mail/tunnel_controller.ts`). They're encrypted from the page to
+the mail server by [libcurl.js](https://github.com/ading2210/libcurl.js) (libcurl
+and Mbed TLS as WebAssembly), which checks the mail server's certificate in the
+browser and turns away one that's forged, expired or for another name.
+
+- **The server learns** which mail server you use, when, and how much goes back and
+  forth. Not the password, the mailbox's user name or any mail.
+- **The password stays in that browser,** encrypted with a key from your message
+  keys, until you sign out.
+- **Limits:** someone signed in, ports 993, 465 and 587, and public addresses (or
+  as `EMAIL_PRIVATE_SERVERS` says). 8 connections at a time each, for up to 30
+  minutes.
+- **The library is loaded only when it's used,** in a worker of its own. It has its
+  own list of certificate authorities, so update it now and then. It doesn't ask
+  whether a certificate was revoked.
+
+**Turning it off:** set `EMAIL_WEBSITE_TUNNEL=false` and restart. The website
+stops offering it and forgets the passwords. The mailboxes, their mail and your
+other devices go on as before.
+
+**Taking it out:** nothing that's stored depends on it, so there's nothing to
+migrate. Revert the commit that added it ("Reach other providers from the website
+through libcurl.js"), or by hand:
+
+1. Delete `shared/mail/tunnel/`, `frontend/mail/lib/tunnel/`,
+   `app/controllers/mail/tunnel_controller.ts`,
+   `tests/functional/email/website_tunnel.spec.ts`, `tests/tls_library.ts` and
+   `tests/certificates.ts`, and run `pnpm remove -w libcurl.js`.
+2. Remove what `grep -rniE "tunnel|libcurl"` and the type checker still find: the
+   routes and their limit, the setting, one header in `config/static.ts`, and
+   `others` in `frontend/mail/lib/website_mail.ts`. Leave the line there that
+   clears `chatter:website-mail-passwords`.
+
+**Its license** is LGPL-3.0-or-later. Chatter serves it unchanged, in files of its
+own that whoever runs the server can replace, with its notice and license
+(`frontend/mail/lib/tunnel/NOTICE.txt`, linked where a mailbox is added). Chatter's
+own code stays under the MIT License. Keep it that way if you change how it's
+built.
 
 #### Everything else in the tab
 
