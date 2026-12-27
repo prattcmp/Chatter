@@ -4,7 +4,9 @@ import { downloadProblem, mailServerProblem } from '#services/mail/plain_errors'
 const failure = (message: string, extra: object = {}) => Object.assign(new Error(message), extra)
 
 test.group('Plain errors', () => {
-  test('mail server problems say what to try, without codes', ({ assert }) => {
+  test('mail server problems say what to try or the server’s reason, without codes', ({
+    assert,
+  }) => {
     const cases: [Error, RegExp][] = [
       [failure('Command failed', { authenticationFailed: true }), /user name or password/],
       [
@@ -30,9 +32,8 @@ test.group('Plain errors', () => {
       assert.match(text, expected)
       assert.notMatch(text, /E[A-Z]{4,}|127\.0\.0\.1|535/)
     }
-  })
 
-  test("a server's own reason is passed on, without its status numbers", ({ assert }) => {
+    // A server's own reason is passed on, without its status numbers.
     const refused = failure('Message failed: 550 5.1.1 No such user', {
       code: 'EENVELOPE',
       response: '550 5.1.1 No such user',

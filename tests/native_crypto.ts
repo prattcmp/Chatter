@@ -42,11 +42,19 @@ const mldsa = keysOf(
   '30820a32300b060960864801650304031303820a2100'
 )
 
-function verifies(key: () => KeyObject, message: Uint8Array, signature: Uint8Array) {
+/** The app's own, which these fall back to. */
+export const own = { X25519: { ...X25519 }, Ed25519: { ...Ed25519 }, MLDSA87: { ...MLDSA87 } }
+
+/**
+ * Anything Node can't do is left to the app's own: a malformed key, or
+ * ML-DSA itself, which needs OpenSSL 3.5 and which Node 24 has been seen to
+ * refuse for a whole run ("provider signature not supported").
+ */
+function orOwn<T>(native: () => T, fallback: () => T): T {
   try {
-    return verify(null, message, key(), signature)
+    return native()
   } catch {
-    return false
+    return fallback()
   }
 }
 
@@ -55,9 +63,17 @@ const nativeX25519: typeof X25519 = {
     const secretKey = copy(randomBytes(32))
     return { publicKey: this.publicKeyOf(secretKey), secretKey }
   },
-  publicKeyOf: (secretKey) => x.rawPublic(x.secret(secretKey)),
+  publicKeyOf: (secretKey) =>
+    orOwn(
+      () => x.rawPublic(x.secret(secretKey)),
+      () => own.X25519.publicKeyOf(secretKey)
+    ),
   dh: (secretKey, publicKey) =>
-    copy(diffieHellman({ privateKey: x.secret(secretKey), publicKey: x.public(publicKey) })),
+    orOwn(
+      () =>
+        copy(diffieHellman({ privateKey: x.secret(secretKey), publicKey: x.public(publicKey) })),
+      () => own.X25519.dh(secretKey, publicKey)
+    ),
 }
 
 const nativeEd25519: typeof Ed25519 = {
@@ -65,44 +81,53 @@ const nativeEd25519: typeof Ed25519 = {
     const secretKey = copy(randomBytes(32))
     return { publicKey: this.publicKeyOf(secretKey), secretKey }
   },
-  publicKeyOf: (secretKey) => ed.rawPublic(ed.secret(secretKey)),
-  sign: (secretKey, message) => copy(sign(null, message, ed.secret(secretKey))),
+  publicKeyOf: (secretKey) =>
+    orOwn(
+      () => ed.rawPublic(ed.secret(secretKey)),
+      () => own.Ed25519.publicKeyOf(secretKey)
+    ),
+  sign: (secretKey, message) =>
+    orOwn(
+      () => copy(sign(null, message, ed.secret(secretKey))),
+      () => own.Ed25519.sign(secretKey, message)
+    ),
   verify: (publicKey, message, signature) =>
-    verifies(() => ed.public(publicKey), message, signature),
+    orOwn(
+      () => verify(null, message, ed.public(publicKey), signature),
+      () => own.Ed25519.verify(publicKey, message, signature)
+    ),
 }
 
 /** Its secret key is the seed, not the expanded key: nothing but `sign` reads it. */
 const nativeMldsa87: typeof MLDSA87 = {
-  generate(seed = randomBytes(32)): KeyPair {
-    if (seed.length !== 32) throw new Error('ML-DSA seed must be 32 bytes')
-    return { publicKey: mldsa.rawPublic(mldsa.secret(seed)), secretKey: copy(seed) }
-  },
-  sign: (seed, message) => copy(sign(null, message, mldsa.secret(seed))),
+  generate: (seed = randomBytes(32)) => ({
+    publicKey: orOwn(
+      () => mldsa.rawPublic(mldsa.secret(seed)),
+      () => own.MLDSA87.generate(seed).publicKey
+    ),
+    secretKey: copy(seed),
+  }),
+  sign: (seed, message) =>
+    orOwn(
+      () => copy(sign(null, message, mldsa.secret(seed))),
+      () => own.MLDSA87.sign(own.MLDSA87.generate(seed).secretKey, message)
+    ),
   verify: (publicKey, message, signature) =>
-    verifies(() => mldsa.public(publicKey), message, signature),
+    orOwn(
+      () => verify(null, message, mldsa.public(publicKey), signature),
+      () => own.MLDSA87.verify(publicKey, message, signature)
+    ),
 }
 
 export const native = { X25519: nativeX25519, Ed25519: nativeEd25519, MLDSA87: nativeMldsa87 }
 
-/** Whether this Node's OpenSSL (3.5 or newer) has ML-DSA. */
-export function hasNativeCrypto() {
-  try {
-    nativeMldsa87.generate()
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** Puts Node's own in the app's place, where Node has them. Returns the undo. */
+/** Puts Node's own in the app's place. Returns the undo. */
 export function useNativeCrypto() {
-  if (!hasNativeCrypto()) return () => {}
-  const original = { X25519: { ...X25519 }, Ed25519: { ...Ed25519 }, MLDSA87: { ...MLDSA87 } }
-  const put = (from: typeof original) => {
+  const put = (from: typeof own) => {
     Object.assign(X25519, from.X25519)
     Object.assign(Ed25519, from.Ed25519)
     Object.assign(MLDSA87, from.MLDSA87)
   }
   put(native)
-  return () => put(original)
+  return () => put(own)
 }

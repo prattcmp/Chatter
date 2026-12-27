@@ -48,7 +48,10 @@ test.group('Keep me signed in', (group) => {
     older.assertSessionMissing('auth.remember')
   })
 
-  test('a browser stays signed in only when the box was ticked', async ({ client, assert }) => {
+  test('a browser stays signed in only when the box was ticked, and app state says so', async ({
+    client,
+    assert,
+  }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
     // Ticked: a "stay signed in" token, and the choice is used up.
@@ -75,11 +78,8 @@ test.group('Keep me signed in', (group) => {
       assert.notOk(plain.cookie('remember_web')?.value)
       plain.assertSession('auth.remembered', false)
     }
-  })
 
-  test('app state says whether this session stays signed in', async ({ client, assert }) => {
-    const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-
+    // App state says whether this session stays signed in.
     const remembered = await client
       .get('/app-state')
       .loginAs(ada)

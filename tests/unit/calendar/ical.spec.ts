@@ -24,7 +24,7 @@ const base: IcsEvent = {
 }
 
 test.group('iCalendar', () => {
-  test('a series with a changed occurrence survives a round trip', ({ assert }) => {
+  test('a changed occurrence and long lines survive a round trip', ({ assert }) => {
     const moved: IcsEvent = {
       ...base,
       id: 'b',
@@ -56,6 +56,14 @@ test.group('iCalendar', () => {
       new Date(o.start).toISOString().slice(0, 10)
     )
     assert.deepEqual(starts, ['2027-03-01', '2027-03-22', '2027-03-29'])
+
+    // Long lines are folded and read back.
+    const long = { ...base, rrule: null, exdates: [], description: 'é'.repeat(200) }
+    const secondText = toIcs('X', [long])
+    assert.isTrue(
+      secondText.split('\r\n').every((line) => new TextEncoder().encode(line).length <= 75)
+    )
+    assert.equal(parseIcs(secondText, 'UTC', id).events[0].description, long.description)
   })
 
   test('reads all-day events, durations, free time and cancelled events', ({ assert }) => {
@@ -93,12 +101,5 @@ test.group('iCalendar', () => {
     assert.deepEqual(holiday.reminders, [-540])
     assert.equal(floating.startsAt, '2027-07-05T08:00:00.000Z')
     assert.equal(floating.endsAt, '2027-07-05T09:30:00.000Z')
-  })
-
-  test('long lines are folded and read back', ({ assert }) => {
-    const long = { ...base, rrule: null, exdates: [], description: 'é'.repeat(200) }
-    const text = toIcs('X', [long])
-    assert.isTrue(text.split('\r\n').every((line) => new TextEncoder().encode(line).length <= 75))
-    assert.equal(parseIcs(text, 'UTC', id).events[0].description, long.description)
   })
 })

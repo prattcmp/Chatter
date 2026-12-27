@@ -38,7 +38,9 @@ test.group('Recurrence', () => {
     assert.equal(new Date(occurrences[2].start).toISOString(), '2027-03-15T13:00:00.000Z')
   })
 
-  test('skipped occurrences are left out', ({ assert }) => {
+  test('skipped occurrences are left out; multi-day events overlap every day they cover', ({
+    assert,
+  }) => {
     const event = {
       id: 'e',
       startsAt: '2027-01-01T10:00:00.000Z',
@@ -52,10 +54,9 @@ test.group('Recurrence', () => {
       new Date(o.start).getUTCDate()
     )
     assert.deepEqual(days, [1, 2, 4, 5])
-  })
 
-  test('multi-day events overlap every day they cover', ({ assert }) => {
-    const event = {
+    // Multi-day events overlap every day they cover.
+    const secondEvent = {
       id: 'e',
       startsAt: '2027-01-01T00:00:00.000Z',
       endsAt: '2027-01-04T00:00:00.000Z',
@@ -64,8 +65,8 @@ test.group('Recurrence', () => {
       rrule: null,
       exdates: [],
     }
-    assert.lengthOf(expand(event, ms('2027-01-03T00:00:00Z'), ms('2027-01-04T00:00:00Z')), 1)
-    assert.lengthOf(expand(event, ms('2027-01-04T00:00:00Z'), ms('2027-01-05T00:00:00Z')), 0)
+    assert.lengthOf(expand(secondEvent, ms('2027-01-03T00:00:00Z'), ms('2027-01-04T00:00:00Z')), 1)
+    assert.lengthOf(expand(secondEvent, ms('2027-01-04T00:00:00Z'), ms('2027-01-05T00:00:00Z')), 0)
   })
 
   test('monthly on the last Friday', ({ assert }) => {
@@ -100,7 +101,9 @@ test.group('Recurrence', () => {
     assert.equal(describeRrule(rule, start), 'Monthly on the last Friday, 3 times')
   })
 
-  test('rules round-trip through the editor options', ({ assert }) => {
+  test('rules round-trip through the editor options, and end before an occurrence', ({
+    assert,
+  }) => {
     const start = DateTime.fromISO('2027-01-04T09:00', { zone: 'UTC' })
     const rule = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;UNTIL=20270301T235959Z'
     const options = parseRrule(rule, start)
@@ -111,9 +114,8 @@ test.group('Recurrence', () => {
       describeRrule(rule, start),
       'Every 2 weeks on Monday and Wednesday, until Mar 1, 2027'
     )
-  })
 
-  test('ending a rule before an occurrence', ({ assert }) => {
+    // Ending a rule before an occurrence.
     const ended = endRuleBefore(
       'FREQ=DAILY;COUNT=10',
       DateTime.fromISO('2027-01-05T09:00', { zone: 'utc' })

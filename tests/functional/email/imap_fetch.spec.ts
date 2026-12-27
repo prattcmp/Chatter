@@ -60,7 +60,7 @@ test.group('Syncing with an IMAP server', (group) => {
     state.assertBodyContains({ mail: { canFetch: true } })
   })
 
-  test('synced mail stops at the cap, newest first, and goes further back once there’s room', async ({
+  test('synced mail stops at the cap, except on the desktop, and goes back once there’s room', async ({
     client,
     assert,
     cleanup,
@@ -98,9 +98,8 @@ test.group('Syncing with an IMAP server', (group) => {
     const after = await api(client).post('/api/mail/sync')
     after.assertBodyContains({ fetched: 1, error: null })
     assert.deepEqual(await subjects(), ['Outside message 1', 'Outside message 2'])
-  })
 
-  test('the desktop app’s local engine has no cap', async ({ assert, cleanup }) => {
+    // The desktop app’s local engine has no cap.
     cleanup(overrideConfig('local_mail.enabled', true))
     assert.equal(MailQuota.limit, Number.POSITIVE_INFINITY)
   })
@@ -315,23 +314,25 @@ test.group('Syncing with an IMAP server', (group) => {
     assert.lengthOf(await Message.query().where('subject', 'Copied to Sent'), 1)
   })
 
-  test('a refused login is reported on the account', async ({ client, assert, cleanup }) => {
-    await localUser({ account: false })
-    const imap = await startImapServer([{ raw: rawMessage(1) }])
-    cleanup(() => imap.close())
-    const account = await connect(client, imap.port, { imapPassword: 'wrong' })
-
-    const response = await api(client).post(`/api/mail/accounts/${account.id}/sync`)
-    response.assertStatus(502)
-    assert.include(response.body().error, "Couldn't sync")
-    const accounts = await api(client).get('/api/mail/accounts')
-    assert.isString(accounts.body().accounts[0].lastSyncError)
-  })
-
-  test('without an IMAP server there is nothing to sync', async ({ client }) => {
+  test('without a server there is nothing to sync; a refused login is reported', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
     await localUser({ account: false })
     const response = await api(client).post('/api/mail/sync')
     response.assertStatus(200)
     response.assertBodyContains({ fetched: 0, configured: false })
+
+    // A refused login is reported on the account.
+    const imap = await startImapServer([{ raw: rawMessage(1) }])
+    cleanup(() => imap.close())
+    const account = await connect(client, imap.port, { imapPassword: 'wrong' })
+
+    const secondResponse = await api(client).post(`/api/mail/accounts/${account.id}/sync`)
+    secondResponse.assertStatus(502)
+    assert.include(secondResponse.body().error, "Couldn't sync")
+    const accounts = await api(client).get('/api/mail/accounts')
+    assert.isString(accounts.body().accounts[0].lastSyncError)
   })
 })

@@ -41,7 +41,7 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     return { browser, location, token: location.searchParams.get('token')! }
   }
 
-  test('the browser signs in and opens the app, which signs in with its verifier', async ({
+  test('the browser signs in and opens the app; only its verifier signs in there', async ({
     client,
     assert,
   }) => {
@@ -65,16 +65,8 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert.equal(app.header('location'), '/chats')
     assert.equal(app.session('auth_web'), ada.id)
     assert.lengthOf(await AppSignIn.all(), 0)
-  })
 
-  test('someone else’s app gets nothing: the token is useless without the verifier', async ({
-    client,
-    assert,
-  }) => {
-    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    // They asked for a link to Ada's email from their own app (their challenge);
-    // Ada opened it. The token goes to Ada's machine, and they hold only a verifier.
-    const { token } = await openInBrowser(client, assert)
+    // Someone else’s app gets nothing: the token is useless without the verifier.
     const theirs = await client
       .post('/auth/app-handoff')
       .json({ token, verifier: 'someone-elses-verifier-that-does-not-match-0000' })
@@ -101,7 +93,10 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert.equal(app.header('location'), '/start')
   })
 
-  test('the app gets the sign-in on its port, when it gave one', async ({ client, assert }) => {
+  test('the app gets the sign-in on its port, when it gave one an app would use', async ({
+    client,
+    assert,
+  }) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const { browser, location, token } = await openInBrowser(client, assert, '50123')
     assert.equal(browser.session('auth_web'), ada.id)
@@ -112,12 +107,10 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert.include(page.text(), `content="0;url=http://127.0.0.1:50123/handback?token=${token}"`)
     assert.include(page.text(), 'href="/chats">Continue in this browser')
     assert.notInclude(page.text(), 'chatter://')
-  })
 
-  test('a port no app would listen on is ignored', async ({ client, assert }) => {
-    await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const { location } = await openInBrowser(client, assert, '80')
-    assert.isFalse(location.searchParams.has('port'))
+    // A port no app would listen on is ignored.
+    const { location: secondLocation } = await openInBrowser(client, assert, '80')
+    assert.isFalse(secondLocation.searchParams.has('port'))
   })
 
   test('a link pasted into the app signs in there, with nothing to hand over', async ({

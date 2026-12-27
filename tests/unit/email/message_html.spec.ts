@@ -10,7 +10,9 @@ import {
 const none = () => null
 
 test.group('Cleaning HTML mail', () => {
-  test('removes scripts, handlers, frames and forms', ({ assert }) => {
+  test('keeps only safe HTML: no scripts, remote loads or referrers, but styles and cid pictures', ({
+    assert,
+  }) => {
     const { html } = sanitizeMessageHtml(
       '<p onclick="steal()">Hi<script>alert(1)</script></p><iframe src="https://x"></iframe><form action="https://x"><input></form><a href="javascript:alert(1)">x</a>',
       none
@@ -21,38 +23,35 @@ test.group('Cleaning HTML mail', () => {
     assert.notInclude(html, 'form')
     assert.notInclude(html, 'javascript:')
     assert.include(html, '<p>Hi</p>')
-  })
 
-  test('blocks remote images and counts them', ({ assert }) => {
-    const { html, blockedImages } = sanitizeMessageHtml(
+    // Blocks remote images and counts them.
+    const { html: secondHtml, blockedImages } = sanitizeMessageHtml(
       '<img src="https://tracker.example/p.gif"><img src="http://x/y.png" alt="logo">',
       none
     )
     assert.equal(blockedImages, 2)
-    assert.notInclude(html, 'tracker')
-  })
+    assert.notInclude(secondHtml, 'tracker')
 
-  test('keeps inline styles but not ones that load something', ({ assert }) => {
-    const { html } = sanitizeMessageHtml(
+    // Keeps inline styles but not ones that load something.
+    const { html: thirdHtml } = sanitizeMessageHtml(
       '<div style="color: red; background: url(https://x/a.png)">x</div>',
       none
     )
-    assert.include(html, 'color:red')
-    assert.notInclude(html, 'url(')
-  })
+    assert.include(thirdHtml, 'color:red')
+    assert.notInclude(thirdHtml, 'url(')
 
-  test('links open elsewhere, without telling the site where from', ({ assert }) => {
-    const { html } = sanitizeMessageHtml('<a href="https://example.com">x</a>', none)
-    assert.include(html, 'target="_blank"')
-    assert.include(html, 'rel="noopener noreferrer"')
-  })
+    // Links open elsewhere, without telling the site where from.
+    const { html: fourthHtml } = sanitizeMessageHtml('<a href="https://example.com">x</a>', none)
+    assert.include(fourthHtml, 'target="_blank"')
+    assert.include(fourthHtml, 'rel="noopener noreferrer"')
 
-  test('pictures sent with the message are swapped in', ({ assert }) => {
-    const { html, blockedImages } = sanitizeMessageHtml('<img src="cid:logo@x">', (cid) =>
-      cid === 'logo@x' ? 'data:image/png;base64,AAAA' : null
+    // Pictures sent with the message are swapped in.
+    const { html: fifthHtml, blockedImages: secondBlockedImages } = sanitizeMessageHtml(
+      '<img src="cid:logo@x">',
+      (cid) => (cid === 'logo@x' ? 'data:image/png;base64,AAAA' : null)
     )
-    assert.equal(blockedImages, 0)
-    assert.include(html, 'src="data:image/png;base64,AAAA"')
+    assert.equal(secondBlockedImages, 0)
+    assert.include(fifthHtml, 'src="data:image/png;base64,AAAA"')
   })
 
   test('text and previews', ({ assert }) => {

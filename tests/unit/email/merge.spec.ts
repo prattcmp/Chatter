@@ -50,25 +50,24 @@ test.group('Mail from two places, merged', () => {
     assert.deepEqual(local.asked, [1, 2, 3])
   })
 
-  test('a source with nothing (or down) leaves the other as it was', async ({ assert }) => {
+  test('a source that is down, empty or stuck leaves the other as it was', async ({ assert }) => {
     const server = source(dated('s', [1, 2, 3, 4, 5]), 2)
     const pages = await all(new MergedList([server.fetch, async () => null], () => 2))
     assert.deepEqual(
       pages.map((p) => p.messages.map((m) => m.id)),
       [['s5', 's4'], ['s3', 's2'], ['s1']]
     )
-  })
 
-  test('a source claiming more but sending nothing ends', async ({ assert }) => {
+    // A source claiming more but sending nothing ends.
     const stuck = async (page: number): Promise<Page<M>> => ({
       messages: [],
       page,
       hasMore: true,
       total: 0,
     })
-    const pages = await all(new MergedList([stuck], () => 2))
-    assert.lengthOf(pages, 1)
-    assert.isFalse(pages[0].hasMore)
+    const secondPages = await all(new MergedList([stuck], () => 2))
+    assert.lengthOf(secondPages, 1)
+    assert.isFalse(secondPages[0].hasMore)
   })
 
   test('counts are added up', ({ assert }) => {

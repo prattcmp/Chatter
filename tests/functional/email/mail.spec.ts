@@ -15,7 +15,10 @@ async function send(client: any, fields: Record<string, string | null>) {
 test.group('Writing and sending', (group) => {
   freshMail(group)
 
-  test('a draft is saved as it changes, and listed in Drafts', async ({ client, assert }) => {
+  test('a draft is saved as it changes; sending needs an address it can read', async ({
+    client,
+    assert,
+  }) => {
     await localUser()
     const created = await api(client).post('/api/mail/drafts', {})
     created.assertStatus(201)
@@ -36,35 +39,74 @@ test.group('Writing and sending', (group) => {
     assert.equal(drafts.body().messages.length, 1)
     assert.equal(drafts.body().messages[0].subject, 'Plans')
     assert.equal(drafts.body().messages[0].snippet, 'Lunch?')
-  })
 
-  test('an address it cannot read is pointed out', async ({ client }) => {
-    await localUser()
-    const created = await api(client).post('/api/mail/drafts', {})
+    // An address it cannot read is pointed out.
     const response = await api(client).put(`/api/mail/drafts/${created.body().message.id}`, {
       to: 'bob@example.com, nope',
     })
     response.assertStatus(422)
     response.assertBodyContains({ errors: [{ field: 'to', message: 'Check this address: nope' }] })
+
+    // Sending needs a recipient.
+    const secondResponse = await send(client, { subject: 'Nobody' })
+    secondResponse.assertStatus(422)
+    secondResponse.assertBodyContains({ errors: [{ field: 'to' }] })
   })
 
-  test('sending needs a recipient', async ({ client }) => {
-    await localUser()
-    const response = await send(client, { subject: 'Nobody' })
-    response.assertStatus(422)
-    response.assertBodyContains({ errors: [{ field: 'to' }] })
-  })
-
-  test('without a mail account, nothing can be sent', async ({ client, assert }) => {
+  test('nothing is sent without a mail account; with one, through its SMTP server and login', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
     await localUser({ account: false })
     const response = await send(client, { to: 'bob@example.com', subject: 'Hi', body: 'Hello' })
     response.assertStatus(422)
     const drafts = await api(client).get('/api/mail/messages', { folder: 'drafts' })
     assert.lengthOf(drafts.body().messages, 1)
     assert.lengthOf(posted(), 0)
+
+    // Mail from a mail account goes through its own SMTP server, with its login.
+    const smtp = await startSmtpServer({ username: 'ada', password: 's3cret' })
+    cleanup(() => smtp.close())
+
+    const created = await api(client).post('/api/mail/accounts', {
+      emailAddress: 'ada@work.example',
+      displayName: 'Ada at work',
+      signature: 'Ada\nAnalytical Engines Ltd',
+      smtpHost: '127.0.0.1',
+      smtpPort: smtp.port,
+      smtpSecure: false,
+      smtpUsername: 'ada',
+      smtpPassword: 's3cret',
+    })
+    created.assertStatus(201)
+    assert.isTrue(created.body().account.hasSmtpPassword)
+    assert.isTrue(created.body().account.isDefault)
+    assert.notProperty(created.body().account, 'smtpPassword')
+
+    // A new message is from the default account, with its signature.
+    const draft = await api(client).post('/api/mail/drafts', {})
+    assert.equal(draft.body().message.mailAccountId, created.body().account.id)
+    assert.include(draft.body().message.textBody, '-- \nAda\nAnalytical Engines Ltd')
+
+    const secondResponse = await api(client).post(
+      `/api/mail/drafts/${draft.body().message.id}/send`,
+      {
+        to: 'bob@example.com',
+        subject: 'Mine',
+      }
+    )
+    secondResponse.assertStatus(200)
+    assert.lengthOf(smtp.received, 1)
+    assert.equal(smtp.received[0].from, 'ada@work.example')
+    assert.include(smtp.received[0].raw, 'From: Ada at work <ada@work.example>')
   })
 
-  test('mail goes out through your account, and Bcc stays private', async ({ client, assert }) => {
+  test('mail goes out through your account to To, Cc and Bcc, and Bcc stays private', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
     const ada = await localUser()
     const bob = await person('bob@example.com')
 
@@ -95,67 +137,26 @@ test.group('Writing and sending', (group) => {
       own.map((m) => m.folder),
       ['inbox', 'sent']
     )
-  })
 
-  test('To, Cc and Bcc all go to the server', async ({ client, assert, cleanup }) => {
-    await localUser()
+    // To, Cc and Bcc all go to the server.
     const smtp = await startSmtpServer()
     cleanup(() => smtp.close())
     await sendThrough(smtp.port)
 
-    const response = await send(client, {
+    const secondResponse = await send(client, {
       to: 'bob@example.com',
       cc: 'carol@example.com',
       bcc: 'dave@example.com',
       subject: 'Over SMTP',
       body: 'Real connection.',
     })
-    response.assertStatus(200)
+    secondResponse.assertStatus(200)
     assert.lengthOf(smtp.received, 1)
     const [mail] = smtp.received
     assert.equal(mail.from, 'ada@example.com')
     assert.sameMembers(mail.to, ['bob@example.com', 'carol@example.com', 'dave@example.com'])
     assert.include(mail.raw, 'Subject: Over SMTP')
     assert.notInclude(mail.raw, 'dave@example.com')
-  })
-
-  test('mail from a mail account goes through its own SMTP server, with its login', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    await localUser({ account: false })
-    const smtp = await startSmtpServer({ username: 'ada', password: 's3cret' })
-    cleanup(() => smtp.close())
-
-    const created = await api(client).post('/api/mail/accounts', {
-      emailAddress: 'ada@work.example',
-      displayName: 'Ada at work',
-      signature: 'Ada\nAnalytical Engines Ltd',
-      smtpHost: '127.0.0.1',
-      smtpPort: smtp.port,
-      smtpSecure: false,
-      smtpUsername: 'ada',
-      smtpPassword: 's3cret',
-    })
-    created.assertStatus(201)
-    assert.isTrue(created.body().account.hasSmtpPassword)
-    assert.isTrue(created.body().account.isDefault)
-    assert.notProperty(created.body().account, 'smtpPassword')
-
-    // A new message is from the default account, with its signature.
-    const draft = await api(client).post('/api/mail/drafts', {})
-    assert.equal(draft.body().message.mailAccountId, created.body().account.id)
-    assert.include(draft.body().message.textBody, '-- \nAda\nAnalytical Engines Ltd')
-
-    const response = await api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, {
-      to: 'bob@example.com',
-      subject: 'Mine',
-    })
-    response.assertStatus(200)
-    assert.lengthOf(smtp.received, 1)
-    assert.equal(smtp.received[0].from, 'ada@work.example')
-    assert.include(smtp.received[0].raw, 'From: Ada at work <ada@work.example>')
   })
 
   test('when SMTP refuses, it stays a draft', async ({ client, assert, cleanup }) => {
@@ -195,7 +196,10 @@ test.group('Reading and filing', (group) => {
     return { sent: response.body().message, received: inbox.body().messages[0] }
   }
 
-  test('opening a message marks it read', async ({ client, assert }) => {
+  test('open, star, move, trash, restore and delete for good; never into Sent or Drafts', async ({
+    client,
+    assert,
+  }) => {
     const { received } = await inboxMessage(client)
     assert.isFalse(received.isRead)
     let folders = await api(client).get('/api/mail/folders')
@@ -207,10 +211,16 @@ test.group('Reading and filing', (group) => {
     assert.include(opened.body().message.html, 'First line')
     folders = await api(client).get('/api/mail/folders')
     assert.equal(folders.body().folders.inbox.unread, 0)
-  })
 
-  test('star, move, trash, restore and delete for good', async ({ client, assert }) => {
-    const { received } = await inboxMessage(client)
+    // A message cannot be moved into Sent or Drafts by hand.
+    const response = await client
+      .patch(`/api/mail/messages/${received.id}`)
+      .json({ folder: 'sent' })
+      .accept('json')
+      .withCsrfToken()
+    response.assertStatus(422)
+
+    // Star, move, trash, restore and delete for good.
     const id = received.id
 
     await api(client).patch(`/api/mail/messages/${id}`, { isStarred: true })
@@ -232,29 +242,31 @@ test.group('Reading and filing', (group) => {
     missing.assertStatus(404)
   })
 
-  test('a message cannot be moved into Sent or Drafts by hand', async ({ client }) => {
-    const { received } = await inboxMessage(client)
-    const response = await client
-      .patch(`/api/mail/messages/${received.id}`)
-      .json({ folder: 'sent' })
-      .accept('json')
-      .withCsrfToken()
-    response.assertStatus(422)
-  })
-
-  test('search looks at subject, sender and text', async ({ client, assert }) => {
-    await inboxMessage(client)
-    const hit = await api(client).get('/api/mail/messages', { folder: 'inbox', q: 'first' })
-    assert.lengthOf(hit.body().messages, 1)
-    const wildcard = await api(client).get('/api/mail/messages', { folder: 'inbox', q: '%' })
-    assert.lengthOf(wildcard.body().messages, 0)
-  })
-
-  test('reply, reply all and forward start a draft from the message', async ({
+  test('search looks at subject, sender and text; someone else sees nothing', async ({
     client,
     assert,
   }) => {
     const { received } = await inboxMessage(client)
+    const hit = await api(client).get('/api/mail/messages', { folder: 'inbox', q: 'first' })
+    assert.lengthOf(hit.body().messages, 1)
+    const wildcard = await api(client).get('/api/mail/messages', { folder: 'inbox', q: '%' })
+    assert.lengthOf(wildcard.body().messages, 0)
+
+    // Someone else's message is not found.
+    const bob = await User.findByOrFail('email', 'bob@example.com')
+    const bobs = await Message.query().where('userId', bob.id).firstOrFail()
+    const response = await api(client).get(`/api/mail/messages/${bobs.id}`)
+    response.assertStatus(404)
+    // Sanity: Ada's own is found.
+    const own = await api(client).get(`/api/mail/messages/${received.id}`)
+    own.assertStatus(200)
+  })
+
+  test('reply, reply all, forward and edit as new start a draft, with threading headers', async ({
+    client,
+    assert,
+  }) => {
+    const { received, sent } = await inboxMessage(client)
 
     const reply = await api(client).post('/api/mail/drafts', {
       replyTo: received.id,
@@ -286,36 +298,21 @@ test.group('Reading and filing', (group) => {
     assert.equal(forward.body().message.subject, 'Fwd: Notes')
     assert.deepEqual(forward.body().message.to, [])
     assert.include(forward.body().message.textBody, 'Forwarded message')
-  })
 
-  test('a reply carries the threading headers', async ({ client, assert }) => {
-    const { received } = await inboxMessage(client)
+    // A reply carries the threading headers.
     const original = await Message.findOrFail(received.id)
-    const reply = await api(client).post('/api/mail/drafts', {
+    const secondReply = await api(client).post('/api/mail/drafts', {
       replyTo: received.id,
       mode: 'reply',
     })
-    const draft = await Message.findOrFail(reply.body().message.id)
-    assert.equal(draft.inReplyTo, original.messageId)
-    assert.include(draft.references!, original.messageId!)
-  })
+    const secondDraft = await Message.findOrFail(secondReply.body().message.id)
+    assert.equal(secondDraft.inReplyTo, original.messageId)
+    assert.include(secondDraft.references!, original.messageId!)
 
-  test('edit as new copies a sent message into a draft', async ({ client, assert }) => {
-    const { sent } = await inboxMessage(client)
+    // Edit as new copies a sent message into a draft.
     const response = await api(client).post(`/api/mail/messages/${sent.id}/edit-as-new`)
     response.assertStatus(201)
     assert.equal(response.body().message.folder, 'drafts')
     assert.equal(response.body().message.subject, 'Notes')
-  })
-
-  test("someone else's message is not found", async ({ client }) => {
-    const { received } = await inboxMessage(client)
-    const bob = await User.findByOrFail('email', 'bob@example.com')
-    const bobs = await Message.query().where('userId', bob.id).firstOrFail()
-    const response = await api(client).get(`/api/mail/messages/${bobs.id}`)
-    response.assertStatus(404)
-    // Sanity: Ada's own is found.
-    const own = await api(client).get(`/api/mail/messages/${received.id}`)
-    own.assertStatus(200)
   })
 })

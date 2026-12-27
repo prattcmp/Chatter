@@ -26,7 +26,7 @@ async function readFeed(client: any, cursor: string | null) {
 test.group('Search feed for the apps', (group) => {
   freshMail(group)
 
-  test('sends every message with what it is found by, a page at a time', async ({
+  test('sends your mail with what it is found by, a page at a time; a bad cursor starts over', async ({
     client,
     assert,
   }) => {
@@ -75,6 +75,32 @@ test.group('Search feed for the apps', (group) => {
     assert.deepEqual(sent.to, [{ name: 'Grace', address: 'grace@navy.example' }])
     // Text is cut at 20,000 characters.
     assert.lengthOf(feed.messages.find((m) => m.subject === 'Old 0').text, 20_000)
+
+    // Another user's mail isn't in the feed, and a bad cursor starts over.
+    const other = await person('x@example.com')
+    await Message.create({
+      userId: other.id,
+      folder: 'inbox',
+      subject: 'Not yours',
+      textBody: '',
+      snippet: '',
+      to: [],
+      cc: [],
+      bcc: [],
+      replyTo: [],
+      source: 'imap',
+      date: DateTime.now(),
+    })
+    await send(client, { to: 'ada@example.com', subject: 'Mine' })
+    const secondFeed = await readFeed(client, 'not-a-cursor')
+    assert.notInclude(
+      secondFeed.messages.map((m) => m.subject),
+      'Not yours'
+    )
+    assert.include(
+      secondFeed.messages.map((m) => m.subject),
+      'Mine'
+    )
   })
 
   test('the next sync sends only what changed since, and the ids show what went', async ({
@@ -116,36 +142,5 @@ test.group('Search feed for the apps', (group) => {
     const { ids } = idsResponse.body()
     assert.notInclude(ids, target.id)
     assert.lengthOf(ids, before.count - 1)
-  })
-
-  test("another user's mail isn't in the feed, and a bad cursor starts over", async ({
-    client,
-    assert,
-  }) => {
-    await localUser()
-    const other = await person('x@example.com')
-    await Message.create({
-      userId: other.id,
-      folder: 'inbox',
-      subject: 'Not yours',
-      textBody: '',
-      snippet: '',
-      to: [],
-      cc: [],
-      bcc: [],
-      replyTo: [],
-      source: 'imap',
-      date: DateTime.now(),
-    })
-    await send(client, { to: 'ada@example.com', subject: 'Mine' })
-    const feed = await readFeed(client, 'not-a-cursor')
-    assert.notInclude(
-      feed.messages.map((m) => m.subject),
-      'Not yours'
-    )
-    assert.include(
-      feed.messages.map((m) => m.subject),
-      'Mine'
-    )
   })
 })

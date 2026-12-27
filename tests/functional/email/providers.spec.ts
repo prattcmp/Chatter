@@ -463,7 +463,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       assert.match(declined.text(), /<style nonce="[^"]+">[^<]*--paper/)
     })
 
-  test('an app’s ticket goes straight to the provider, whoever’s browser opens it', async ({
+  test('an app’s ticket goes straight to the provider; a web one asks whose account it is', async ({
     client,
     assert,
     cleanup,
@@ -479,18 +479,11 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       .redirects(0)
     go.assertStatus(302)
     assert.equal(new URL(go.header('location')!).origin, 'https://accounts.example')
-  })
 
-  test('a ticket opened in another browser asks whose account it is', async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const user = await localUser({ account: false })
-    await fakeTokens(cleanup)
-    const ticket = MailOAuthService.ticket(user.id + 1000, 'google')
+    // A ticket opened in another browser asks whose account it is.
+    const secondTicket = MailOAuthService.ticket(user.id + 1000, 'google')
     const page = await client
-      .get(`/mail/oauth/google/go?ticket=${encodeURIComponent(ticket)}&client=ios`)
+      .get(`/mail/oauth/google/go?ticket=${encodeURIComponent(secondTicket)}&client=ios`)
       .header('accept', BROWSER)
       .redirects(0)
     page.assertStatus(200)

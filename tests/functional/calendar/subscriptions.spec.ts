@@ -55,7 +55,10 @@ test.group('Subscribed calendars and alarm settings', (group) => {
     SubscriptionService.fetchText = original
   })
 
-  test('subscribing reads the link, and its events are read-only', async ({ client, assert }) => {
+  test('subscribing reads the link read-only, refreshing follows it, and a bad link says why', async ({
+    client,
+    assert,
+  }) => {
     const me = await signUp(client)
     served = feed([standup, moved, review].join('\n'))
     const created = await api(client, me.user).post('/api/calendar/calendars', {
@@ -105,15 +108,10 @@ test.group('Subscribed calendars and alarm settings', (group) => {
         isDefault: true,
       })
     ).assertStatus(422)
-  })
 
-  test('refreshing keeps ids, picks up changes and drops removed events', async ({
-    client,
-    assert,
-  }) => {
-    const me = await signUp(client)
+    // Refreshing keeps ids, picks up changes and drops removed events.
     served = feed([standup, review].join('\n'))
-    const calendar = (
+    const secondCalendar = (
       await api(client, me.user).post('/api/calendar/calendars', {
         name: 'Team',
         color: '#3366ff',
@@ -121,11 +119,11 @@ test.group('Subscribed calendars and alarm settings', (group) => {
       })
     ).body().data
     const first = (await api(client, me.user).get('/api/calendar/sync')).body().data
-    const before = first.events.filter((e: any) => e.calendarId === calendar.id)
+    const before = first.events.filter((e: any) => e.calendarId === secondCalendar.id)
 
     served = feed([standup.replace('SUMMARY:Standup', 'SUMMARY:Daily standup')].join('\n'))
     ;(
-      await api(client, me.user).post(`/api/calendar/calendars/${calendar.id}/refresh`)
+      await api(client, me.user).post(`/api/calendar/calendars/${secondCalendar.id}/refresh`)
     ).assertStatus(200)
     const after = (
       await api(client, me.user).get(
@@ -136,18 +134,16 @@ test.group('Subscribed calendars and alarm settings', (group) => {
     assert.equal(renamed.id, before.find((e: any) => e.title === 'Standup').id)
     const gone = after.find((e: any) => e.id === before.find((x: any) => x.title === 'Review').id)
     assert.isString(gone.deletedAt)
-  })
 
-  test("a link that can't be read says why", async ({ client, assert }) => {
-    const me = await signUp(client)
-    const calendar = (
+    // A link that can't be read says why.
+    const thirdCalendar = (
       await api(client, me.user).post('/api/calendar/calendars', {
         name: 'Broken',
         color: '#3366ff',
         sourceUrl: 'https://broken.example.com/x.ics',
       })
     ).body().data
-    assert.match(calendar.fetchError, /HTTP 500/)
+    assert.match(thirdCalendar.fetchError, /HTTP 500/)
     ;(
       await api(client, me.user).post('/api/calendar/calendars', {
         name: 'Bad',

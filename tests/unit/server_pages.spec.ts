@@ -2,7 +2,9 @@ import { test } from '@japa/runner'
 import { isServerPage } from '#shared/server_pages'
 
 test.group('Server pages', () => {
-  test('sign-in hops, files and data are the server’s', ({ assert }) => {
+  test('sign-in hops, files and data are the server’s; the app’s own pages are not', ({
+    assert,
+  }) => {
     for (const path of [
       '/auth/google/callback',
       '/auth/app-callback',
@@ -16,9 +18,8 @@ test.group('Server pages', () => {
     ]) {
       assert.isTrue(isServerPage(path), path)
     }
-  })
 
-  test('the app’s own pages are not', ({ assert }) => {
+    // The app’s own pages are not.
     for (const path of [
       '/chats',
       '/mail',

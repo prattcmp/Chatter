@@ -55,8 +55,11 @@ test.group('Each mailbox’s switches', (group) => {
     return response.body().messages.map((m: { subject: string }) => m.subject)
   }
 
-  test('both are on until changed, for new accounts too', async ({ client, assert }) => {
-    const { main } = await twoMailboxes()
+  test('both are on until changed, for new accounts and every provider', async ({
+    client,
+    assert,
+  }) => {
+    const { main, junk } = await twoMailboxes()
     const added = await api(client).post('/api/mail/accounts', {
       emailAddress: 'ada.new@example.com',
     })
@@ -72,6 +75,11 @@ test.group('Each mailbox’s switches', (group) => {
     await change(client, main, { inUnifiedInbox: false, notify: false })
     const renamed = await change(client, main, { displayName: 'Ada' })
     assert.deepInclude(renamed.body().account, { inUnifiedInbox: false, notify: false })
+
+    // Gmail, Microsoft and Proton accounts have them too.
+    await junk.merge({ provider: 'google' }).save()
+    const changed = await change(client, junk, { inUnifiedInbox: false, notify: false })
+    assert.deepInclude(changed.body().account, { inUnifiedInbox: false, notify: false })
   })
 
   test('left out of the Inbox, it opens on its own, with its own count', async ({
@@ -122,8 +130,11 @@ test.group('Each mailbox’s switches', (group) => {
     assert.deepEqual(await listed(client, { folder: 'inbox' }), ['Old', 'Lunch'])
   })
 
-  test('marking all as read changes only what’s listed', async ({ client, assert }) => {
-    const { junk } = await twoMailboxes()
+  test('marking all read changes only what’s listed; removing one keeps its mail out', async ({
+    client,
+    assert,
+  }) => {
+    const { junk, main } = await twoMailboxes()
     await change(client, junk, { inUnifiedInbox: false })
     const inbox = await api(client).post('/api/mail/folders/inbox/read')
     assert.equal(inbox.body().changed, 2)
@@ -137,27 +148,14 @@ test.group('Each mailbox’s switches', (group) => {
     assert.equal(its.body().changed, 1)
     await sale.refresh()
     assert.isTrue(sale.isRead)
-  })
 
-  test('removing one that’s left out doesn’t bring its mail into the Inbox', async ({
-    client,
-    assert,
-  }) => {
-    const { main, junk } = await twoMailboxes()
-    await change(client, junk, { inUnifiedInbox: false })
+    // Removing one that’s left out doesn’t bring its mail into the Inbox.
     await api(client).delete(`/api/mail/accounts/${junk.id}`)
     assert.deepEqual(await listed(client, { folder: 'inbox' }), ['Old', 'Lunch'])
     assert.deepEqual(await listed(client, { folder: 'archive' }), ['Sale'])
     // One that was in the Inbox leaves its mail there, as before.
     await api(client).delete(`/api/mail/accounts/${main.id}`)
     assert.deepEqual(await listed(client, { folder: 'inbox' }), ['Old', 'Lunch'])
-  })
-
-  test('Gmail, Microsoft and Proton accounts have them too', async ({ client, assert }) => {
-    const { junk } = await twoMailboxes()
-    await junk.merge({ provider: 'google' }).save()
-    const changed = await change(client, junk, { inUnifiedInbox: false, notify: false })
-    assert.deepInclude(changed.body().account, { inUnifiedInbox: false, notify: false })
   })
 
   test('someone else’s mailbox is neither shown nor changed', async ({ client, assert }) => {

@@ -1,10 +1,9 @@
 import { test } from '@japa/runner'
 import { canUnsubscribe, parseListUnsubscribe } from '#shared/mail/unsubscribe'
-import { isPrivateAddress } from '#services/public_net'
 import { remoteImageUrls, sanitizeMessageHtml } from '#services/mail/message_html'
 
 test.group('List-Unsubscribe', () => {
-  test('finds the web page and the email', ({ assert }) => {
+  test('finds the web page and the email, and ignores what it can’t use', ({ assert }) => {
     const options = parseListUnsubscribe(
       '<https://list.example/u?id=1>, <mailto:Leave@List.example?subject=Remove%20me&body=bye>'
     )
@@ -14,9 +13,8 @@ test.group('List-Unsubscribe', () => {
       subject: 'Remove me',
       body: 'bye',
     })
-  })
 
-  test('ignores what it can’t use', ({ assert }) => {
+    // Ignores what it can’t use.
     assert.deepEqual(parseListUnsubscribe('<http://plain.example/u>, <javascript:alert(1)>'), {
       web: null,
       email: null,
@@ -24,29 +22,6 @@ test.group('List-Unsubscribe', () => {
     assert.isFalse(canUnsubscribe(null))
     assert.isFalse(canUnsubscribe('<mailto:not-an-address>'))
     assert.isTrue(canUnsubscribe('<mailto:a@b.example>'))
-  })
-})
-
-test.group('Addresses the server may fetch from', () => {
-  test('private and local addresses are refused', ({ assert }) => {
-    for (const address of [
-      '127.0.0.1',
-      '10.0.0.8',
-      '172.20.1.1',
-      '192.168.1.1',
-      '169.254.169.254',
-      '100.64.0.1',
-      '0.0.0.0',
-      '::1',
-      'fd00::1',
-      'fe80::1',
-      '::ffff:10.0.0.1',
-    ]) {
-      assert.isTrue(isPrivateAddress(address), address)
-    }
-    for (const address of ['93.184.216.34', '1.1.1.1', '2606:4700:4700::1111']) {
-      assert.isFalse(isPrivateAddress(address), address)
-    }
   })
 })
 

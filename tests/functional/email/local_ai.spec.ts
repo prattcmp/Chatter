@@ -45,45 +45,52 @@ test.group('Local AI models', (group) => {
     }
   })
 
-  test('a download is checked against the published hash', async ({ assert }) => {
+  test('a download is checked against the published hash, and resumes where it stopped', async ({
+    assert,
+  }) => {
     const content = Buffer.from('pretend this is a gguf file')
     const { fetcher } = fakeHuggingFace(content)
     LocalAi.startDownload('qwen2.5-0.5b', fetcher)
     await LocalAi.waitForDownload('qwen2.5-0.5b')
     assert.isTrue(await LocalAi.isDownloaded('qwen2.5-0.5b'))
     assert.deepEqual(await readFile(join(folder, 'qwen2.5-0.5b-instruct-q4_k_m.gguf')), content)
-  })
 
-  test('a damaged download is thrown away', async ({ assert }) => {
-    const { fetcher } = fakeHuggingFace(Buffer.from('real'), { hash: 'a'.repeat(64) })
-    LocalAi.startDownload('qwen2.5-0.5b', fetcher)
+    // A damaged download is thrown away.
+    const { fetcher: secondFetcher } = fakeHuggingFace(Buffer.from('real'), {
+      hash: 'a'.repeat(64),
+    })
+    LocalAi.startDownload('qwen2.5-0.5b', secondFetcher)
     await assert.rejects(() => LocalAi.waitForDownload('qwen2.5-0.5b'), /damaged/)
     assert.isFalse(await LocalAi.isDownloaded('qwen2.5-0.5b'))
     await assert.rejects(() => stat(join(folder, 'qwen2.5-0.5b-instruct-q4_k_m.gguf.part')))
-  })
 
-  test('a stopped download resumes where it stopped', async ({ assert }) => {
-    const content = Buffer.from('0123456789abcdefghij')
-    await writeFile(join(folder, 'qwen2.5-0.5b-instruct-q4_k_m.gguf.part'), content.subarray(0, 8))
-    const { fetcher, requests } = fakeHuggingFace(content)
-    LocalAi.startDownload('qwen2.5-0.5b', fetcher)
+    // A stopped download resumes where it stopped.
+    const secondContent = Buffer.from('0123456789abcdefghij')
+    await writeFile(
+      join(folder, 'qwen2.5-0.5b-instruct-q4_k_m.gguf.part'),
+      secondContent.subarray(0, 8)
+    )
+    const { fetcher: thirdFetcher, requests } = fakeHuggingFace(secondContent)
+    LocalAi.startDownload('qwen2.5-0.5b', thirdFetcher)
     await LocalAi.waitForDownload('qwen2.5-0.5b')
     assert.equal(requests[1].range, 'bytes=8-')
-    assert.deepEqual(await readFile(join(folder, 'qwen2.5-0.5b-instruct-q4_k_m.gguf')), content)
+    assert.deepEqual(
+      await readFile(join(folder, 'qwen2.5-0.5b-instruct-q4_k_m.gguf')),
+      secondContent
+    )
   })
 
-  test('every model is 4-bit, and one the Qwen team did not make is pinned', ({ assert }) => {
+  test('every model is 4-bit, and a pinned one that changed is refused before it downloads', async ({
+    assert,
+  }) => {
     for (const model of MODELS) {
       assert.match(model.file, /q4_k_m\.gguf$/i)
       if (model.repo.startsWith('Qwen/')) continue
       assert.match(model.pinned!.revision, /^[0-9a-f]{40}$/)
       assert.match(model.pinned!.sha256, /^[0-9a-f]{64}$/)
     }
-  })
 
-  test('a pinned model that changed on Hugging Face is refused before it downloads', async ({
-    assert,
-  }) => {
+    // A pinned model that changed on Hugging Face is refused before it downloads.
     const { fetcher, requests } = fakeHuggingFace(Buffer.from('something else'))
     LocalAi.startDownload('qwen3-0.6b', fetcher)
     await assert.rejects(() => LocalAi.waitForDownload('qwen3-0.6b'), /isn't the one expected/)
@@ -91,7 +98,10 @@ test.group('Local AI models', (group) => {
     assert.include(requests[0].url, '/resolve/f2d6f9ca53a254cc379437c49e4b2eb447f779df/')
   })
 
-  test('the app lists the Qwen models, and lets them be downloaded', async ({ client, assert }) => {
+  test('the app lists the models; downloads can be turned off, and asking needs one', async ({
+    client,
+    assert,
+  }) => {
     await localUser()
     const list = await api(client).get('/api/mail/ai/models')
     list.assertStatus(200)
@@ -104,16 +114,13 @@ test.group('Local AI models', (group) => {
     )
     const unknown = await api(client).post('/api/mail/ai/models/not-a-model/download')
     unknown.assertStatus(404)
-  })
 
-  test('downloads from the app can be turned off', async ({ client }) => {
-    await localUser()
+    // Downloads from the app can be turned off.
     config.set('email.ai.downloads', false)
     const response = await api(client).post('/api/mail/ai/models/qwen2.5-0.5b/download')
     response.assertStatus(403)
-  })
 
-  test('asking needs the model downloaded', async ({ assert }) => {
+    // Asking needs the model downloaded.
     await assert.rejects(
       () =>
         LocalAi.ask('qwen2.5-0.5b', 'Is this spam?', { from: '', to: '', subject: '', body: '' }),

@@ -11,7 +11,9 @@ import {
 
 /** The data behind /compare (frontend/pages/compare.vue). */
 test.group('Comparison page data', () => {
-  test('every row has a known category, a cell for each app and real sources', ({ assert }) => {
+  test('every row has a known category, a cell for each app and real https sources', ({
+    assert,
+  }) => {
     const categories = new Set<string>(CATEGORIES.map((c) => c.id))
     const ids = new Set<string>()
     for (const row of ROWS) {
@@ -36,9 +38,8 @@ test.group('Comparison page data', () => {
     assert.sameMembers([...used], Object.keys(SOURCES))
     for (const line of SERVER_VIEW) assert.isTrue(ids.has(line.row), line.item)
     assert.isNotEmpty(CHATTER_GAPS)
-  })
 
-  test('sources are https links', ({ assert }) => {
+    // Sources are https links.
     for (const source of Object.values(SOURCES)) assert.match(source.url, /^https:\/\//)
   })
 

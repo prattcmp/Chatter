@@ -30,7 +30,7 @@ const RAW = [
 test.group('Filing received mail', (group) => {
   freshMail(group)
 
-  test('reads headers, HTML, groups and files', async ({ assert }) => {
+  test('reads headers, HTML, groups and files, once', async ({ assert }) => {
     const user = await person('ada@example.com')
     const message = await storeRawMessage(user.id, RAW, {
       folder: 'inbox',
@@ -57,10 +57,8 @@ test.group('Filing received mail', (group) => {
     assert.equal(stored.imapUid, 7)
     assert.lengthOf(stored.attachments, 1)
     assert.equal(stored.attachments[0].filename, 'list.txt')
-  })
 
-  test('the same message is not filed twice', async ({ assert }) => {
-    const user = await person('ada@example.com')
+    // The same message is not filed twice.
     await storeRawMessage(user.id, RAW, { folder: 'inbox', source: 'imap' })
     const again = await storeRawMessage(user.id, RAW, { folder: 'inbox', source: 'imap' })
     assert.isNull(again)

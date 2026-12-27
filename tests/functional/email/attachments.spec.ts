@@ -34,7 +34,7 @@ test.group('Files', (group) => {
     assert.equal(Buffer.from(received.attachments[0].content).toString(), 'hello, file')
   })
 
-  test('downloading a file is always a download', async ({ client }) => {
+  test('a file always downloads, and can only be removed from a draft', async ({ client }) => {
     await localUser()
     const draft = await api(client).post('/api/mail/drafts', {})
     const upload = await client
@@ -48,17 +48,16 @@ test.group('Files', (group) => {
     response.assertStatus(200)
     response.assertHeader('content-disposition', 'attachment; filename=page.html')
     response.assertHeader('x-content-type-options', 'nosniff')
-  })
 
-  test('a file can only be removed from a draft', async ({ client }) => {
-    await localUser()
-    const draft = await api(client).post('/api/mail/drafts', {})
+    // A file can only be removed from a draft.
     const id = draft.body().message.id
-    const upload = await client
+    const secondUpload = await client
       .post(`/api/mail/drafts/${id}/attachments`)
       .file('file', Buffer.from('x'), { filename: 'x.txt' })
       .withCsrfToken()
-    const removed = await api(client).delete(`/api/mail/attachments/${upload.body().attachment.id}`)
+    const removed = await api(client).delete(
+      `/api/mail/attachments/${secondUpload.body().attachment.id}`
+    )
     removed.assertStatus(200)
   })
 })

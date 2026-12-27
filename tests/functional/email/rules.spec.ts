@@ -114,7 +114,7 @@ test.group('Mail rules', (group) => {
     assert.equal(plain.folder, 'archive')
   })
 
-  test('a local AI question decides, and only after the plain conditions', async ({
+  test('a local AI question decides, after the plain conditions, if its model is there', async ({
     client,
     assert,
   }) => {
@@ -139,10 +139,8 @@ test.group('Mail rules', (group) => {
     const note = await mailFromBob('Dinner', 'See you at eight.')
     assert.equal(note.folder, 'inbox')
     assert.deepEqual(asked, ['Big news', 'Dinner'])
-  })
 
-  test('a rule whose model is not downloaded is skipped, not stuck', async ({ client, assert }) => {
-    await localUser()
+    // A rule whose model is not downloaded is skipped, not stuck.
     await api(client).post('/api/mail/rules', {
       name: 'Needs a model',
       match: 'all',
@@ -153,7 +151,10 @@ test.group('Mail rules', (group) => {
     assert.equal(message.folder, 'inbox')
   })
 
-  test('preview shows what a rule would catch, changing nothing', async ({ client, assert }) => {
+  test('preview shows what a rule would catch, changing nothing; run now files it', async ({
+    client,
+    assert,
+  }) => {
     await localUser()
     await mailFromBob('The weekly digest')
     await mailFromBob('Lunch tomorrow?')
@@ -166,15 +167,11 @@ test.group('Mail rules', (group) => {
     )
     const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     assert.lengthOf(inbox.body().messages, 2)
-  })
 
-  test('run now files what is already in the Inbox', async ({ client, assert }) => {
-    await localUser()
-    await mailFromBob('The weekly digest')
     await mailFromBob('Another weekly letter')
     const rule = await api(client).post('/api/mail/rules', newsletterRule)
     const run = await api(client).post(`/api/mail/rules/${rule.body().rule.id}/run`)
-    run.assertBodyContains({ checked: 2, changed: 2 })
+    run.assertBodyContains({ checked: 3, changed: 2 })
     const archive = await api(client).get('/api/mail/messages', { folder: 'archive' })
     assert.lengthOf(archive.body().messages, 2)
   })

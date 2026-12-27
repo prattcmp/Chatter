@@ -20,7 +20,10 @@ const weekly = (calendarId: string, id = randomUUID()) => ({
 test.group('Calendar API', (group) => {
   group.each.setup(() => resetDatabase())
 
-  test('a new account gets starter calendars and its time zone', async ({ client, assert }) => {
+  test('a new account gets starter calendars, its time zone and settings; all need a sign-in', async ({
+    client,
+    assert,
+  }) => {
     const { calendars, user } = await signUp(client)
     assert.deepEqual(
       calendars.map((c) => [c.name, c.isDefault]),
@@ -34,14 +37,30 @@ test.group('Calendar API', (group) => {
     assert.equal(data.user.timeZone, 'America/New_York')
     // Opening it again makes no more.
     assert.lengthOf(data.calendars, 2)
-  })
 
-  test('events need a sign-in', async ({ client }) => {
+    // Events need a sign-in.
     const response = await client.get('/api/calendar/sync').header('Accept', 'application/json')
     response.assertStatus(401)
+
+    // Settings are kept, and checked.
+    const change = (body: object) => api(client, user).patch('/api/calendar/settings', body)
+    const saved = await change({ weekStart: 1, defaultReminder: null, timeZone: 'Europe/Paris' })
+    saved.assertStatus(200)
+    const sync = await api(client, user).get('/api/calendar/sync')
+    assert.containsSubset(sync.body().data.user, {
+      weekStart: 1,
+      defaultReminder: null,
+      timeZone: 'Europe/Paris',
+      defaultDuration: 60,
+    })
+    ;(await change({ weekStart: 3 })).assertStatus(422)
+    ;(await change({ timeZone: 'Mars/Olympus' })).assertStatus(422)
   })
 
-  test('creating an event twice with the same id lands once', async ({ client, assert }) => {
+  test('creating an event twice lands once, and no other account sees or changes it', async ({
+    client,
+    assert,
+  }) => {
     const { user, calendars } = await signUp(client)
     const body = weekly(calendars[0].id)
     await api(client, user).post('/api/calendar/events', body)
@@ -49,16 +68,15 @@ test.group('Calendar API', (group) => {
     again.assertStatus(200)
     const sync = await api(client, user).get('/api/calendar/sync')
     assert.lengthOf(sync.body().data.events, 1)
-  })
 
-  test('another account cannot see or change my events', async ({ client }) => {
+    // Another account cannot see or change my events.
     const me = await signUp(client)
     const other = await signUp(client)
-    const body = weekly(me.calendars[0].id)
-    await api(client, me.user).post('/api/calendar/events', body)
-    ;(await api(client, other.user).get(`/api/calendar/events/${body.id}`)).assertStatus(404)
+    const secondBody = weekly(me.calendars[0].id)
+    await api(client, me.user).post('/api/calendar/events', secondBody)
+    ;(await api(client, other.user).get(`/api/calendar/events/${secondBody.id}`)).assertStatus(404)
     ;(
-      await api(client, other.user).put(`/api/calendar/events/${body.id}`, {
+      await api(client, other.user).put(`/api/calendar/events/${secondBody.id}`, {
         ...weekly(other.calendars[0].id),
         title: 'Mine now',
       })
@@ -242,7 +260,10 @@ test.group('Calendar API', (group) => {
     )
   })
 
-  test('search finds events by title, place or notes', async ({ client, assert }) => {
+  test('search finds events by title, place or notes; invalid ones are refused', async ({
+    client,
+    assert,
+  }) => {
     const { user, calendars } = await signUp(client)
     await api(client, user).post('/api/calendar/events', {
       ...weekly(calendars[0].id),
@@ -256,10 +277,8 @@ test.group('Calendar API', (group) => {
       hits.body().data.map((e: any) => e.title),
       ['Dentist']
     )
-  })
 
-  test('invalid events are refused', async ({ client }) => {
-    const { user, calendars } = await signUp(client)
+    // Invalid events are refused.
     const base = weekly(calendars[0].id)
     ;(
       await api(client, user).post('/api/calendar/events', {
@@ -276,21 +295,5 @@ test.group('Calendar API', (group) => {
     ;(
       await api(client, user).post('/api/calendar/events', { ...base, allDay: true, rrule: null })
     ).assertStatus(422)
-  })
-
-  test('settings are kept, and checked', async ({ client, assert }) => {
-    const { user } = await signUp(client)
-    const change = (body: object) => api(client, user).patch('/api/calendar/settings', body)
-    const saved = await change({ weekStart: 1, defaultReminder: null, timeZone: 'Europe/Paris' })
-    saved.assertStatus(200)
-    const sync = await api(client, user).get('/api/calendar/sync')
-    assert.containsSubset(sync.body().data.user, {
-      weekStart: 1,
-      defaultReminder: null,
-      timeZone: 'Europe/Paris',
-      defaultDuration: 60,
-    })
-    ;(await change({ weekStart: 3 })).assertStatus(422)
-    ;(await change({ timeZone: 'Mars/Olympus' })).assertStatus(422)
   })
 })

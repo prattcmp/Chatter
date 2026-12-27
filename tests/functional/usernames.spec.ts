@@ -68,25 +68,10 @@ test.group('Usernames / choosing one', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
 
-  test('saved in lowercase from Settings → Messages, and shown back to its owner', async ({
+  test('saved in lowercase and shown to its owner; names that break the rules say why', async ({
     client,
     assert,
   }) => {
-    const ada = await person('Ada')
-    const saved = await saveUsername(client, ada, '@Ada_L')
-    saved.assertStatus(302)
-    saved.assertHeader('location', '/settings/messages')
-    saved.assertFlashMessage('success', 'Your username is @ada_l.')
-    assert.equal(await usernameOf(ada), 'ada_l')
-
-    const page = await client.get('/settings/messages').loginAs(ada).accept('json')
-    page.assertStatus(200)
-    assert.equal(page.body().username, 'ada_l')
-    const state = await client.get('/app-state').loginAs(ada).accept('json')
-    assert.equal(state.body().user.username, 'ada_l')
-  })
-
-  test('refuses names that break the rules, saying why', async ({ client, assert }) => {
     const ada = await person('Ada')
     const cases = [
       ['ab', 'Use at least 3 characters.'],
@@ -100,9 +85,25 @@ test.group('Usernames / choosing one', (group) => {
       response.assertFlashMessage('inputErrorsBag', { username: [message] })
     }
     assert.isNull(await usernameOf(ada))
+
+    // Saved in lowercase from Settings → Messages, and shown back to its owner.
+    const saved = await saveUsername(client, ada, '@Ada_L')
+    saved.assertStatus(302)
+    saved.assertHeader('location', '/settings/messages')
+    saved.assertFlashMessage('success', 'Your username is @ada_l.')
+    assert.equal(await usernameOf(ada), 'ada_l')
+
+    const page = await client.get('/settings/messages').loginAs(ada).accept('json')
+    page.assertStatus(200)
+    assert.equal(page.body().username, 'ada_l')
+    const state = await client.get('/app-state').loginAs(ada).accept('json')
+    assert.equal(state.body().user.username, 'ada_l')
   })
 
-  test('unique however it is typed, down to the database', async ({ client, assert }) => {
+  test('unique however it is typed, down to the database; a deleted one is held for nobody', async ({
+    client,
+    assert,
+  }) => {
     const ada = await person('Ada', { username: 'ada' })
     const bob = await person('Bob')
     const taken = await saveUsername(client, bob, 'ADA')
@@ -116,6 +117,15 @@ test.group('Usernames / choosing one', (group) => {
     // Accounts without one are fine side by side.
     await person('Carol')
     assert.lengthOf(await db.from('users').whereNull('username'), 2)
+
+    // A deleted account's name is held for nobody.
+    await AccountService.delete(ada)
+    const [hold] = await db.from('username_holds')
+    assert.equal(hold.username, 'ada')
+    assert.isNull(hold.user_id)
+    assert.isFalse(await claims(bob, 'ada'))
+    await holdsRunOut()
+    assert.isTrue(await claims(bob, 'ada'))
   })
 
   test('an old name is held for its owner for 30 days, then anyone can take it', async ({
@@ -164,18 +174,6 @@ test.group('Usernames / choosing one', (group) => {
     assert.equal(await usernameOf(ada), `ada${MAX_HOLDS}`)
     // Taking one of hers back is still fine.
     assert.isTrue(await claims(ada, 'ada0'))
-  })
-
-  test("a deleted account's name is held for nobody", async ({ assert }) => {
-    const ada = await person('Ada', { username: 'ada' })
-    const bob = await person('Bob')
-    await AccountService.delete(ada)
-    const [hold] = await db.from('username_holds')
-    assert.equal(hold.username, 'ada')
-    assert.isNull(hold.user_id)
-    assert.isFalse(await claims(bob, 'ada'))
-    await holdsRunOut()
-    assert.isTrue(await claims(bob, 'ada'))
   })
 
   test('only with sign-in on', async ({ client, cleanup }) => {
