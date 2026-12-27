@@ -8,12 +8,15 @@ import { test } from '@japa/runner'
 import app from '@adonisjs/core/services/app'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
+import Rule from '#models/mail/rule'
 import type User from '#models/user'
 import AccountService from '#services/account_service'
 import { withImap } from '#services/mail/imap_connection'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import MailSyncService from '#services/mail/mail_sync_service'
+import { drainBackground } from '#services/mail/background'
 import { bridgeKeys } from '#services/mail/proton_mail/bridge_keys'
+import BridgeProcess from '#services/mail/proton_mail/bridge_process'
 import ProtonMail, { sameProtonName } from '#services/mail/proton_mail/proton_mail_service'
 import { call } from '#tests/e2ee_helpers'
 import { freshMail, person } from '#tests/email_helpers'
@@ -92,7 +95,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     const wrong = await begin(client, ada, 'ada', 'nope')
     wrong.assertStatus(422)
     assert.deepInclude(wrong.body(), { over: true })
-    assert.include(wrong.body().error, 'didn’t accept that user name or password')
+    assert.include(wrong.body().error, 'Wrong user name or password')
 
     const first = await begin(client, ada, 'ada')
     assert.deepInclude(first.body(), { step: 'totp', account: null })
@@ -172,6 +175,176 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     const checked = await ask(client, ada, check, { humanVerified: true })
     assert.equal(checked.body().account.emailAddress, 'hedy@proton.me')
   })
+
+  test('a wrong password after the check is said, and trying again needs no new check', async ({
+    client,
+    assert,
+  }) => {
+    const { ada } = await people()
+    const first = await begin(client, ada, 'hedy', 'a typo')
+    assert.equal(first.body().step, 'human-verification')
+    writeFileSync(data('checked'), '')
+    const path = `/${first.body().loginId}`
+    const wrong = await ask(client, ada, path, { humanVerified: true })
+    wrong.assertStatus(422)
+    assert.include(wrong.body().error, 'Wrong user name or password')
+    assert.isTrue(wrong.body().over)
+    const again = await begin(client, ada, 'hedy')
+    assert.equal(again.body().step, 'done')
+  })
+
+  test('an account called something else at Proton keeps the address that was typed', async ({
+    client,
+    assert,
+  }) => {
+    const { ada } = await people()
+    const typed = await begin(client, ada, 'Marie@pm.me', 'marie password')
+    assert.equal(typed.body().account.emailAddress, 'marie@pm.me')
+    const account = await MailAccount.findOrFail(typed.body().account.id)
+    const { error } = await MailSyncService.sync(account)
+    assert.isNull(error)
+    // Signed in to again by its name: still the same one.
+    await signedOut(account)
+    const again = await begin(client, ada, 'marie')
+    assert.deepInclude(again.body().account, { id: account.id, emailAddress: 'marie@pm.me' })
+  })
+
+  /** Bridge fills the mailbox newest first: numbers go up as mail gets older. */
+  const inBox = (account: MailAccount, subject: string, date: Date) =>
+    withImap(account, (imap) =>
+      imap.append(
+        'INBOX',
+        [
+          ...['From: Someone <someone@example.org>', `To: ${account.emailAddress}`],
+          ...[`Subject: ${subject}`, `Date: ${date.toUTCString()}`],
+          ...[`Message-ID: <${subject.replaceAll(' ', '-')}@example.org>`, '', 'Hello'],
+        ].join('\r\n'),
+        [],
+        date
+      )
+    )
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000)
+  const subjects = async (account: MailAccount) => {
+    const kept = await Message.query().where('mailAccountId', account.id).orderBy('date', 'desc')
+    return kept.map((message) => message.subject)
+  }
+
+  test('of a mailbox Bridge fills from the newest back, the newest are kept, and old mail isn’t new', async ({
+    client,
+    assert,
+  }) => {
+    const { ada } = await people()
+    const account = await connected(client, ada)
+    await account.merge({ keepCount: 4 }).save()
+    // To see what's taken for new: only that goes through the rules.
+    await Rule.create({
+      ...{ userId: ada.id, name: 'Star', enabled: true, position: 1, match: 'all' },
+      conditions: [{ field: 'from', op: 'contains', value: 'someone' }],
+      actions: [{ type: 'star' }],
+      stopProcessing: false,
+    })
+    for (const hours of [2, 3]) await inBox(account, `Old ${hours}`, hoursAgo(hours))
+    const sync = async () => {
+      await MailSyncService.sync(account)
+      await drainBackground()
+      await account.refresh()
+      return subjects(account)
+    }
+    assert.deepEqual(await sync(), ['Welcome', 'Old 2', 'Old 3'])
+
+    // Bridge goes on, and something new comes in between.
+    await inBox(account, 'Old 4', hoursAgo(4))
+    await inBox(account, 'Fresh', new Date())
+    for (const hours of [5, 6, 7]) await inBox(account, `Old ${hours}`, hoursAgo(hours))
+    const now = await sync()
+    assert.sameMembers(now, ['Fresh', 'Welcome', 'Old 2', 'Old 3'])
+    assert.sameMembers(await sync(), now)
+
+    // Only that one went through the rules.
+    const starred = await Message.query().where('userId', ada.id).where('isStarred', true)
+    assert.deepEqual(
+      starred.map((message) => message.subject),
+      ['Fresh']
+    )
+
+    // Kept more: on from where it was, in order.
+    await account.merge({ keepCount: 6 }).save()
+    assert.sameMembers(await sync(), [...now, 'Old 4', 'Old 5'])
+    // Read elsewhere: that's seen for the newest too, whose numbers are the lowest.
+    await withImap(account, async (imap) => {
+      await imap.mailboxOpen('INBOX')
+      await imap.messageFlagsAdd('1:2', ['\\Seen'], { uid: true })
+    })
+    await sync()
+    const read = await Message.query().where('userId', ada.id).where('isRead', true)
+    assert.sameMembers(
+      read.map((message) => message.subject),
+      ['Welcome', 'Old 2']
+    )
+  })
+
+  test('says how far Bridge is with the mailbox, and being slow then is no error', async ({
+    client,
+    assert,
+  }) => {
+    const { ada, grace } = await people()
+    const account = await connected(client, ada, 'ada')
+    const { child } = (ProtonMail as unknown as { bridge: { child: any } }).bridge
+    const bringing = async (what: string) => {
+      writeFileSync(data('bringing'), what)
+      child.kill('SIGUSR1')
+      await sleep(300)
+      const list = await call(client, ada, null, 'get', '/api/mail/accounts')
+      return list.body().accounts[0]
+    }
+    const shown = await bringing('ada 0.254 4290200')
+    assert.deepInclude(shown, { backfilling: true, lastSyncError: null })
+    assert.deepEqual(shown.bringingIn, { percent: 25, minutesLeft: 72 })
+    // What was there came along without anyone asking.
+    await MailSyncService.settled(account.id)
+    await drainBackground()
+    assert.deepEqual(await subjects(account), ['Welcome'])
+
+    // Meanwhile others sign in as usual.
+    await connected(client, grace, 'grace')
+    const busy = new Error('Command timed out')
+    const problem = (MailSyncService as any).problem.bind(MailSyncService)
+    assert.isNull(problem(busy, account))
+    assert.include(problem(Object.assign(busy, { authenticationFailed: true }), account), 'again')
+
+    const done = await bringing('ada done')
+    await MailSyncService.settled(account.id)
+    assert.isNull(done.bringingIn)
+    assert.include(problem(new Error('Command timed out'), account), 'had a problem')
+  })
+
+  test('two processes never run two Bridges in one folder: the second takes over', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const { ada } = await people()
+    const account = await connected(client, ada, 'ada')
+    const second = new BridgeProcess({
+      program: app.makePath('tests/fake_bridge.mjs'),
+      folder: ProtonMail.folder,
+      passphrase: '',
+      keys: () => ({ vars: {}, unlock: async () => {}, lock: async () => {} }),
+      log: () => {},
+    })
+    cleanup(() => second.stop())
+    second.start()
+    await sleep(500)
+    assert.isFalse(second.up)
+    const { error } = await MailSyncService.sync(account)
+    assert.isNull(error)
+
+    // The first goes, as in a deploy: accounts come back with no new sign-in.
+    await ProtonMail.stop()
+    await second.untilUp(15_000)
+    const after = await MailSyncService.sync(account)
+    assert.isNull(after.error)
+  }).skip(process.platform !== 'linux', 'only on Linux')
 
   test('says plainly what an account can’t do', async ({ client, assert }) => {
     const { ada } = await people()

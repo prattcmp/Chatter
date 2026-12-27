@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { statfs } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { DateTime } from 'luxon'
 import app from '@adonisjs/core/services/app'
 import config from '@adonisjs/core/services/config'
 import logger from '@adonisjs/core/services/logger'
@@ -60,7 +61,11 @@ export class ProtonMailError extends Error {
 }
 
 /** How long someone has for each step. Meanwhile nobody else can sign in. */
-const STEP_TIME = 2 * 60_000
+const STEP_TIME = 3 * 60_000
+/** Proton's human check is on another page, or another device, and can take a few tries. */
+const CHECK_TIME = 10 * 60_000
+/** While Bridge brings in a mailbox, how often what it has goes into the Email tab. */
+const LOOK_EVERY = 60_000
 /** Proton can take a while, and the first unlock too. */
 const ANSWER_TIME = 90_000
 
@@ -68,7 +73,8 @@ const ANSWER_TIME = 90_000
 const CHECK_PAGE = 'https://verify.proton.me/'
 
 const REASONS: Record<LoginRefusal, string> = {
-  'password': 'Proton didn’t accept that user name or password.',
+  'password':
+    'Wrong user name or password. Your Proton user name can differ from your address: try the one you sign in to Proton with.',
   'free-plan':
     'Proton Mail Bridge only works with a paid Proton Mail plan, and this account hasn’t got one.',
   'connection': 'Proton couldn’t be reached. Try again in a moment.',
@@ -80,6 +86,8 @@ const REASONS: Record<LoginRefusal, string> = {
   'security-key':
     'This account only signs in with a security key, which can’t be used here. Add an authenticator app to it at Proton first.',
 }
+
+const addressesOf = (user: BridgeUser) => user.addresses.map((address) => address.toLowerCase())
 
 const EXPIRED = 'This sign-in ran out. Start again.'
 /** Bridge says "wrong password" for anything it has no kind for, but then adds what it was. */
@@ -119,6 +127,9 @@ class ProtonMailService {
   /** Tests have their own, for machines without `pass`. */
   keys: typeof bridgeKeys = bridgeKeys
   private signIn: SignIn | null = null
+  /** The mailboxes Bridge is bringing in, by its id for each, and when the Email tab last got some. */
+  private coming = new Map<string, { share: number; left: number }>()
+  private looked = new Map<string, number>()
   /** Accounts that weren't removed from Bridge yet, or are being. */
   private tidying: Promise<void> = Promise.resolve()
 
@@ -151,7 +162,15 @@ class ProtonMailService {
         error ? logger[level]({ err: error }, message) : logger[level](message),
     })
     // Whatever sign-in was under way went with it.
-    this.bridge.on('down', () => this.finish())
+    this.bridge.on('down', () => {
+      this.finish()
+      this.coming.clear()
+    })
+    this.bridge.on('bringing-in', ({ userId, progress }) => {
+      if (progress) this.coming.set(userId, progress)
+      else this.coming.delete(userId)
+      void this.look(userId, progress === null)
+    })
     this.bridge.on('ready', () => void this.tidy())
     this.bridge.start()
   }
@@ -173,6 +192,36 @@ class ProtonMailService {
   /** Where its IMAP and SMTP servers are now. */
   address(): Promise<BridgeAddress> {
     return bridgeAddress(this.folder)
+  }
+
+  /**
+   * How far Bridge is with bringing in an account's whole mailbox, newest mail
+   * first: it takes hours for a big one. Null when it isn't, or can't be asked.
+   */
+  bringingIn(account: MailAccount) {
+    const progress = account.bridgeUserId && this.coming.get(account.bridgeUserId)
+    if (!progress) return null
+    return {
+      percent: Math.min(99, Math.floor(progress.share * 100)),
+      minutesLeft: progress.left > 0 ? Math.ceil(progress.left / 60_000) : null,
+    }
+  }
+
+  /** What Bridge has of a mailbox by now goes into the Email tab: now and then, and at the end. */
+  private async look(bridgeUserId: string, done: boolean) {
+    const now = Date.now()
+    if (!done && now - (this.looked.get(bridgeUserId) ?? 0) < LOOK_EVERY) return
+    if (done) this.looked.delete(bridgeUserId)
+    else this.looked.set(bridgeUserId, now)
+    try {
+      const account = await MailAccount.findBy('bridgeUserId', bridgeUserId)
+      // Still signing in: the next time then.
+      if (!account) return void this.looked.delete(bridgeUserId)
+      const { default: MailSyncService } = await import('#services/mail/mail_sync_service')
+      await MailSyncService.sync(account)
+    } catch (error) {
+      logger.warn({ err: error }, 'Taking in mail from Proton Mail Bridge failed')
+    }
   }
 
   private get client() {
@@ -272,7 +321,8 @@ class ProtonMailService {
         // Whatever it left there that didn't become an account here.
         void this.tidy()
       } else {
-        mine.timer = setTimeout(() => void this.cancel(mine.userId, mine.id), STEP_TIME)
+        const time = mine.step === 'human-verification' ? CHECK_TIME : STEP_TIME
+        mine.timer = setTimeout(() => void this.cancel(mine.userId, mine.id), time)
         mine.timer.unref()
       }
     }
@@ -329,7 +379,8 @@ class ProtonMailService {
     throw new ProtonMailError('Proton took too long to answer. Try again in a few minutes.')
   }
 
-  private async after(mine: SignIn, outcome: LoginEvent): Promise<SignInResult> {
+  /** What comes of a step. `fresh`: the human check has just been asked for anew. */
+  private async after(mine: SignIn, outcome: LoginEvent, fresh = false): Promise<SignInResult> {
     const next = (step: Exclude<SignInStep, 'done'>, verifyUrl: string | null = null) => {
       mine.step = step
       return { id: mine.id, step, verifyUrl, account: null }
@@ -350,6 +401,12 @@ class ProtonMailService {
     }
     if (outcome.kind === 'security-key') throw new ProtonMailError(REASONS['security-key'])
     if (outcome.kind !== 'refused') throw new ProtonMailError(REASONS.password)
+    // Not finished, or too late: Proton gives another check for the same password.
+    if (outcome.reason === 'human-verification' && mine.step === 'human-verification' && !fresh) {
+      const { username, password } = mine
+      const again = await this.ask(mine, () => this.client.login(username, password))
+      return this.after(mine, again, true)
+    }
     // Whatever Proton said that Bridge has no kind for.
     if (outcome.said) logger.warn({ said: outcome.said.slice(0, 300) }, 'A Proton sign-in failed')
     // Two of these can be tried again from here.
@@ -386,7 +443,7 @@ class ProtonMailService {
         id: mine.id,
         step: 'done',
         verifyUrl: null,
-        account: await this.adopt(account, user!),
+        account: await this.adopt(account, user!, mine),
       }
     }
     throw new ProtonMailError(TAKEN)
@@ -405,20 +462,32 @@ class ProtonMailService {
       if (!owned) await this.remove(bridgeUserId)
       throw new ProtonMailError(EXPIRED)
     }
-    const email = user.addresses[0]?.toLowerCase() ?? user.username
     // One from before, which Bridge doesn't have anymore: its mail and settings go on.
     const before =
       owned ??
       (await MailAccount.query()
-        .where({ userId: mine.userId, provider: 'proton', emailAddress: email })
+        .where({ userId: mine.userId, provider: 'proton' })
+        .whereIn('emailAddress', [...addressesOf(user), ''])
         .first())
-    const account = await this.adopt(before ?? new MailAccount(), user, mine.userId)
-    return { id: mine.id, step: 'done' as const, verifyUrl: null, account }
+    const account = before ?? new MailAccount()
+    // Signed out, Bridge kept what it has. Otherwise it brings in everything now.
+    if (!owned) account.bridgeSince = DateTime.now()
+    return {
+      id: mine.id,
+      step: 'done' as const,
+      verifyUrl: null,
+      account: await this.adopt(account, user, mine),
+    }
   }
 
   /** The Email tab's account for one in Bridge. */
-  private async adopt(account: MailAccount, user: BridgeUser, userId = account.userId) {
-    const email = user.addresses[0]?.toLowerCase() ?? user.username
+  private async adopt(account: MailAccount, user: BridgeUser, { userId, username }: SignIn) {
+    // An account can have several addresses, and a user name that's none of
+    // them: it stays the one it was here, else it's the one that was typed.
+    const all = addressesOf(user)
+    const has = (address: string | null | undefined) =>
+      all.find((one) => one === address?.trim().toLowerCase())
+    const email = has(account.emailAddress) ?? has(username) ?? all[0] ?? user.username
     if (!account.$isPersisted) {
       account.isDefault = !(await MailAccount.findBy('userId', userId))
     } else if (account.protonAccountId) {

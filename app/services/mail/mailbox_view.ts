@@ -47,7 +47,7 @@ export async function mailState(userId: number) {
         canSend: account.canSend,
         lastSyncError: account.lastSyncError,
         /** Older mail still coming in (the Inbox refreshes while it does). */
-        backfilling: MailSyncService.backfilling(account.id),
+        backfilling: MailSyncService.comingIn(account),
       })),
       providers: {
         google: oauth.includes('google'),

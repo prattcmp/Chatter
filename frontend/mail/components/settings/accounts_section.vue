@@ -139,7 +139,17 @@ function sizeOf(bytes: number) {
 }
 /** How much of what it keeps has come in (0–1), while it's coming in toward a number. */
 const share = (account: MailAccount) =>
-  account.keepCount && account.kept !== null ? Math.min(1, account.kept / account.keepCount) : null
+  account.bringingIn
+    ? account.bringingIn.percent / 100
+    : account.keepCount && account.kept !== null
+      ? Math.min(1, account.kept / account.keepCount)
+      : null
+/** Bridge's own guess, roughly: it takes hours for a big mailbox. */
+function timeLeft({ minutesLeft }: { minutesLeft: number | null }) {
+  if (!minutesLeft) return ''
+  if (minutesLeft < 90) return `, about ${minutesLeft} min to go`
+  return `, about ${Math.round(minutesLeft / 60)} hours to go`
+}
 const saved = reactive({ imap: false, smtp: false })
 /** Where the account set up by hand goes. */
 const newHome = ref<AccountHome>('server')
@@ -533,6 +543,10 @@ const check = 'size-4 accent-[var(--btn)]'
               >{{ PROVIDER_LABELS[account.provider] }} ·
             </template>
             <template v-if="!account.canFetch && !byDevices(account)">Sending only</template>
+            <template v-else-if="account.bringingIn">
+              {{ number(account.kept ?? 0) }} here, more on its way: Bridge has
+              {{ account.bringingIn.percent }}% of the mailbox{{ timeLeft(account.bringingIn) }}
+            </template>
             <template v-else-if="account.backfilling">
               Fetching older mail…
               {{ number(account.kept ?? 0) }} of

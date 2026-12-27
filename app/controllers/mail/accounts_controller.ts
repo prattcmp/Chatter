@@ -47,7 +47,9 @@ export function accountJson(account: MailAccount, progress?: AccountProgress) {
     kept: progress?.kept ?? null,
     oldestKept: progress?.oldestKept ?? null,
     /** Older mail is still coming in, newest first. */
-    backfilling: MailSyncService.backfilling(account.id),
+    backfilling: MailSyncService.comingIn(account),
+    /** Proton: how far Proton Mail Bridge is with getting the whole mailbox (null: done). */
+    bringingIn: ProtonMail.bringingIn(account),
   }
 }
 

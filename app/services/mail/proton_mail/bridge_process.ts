@@ -8,10 +8,11 @@
  * the folder while Bridge runs: its ports, and the certificate to insist on.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
+import { join, resolve as absolute } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
   BridgeClient,
@@ -64,7 +65,29 @@ async function freePort() {
   return port
 }
 
-type Events = { login: [LoginEvent]; ready: []; down: [] }
+/**
+ * The right to run a folder's Bridge, for one process at a time: a second one
+ * would take the folder from under the first's. It's a socket that only exists
+ * in the kernel, so it goes with its process, however that ends. Null: taken.
+ * (Linux only, which is where Bridge runs like this.)
+ */
+export async function holdFolder(folder: string) {
+  if (process.platform !== 'linux') return { release() {} }
+  const name = createHash('sha256').update(absolute(folder)).digest('hex')
+  const server = createServer((socket) => socket.destroy())
+  const free = await new Promise<boolean>((done, fail) => {
+    server.once('error', (error: NodeJS.ErrnoException) =>
+      error.code === 'EADDRINUSE' ? done(false) : fail(error)
+    )
+    server.listen(`\0chatter-bridge-${name}`, () => done(true))
+  })
+  if (!free) return null
+  server.unref()
+  return { release: () => void server.close() }
+}
+
+type BringingIn = Extract<BridgeEvent, { type: 'bringing-in' }>
+type Events = { 'login': [LoginEvent]; 'bringing-in': [BringingIn]; 'ready': []; 'down': [] }
 
 export default class BridgeProcess extends EventEmitter<Events> {
   private child: ChildProcess | null = null
@@ -147,10 +170,20 @@ export default class BridgeProcess extends EventEmitter<Events> {
 
   private async keepRunning() {
     let wait = 1000
+    let waiting = false
     while (!this.stopping) {
+      const hold = await holdFolder(this.options.folder)
+      if (!hold) {
+        // An older one that's on its way out, say: this one takes over then.
+        if (!waiting) this.options.log('info', 'Another process runs Proton Mail Bridge: waiting')
+        waiting = true
+        await sleep(2000, undefined, { signal: this.wake.signal }).catch(() => undefined)
+        continue
+      }
+      waiting = false
       const started = Date.now()
       try {
-        await this.run()
+        await this.run().finally(() => hold.release())
         this.options.log('info', 'Proton Mail Bridge stopped')
       } catch (error) {
         if (!this.stopping) this.options.log('warn', 'Proton Mail Bridge stopped', error)
@@ -176,8 +209,6 @@ export default class BridgeProcess extends EventEmitter<Events> {
       XDG_DATA_HOME: join(folder, 'data'),
       XDG_CACHE_HOME: join(folder, 'cache'),
       TMPDIR: join(folder, 'tmp'),
-      // Bringing in a whole mailbox takes at most 800 MB of memory at a time.
-      BRIDGE_SYNC_FORCE_MINIMUM_SPEC: '1',
       // After a crash it would start itself again, out of reach and with its
       // keys locked. It thinks it has done that often enough: Chatter does it.
       BRIDGE_CRASH_COUNT: '10',
@@ -232,6 +263,7 @@ export default class BridgeProcess extends EventEmitter<Events> {
         .events((event) => {
           events.emit('event', event)
           if (event.type === 'login') this.emit('login', event.event)
+          if (event.type === 'bringing-in') this.emit('bringing-in', event)
           if (event.type === 'port-taken') this.movePorts(client!)
           if (event.type === 'outdated') {
             log('warn', 'Proton wants a newer Proton Mail Bridge: update it on this server')

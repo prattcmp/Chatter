@@ -1267,6 +1267,8 @@ export type MailAccount = MailAccountForm & {
   oldestKept: string | null
   /** Older mail is still coming in, newest first. */
   backfilling: boolean
+  /** Proton: how far Bridge is with getting the whole mailbox (null: done). */
+  bringingIn?: { percent: number; minutesLeft: number | null } | null
 }
 
 /**

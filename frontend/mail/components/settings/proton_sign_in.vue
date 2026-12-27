@@ -11,7 +11,6 @@ import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import { ApiError } from '~/mail/lib/http'
 import { accounts, type MailAccount, type ProtonContinue, type ProtonStep } from '~/mail/lib/mail'
-import { clientKind, openConnectPage } from '~/lib/native'
 import { button, field } from '~/styles'
 
 const props = defineProps<{
@@ -55,7 +54,8 @@ async function next() {
     step.value = result.step
     verifyUrl.value = result.verifyUrl
     if (was === 'human-verification' && result.step === 'human-verification') {
-      error.value = 'Proton hasn’t seen the check finished yet. Open it, finish it, then continue.'
+      error.value =
+        'Proton hasn’t seen the check finished. Open it again, finish it, then continue.'
     }
     if (result.step === 'done' && result.account) emit('done', result.account)
   } catch (err) {
@@ -88,21 +88,6 @@ onBeforeUnmount(() => {
   gone = true
   cancel()
 })
-
-/**
- * Proton's check, on its own page: a new tab (web) or the browser (desktop),
- * so this sign-in stays put. On iOS it opens in the sign-in sheet; closing
- * the sheet carries on.
- */
-async function openCheck() {
-  if (!verifyUrl.value) return
-  if (clientKind() === 'ios') {
-    await openConnectPage(verifyUrl.value)
-    if (step.value === 'human-verification' && !busy.value) await next()
-  } else {
-    window.open(verifyUrl.value, '_blank', 'noopener')
-  }
-}
 </script>
 
 <template>
@@ -149,17 +134,19 @@ async function openCheck() {
     </template>
     <div v-else-if="step === 'human-verification'" class="space-y-2" data-testid="proton-check">
       <p :class="field.hint">
-        Proton wants to check you're human before this sign-in. Do its check on Proton's page, then
-        come back here and continue.
+        Proton wants to check you're human first. Its page opens in your browser. Do the check
+        there, then come back here and press Continue. You have a few minutes.
       </p>
-      <button
-        type="button"
+      <!-- A link, so every app opens it in the browser and this sign-in stays put. -->
+      <a
+        :href="verifyUrl ?? undefined"
+        target="_blank"
+        rel="noopener"
         :class="button({ variant: 'secondary', size: 'sm' })"
-        :disabled="busy || !verifyUrl"
-        @click="openCheck"
+        data-testid="proton-check-link"
       >
         <ExternalLink :size="15" /> Open Proton's check
-      </button>
+      </a>
     </div>
     <TextField
       v-else-if="step === 'totp'"

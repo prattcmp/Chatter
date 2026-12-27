@@ -69,6 +69,12 @@ export class Fields {
     return typeof value === 'number' ? value : 0
   }
 
+  /** A "double", which takes eight bytes. */
+  double(field: number) {
+    const value = this.buffers(field).at(-1)
+    return value?.length === 8 ? value.readDoubleLE() : 0
+  }
+
   text(field: number) {
     return this.texts(field).at(-1) ?? ''
   }

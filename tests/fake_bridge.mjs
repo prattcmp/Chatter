@@ -9,7 +9,8 @@
  * - linus: a code, and a second password for the mailbox, "linus mailbox";
  * - hedy: Proton's human check first, done once the file "checked" is there;
  * - freddy: no paid plan;              - rosalind: only a security key;
- * - never: no answer comes.
+ * - never: no answer comes;
+ * - marie: signs in with that or her address, and is called something else.
  *
  * What it was asked is in calls.log, without any secrets.
  */
@@ -43,6 +44,7 @@ const message = (...fields) =>
   Buffer.concat(
     fields.flatMap(([field, value]) => {
       if (typeof value === 'number') return [varint(field << 3), varint(value)]
+      if (value.double) return [varint((field << 3) | 1), value.double]
       const bytes = Array.isArray(value) ? message(...value) : Buffer.from(value)
       return [varint((field << 3) | 2), varint(bytes.length), bytes]
     })
@@ -88,7 +90,9 @@ const save = () => writeFileSync(stateFile, JSON.stringify(state))
 save()
 
 const allowed = (name, password) =>
-  state.users.some((user) => user.connected && user.email === name && user.password === password)
+  state.users.some(
+    (user) => user.connected && user.emails.includes(name) && user.password === password
+  )
 
 /* --------------------------------- Its mail -------------------------------- */
 
@@ -112,7 +116,9 @@ const imap = hoodiecrow({
 })
 const syncUsers = () => {
   const signedIn = state.users.filter((user) => user.connected)
-  imap.users = Object.fromEntries(signedIn.map(({ email, password }) => [email, { password }]))
+  imap.users = Object.fromEntries(
+    signedIn.flatMap(({ emails, password }) => emails.map((email) => [email, { password }]))
+  )
 }
 syncUsers()
 
@@ -162,6 +168,7 @@ const PEOPLE = {
   freddy: { free: true },
   rosalind: { key: true },
   never: { never: true },
+  marie: { username: 'mcurie', emails: ['mcurie@proton.me', 'marie@pm.me'] },
 }
 /** The sign-in that's under way: there's only ever one, as in Bridge. */
 let current = null
@@ -172,7 +179,8 @@ function finish() {
   let user = state.users.find((one) => one.name === name)
   if (!user) {
     const password = randomBytes(16).toString('base64url')
-    user = { id: randomUUID(), name, email: `${name}@proton.me`, password }
+    const { username = name, emails = [`${name}@proton.me`] } = PEOPLE[name]
+    user = { id: randomUUID(), name, username, emails, password }
     state.users.push(user)
   }
   user.connected = true
@@ -184,10 +192,10 @@ function finish() {
 const secret = (text = '') => Buffer.from(text, 'base64').toString()
 const userMessage = (user) => [
   [1, user.id],
-  [2, user.name],
+  [2, user.username],
   [4, user.connected ? 2 : 0],
   [8, user.password],
-  [9, user.email],
+  ...user.emails.map((email) => [9, email]),
 ]
 const find = (request) => state.users.find((user) => user.id === request[1])
 
@@ -197,14 +205,15 @@ const CALLS = {
     const who = PEOPLE[name]
     note(`login ${name}${request[3] ? ' checked' : ''}`)
     if (who?.never) return
+    // The check wasn't finished: Proton takes nothing more for it.
+    const checked = existsSync(join(XDG_DATA_HOME, 'checked'))
+    if (who?.check && request[3] && !checked) return refused(7, 'Not verified')
+    if (who?.check && !checked) {
+      return login(6, [[1, 'https://verify.proton.me/?methods=captcha&token=made-up']])
+    }
     if (!who || secret(request[2]) !== `${name} password`) return refused(0)
     if (who.free) return refused(1)
     if (who.key) return login(7, [[1, name]])
-    if (who.check && !(request[3] && existsSync(join(XDG_DATA_HOME, 'checked')))) {
-      return login(6, [
-        [1, `${process.env.FAKE_CHECK ?? 'https://verify.proton.me/'}?token=made-up`],
-      ])
-    }
     if (state.users.some((user) => user.name === name && user.connected)) return login(5, [[1, '']])
     current = { name, ...who }
     if (who.totp) return login(2, [[1, name]])
@@ -293,6 +302,24 @@ server.listen(socket, () => {
     JSON.stringify({ port: 0, cert: state.cert, token, fileSocketPath: socket })
   )
   tell(1, [[14, []]])
+})
+// Told by a test how far it is with bringing in someone's mailbox: "ada 0.25 90000", or "ada done".
+process.on('SIGUSR1', () => {
+  const [name, share, left] = readFileSync(join(XDG_DATA_HOME, 'bringing'), 'utf8').split(' ')
+  const { id } = state.users.find((user) => user.name === name)
+  if (share === 'done') return tell(8, [[8, [[1, id]]]])
+  const double = Buffer.alloc(8)
+  double.writeDoubleLE(Number(share))
+  tell(8, [
+    [
+      9,
+      [
+        [1, id],
+        [2, { double }],
+        [4, Number(left)],
+      ],
+    ],
+  ])
 })
 // Killed by a test, as if it had crashed.
 process.on('SIGUSR2', () => process.exit(2))

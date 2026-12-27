@@ -62,6 +62,10 @@ export default class MailAccount extends BaseModel {
   @column({ serializeAs: null })
   declare bridgeUserId: string | null
 
+  /** When Bridge got it: mail from before is its history, whenever Bridge brings it in. */
+  @column.dateTime({ serializeAs: null })
+  declare bridgeSince: DateTime | null
+
   /** The address this account sends as (and the IMAP login, unless one is set). */
   @column()
   declare emailAddress: string | null

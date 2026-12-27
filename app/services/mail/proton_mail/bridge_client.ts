@@ -45,6 +45,8 @@ export type LoginRefusal = (typeof REFUSALS)[number]
 
 export type BridgeEvent =
   | { type: 'login'; event: LoginEvent }
+  /** How far it is with bringing in someone's whole mailbox (0 to 1), and what's left in ms. Null: done. */
+  | { type: 'bringing-in'; userId: string; progress: { share: number; left: number } | null }
   /** Everyone's account is loaded, after a start. */
   | { type: 'loaded' }
   /** It has nowhere safe to keep its keys. */
@@ -80,6 +82,18 @@ export function readEvent(event: Fields): BridgeEvent | null {
   if (event.message(1)?.message(14)) return { type: 'loaded' }
   if (event.message(3)?.message(4)) return { type: 'outdated' }
   if (event.message(6)?.message(2)) return { type: 'no-keychain' }
+  const user = event.message(8)
+  const started = user?.message(7)
+  if (started) {
+    return { type: 'bringing-in', userId: started.text(1), progress: { share: 0, left: 0 } }
+  }
+  const going = user?.message(9)
+  if (going) {
+    const progress = { share: going.double(2), left: going.number(4) }
+    return { type: 'bringing-in', userId: going.text(1), progress }
+  }
+  const finished = user?.message(8)
+  if (finished) return { type: 'bringing-in', userId: finished.text(1), progress: null }
   const settings = event.message(5)?.message(1)
   if (settings && settings.number(1) <= 1) return { type: 'port-taken' }
   return null
