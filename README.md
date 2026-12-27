@@ -539,7 +539,7 @@ at Proton and deletes its copy.
    `sudo apt-get install pass gnupg`. `setup-vm.sh` installs those two. There's nothing
    to set up in them: Chatter makes a store and a key of its own for Bridge, and
    unlocks them itself at each start.
-2. Find Bridge's own program: `dpkg -L protonmail-bridge | grep '/bridge$'`. Not
+2. Find Bridge's own program: `dpkg -L protonmail-bridge | grep '/bridge/bridge$'`. Not
    `protonmail-bridge`, its launcher: that starts Bridge's window.
 3. In `/opt/chatter/.env`, set `EMAIL_PROTON_BRIDGE` to that path and
    `EMAIL_PROTON_FOLDER=/opt/chatter/data/proton-bridge`.
