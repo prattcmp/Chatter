@@ -80,6 +80,13 @@ const emailConfig = {
   website: {
     google: env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ?? null,
     microsoft: env.get('MICROSOFT_WEBSITE_MAIL_CLIENT_ID') ?? null,
+    /**
+     * Any other provider: the page signs in to its mail server through this
+     * one, which only passes encrypted bytes along
+     * (controllers/mail/tunnel_controller.ts). False takes the choice away,
+     * at once; mail that's already here stays.
+     */
+    imap: env.get('EMAIL_WEBSITE_TUNNEL', true),
   },
 
   /**
