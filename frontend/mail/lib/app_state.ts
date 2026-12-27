@@ -48,7 +48,10 @@ export type MailProviders = {
   microsoft: boolean
   /** On Yahoo's own page, or with an app password made there (missing from older servers). */
   yahoo?: 'oauth' | 'password'
+  /** The bridge once built into the server: not offered. */
   proton: boolean
+  /** Proton Mail Bridge on the server (missing from older servers). */
+  protonMail?: boolean
   /** Whether Proton accounts can be used from other mail apps too. */
   protonMailApps: boolean
 }

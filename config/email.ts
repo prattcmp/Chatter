@@ -1,3 +1,4 @@
+import app from '@adonisjs/core/services/app'
 import env from '#start/env'
 
 /**
@@ -113,6 +114,19 @@ const emailConfig = {
     tlsKey: env.get('PROTON_BRIDGE_TLS_KEY'),
     apiUrl: env.get('PROTON_API_URL'),
     appVersion: env.get('PROTON_APP_VERSION'),
+  },
+
+  /**
+   * Proton Mail, through Proton's own Bridge running on this server
+   * (services/mail/proton_mail/, README "Proton Mail"). Offered to
+   * everyone here once there's a Bridge to run. It signs in to Proton and
+   * decrypts their mail on this server, so it's Always on only.
+   */
+  protonMail: {
+    /** The path of Bridge's own program, "bridge" (not its launcher). */
+    bridge: env.get('EMAIL_PROTON_BRIDGE') || null,
+    /** Bridge's folder: whole mailboxes, encrypted. The key to it needs APP_KEY. */
+    folder: env.get('EMAIL_PROTON_FOLDER') || app.tmpPath('proton-bridge'),
   },
 
   /** Messages per page in a folder. */

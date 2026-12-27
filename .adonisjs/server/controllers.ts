@@ -39,6 +39,7 @@ export const controllers = {
     Messages: () => import('#controllers/mail/messages_controller'),
     Mirror: () => import('#controllers/mail/mirror_controller'),
     Proton: () => import('#controllers/mail/proton_controller'),
+    ProtonMail: () => import('#controllers/mail/proton_mail_controller'),
     Ready: () => import('#controllers/mail/ready_controller'),
     Responders: () => import('#controllers/mail/responders_controller'),
     Rules: () => import('#controllers/mail/rules_controller'),

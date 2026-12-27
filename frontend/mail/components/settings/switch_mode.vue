@@ -46,7 +46,7 @@ const servers = ref({
 /** Why it can't be switched from here, if it can't. */
 const blocked = computed(() => {
   if (props.account.provider === 'proton') {
-    return 'Proton Mail can’t be Private yet: it needs a bridge that decrypts your mail.'
+    return 'Proton Mail is Always on only: Proton Mail Bridge fetches and sends it on the Chatter server.'
   }
   if (other.value !== 'private') return null
   if (canSignInHere(props.account.provider)) return null

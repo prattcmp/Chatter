@@ -166,6 +166,12 @@ export interface ApiDefinition {
       bulk: typeof routes['mail.messages.bulk']
     }
     device: typeof routes['mail.device']
+    tunnel: {
+      open: typeof routes['mail.tunnel.open']
+      hear: typeof routes['mail.tunnel.hear']
+      say: typeof routes['mail.tunnel.say']
+      close: typeof routes['mail.tunnel.close']
+    }
     drafts: {
       editAsNew: typeof routes['mail.drafts.edit_as_new']
       cancelSend: typeof routes['mail.drafts.cancel_send']
@@ -242,6 +248,11 @@ export interface ApiDefinition {
     }
     yahoo: {
       signIn: typeof routes['mail.yahoo.sign_in']
+    }
+    protonMail: {
+      begin: typeof routes['mail.proton_mail.begin']
+      continue: typeof routes['mail.proton_mail.continue']
+      cancel: typeof routes['mail.proton_mail.cancel']
     }
     proton: {
       begin: typeof routes['mail.proton.begin']

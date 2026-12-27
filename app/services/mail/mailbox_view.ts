@@ -16,6 +16,7 @@ import { remoteImageUrls } from '#shared/mail/message_html'
 import { fullMessage, listItem } from '#services/mail/message_presenter'
 import MailSealing from '#services/mail/mail_sealing'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
+import ProtonMail from '#services/mail/proton_mail/proton_mail_service'
 import { fetchRemoteImages } from '#services/mail/remote_images'
 
 /**
@@ -46,7 +47,7 @@ export async function mailState(userId: number) {
         canSend: account.canSend,
         lastSyncError: account.lastSyncError,
         /** Older mail still coming in (the Inbox refreshes while it does). */
-        backfilling: MailSyncService.backfilling(account.id),
+        backfilling: MailSyncService.comingIn(account),
       })),
       providers: {
         google: oauth.includes('google'),
@@ -54,6 +55,8 @@ export async function mailState(userId: number) {
         /** Always: by Yahoo's sign-in where this server has an approved app, else an app password. */
         yahoo: oauth.includes('yahoo') ? 'oauth' : 'password',
         proton: ProtonBridgeService.enabled,
+        /** Through Proton Mail Bridge on this server (`proton`: the older, built-in one). */
+        protonMail: ProtonMail.enabled,
         protonMailApps: ProtonBridgeService.publicEndpoints() !== null,
       },
       /** For Private mailboxes on the website: its client ids, which are no secret, and whether it reaches other providers. */

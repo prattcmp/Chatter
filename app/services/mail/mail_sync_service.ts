@@ -15,6 +15,7 @@ import MailAccountFolder from '#models/mail/mail_account_folder'
 import CustomFolder from '#models/mail/custom_folder'
 import Message from '#models/mail/message'
 import { mailServerProblem } from '#services/mail/plain_errors'
+import ProtonMail from '#services/mail/proton_mail/proton_mail_service'
 import { storeRawMessage } from '#services/mail/mail_store'
 import { imapClient } from '#services/mail/imap_connection'
 import PhoneMail from '#services/mail/phone_mail'
@@ -77,6 +78,11 @@ export default class MailSyncService {
     return backfillQueued.has(accountId)
   }
 
+  /** The same, or Proton Mail Bridge is still getting the mailbox itself. */
+  static comingIn(account: MailAccount) {
+    return this.backfilling(account.id) || ProtonMail.bringingIn(account) !== null
+  }
+
   private static async syncNow(account: MailAccount): Promise<SyncResult> {
     const newest = await PhoneMail.newestInInbox(account.userId)
     const budget = await MailQuota.budget(account.userId)
@@ -97,7 +103,7 @@ export default class MailSyncService {
       account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
     } catch (error) {
       logger.warn({ err: error, accountId: account.id }, 'Mail sync failed')
-      account.lastSyncError = mailServerProblem(error, 'incoming', account)
+      account.lastSyncError = this.problem(error, account)
       client?.close()
     }
     account.lastSyncedAt = DateTime.now()
@@ -106,6 +112,13 @@ export default class MailSyncService {
     if (fetched) PhoneMail.queueArrived(account.userId, newest)
     if (more) this.continueBackfill(account.id)
     return { fetched, error: account.lastSyncError }
+  }
+
+  /** Why it couldn't be fetched. Not while Bridge is busy bringing in the mailbox: it's only slow then. */
+  private static problem(error: unknown, account: MailAccount) {
+    const signedOut = (error as { authenticationFailed?: boolean }).authenticationFailed
+    if (!signedOut && ProtonMail.bringingIn(account)) return null
+    return mailServerProblem(error, 'incoming', account)
   }
 
   /** The account's folders on its server, as rows here (made the first time), in back-fill order. */
@@ -142,6 +155,11 @@ export default class MailSyncService {
    * then 50 at a time (backfillBatch). Until the account keeps what it
    * should (keepCount, across its folders), the synced-mail cap is reached,
    * or nothing older is left. `more`: another round would bring more.
+   *
+   * Numbers on a mail server go up as mail comes, so older mail is below. Not
+   * in Proton Mail Bridge: it fills a mailbox newest first, for hours, and new
+   * mail gets its numbers in between. There, history goes up from 1, and is
+   * told from new mail by its date (`bridgeSince`).
    */
   private static async backfillRound(
     client: ImapFlow,
@@ -179,8 +197,12 @@ export default class MailSyncService {
     const lock = await client.getMailboxLock(row.path, { readOnly: true })
     let fetched = 0
     try {
-      const uids = await this.olderUids(client, row.oldestUid!, batch)
+      const upward = Boolean(account.bridgeUserId)
+      const uids = upward
+        ? await this.laterUids(client, account, row, batch)
+        : await this.olderUids(client, row.oldestUid!, batch)
       if (!uids.length) {
+        if (upward) row.oldestUid = (row.lastUid ?? 0) + 1
         row.backfilled = true
         await row.save()
         return 0
@@ -228,8 +250,8 @@ export default class MailSyncService {
         })
         if (stored) fetched++
       }
-      row.oldestUid = Math.min(...taken)
-      if (row.oldestUid <= 1) row.backfilled = true
+      row.oldestUid = upward ? Math.max(...taken) + 1 : Math.min(...taken)
+      if (!upward && row.oldestUid <= 1) row.backfilled = true
       await row.save()
     } finally {
       lock.release()
@@ -258,6 +280,73 @@ export default class MailSyncService {
       width *= 4
     }
     return found.slice(0, count)
+  }
+
+  /**
+   * Proton Mail Bridge: the next `count` UIDs from the folder's cursor up,
+   * which is newest first, that aren't here yet (new mail in between is).
+   */
+  private static async laterUids(
+    client: ImapFlow,
+    account: MailAccount,
+    row: MailAccountFolder,
+    count: number
+  ) {
+    const found: number[] = []
+    const last = row.lastUid ?? 0
+    let bottom = row.oldestUid!
+    let width = Math.max(count * 2, 100)
+    while (bottom <= last && found.length < count) {
+      const top = Math.min(last, bottom + width - 1)
+      const uids = await client.search({ uid: `${bottom}:${top}` }, { uid: true })
+      if (!uids) throw new Error('Bridge refused to list its messages.')
+      const here = await Message.query()
+        .where('mailAccountId', account.id)
+        .where('imapPath', row.path)
+        .whereBetween('imapUid', [bottom, top])
+        .select('imapUid')
+      const held = new Set(here.map((message) => message.imapUid))
+      const inRange = uids.map(Number).filter((uid) => uid >= bottom && uid <= top)
+      found.push(...inRange.filter((uid) => !held.has(uid)).sort((a, b) => a - b))
+      bottom = top + 1
+      // Not so many that asking what's here gets slow.
+      width = Math.min(width * 4, 20_000)
+    }
+    return found.slice(0, count)
+  }
+
+  /**
+   * Proton Mail Bridge: what's new from `start` on. The rest there is history
+   * that Bridge brought in meanwhile, which the back-fill takes.
+   */
+  private static async newInBridge(
+    client: ImapFlow,
+    account: MailAccount,
+    row: MailAccountFolder,
+    start: number,
+    budget: SyncBudget
+  ) {
+    const since = (account.bridgeSince ?? account.createdAt).minus({ minutes: 5 }).toMillis()
+    const fresh: { uid: number; size: number }[] = []
+    let last = row.lastUid!
+    const ask = { uid: true, size: true, internalDate: true }
+    for await (const item of client.fetch(`${start}:*`, ask, { uid: true })) {
+      if (item.uid < start) continue
+      last = Math.max(last, item.uid)
+      if (new Date(item.internalDate ?? 0).getTime() < since) row.backfilled = false
+      else fresh.push({ uid: item.uid, size: item.size ?? 0 })
+    }
+    const uids: number[] = []
+    for (const { uid, size } of fresh.sort((a, b) => a.uid - b.uid)) {
+      // No room: on from here once there is.
+      if (budget.full || size > budget.left) {
+        budget.full = true
+        return { uids, last: uid - 1 }
+      }
+      budget.left -= size
+      uids.push(uid)
+    }
+    return { uids, last }
   }
 
   /** How many more messages the account may keep (Infinity: all). */
@@ -295,6 +384,7 @@ export default class MailSyncService {
       .orderBy('id', 'asc')
       .limit(extra)
     const paths = new Set(oldest.map((message) => message.imapPath).filter(Boolean) as string[])
+    const gone = oldest.map(({ imapPath, imapUid }) => ({ path: imapPath, uid: imapUid }))
     for (const message of oldest) await message.delete()
     for (const path of paths) {
       const row = await MailAccountFolder.query()
@@ -302,6 +392,14 @@ export default class MailSyncService {
         .where('path', path)
         .first()
       if (!row) continue
+      if (account.bridgeUserId) {
+        // Upward: back to the first of them.
+        const uids = gone.flatMap(({ path: at, uid }) => (at === path && uid ? [uid] : []))
+        row.oldestUid = Math.min(row.oldestUid ?? 1, ...uids)
+        row.backfilled = false
+        await row.save()
+        continue
+      }
       const lowest = await Message.query()
         .where('mailAccountId', account.id)
         .where('imapPath', path)
@@ -358,7 +456,7 @@ export default class MailSyncService {
       return round.more && round.fetched > 0
     } catch (error) {
       logger.warn({ err: error, accountId }, 'Bringing in older mail failed')
-      account.lastSyncError = mailServerProblem(error, 'incoming', account)
+      account.lastSyncError = this.problem(error, account)
       await account.save()
       client?.close()
       return false
@@ -439,27 +537,30 @@ export default class MailSyncService {
       if (row.lastUid === null) {
         // New to Chatter: new mail from here on; back-fill goes back from here.
         row.lastUid = Math.max(0, mailbox.uidNext - 1)
-        row.oldestUid = mailbox.uidNext
+        row.oldestUid = account.bridgeUserId ? 1 : mailbox.uidNext
         row.backfilled = mailbox.exists === 0
         await row.save()
         return 0
       }
-      row.oldestUid ??= row.lastUid + 1
+      row.oldestUid ??= account.bridgeUserId ? 1 : row.lastUid + 1
 
       const start = row.lastUid + 1
       let last = row.lastUid
-      const end =
-        start < mailbox.uidNext && mailbox.exists > 0
-          ? await this.lastFitting(client, start, budget)
-          : 0
-      if (end) {
+      const any = start < mailbox.uidNext && mailbox.exists > 0
+      const bridge =
+        any && account.bridgeUserId
+          ? await this.newInBridge(client, account, row, start, budget)
+          : null
+      const end = any && !bridge ? await this.lastFitting(client, start, budget) : 0
+      if (end || bridge?.uids.length) {
         for await (const item of client.fetch(
-          `${start}:${end}`,
+          bridge ? bridge.uids.join(',') : `${start}:${end}`,
           { uid: true, source: true, flags: true },
           { uid: true }
         )) {
           // "N:*" always includes the newest message, even an old one.
-          if (item.uid < start || (end !== '*' && item.uid > end) || !item.source) continue
+          if (item.uid < start || (!bridge && end !== '*' && item.uid > end)) continue
+          if (!item.source) continue
           const stored = await storeRawMessage(account.userId, item.source, {
             folder: row.folder,
             customFolderId: row.customFolderId,
@@ -475,7 +576,7 @@ export default class MailSyncService {
           last = Math.max(last, item.uid)
         }
       }
-      row.lastUid = last || row.lastUid
+      row.lastUid = bridge?.last ?? (last || row.lastUid)
       await row.save()
 
       // Read and starred, and what's gone, for the newest messages kept here.
@@ -483,13 +584,14 @@ export default class MailSyncService {
         .where('mailAccountId', account.id)
         .where('imapPath', row.path)
         .whereNotNull('imapUid')
-        .orderBy('imapUid', 'desc')
+        .orderBy(account.bridgeUserId ? 'date' : 'imapUid', 'desc')
         .limit(FLAG_WINDOW)
       if (!known.length) return fetched
       // What's on the server now, from the oldest of those up: never the whole
       // folder (a big mailbox's list of every message is slow to come).
-      const lowest = Math.min(...known.map((message) => message.imapUid!))
-      const found = await client.search({ uid: `${lowest}:*` }, { uid: true })
+      const numbers = known.map((message) => message.imapUid!)
+      const asked = account.bridgeUserId ? numbers.join(',') : `${Math.min(...numbers)}:*`
+      const found = await client.search({ uid: asked }, { uid: true })
       // Refused (a busy server), which isn't the same as everything being gone.
       if (!found) return fetched
       const present = new Set<number>(found.map(Number))

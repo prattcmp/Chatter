@@ -2,8 +2,9 @@
 /**
  * Adding a mail account: Gmail and Microsoft 365 sign in with their own
  * page (OAuth), and so does Yahoo where the server's app may, else with an
- * app password (yahoo_sign_in.vue). Proton Mail signs in here a step at a
- * time; anything else is set up by hand (the form in accounts_section.vue).
+ * app password (yahoo_sign_in.vue). Proton Mail goes through the server's
+ * Bridge (proton_sign_in.vue), Always on only; anything else is set up by hand
+ * (the form in accounts_section.vue).
  *
  * First the choice of how it works (mailbox_mode.vue): Private, unless the
  * person says otherwise, where this device signs in to the mailbox itself
@@ -13,10 +14,9 @@
  */
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { ArrowLeft, ExternalLink } from '@lucide/vue'
-import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import MailboxMode from '~/mail/components/settings/mailbox_mode.vue'
+import ProtonSignIn from '~/mail/components/settings/proton_sign_in.vue'
 import EncryptFirst from '~/mail/components/settings/encrypt_first.vue'
 import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
 import {
@@ -26,16 +26,14 @@ import {
   type MailAccount,
   type MailProvider,
   type OAuthProvider,
-  type ProtonContinue,
-  type ProtonStep,
 } from '~/mail/lib/mail'
 import { appState } from '~/mail/lib/app_state'
 import { encryption } from '~/mail/lib/encryption_state'
 import { canSignInHere, deviceProviders, fetchesMail, takesPasswords } from '~/mail/lib/device_mail'
 import type { MailboxMode as Mode } from '~/mail/lib/mailbox_modes'
-import { clientKind, openConnectPage } from '~/lib/native'
+import { clientKind } from '~/lib/native'
 import { useE2ee } from '~/composables/use_e2ee'
-import { button, field } from '~/styles'
+import { button } from '~/styles'
 // For libcurl.js, which reaches other providers from the website.
 import notice from '~/mail/lib/tunnel/NOTICE.txt?url'
 
@@ -56,8 +54,9 @@ const mode = computed<Mode>({
 })
 const home = computed<AccountHome>(() => (mode.value === 'private' ? 'device' : 'server'))
 const choosing = ref<'pick' | 'proton' | 'yahoo'>('pick')
+/** Where a Yahoo sign-in goes: fixed once it starts, whatever the box says after. */
+const signingInAt = ref<AccountHome>('server')
 const busy = ref(false)
-const error = ref('')
 
 /* -------------------------------- Encryption ------------------------------- */
 
@@ -79,6 +78,7 @@ function encrypted() {
 
 /** Whether a provider can't be chosen where the box says. */
 function unavailable(provider: MailProvider) {
+  if (provider === 'proton') return home.value !== 'server' || !providers.value?.protonMail
   if (home.value === 'server') return provider !== 'imap' && !providers.value?.[provider]
   return !canSignInHere(provider)
 }
@@ -129,92 +129,6 @@ async function connect(provider: OAuthProvider) {
   } finally {
     busy.value = false
   }
-}
-
-/* ---------------------------------- Proton -------------------------------- */
-
-type Step = 'credentials' | ProtonStep['step']
-
-const proton = ref({ username: '', password: '', code: '', mailboxPassword: '' })
-const step = ref<Step>('credentials')
-const loginId = ref<string | null>(null)
-/** Where this sign-in runs: fixed once it starts, whatever the box says after. */
-const signingInAt = ref<AccountHome>('server')
-/** At 'human-verification': Proton's page for its check. */
-const verifyUrl = ref<string | null>(null)
-
-function nextInput(): ProtonContinue {
-  if (step.value === 'human-verification') return { humanVerified: true }
-  if (step.value === 'totp') return { totp: proton.value.code }
-  return { mailboxPassword: proton.value.mailboxPassword }
-}
-
-function chooseProton() {
-  signingInAt.value = home.value
-  choosing.value = 'proton'
-}
-
-async function protonNext() {
-  busy.value = true
-  error.value = ''
-  const was = step.value
-  try {
-    const result =
-      was === 'credentials'
-        ? await accounts.protonLogin(
-            proton.value.username.trim(),
-            proton.value.password,
-            signingInAt.value
-          )
-        : await accounts.protonContinue(loginId.value!, nextInput(), signingInAt.value)
-    loginId.value = result.loginId
-    step.value = result.step
-    verifyUrl.value = result.verifyUrl ?? null
-    if (was === 'human-verification' && result.step === 'human-verification') {
-      error.value = 'Proton hasn’t seen the check finished yet. Open it, finish it, then continue.'
-    }
-    if (result.step === 'done') emit('added', result.account)
-  } catch (err) {
-    error.value = (err as Error).message
-    // A failed retry after the check can't be continued (the password is gone): start again.
-    if (was === 'human-verification') await startOver()
-  } finally {
-    // The passwords were for this sign-in only.
-    proton.value.password = ''
-    proton.value.mailboxPassword = ''
-    proton.value.code = ''
-    busy.value = false
-  }
-}
-
-async function startOver() {
-  if (loginId.value) {
-    await accounts.protonCancel(loginId.value, signingInAt.value).catch(() => undefined)
-  }
-  loginId.value = null
-  step.value = 'credentials'
-  verifyUrl.value = null
-}
-
-/**
- * Proton's check, on its own page: a new tab (web) or the browser (desktop),
- * so this sign-in stays put. On iOS it opens in the sign-in sheet; closing
- * the sheet carries on.
- */
-async function openCheck() {
-  if (!verifyUrl.value) return
-  if (clientKind() === 'ios') {
-    await openConnectPage(verifyUrl.value)
-    if (step.value === 'human-verification' && !busy.value) await protonNext()
-  } else {
-    window.open(verifyUrl.value, '_blank', 'noopener')
-  }
-}
-
-async function back() {
-  await startOver()
-  error.value = ''
-  choosing.value = 'pick'
 }
 
 const option =
@@ -329,22 +243,22 @@ const option =
         </span>
       </button>
       <button
-        v-if="providers?.proton"
+        v-if="providers?.protonMail"
         type="button"
         :class="option"
         :disabled="busy || unavailable('proton')"
         data-testid="connect-proton"
-        @click="encryptedFirst(chooseProton)"
+        @click="encryptedFirst(() => (choosing = 'proton'))"
       >
         <ProviderIcon provider="proton" />
         <span class="flex-1">
           <span class="block text-sm font-medium">Proton Mail</span>
           <span class="block text-px-12.5 text-muted">
             <template v-if="home === 'device'">
-              Always on only: Proton needs a bridge, which decrypts your mail on the server.
+              Can't be Private. Choose Always on above to add it.
             </template>
             <template v-else>
-              Through a bridge on the Chatter server, which decrypts your mail there.
+              Always on only, through Proton Mail Bridge on the Chatter server. Needs a paid plan.
             </template>
           </span>
         </span>
@@ -385,87 +299,6 @@ const option =
       @back="choosing = 'pick'"
     />
 
-    <form
-      v-else
-      class="flex flex-col gap-4"
-      data-testid="proton-login"
-      @submit.prevent="protonNext"
-    >
-      <p class="flex items-start gap-2 text-px-13.5 text-muted">
-        <ProviderIcon provider="proton" class="mt-0.5" />
-        <span v-if="signingInAt === 'server'">
-          Your Proton passwords are used once, on the Chatter server, to sign in and unlock your
-          keys; they aren't kept. From then on the server can fetch and decrypt the account's mail,
-          as with any other account in the Email tab. Proton only lets some apps and plans use IMAP,
-          so it may say no.
-        </span>
-        <span v-else>
-          Your Proton passwords are used once, on this computer, to sign in and unlock your keys;
-          they aren't kept. The mail is decrypted here while Chatter is running, and nothing goes
-          through the Chatter server. Proton only lets some apps and plans use IMAP, so it may say
-          no.
-        </span>
-      </p>
-      <template v-if="step === 'credentials'">
-        <TextField
-          v-model="proton.username"
-          label="Proton address or username"
-          name="protonUsername"
-          autocomplete="username"
-          required
-        />
-        <TextField
-          v-model="proton.password"
-          label="Password"
-          name="protonPassword"
-          type="password"
-          autocomplete="current-password"
-          required
-        />
-      </template>
-      <div v-else-if="step === 'human-verification'" class="space-y-2" data-testid="proton-check">
-        <p :class="field.hint">
-          Proton wants to check you're human before this sign-in. Do its check on Proton's page,
-          then come back here and continue.
-        </p>
-        <button
-          type="button"
-          :class="button({ variant: 'secondary', size: 'sm' })"
-          :disabled="busy || !verifyUrl"
-          @click="openCheck"
-        >
-          <ExternalLink :size="15" /> Open Proton's check
-        </button>
-      </div>
-      <TextField
-        v-else-if="step === 'totp'"
-        v-model="proton.code"
-        label="Code from your authenticator app"
-        name="protonCode"
-        autocomplete="one-time-code"
-        required
-      />
-      <TextField
-        v-else-if="step === 'mailbox-password'"
-        v-model="proton.mailboxPassword"
-        label="Mailbox password"
-        name="protonMailboxPassword"
-        type="password"
-        autocomplete="off"
-        hint="Your account uses a second password for its mail."
-        required
-      />
-      <p v-if="error" :class="[field.hint, 'text-danger']" role="alert" data-testid="proton-error">
-        {{ error }}
-      </p>
-      <div class="flex flex-wrap items-center gap-3">
-        <button type="submit" :class="button({ size: 'sm' })" :disabled="busy">
-          {{ busy ? 'Signing in…' : step === 'credentials' ? 'Sign in' : 'Continue' }}
-        </button>
-        <button type="button" :class="button({ variant: 'secondary', size: 'sm' })" @click="back">
-          <ArrowLeft :size="15" /> Back
-        </button>
-      </div>
-    </form>
+    <ProtonSignIn v-else @done="emit('added', $event)" @back="choosing = 'pick'" />
   </div>
 </template>

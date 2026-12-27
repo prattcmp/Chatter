@@ -4,6 +4,7 @@
  * names of settings. The original error goes in the log where it's caught.
  */
 
+import { BridgeNotRunning } from '#services/mail/proton_mail/bridge_process'
 import { BlockedAddressError } from '#services/public_net'
 
 type MailError = Error & {
@@ -29,13 +30,27 @@ function serverSaid(text: string) {
     .slice(0, 300)
 }
 
+/** The same for Proton Mail, whose servers are Proton Mail Bridge's: nobody can change those. */
+function bridgeProblem(e: MailError) {
+  if (e.authenticationFailed || e.code === 'EAUTH') {
+    return 'Proton signed Chatter out. Sign in to Proton again in Settings → Email → Accounts.'
+  }
+  const said = serverSaid(e.responseText ?? e.response ?? '')
+  if (said) return `Proton Mail Bridge said: ${said}`
+  if (e instanceof BridgeNotRunning || /ECONNREFUSED/.test(`${e.code} ${e.message}`)) {
+    return 'Proton Mail Bridge isn’t running on the Chatter server right now. This goes on once it is.'
+  }
+  return 'Proton Mail Bridge had a problem. Try again in a moment.'
+}
+
 /** Why a mail server couldn't be used. `kind` names it as Settings → Email → Accounts does. */
 export function mailServerProblem(
   error: unknown,
   kind: 'incoming' | 'outgoing',
-  account?: { isYahoo: boolean; isOAuth: boolean }
+  account?: { isYahoo: boolean; isOAuth: boolean; bridgeUserId?: string | null }
 ): string {
   const e = (error instanceof Error ? error : new Error(String(error))) as MailError
+  if (account?.bridgeUserId) return bridgeProblem(e)
   const code = e.code ?? ''
   const about = `${code} ${e.message}`
 

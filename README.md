@@ -502,6 +502,78 @@ keeps the sign-in in its tab, for about an hour at a time. It looks at the newes
 200 or so messages of the Inbox. It doesn't notice mail that another app moved, and
 deletes only as far as the provider's Trash: a phone or computer does the rest.
 
+#### Proton Mail
+
+Proton Mail has no IMAP of its own. Its mail only opens through Proton's own app,
+**Proton Mail Bridge**, so the Chatter server runs that, and Proton Mail is **Always
+on only**. Once Bridge is set up, everyone here can add a Proton account in Settings
+→ Email → Accounts. They need a paid Proton Mail plan, and not one that signs in
+with a security key alone.
+
+They type their Proton password, and what Proton asks for next (a code, a second
+password, its "are you human" page), in Chatter. The server hands each to Bridge
+once and drops it: none is stored, logged or put on a command line. Serve Chatter
+over HTTPS, or they'd cross the network in the open.
+
+**One Bridge holds everyone's accounts** (`app/services/mail/proton_mail/`), and has no
+limit on how many. Each has its own sign-in at Proton and its own password for Bridge.
+Which account is whose is in the database, and a Proton account connected to one person
+here can't be connected to another. Bridge does one sign-in at a time, so people take
+turns: three minutes for each step, ten for Proton's check. Reading and sending mail
+never waits for that.
+
+**The first sync takes hours for a big mailbox.** Bridge gets all of it, newest first.
+Chatter takes in what's there every minute, keeps the newest, and shows how far Bridge
+is in Settings → Email → Accounts. Several people's first syncs share Bridge's speed. A
+restart goes on where it was.
+
+**What the server can see:** Bridge keeps the sign-in and a copy of the _whole_
+mailbox, encrypted, with the key in `pass`, locked with one that comes from
+`APP_KEY`. The server can open all of that, unlike the mail Chatter itself stores.
+Removing the account in Chatter, or deleting the Chatter account, signs Bridge out
+at Proton and deletes its copy.
+
+**Setting it up,** on the server (Linux):
+
+1. Install Proton Mail Bridge from Proton (proton.me/mail/bridge), and two packages:
+   `sudo apt-get install pass gnupg`. `setup-vm.sh` installs those two. There's nothing
+   to set up in them: Chatter makes a store and a key of its own for Bridge, and
+   unlocks them itself at each start.
+2. Find Bridge's own program: `dpkg -L protonmail-bridge | grep '/bridge/bridge$'`. Not
+   `protonmail-bridge`, its launcher: that starts Bridge's window.
+3. In `/opt/chatter/.env`, set `EMAIL_PROTON_BRIDGE` to that path and
+   `EMAIL_PROTON_FOLDER=/opt/chatter/data/proton-bridge`.
+4. `sudo systemctl restart chatter`, then `sudo journalctl -u chatter -f` until it
+   says "Proton Mail Bridge is running". If something's missing, it says what.
+
+**A Bridge you started by hand** (`protonmail-bridge -c`) is a separate one, with its
+own folders, keys and accounts. Chatter neither uses nor needs it, and it may run
+beside Chatter's. An account in both is downloaded and stored twice, though, so take
+it out there first: `delete` in its shell, then `exit`. Then add it in Chatter.
+
+Chatter starts Bridge with the web server and stops it with it, so there's no service
+of its own to run. After a crash, a restart or a deploy it comes back with everyone's
+accounts, and nobody signs in again. Two Chatter processes never run two Bridges in one
+folder: the second waits until the first is gone. Only the one that runs it can take
+sign-ins, so run Chatter as one process, as `chatter.service` does. Bridge listens on
+127.0.0.1 only, on free ports, and Chatter takes only its own certificate there. Good to
+know:
+
+- **Memory and disk:** Bridge may use up to 2 GB of memory, or half the machine's if
+  that's less (but at least 800 MB), while it brings in mailboxes. That's shared, not for each account. On
+  disk it needs room for all of each mailbox, however many messages Chatter keeps. On
+  a disk that's nearly full, nobody can add one.
+- **Without `pass` and `gnupg`** Bridge isn't started, since it would keep its accounts
+  unencrypted. Signing in to Proton then says that Bridge isn't running, and the rest
+  of Chatter goes on.
+- **Updates:** Bridge doesn't update itself here. Do it with the system's packages and
+  restart Chatter. Proton turns old versions away after a while; that's in the log.
+- **Restarts:** while Bridge restarts, everyone's Proton mail waits for a few seconds.
+- **Backups** of the database don't hold Bridge's folder. If it's lost, or `APP_KEY`
+  changes (then delete the folder), people sign in to Proton again.
+- **Proton's terms** limit who may be given an account's sign-in, and Proton can
+  restrict accounts it thinks break them. Read them before you offer this to others.
+
 #### Other providers on the website
 
 A browser can't open a connection to a mail server. For Yahoo, iCloud and any
@@ -709,7 +781,8 @@ Browser tests need `npx playwright install chromium` once, or Google Chrome with
 `PLAYWRIGHT_CHANNEL=chrome`. Tests never contact real services: `.env.test`
 blanks out SMTP and OAuth settings, email goes to a local SMTP server
 (`tests/smtp.ts`), the OAuth token and profile endpoints are answered locally
-(`tests/oauth.ts`), and the 2FA QR code is decoded from a screenshot.
+(`tests/oauth.ts`), Proton Mail Bridge is a stand-in (`tests/fake_bridge.mjs`), and
+the 2FA QR code is decoded from a screenshot.
 
 **Live tests** in `tests/functional/live.spec.ts` run only when their keys are
 set in `.env.test`:

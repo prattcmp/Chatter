@@ -7,6 +7,7 @@ import { sqlTime } from '#services/mail/scheduler'
 import MailSealing, { NOT_CHOSEN, NOT_ENCRYPTED } from '#services/mail/mail_sealing'
 import MailSyncService from '#services/mail/mail_sync_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
+import ProtonMail from '#services/mail/proton_mail/proton_mail_service'
 import { mailAccountValidator } from '#validators/mail/message'
 
 /** How far an account's mail has come in (counted for Settings; see MailSyncService). */
@@ -46,7 +47,9 @@ export function accountJson(account: MailAccount, progress?: AccountProgress) {
     kept: progress?.kept ?? null,
     oldestKept: progress?.oldestKept ?? null,
     /** Older mail is still coming in, newest first. */
-    backfilling: MailSyncService.backfilling(account.id),
+    backfilling: MailSyncService.comingIn(account),
+    /** Proton: how far Proton Mail Bridge is with getting the whole mailbox (null: done). */
+    bringingIn: ProtonMail.bringingIn(account),
   }
 }
 
@@ -77,8 +80,8 @@ async function progressOf(accountIds: number[]) {
  * as (SMTP) and a mailbox to sync with (IMAP). Passwords are write-only:
  * the app only learns whether one is saved. Gmail and Microsoft 365
  * accounts are made by OAuth (MailOAuthController), Yahoo ones by OAuth or
- * an app password (YahooController), Proton ones by signing in to the
- * bridge (ProtonController).
+ * an app password (YahooController), Proton ones by signing in through
+ * Proton Mail Bridge (ProtonMailController).
  */
 export default class MailAccountsController {
   async index({ auth }: HttpContext) {
@@ -149,6 +152,7 @@ export default class MailAccountsController {
       await Message.query().where('mailAccountId', account.id).whereNotNull('imapUid').delete()
     }
     await ProtonBridgeService.removeFor(account)
+    await ProtonMail.removeFor(account)
     if (!account.inUnifiedInbox) {
       const archive = Message.query()
       await archive

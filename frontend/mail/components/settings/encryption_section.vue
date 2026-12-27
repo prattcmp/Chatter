@@ -20,6 +20,7 @@ const turningOn = ref(false)
 const mailboxes = computed(() => (appState.mail?.accounts ?? []).filter(({ local }) => !local))
 const alwaysOn = computed(() => mailboxes.value.some((one) => modeOf(one) === 'always-on'))
 const priv = computed(() => mailboxes.value.some((one) => modeOf(one) === 'private'))
+const proton = computed(() => mailboxes.value.some((one) => one.provider === 'proton'))
 /** The server keeps mail of theirs, or did: only Private mailboxes leave nothing there to encrypt. */
 const stored = computed(() => alwaysOn.value || Boolean(encryption.keyId && serverMail.keeps))
 
@@ -103,6 +104,10 @@ onBeforeUnmount(() => clearInterval(timer))
         <li v-if="alwaysOn">
           It also keeps the mailbox's sign-in and sees each message as it arrives and as you write
           or send one. A message you schedule can be read there until it's sent.
+        </li>
+        <li v-if="proton">
+          Proton Mail Bridge keeps its own copy of your Proton mailbox there, which the server can
+          open.
         </li>
         <li v-if="!priv">
           When a message shows pictures from the web, the server fetches them for you, so it sees

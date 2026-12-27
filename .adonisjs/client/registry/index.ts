@@ -596,6 +596,30 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"device"]],
     types: placeholder as Registry['mail.device']['types'],
   },
+  'mail.tunnel.open': {
+    methods: ["POST"],
+    pattern: '/api/mail/tunnel',
+    tokens: [[0,"api"],[0,"mail"],[0,"tunnel"]],
+    types: placeholder as Registry['mail.tunnel.open']['types'],
+  },
+  'mail.tunnel.hear': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/tunnel/:id',
+    tokens: [[0,"api"],[0,"mail"],[0,"tunnel"],[1,"id"]],
+    types: placeholder as Registry['mail.tunnel.hear']['types'],
+  },
+  'mail.tunnel.say': {
+    methods: ["POST"],
+    pattern: '/api/mail/tunnel/:id',
+    tokens: [[0,"api"],[0,"mail"],[0,"tunnel"],[1,"id"]],
+    types: placeholder as Registry['mail.tunnel.say']['types'],
+  },
+  'mail.tunnel.close': {
+    methods: ["DELETE"],
+    pattern: '/api/mail/tunnel/:id',
+    tokens: [[0,"api"],[0,"mail"],[0,"tunnel"],[1,"id"]],
+    types: placeholder as Registry['mail.tunnel.close']['types'],
+  },
   'mail.messages.folders': {
     methods: ["GET","HEAD"],
     pattern: '/api/mail/folders',
@@ -979,6 +1003,24 @@ const routes = {
     pattern: '/api/mail/yahoo/sign-in',
     tokens: [[0,"api"],[0,"mail"],[0,"yahoo"],[0,"sign-in"]],
     types: placeholder as Registry['mail.yahoo.sign_in']['types'],
+  },
+  'mail.proton_mail.begin': {
+    methods: ["POST"],
+    pattern: '/api/mail/proton-mail/sign-in',
+    tokens: [[0,"api"],[0,"mail"],[0,"proton-mail"],[0,"sign-in"]],
+    types: placeholder as Registry['mail.proton_mail.begin']['types'],
+  },
+  'mail.proton_mail.continue': {
+    methods: ["POST"],
+    pattern: '/api/mail/proton-mail/sign-in/:id',
+    tokens: [[0,"api"],[0,"mail"],[0,"proton-mail"],[0,"sign-in"],[1,"id"]],
+    types: placeholder as Registry['mail.proton_mail.continue']['types'],
+  },
+  'mail.proton_mail.cancel': {
+    methods: ["DELETE"],
+    pattern: '/api/mail/proton-mail/sign-in/:id',
+    tokens: [[0,"api"],[0,"mail"],[0,"proton-mail"],[0,"sign-in"],[1,"id"]],
+    types: placeholder as Registry['mail.proton_mail.cancel']['types'],
   },
   'mail.proton.begin': {
     methods: ["POST"],
