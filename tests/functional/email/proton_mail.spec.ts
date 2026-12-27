@@ -17,6 +17,7 @@ import MailSyncService from '#services/mail/mail_sync_service'
 import { drainBackground } from '#services/mail/background'
 import { bridgeKeys } from '#services/mail/proton_mail/bridge_keys'
 import BridgeProcess from '#services/mail/proton_mail/bridge_process'
+import { readMessage } from '#services/mail/proton_mail/grpc'
 import ProtonMail, { sameProtonName } from '#services/mail/proton_mail/proton_mail_service'
 import { call } from '#tests/e2ee_helpers'
 import { freshMail, person } from '#tests/email_helpers'
@@ -283,6 +284,38 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     )
   })
 
+  test('once Bridge has the whole mailbox, a message moved there comes in like new mail', async ({
+    client,
+    assert,
+  }) => {
+    const { ada } = await people()
+    const account = await connected(client, ada, 'grace')
+    const rule = await Rule.create({
+      ...{ userId: ada.id, name: 'Star', enabled: true, position: 1, match: 'all' },
+      conditions: [{ field: 'from', op: 'contains', value: 'someone' }],
+      actions: [{ type: 'star' }],
+      stopProcessing: false,
+    })
+    const { child } = (ProtonMail as unknown as { bridge: { child: any } }).bridge
+    writeFileSync(data('bringing'), 'grace done')
+    child.kill('SIGUSR1')
+    await sleep(300)
+    await MailSyncService.settled(account.id)
+    await drainBackground()
+    await account.refresh()
+    assert.isNull(account.bridgeSince)
+
+    // Moved in Proton: a new number, and the date it always had.
+    await inBox(account, 'Moved', hoursAgo(24 * 400))
+    await MailSyncService.sync(account)
+    // The rules run in the background: they only do for new mail.
+    await drainBackground()
+    const moved = await Message.query().where('mailAccountId', account.id).where('subject', 'Moved')
+    assert.lengthOf(moved, 1)
+    // History goes through no rules; this went through them.
+    assert.equal(moved[0].filteredByRuleId, rule.id)
+  })
+
   test('says how far Bridge is with the mailbox, and being slow then is no error', async ({
     client,
     assert,
@@ -386,6 +419,72 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     afresh.assertStatus(200)
     const old = await ask(client, ada, `/${again.body().loginId}`, { totp: '424242' })
     old.assertStatus(422)
+  })
+
+  test('whoever waited goes next, not whoever had the last turn', async ({ client, assert }) => {
+    const { ada, grace } = await people()
+    const first = await begin(client, ada, 'ada')
+    first.assertStatus(200)
+    const waits = await begin(client, grace, 'grace')
+    waits.assertStatus(422)
+    await call(client, ada, null, 'delete', `/api/mail/proton-mail/sign-in/${first.body().loginId}`)
+    // Free, but Grace was waiting.
+    const again = await begin(client, ada, 'ada')
+    again.assertStatus(422)
+    assert.include(again.body().error, 'Someone else is connecting')
+    const theirs = await begin(client, grace, 'grace')
+    assert.equal(theirs.body().account.emailAddress, 'grace@proton.me')
+    const now = await begin(client, ada, 'ada')
+    now.assertStatus(200)
+  })
+
+  test('their own account, already in Bridge, is theirs after Proton’s check too', async ({
+    client,
+    assert,
+  }) => {
+    const { ada } = await people()
+    writeFileSync(data('checked'), '')
+    const first = await begin(client, ada, 'hedy')
+    const account = first.body().account
+    assert.equal(account.emailAddress, 'hedy@proton.me')
+    // Proton asks for its check again: Bridge only says it has the account after.
+    rmSync(data('checked'))
+    const check = await begin(client, ada, 'hedy')
+    assert.equal(check.body().step, 'human-verification')
+    writeFileSync(data('checked'), '')
+    const done = await ask(client, ada, `/${check.body().loginId}`, { humanVerified: true })
+    done.assertStatus(200)
+    assert.deepInclude(done.body().account, { id: account.id })
+    assert.lengthOf(await MailAccount.all(), 1)
+  })
+
+  test('a name Bridge doesn’t know it by says nothing about whose it is', async ({
+    client,
+    assert,
+  }) => {
+    const { ada, grace } = await people()
+    await connected(client, ada, 'ada')
+    const other = await begin(client, grace, 'ada@example.org', 'ada password')
+    other.assertStatus(422)
+    assert.include(other.body().error, 'Sign in with its Proton user name')
+    assert.notInclude(other.body().error, 'someone else')
+  })
+
+  test('an account removed during someone’s sign-in leaves Bridge once that ends', async ({
+    client,
+    assert,
+  }) => {
+    const { ada, grace } = await people()
+    await connected(client, ada, 'ada')
+    const started = await begin(client, grace, 'linus')
+    assert.equal(started.body().step, 'totp')
+    await AccountService.delete(ada)
+    await (ProtonMail as unknown as { tidying: Promise<void> }).tidying
+    // Not while Grace signs in.
+    assert.deepEqual(inBridge(), ['ada'])
+    await call(client, grace, null, 'delete', `/api/mail/proton-mail/sign-in/${started.body().loginId}`)
+    await (ProtonMail as unknown as { tidying: Promise<void> }).tidying
+    assert.deepEqual(inBridge(), [])
   })
 
   test('someone’s Proton account stays theirs, even with its password', async ({
@@ -586,6 +685,12 @@ test.group('Email tab: the keys of Proton Mail Bridge', () => {
   })
     .timeout(30_000)
     .skip(!hasPass(), 'needs the packages "pass" and "gnupg"')
+
+  test('a broken grpc-message from Bridge is read as it came, not thrown', ({ assert }) => {
+    assert.equal(readMessage('Wrong%20password'), 'Wrong password')
+    // Cut off inside "€".
+    assert.equal(readMessage('Price%E2%82'), 'Price%E2%82')
+  })
 
   test('a Proton name is the same with dots and at Proton’s other domains', ({ assert }) => {
     assert.isTrue(sameProtonName('Ada.Lovelace', 'adalovelace@proton.me'))

@@ -47,6 +47,8 @@ type SignIn = {
   /** Ends it when nobody goes on with it. */
   timer: NodeJS.Timeout | null
   over: boolean
+  /** When it began: nobody keeps the turn longer than SIGN_IN_TIME. */
+  began: number
 }
 
 /** Why a sign-in didn't work, in words for the page. */
@@ -68,6 +70,10 @@ const CHECK_TIME = 10 * 60_000
 const LOOK_EVERY = 60_000
 /** Proton can take a while, and the first unlock too. */
 const ANSWER_TIME = 90_000
+/** A whole sign-in, however many steps and checks it takes. */
+const SIGN_IN_TIME = 20 * 60_000
+/** After a step went unanswered: how long its answer may still come, while nobody else signs in. */
+const QUIET_TIME = 10 * 60_000
 
 /** Proton's own page for its check, and nothing else, is ever opened. */
 const CHECK_PAGE = 'https://verify.proton.me/'
@@ -94,6 +100,11 @@ const EXPIRED = 'This sign-in ran out. Start again.'
 const UNKNOWN =
   'Proton didn’t let this sign-in through. Check the user name and password, or try again in a few minutes.'
 const TAKEN = 'This Proton account is already connected to someone else’s Chatter account here.'
+/** Bridge has it, but under no name or address like the one typed (an alias, say). */
+const OTHER_NAME =
+  'This Proton account is already connected here. Sign in with its Proton user name or main address.'
+const BUSY = 'Someone else is connecting a Proton account right now. Try again in a few minutes.'
+const SLOW = 'Proton is slow to answer right now. Try again in a few minutes.'
 const NOT_RUNNING =
   'Proton Mail Bridge isn’t running on the Chatter server right now. Try again in a minute.'
 
@@ -130,8 +141,16 @@ class ProtonMailService {
   /** The mailboxes Bridge is bringing in, by its id for each, and when the Email tab last got some. */
   private coming = new Map<string, { share: number; left: number }>()
   private looked = new Map<string, number>()
+  /** Bridge's ids for the mailboxes it has finished bringing in, since Chatter started. */
+  private brought = new Set<string>()
   /** Accounts that weren't removed from Bridge yet, or are being. */
   private tidying: Promise<void> = Promise.resolve()
+  /** Someone turned away while another signed in: they go next, and when they last asked. */
+  private waiting: { userId: number; at: number } | null = null
+  /** Who had the last turn. */
+  private lastTurn: number | null = null
+  /** A step went unanswered: until its late answer comes (or doesn't), nobody signs in. */
+  private quiet: Promise<void> | null = null
 
   get config() {
     return config.get<ProtonMailConfig>('email.protonMail')
@@ -165,10 +184,17 @@ class ProtonMailService {
     this.bridge.on('down', () => {
       this.finish()
       this.coming.clear()
+      // No late answer comes from a Bridge that's gone.
+      this.quiet = null
     })
     this.bridge.on('bringing-in', ({ userId, progress }) => {
-      if (progress) this.coming.set(userId, progress)
-      else this.coming.delete(userId)
+      if (progress) {
+        this.coming.set(userId, progress)
+        this.brought.delete(userId)
+      } else {
+        this.coming.delete(userId)
+        this.brought.add(userId)
+      }
       void this.look(userId, progress === null)
     })
     this.bridge.on('ready', () => void this.tidy())
@@ -178,6 +204,7 @@ class ProtonMailService {
   async stop() {
     const { bridge } = this
     this.bridge = null
+    this.quiet = null
     this.finish()
     await bridge?.stop()
     await this.tidying
@@ -205,6 +232,15 @@ class ProtonMailService {
       percent: Math.min(99, Math.floor(progress.share * 100)),
       minutesLeft: progress.left > 0 ? Math.ceil(progress.left / 60_000) : null,
     }
+  }
+
+  /**
+   * Whether Bridge has finished bringing in an account's mailbox: from then
+   * on, whatever gets a new number there is new to it (moved, say), however
+   * old its date.
+   */
+  broughtIn(account: MailAccount) {
+    return Boolean(account.bridgeUserId && this.brought.has(account.bridgeUserId))
   }
 
   /** What Bridge has of a mailbox by now goes into the Email tab: now and then, and at the end. */
@@ -235,18 +271,25 @@ class ProtonMailService {
   async begin(userId: number, username: string, password: string): Promise<SignInResult> {
     const { signIn: other } = this
     if (other && other.userId !== userId) {
-      throw new ProtonMailError(
-        'Someone else is connecting a Proton account right now. Try again in a few minutes.'
-      )
+      this.wait(userId)
+      throw new ProtonMailError(BUSY)
     }
     if (!this.bridge?.up) throw new ProtonMailError(NOT_RUNNING)
+    if (this.quiet) throw new ProtonMailError(SLOW)
+    // Turns go round: whoever had the last one lets someone who was waiting go first.
+    const { waiting } = this
+    if (waiting && Date.now() - waiting.at > STEP_TIME) this.waiting = null
+    if (this.waiting?.userId === userId) this.waiting = null
+    else if (this.waiting && !other && this.lastTurn === userId) throw new ProtonMailError(BUSY)
     // Taken at once, before anything is waited for.
     const mine: SignIn = {
       id: randomBytes(16).toString('base64url'),
       ...{ userId, username, password },
       ...{ step: 'credentials' as const, busy: null, timer: null, over: false },
+      began: other?.began ?? Date.now(),
     }
     this.signIn = mine
+    this.lastTurn = userId
     if (other) {
       // Its last answer mustn't be taken for this one's.
       await this.drop(other)
@@ -254,10 +297,17 @@ class ProtonMailService {
     }
     return this.take(mine, async () => {
       await this.ensureRoom(mine)
-      const outcome = await this.ask(mine, () => this.client.login(username, password))
-      if (outcome.kind !== 'already-in') return this.after(mine, outcome)
-      return this.alreadyIn(mine)
+      return this.after(mine, await this.ask(mine, () => this.client.login(username, password)))
     })
+  }
+
+  /** Turned away: they're next. The first to wait keeps that until they try again or give up. */
+  private wait(userId: number) {
+    const now = Date.now()
+    const { waiting } = this
+    if (!waiting || waiting.userId === userId || now - waiting.at > STEP_TIME) {
+      this.waiting = { userId, at: now }
+    }
   }
 
   /** Another whole mailbox only while the disk has room. One that's here can always be signed in to. */
@@ -298,12 +348,19 @@ class ProtonMailService {
     await this.drop(mine)
     await mine.busy?.catch(() => undefined)
     if (this.signIn === mine) this.signIn = null
+    // What waited for the turn to end (an account removed meanwhile, say).
+    void this.tidy()
   }
 
   /** One step at a time, and time for the next one after it. */
   private async take(mine: SignIn, work: () => Promise<SignInResult>) {
     if (mine.timer) clearTimeout(mine.timer)
-    if (mine.over) throw new ProtonMailError(EXPIRED)
+    if (!mine.over && Date.now() - mine.began > SIGN_IN_TIME) await this.drop(mine)
+    if (mine.over) {
+      if (this.signIn === mine) this.signIn = null
+      void this.tidy()
+      throw new ProtonMailError(EXPIRED)
+    }
     const working = work()
     mine.busy = working
     try {
@@ -373,14 +430,43 @@ class ProtonMailService {
     } finally {
       waiting.abort()
     }
-    // It may still answer, to whoever signs in next. It starts afresh instead.
+    // It may still answer, and that mustn't be taken for whoever signs in next.
     this.end(mine)
-    await bridge.restart()
+    await bridge.client.abortLogin(mine.username).catch(() => undefined)
+    this.hush(bridge)
     throw new ProtonMailError('Proton took too long to answer. Try again in a few minutes.')
   }
 
-  /** What comes of a step. `fresh`: the human check has just been asked for anew. */
-  private async after(mine: SignIn, outcome: LoginEvent, fresh = false): Promise<SignInResult> {
+  /**
+   * Nobody signs in until the late answer has come. Only if it never does is
+   * Bridge started afresh: that cuts everyone's Proton mail for a moment.
+   */
+  private hush(bridge: BridgeProcess) {
+    const waited = AbortSignal.timeout(QUIET_TIME)
+    const hushed: Promise<void> = once(bridge, 'login', { signal: waited })
+      .then(
+        () => undefined,
+        async () => {
+          if (waited.aborted && this.quiet === hushed && bridge.up) await bridge.restart()
+        }
+      )
+      .catch((error) => logger.warn({ err: error }, 'Restarting Proton Mail Bridge failed'))
+      .finally(() => {
+        if (this.quiet === hushed) this.quiet = null
+      })
+    this.quiet = hushed
+  }
+
+  /**
+   * What comes of a step. `fresh`: the human check has just been asked for
+   * anew. `cleared`: an account nobody had here was just taken out of Bridge.
+   */
+  private async after(
+    mine: SignIn,
+    outcome: LoginEvent,
+    fresh = false,
+    cleared = false
+  ): Promise<SignInResult> {
     const next = (step: Exclude<SignInStep, 'done'>, verifyUrl: string | null = null) => {
       mine.step = step
       return { id: mine.id, step, verifyUrl, account: null }
@@ -392,6 +478,8 @@ class ProtonMailService {
       return this.connected(mine, outcome.userId, wanted)
     }
     if (mine.over) throw new ProtonMailError(EXPIRED)
+    // At any step: after Proton's human check too, Bridge can find it has the account.
+    if (outcome.kind === 'already-in') return this.alreadyIn(mine, cleared)
     if (outcome.kind === 'totp') return next('totp')
     if (outcome.kind === 'mailbox-password') return next('mailbox-password')
     if (outcome.kind === 'human-verification') {
@@ -405,7 +493,7 @@ class ProtonMailService {
     if (outcome.reason === 'human-verification' && mine.step === 'human-verification' && !fresh) {
       const { username, password } = mine
       const again = await this.ask(mine, () => this.client.login(username, password))
-      return this.after(mine, again, true)
+      return this.after(mine, again, true, cleared)
     }
     // Whatever Proton said that Bridge has no kind for.
     if (outcome.said) logger.warn({ said: outcome.said.slice(0, 300) }, 'A Proton sign-in failed')
@@ -424,26 +512,37 @@ class ProtonMailService {
    * their own account stays as it is, someone else's stays theirs, and one
    * that's nobody's is signed in to from the start.
    */
-  private async alreadyIn(mine: SignIn): Promise<SignInResult> {
+  private async alreadyIn(mine: SignIn, cleared: boolean): Promise<SignInResult> {
     const has = (user: BridgeUser) =>
       [user.username, ...user.addresses].some((name) => sameProtonName(name, mine.username))
     const users = await this.client.users()
     const user = users.find(has)
-    const account = user && (await MailAccount.findBy('bridgeUserId', user.id))
-    if (user && !account) {
+    if (!user) {
+      // Whose it is can't be told, so nothing is said about that.
+      await this.drop(mine)
+      throw new ProtonMailError(OTHER_NAME)
+    }
+    const account = await MailAccount.findBy('bridgeUserId', user.id)
+    if (!account && !cleared) {
+      // Nobody's here: it starts afresh, once.
       await this.remove(user.id)
+      const { username, password } = mine
       return this.after(
         mine,
-        await this.ask(mine, () => this.client.login(mine.username, mine.password))
+        await this.ask(mine, () => this.client.login(username, password)),
+        false,
+        true
       )
     }
     await this.drop(mine)
-    if (account && account.userId === mine.userId) {
+    // Taken out, and there again at once: nothing more to try here.
+    if (!account) throw new ProtonMailError(UNKNOWN)
+    if (account.userId === mine.userId) {
       return {
         id: mine.id,
         step: 'done',
         verifyUrl: null,
-        account: await this.adopt(account, user!, mine),
+        account: await this.adopt(account, user, mine),
       }
     }
     throw new ProtonMailError(TAKEN)

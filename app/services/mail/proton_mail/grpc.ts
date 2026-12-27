@@ -6,6 +6,19 @@
 import { type ClientHttp2Session, connect, constants } from 'node:http2'
 import { connect as connectTls } from 'node:tls'
 
+/**
+ * grpc-message is percent-encoded. One that isn't valid (cut off inside a
+ * character, say) is read as it came: throwing here, in an event handler,
+ * would take the whole web process down.
+ */
+export function readMessage(raw: string) {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 /* ----------------------------- Protocol buffers ---------------------------- */
 
 function varint(value: number) {
@@ -182,7 +195,7 @@ export class GrpcClient {
       const outcome = (headers: Record<string, unknown>) => {
         if (headers['grpc-status'] === undefined) return
         status = Number(headers['grpc-status'])
-        said = decodeURIComponent(String(headers['grpc-message'] ?? ''))
+        said = readMessage(String(headers['grpc-message'] ?? ''))
       }
       call.on('response', outcome)
       call.on('trailers', outcome)

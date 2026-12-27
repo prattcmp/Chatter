@@ -30,6 +30,9 @@ export type SyncResult = { fetched: number; error: string | null }
 /** Syncs under way, by account id. */
 const running = new Map<number, Promise<SyncResult>>()
 
+/** Proton Mail accounts that keep all they may: Bridge bringing in more changes nothing here. */
+const atKeep = new Set<number>()
+
 /**
  * Keeps Chatter and an account's IMAP server in step, both ways:
  *
@@ -80,7 +83,8 @@ export default class MailSyncService {
 
   /** The same, or Proton Mail Bridge is still getting the mailbox itself. */
   static comingIn(account: MailAccount) {
-    return this.backfilling(account.id) || ProtonMail.bringingIn(account) !== null
+    if (this.backfilling(account.id)) return true
+    return ProtonMail.bringingIn(account) !== null && !atKeep.has(account.id)
   }
 
   private static async syncNow(account: MailAccount): Promise<SyncResult> {
@@ -94,11 +98,17 @@ export default class MailSyncService {
       await client.connect()
       const rows = await this.folderRows(client, account)
       for (const row of rows) fetched += await this.catchUp(client, account, row, budget)
+      // Bridge had all of it before this catch-up: from now on, all that comes is new.
+      if (account.bridgeSince && ProtonMail.broughtIn(account)) account.bridgeSince = null
       // New mail may take the account past what it keeps: the oldest go (from Chatter only).
       await this.trimToKeep(account)
       const round = await this.backfillRound(client, account, rows, budget)
       fetched += round.fetched
       more = round.more
+      if (account.bridgeUserId) {
+        if ((await this.leftToKeep(account)) <= 0) atKeep.add(account.id)
+        else atKeep.delete(account.id)
+      }
       await client.logout()
       account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
     } catch (error) {
@@ -326,14 +336,18 @@ export default class MailSyncService {
     start: number,
     budget: SyncBudget
   ) {
-    const since = (account.bridgeSince ?? account.createdAt).minus({ minutes: 5 }).toMillis()
+    // None: Bridge has the whole mailbox, so whatever gets a new number is new
+    // here, also a message moved to another folder, which keeps its old date.
+    const since = account.bridgeSince?.minus({ minutes: 5 }).toMillis() ?? null
     const fresh: { uid: number; size: number }[] = []
     let last = row.lastUid!
     const ask = { uid: true, size: true, internalDate: true }
     for await (const item of client.fetch(`${start}:*`, ask, { uid: true })) {
       if (item.uid < start) continue
       last = Math.max(last, item.uid)
-      if (new Date(item.internalDate ?? 0).getTime() < since) row.backfilled = false
+      if (since !== null && new Date(item.internalDate ?? 0).getTime() < since) {
+        row.backfilled = false
+      }
       else fresh.push({ uid: item.uid, size: item.size ?? 0 })
     }
     const uids: number[] = []
@@ -394,8 +408,10 @@ export default class MailSyncService {
       if (!row) continue
       if (account.bridgeUserId) {
         // Upward: back to the first of them.
-        const uids = gone.flatMap(({ path: at, uid }) => (at === path && uid ? [uid] : []))
-        row.oldestUid = Math.min(row.oldestUid ?? 1, ...uids)
+        // A loop, not Math.min(...uids): a big trim has more than a call takes.
+        let lowest = row.oldestUid ?? 1
+        for (const { path: at, uid } of gone) if (at === path && uid && uid < lowest) lowest = uid
+        row.oldestUid = lowest
         row.backfilled = false
         await row.save()
         continue
