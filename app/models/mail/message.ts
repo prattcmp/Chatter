@@ -1,11 +1,12 @@
 import { DateTime } from 'luxon'
-import { BaseModel, column, hasMany, manyToMany } from '@adonisjs/lucid/orm'
+import { afterSave, BaseModel, beforeSave, column, hasMany, manyToMany } from '@adonisjs/lucid/orm'
 import type { HasMany, ManyToMany } from '@adonisjs/lucid/types/relations'
 import type { FlagColor } from '#shared/mail/flags'
 import Label from '#models/mail/label'
 import type { Address } from '#shared/mail/addresses'
 import type { Folder } from '#shared/mail/folders'
 import Attachment from '#models/mail/attachment'
+import MailSeal from '#services/mail/mail_seal'
 
 /** Address lists are kept as JSON text (works the same on SQLite and MySQL). */
 const addressList = {
@@ -25,6 +26,17 @@ export type MessageSource = 'composed' | 'imap'
 
 export default class Message extends BaseModel {
   static table = 'mail_messages'
+
+  /** For people whose mail is kept encrypted, what it says is never written as it is. */
+  @beforeSave()
+  static seal(message: Message) {
+    return MailSeal.beforeSave(message)
+  }
+
+  @afterSave()
+  static sealed(message: Message) {
+    MailSeal.afterSave(message)
+  }
 
   @column({ isPrimary: true })
   declare id: number
@@ -145,6 +157,30 @@ export default class Message extends BaseModel {
   /** Whether the list takes a one-click unsubscribe (RFC 8058). */
   @column({ consume: Boolean })
   declare listUnsubscribePost: boolean
+
+  /**
+   * Encrypted for its owner's devices (MailSeal): what it's sealed with, and
+   * its parts. The fields above that say what's in it are then empty, unless
+   * it was opened. Null: kept as it is.
+   */
+  @column({ serializeAs: null })
+  declare sealKey: string | null
+
+  @column({ serializeAs: null })
+  declare sealSalt: string | null
+
+  @column({ serializeAs: null })
+  declare sealedHead: string | null
+
+  @column({ serializeAs: null })
+  declare sealedText: string | null
+
+  @column({ serializeAs: null })
+  declare sealedBody: string | null
+
+  /** In Scheduled: the keys to read it with when it goes out (MailSeal.hold). */
+  @column({ serializeAs: null })
+  declare releasedKeys: string | null
 
   @column.dateTime()
   declare date: DateTime

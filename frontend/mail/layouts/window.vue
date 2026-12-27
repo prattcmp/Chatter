@@ -5,7 +5,9 @@
  */
 import { useRoute } from 'vue-router'
 import FlashToasts from '~/components/flash_toasts.vue'
+import MailGate from '~/mail/components/mail_gate.vue'
 import AskDialog from '~/mail/components/ask_dialog.vue'
+import { mailGated } from '~/mail/lib/app_state'
 import { paneKey } from '~/mail/lib/pane_key'
 
 const route = useRoute()
@@ -16,7 +18,8 @@ const route = useRoute()
     class="flex h-dvh flex-col bg-paper pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
     data-testid="separate-window"
   >
-    <RouterView :key="paneKey(route)" />
+    <MailGate v-if="mailGated" />
+    <RouterView v-else :key="paneKey(route)" />
     <AskDialog />
     <FlashToasts />
   </div>

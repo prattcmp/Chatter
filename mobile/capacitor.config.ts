@@ -54,6 +54,13 @@ const config: CapacitorConfig = {
     Passkey: { server },
     // Where mail is fetched from while the app is closed (MailInBackground.swift).
     ReadyMail: { server },
+    // How the app is registered with Google and Microsoft, for mailboxes the
+    // phone signs in to itself (MailEngine.swift). Client IDs aren't secrets.
+    MailEngine: {
+      server,
+      google: process.env.CHATTER_IOS_GOOGLE_CLIENT_ID ?? '',
+      microsoft: process.env.CHATTER_APPS_MICROSOFT_CLIENT_ID ?? '',
+    },
   },
 }
 

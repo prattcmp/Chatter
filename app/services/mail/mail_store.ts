@@ -5,11 +5,13 @@ import type { Address } from '#shared/mail/addresses'
 import type { Folder } from '#shared/mail/folders'
 import type { FlagColor } from '#shared/mail/flags'
 import Message, { type MessageSource } from '#models/mail/message'
-import { htmlToText, snippetOf } from '#services/mail/message_html'
+import { htmlToText, snippetOf } from '#shared/mail/message_html'
 import ContactsService from '#services/mail/contacts_service'
 import RulesService from '#services/mail/rules_service'
 import ImapWriter from '#services/mail/imap_writer'
 import VacationService from '#services/mail/vacation_service'
+import MailSeal from '#services/mail/mail_seal'
+import { threadKeyFor } from '#shared/mail/threads'
 
 export type StoreOptions = {
   folder: Folder
@@ -32,19 +34,6 @@ export type StoreOptions = {
    * not new, so no rules and, above all, no vacation reply to old senders.
    */
   history?: boolean
-}
-
-/**
- * Messages of one conversation share a key: the first Message-ID in its
- * References (the thread's start), else the one it replies to, else its own.
- */
-export function threadKeyFor(
-  messageId: string | null,
-  inReplyTo: string | null,
-  references: string | null
-) {
-  const first = references?.trim().split(/\s+/)[0]
-  return (first || inReplyTo || messageId || null)?.slice(0, 998) ?? null
 }
 
 /** Larger files are left off the message (with a note in the body). */
@@ -97,11 +86,15 @@ export async function storeParsedMessage(
   parsed: ParsedMail,
   options: StoreOptions
 ) {
+  // Kept encrypted, a message is only known by a hash of its Message-ID.
+  // While older mail is still being sealed, some are known by the ID itself.
+  const sealed = Boolean(await MailSeal.keyOf(userId))
+  const known = (value: string) => (sealed ? [value, MailSeal.hash(userId, value)] : [value])
   if (parsed.messageId) {
     const query = Message.query()
       .where('userId', userId)
       .where('folder', options.folder)
-      .where('messageId', parsed.messageId)
+      .whereIn('messageId', known(parsed.messageId))
     if (options.folder === 'custom') query.where('customFolderId', options.customFolderId ?? 0)
     const existing = await query.first()
     if (existing) {
@@ -136,7 +129,7 @@ export async function storeParsedMessage(
       ? Boolean(
           await Message.query()
             .where('userId', userId)
-            .where('threadKey', threadKey)
+            .whereIn('threadKey', known(threadKey))
             .where('isMuted', true)
             .first()
         )

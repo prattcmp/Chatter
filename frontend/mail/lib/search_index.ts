@@ -3,6 +3,9 @@
  * device's IndexedDB, so search runs on the device: as you type, without
  * asking the server, and with no connection at all.
  *
+ * There's another of the same kind for Private mail, filled from this device's
+ * own copy of the vault.
+ *
  * It holds each message's list details (what the list shows) and the words
  * it's found by (shared/search_terms.ts), not whole messages: opening one
  * still fetches it from the server. It's filled from the server's search
@@ -27,6 +30,7 @@ import {
   type QueryTerm,
   type SearchSource,
 } from '../../../shared/mail/search_terms.js'
+import { ID_SUM } from '../../../shared/mail/private/core.js'
 
 /** What the list shows for a message (lib/mail.ts's MessageSummary). */
 export type Summary = {
@@ -59,6 +63,9 @@ export type IndexState = {
   syncedAt: number | null
   count: number
 }
+
+/** Which of the messages found to keep, by what the list shows of them. */
+export type Keep = (summary: Summary) => boolean
 
 /** Which mail accounts' messages a search looks at: one's, or all but some. */
 export type AccountScope = { only?: number | null; except?: number[] }
@@ -205,7 +212,7 @@ export class SearchIndex {
       } while (last.more)
 
       const { count, sum } = await this.totals()
-      if (count === last.count && sum === last.idSum) break
+      if (count === last.count && sum === last.idSum % ID_SUM) break
       const ids = new Set(await fetchIds())
       const local = await this.keys()
       const gone = local.filter((id) => !ids.has(id))
@@ -228,22 +235,29 @@ export class SearchIndex {
   /**
    * The ids of the messages in a folder that match a query (and the list's
    * filter), newest first, or null when the query asks for nothing.
-   * `accounts` limits it to some mail accounts' messages.
+   * `accounts` limits it to some mail accounts' messages, `keep` to some
+   * others (a label's, say). "all" is every folder but Trash and Junk.
    */
   async search(
     folder: string,
     query: string,
     filter: string | null = null,
-    accounts: AccountScope = {}
+    accounts: AccountScope = {},
+    keep: Keep | null = null
   ) {
     const parsed = parseQuery(query)
     if (isEmptyQuery(parsed)) return null
+    // Only words to leave out: everything else in the folder is a match.
+    if (folder === 'all' && !parsed.include.length) return null
     const db = this.need() && this.db!
-    const include = [...parsed.include, { term: `in:${folder}`, exact: true }]
+    const everywhere = folder === 'all'
+    const include = [...parsed.include]
+    if (!everywhere) include.push({ term: `in:${folder}`, exact: true })
     if (filter && FILTER_TERMS[filter]) include.push({ term: FILTER_TERMS[filter], exact: true })
     if (accounts.only) include.push({ term: accountTerm(accounts.only), exact: true })
     const exclude = [
       ...parsed.exclude,
+      ...(everywhere ? ['in:trash', 'in:junk'].map((term) => ({ term, exact: true })) : []),
       ...(accounts.except ?? []).map((id) => ({ term: accountTerm(id), exact: true })),
     ]
 
@@ -265,29 +279,29 @@ export class SearchIndex {
       }
       return rows
     }
-    const narrow = async (q: QueryTerm, n: number, keep: boolean) => {
+    const narrow = async (q: QueryTerm, n: number, having: boolean) => {
       if (!candidates.size) return
       if (candidates.size <= SORT_IN_MEMORY && n > candidates.size * CHECK_RATIO) {
         const terms = await termsOf()
         candidates = new Set(
-          [...candidates].filter((id) => matches(terms.get(id) ?? [], q) === keep)
+          [...candidates].filter((id) => matches(terms.get(id) ?? [], q) === having)
         )
         return
       }
       const ids = new Set((await done(index.getAllKeys(range(q)))) as number[])
-      candidates = new Set([...candidates].filter((id) => ids.has(id) === keep))
+      candidates = new Set([...candidates].filter((id) => ids.has(id) === having))
     }
     for (const { q, n } of order.slice(1)) await narrow(q, n, true)
     for (const q of exclude) await narrow(q, await done(index.count(range(q))), false)
     if (!candidates.size) return []
 
     const messages = tx.objectStore('messages')
-    if (candidates.size <= SORT_IN_MEMORY) {
+    if (candidates.size <= SORT_IN_MEMORY || everywhere || keep) {
       const found = await Promise.all(
         [...candidates].map((id) => done(messages.get(id) as IDBRequest<MessageRow | undefined>))
       )
       return found
-        .filter((row): row is MessageRow => Boolean(row))
+        .filter((row): row is MessageRow => Boolean(row) && (!keep || keep(row!.summary)))
         .sort((a, b) => b.t - a.t || b.id - a.id)
         .map((row) => row.id)
     }
@@ -317,6 +331,35 @@ export class SearchIndex {
       ids.map((id) => done(store.get(id) as IDBRequest<MessageRow | undefined>))
     )
     return rows.filter((row): row is MessageRow => Boolean(row)).map((row) => row.summary)
+  }
+
+  /**
+   * The people in the copy, most written to first, for suggestions as an
+   * address is typed (the server makes them from mail it can read).
+   */
+  async people(): Promise<{ name: string; address: string }[]> {
+    type Person = { name?: string | null; address?: string | null }
+    const store = this.need() && this.db!.transaction('messages').objectStore('messages')
+    const found = new Map<string, { name: string; address: string; score: number; t: number }>()
+    const rows = (await done(store.getAll())) as MessageRow[]
+    for (const { summary, folder, t } of rows) {
+      if (folder === 'junk' || folder === 'trash' || folder === 'drafts') continue
+      const sent = folder === 'sent'
+      const people = (sent ? summary.to : [summary.from]) as (Person | null)[] | undefined
+      for (const person of people ?? []) {
+        const address = person?.address?.toLowerCase()
+        if (!address) continue
+        const known = found.get(address) ?? { name: '', address, score: 0, t: 0 }
+        // Writing to someone counts more than hearing from them.
+        known.score += sent ? 3 : 1
+        if (person!.name && t >= known.t) known.name = person!.name
+        known.t = Math.max(known.t, t)
+        found.set(address, known)
+      }
+    }
+    return [...found.values()]
+      .sort((a, b) => b.score - a.score || b.t - a.t)
+      .map(({ name, address }) => ({ name, address }))
   }
 
   /** Changes one message's details at once (read, starred, moved) until the next sync. */
@@ -389,7 +432,10 @@ export class SearchIndex {
 
   private async totals() {
     const keys = await this.keys()
-    return { count: keys.length, sum: keys.reduce((sum, id) => sum + id, 0) }
+    return {
+      count: keys.length,
+      sum: keys.reduce((sum, id) => (sum + (id % ID_SUM)) % ID_SUM, 0),
+    }
   }
 
   private async wipe() {

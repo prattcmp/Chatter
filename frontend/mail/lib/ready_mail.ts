@@ -12,6 +12,10 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { appState as app } from '~/lib/app_state'
 import { api } from '~/mail/lib/http'
 import type { State } from '~/mail/lib/app_state'
+import { forgetDeviceMailboxes } from '~/mail/lib/device_mail'
+import { forgetPrivateMail } from '~/mail/lib/private_mail'
+import { mailLock, setEncryption } from '~/mail/lib/encryption_state'
+import { loadMailKeys, openReply } from '~/mail/lib/sealed'
 import type { FolderCounts, FullMessage, MailboxCounts, MessageSummary } from '~/mail/lib/mail'
 
 const ReadyMail = registerPlugin<{
@@ -55,8 +59,21 @@ export async function readReadyMail(): Promise<Ready | null> {
       messages: FullMessage[]
     }
     if (rest.account !== account) return null
+    // Kept encrypted, it's opened here, if this phone's keys are unlocked.
+    const sealed = rest.state.mail?.encryption
+    if (mailLock.value === 'off') setEncryption(sealed)
+    await loadMailKeys()
+    if (sealed?.keyId && mailLock.value !== 'ready') return null
+    rest.inbox = await openReply(rest.inbox)
+    const opened = await Promise.all(
+      messages.map(async (sealedOne) => {
+        const { message } = await openReply({ message: sealedOne }, { kept: true })
+        return message
+      })
+    )
+    if (app.user?.id !== account) return null
     current = { ...rest, at }
-    whole = new Map(messages.map((message) => [message.id, message]))
+    whole = new Map(opened.map((message) => [message.id, message]))
     return current
   } catch (error) {
     console.warn('Mail kept ready not read', error)
@@ -78,34 +95,40 @@ export function patchReady(summary: MessageSummary) {
 
 /** How often the server hears that the app is still in use. */
 const RENEW_EVERY_MS = 24 * 60 * 60_000
-let kept: { account: number; hasAccounts: boolean; at: number } | null = null
+type Wants = {
+  /** The server fetches mail for them, which the phone keeps ready. */
+  server: boolean
+  /** The phone fetches from Private mailboxes itself, and wants to be woken for it. */
+  own: boolean
+}
+let wants: Wants = { server: false, own: false }
+let kept: { key: string; at: number } | null = null
 
 /**
- * Has the phone fetch mail while the app is closed, for as long as someone
- * with a mail account stays signed in. Called whenever the app looks for
- * mail; it asks the server for a key once, then daily to keep it.
+ * Has the phone woken now and then while the app is closed, for as long as
+ * someone with a mail account stays signed in: to fetch the Inbox that the
+ * server has, or to look at its Private mailboxes itself. Called whenever the
+ * app looks for mail; it asks the server for a key once, then daily to keep it.
  */
-export async function keepMailReady(hasAccounts: boolean) {
+export async function keepMailReady(more: Partial<Wants>) {
+  wants = { ...wants, ...more }
+  const { server, own } = wants
   const account = app.user?.id
   if (!fetchesMailWhileClosed || !account) return
-  if (
-    kept?.account === account &&
-    kept.hasAccounts === hasAccounts &&
-    Date.now() - kept.at < RENEW_EVERY_MS
-  )
-    return
+  const key = `${account}/${server}/${own}`
+  if (kept?.key === key && Date.now() - kept.at < RENEW_EVERY_MS) return
   try {
     const { account: fetching } = await ReadyMail.status()
-    if (hasAccounts) {
-      const { allowed, key } = await api.post<{ allowed: boolean; key: string | null }>(
-        '/api/mail/device',
-        { renew: fetching === account }
-      )
+    if (server || own) {
+      const reply = await api.post<{ allowed: boolean; key: string | null }>('/api/mail/device', {
+        renew: fetching === account,
+        fetches: own,
+      })
       if (app.user?.id !== account) return
-      if (key) await ReadyMail.begin({ account, key })
-      else if (!allowed) await ReadyMail.forget()
+      if (reply.key) await ReadyMail.begin({ account, key: reply.key })
+      else if (!reply.allowed) await ReadyMail.forget()
     } else if (fetching !== null) await ReadyMail.forget()
-    kept = { account, hasAccounts, at: Date.now() }
+    kept = { key, at: Date.now() }
   } catch (error) {
     // Offline, say: the next look for mail tries again.
     console.warn('Mail not kept ready', error)
@@ -117,5 +140,8 @@ export async function forgetReadyMail() {
   current = null
   whole = new Map()
   kept = null
+  wants = { server: false, own: false }
   if (fetchesMailWhileClosed) await ReadyMail.forget().catch(() => undefined)
+  await forgetDeviceMailboxes()
+  await forgetPrivateMail()
 }

@@ -36,3 +36,8 @@ export function sqlTime(at: DateTime) {
   const { name, dateTimeFormat } = db.connection().dialect
   return name === 'mysql' ? at.toLocal().toFormat(dateTimeFormat) : at.toSQL()!
 }
+
+/** A time as models store it (Lucid's own format), to write to or compare with their columns. */
+export function storedTime(at: DateTime) {
+  return at.setZone('local').toFormat(db.connection().dialect.dateTimeFormat)
+}

@@ -4,7 +4,7 @@
  * Conditions look at who sent it, its subject and text, its files, the
  * account, or ask a local AI model a yes-or-no question about it.
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, toRaw } from 'vue'
 import { toast } from 'vue-sonner'
 import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2, X } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
@@ -17,6 +17,7 @@ import {
   type Rule,
   type RuleForm,
 } from '~/mail/lib/mail'
+import { aiHere, aiOnServer, modelsHere, privateMailboxes } from '~/mail/lib/ai_here'
 import { appState } from '~/mail/lib/app_state'
 import { labelById, labelState, loadLabels } from '~/mail/lib/labels_store'
 import { customFolderById, folderState, loadCustomFolders } from '~/mail/lib/folders_store'
@@ -38,7 +39,8 @@ import { button, field } from '~/styles'
 const emit = defineEmits<{ openAi: [] }>()
 
 const list = ref<Rule[]>([])
-const models = ref<AiModel[]>([])
+/** The AI models downloaded on the Chatter server, and on this computer. */
+const downloaded = reactive({ server: [] as AiModel[], here: [] as AiModel[] })
 const loaded = ref(false)
 const editing = ref<number | 'new' | null>(null)
 const busy = ref('')
@@ -57,18 +59,25 @@ const blank = (): RuleForm => ({
 })
 const form = reactive<RuleForm>(blank())
 
-const aiOn = computed(() => Boolean(appState.ai?.enabled))
-const downloadedModels = computed(() => models.value.filter((m) => m.downloaded))
+const aiOn = computed(() => aiOnServer.value || aiHere.value)
+/** Private mailboxes, where this isn't the desktop app: it asks AI about them. */
+const aiElsewhere = computed(() => privateMailboxes.value && !aiHere.value)
+const downloadedModels = computed(() => {
+  const { server, here } = downloaded
+  return [...server, ...here.filter(({ key }) => !server.some((m) => m.key === key))]
+})
 const accountChoices = computed(() => appState.mail?.accounts ?? [])
 
 async function load() {
   try {
-    const [rules, aiInfo] = await Promise.all([
+    const [rules, server, here] = await Promise.all([
       rulesApi.list(),
-      aiOn.value ? ai.models().catch(() => null) : Promise.resolve(null),
+      aiOnServer.value ? ai.models().catch(() => null) : null,
+      aiHere.value ? modelsHere().catch(() => null) : null,
     ])
     list.value = rules
-    models.value = aiInfo?.models ?? []
+    downloaded.server = server?.models.filter((m) => m.downloaded) ?? []
+    downloaded.here = here?.models.filter((m) => m.downloaded) ?? []
     loaded.value = true
   } catch (err) {
     toast.error((err as Error).message)
@@ -81,7 +90,7 @@ onMounted(() => void loadCustomFolders())
 function edit(rule: Rule | null) {
   error.value = ''
   preview.value = null
-  Object.assign(form, structuredClone(rule ? { ...rule } : blank()))
+  Object.assign(form, structuredClone(rule ? toRaw(rule) : blank()))
   editing.value = rule ? rule.id : 'new'
 }
 
@@ -263,8 +272,20 @@ function summary(rule: Rule) {
 function aiTrouble(rule: Rule) {
   const asked = rule.conditions.filter((c) => c.field === 'ai')
   if (!asked.length) return ''
-  const missing = asked.some((c) => !downloadedModels.value.some((m) => m.key === c.model))
-  if (aiOn.value && !missing) return ''
+  const has = (models: AiModel[]) => asked.every((c) => models.some((m) => m.key === c.model))
+  const server = has(downloaded.server)
+  const here = has(downloaded.here)
+  if (aiOnServer.value && aiHere.value && server !== here) {
+    return server
+      ? 'Its AI model isn’t on this computer, so it isn’t sorting mail of your Private mailboxes.'
+      : 'Its AI model isn’t on the server, so it isn’t sorting mail of your Always on mailboxes.'
+  }
+  if (aiElsewhere.value && (server || !aiOnServer.value)) {
+    return aiOnServer.value
+      ? 'For Private mailboxes, Chatter on your computer asks its AI question.'
+      : 'Chatter on your computer asks its AI question, when it’s open there.'
+  }
+  if (server || here) return ''
   const why = aiOn.value ? 'Its AI model isn’t downloaded' : 'Local AI isn’t available here'
   const rest = rule.match === 'any' && rule.conditions.length > asked.length
   return rest
@@ -320,7 +341,10 @@ const check = 'size-4 accent-[var(--btn)]'
           <span class="line-clamp-2 text-px-12.5 text-muted">{{ summary(rule) }}</span>
           <span
             v-if="rule.enabled && aiTrouble(rule)"
-            class="mt-0.5 block text-px-12.5 text-warn"
+            :class="[
+              'mt-0.5 block text-px-12.5',
+              aiElsewhere && !aiOnServer ? 'text-muted' : 'text-warn',
+            ]"
             data-testid="rule-ai-trouble"
             >{{ aiTrouble(rule) }}</span
           >
@@ -430,7 +454,11 @@ const check = 'size-4 accent-[var(--btn)]'
             <option v-for="m in downloadedModels" :key="m.key" :value="m.key">{{ m.name }}</option>
           </select>
           <p v-if="!aiOn" :class="field.hint">
-            Local AI isn’t available here, so this question isn’t asked.
+            {{
+              aiElsewhere
+                ? 'Only Chatter on your computer can ask this. Change it there.'
+                : 'Local AI isn’t available here, so this question isn’t asked.'
+            }}
             <button
               type="button"
               class="cursor-pointer font-medium text-ink underline"
@@ -440,7 +468,13 @@ const check = 'size-4 accent-[var(--btn)]'
             </button>
           </p>
           <p v-else :class="field.hint">
-            The model answers yes or no where your mail is kept; nothing is sent to an AI company.
+            The model answers yes or no
+            {{ aiOnServer ? 'on the Chatter server' : 'on this computer' }}.
+            <template v-if="aiOnServer && privateMailboxes">
+              For Private mailboxes, {{ aiHere ? 'this computer' : 'Chatter on your computer' }}
+              does.
+            </template>
+            Nothing is sent to an AI company.
             <button
               v-if="!downloadedModels.length"
               type="button"

@@ -52,8 +52,21 @@ export const mailboxMessage = (ref: string, ring: string) => ({
  */
 export const NEW_MAIL = { aps: { 'content-available': 1 }, mail: 1 }
 
+/**
+ * An email its owner's devices were to send, and none has: a tap opens the
+ * app, which sends it. Apple gets no more than this.
+ */
+export const READY_TO_SEND = {
+  aps: {
+    alert: { title: 'Chatter', body: 'An email is ready to go. Open Chatter to send it.' },
+    sound: 'default',
+  },
+}
+
 type Payload = {
-  aps: (typeof NEW_MESSAGE.aps & { 'mutable-content'?: number }) | typeof NEW_MAIL.aps
+  aps:
+    | ({ alert: { title: string; body: string }; sound: string } & { 'mutable-content'?: number })
+    | typeof NEW_MAIL.aps
   ref?: string
   ring?: string
   mail?: number
@@ -218,6 +231,12 @@ export default class PushService {
   static async wakeForMail(userId: number) {
     if (!this.enabled) return
     await this.sendAll(await PushRegistration.query().where({ userId }), NEW_MAIL)
+  }
+
+  /** Tells a user's phones that an email waits for them to send it (SealedOutbox). */
+  static async readyToSend(userId: number) {
+    if (!this.enabled) return
+    await this.sendAll(await PushRegistration.query().where({ userId }), READY_TO_SEND)
   }
 
   private static inBackground(work: () => Promise<void>) {

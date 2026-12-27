@@ -17,6 +17,9 @@ export async function imapClient(account: MailAccount) {
     secure: target.secure,
     auth: target.auth ?? undefined,
     logger: false,
+    // Yahoo shows only a folder's newest messages (1,000 or so) unless they're
+    // asked for by UID alone, as everything here does.
+    uidOnly: account.isYahoo ? 'auto' : false,
     connectionTimeout: 15_000,
     greetingTimeout: 15_000,
     socketTimeout: 60_000,

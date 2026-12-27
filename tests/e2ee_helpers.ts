@@ -16,7 +16,7 @@ import {
 import type { LocalDevice } from '#shared/e2ee/session'
 import type User from '#models/user'
 
-type Method = 'get' | 'post' | 'put' | 'delete'
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
 
 /**
  * Key generation is slow, so test accounts take theirs by user id: ids

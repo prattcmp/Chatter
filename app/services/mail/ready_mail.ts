@@ -6,6 +6,7 @@ import {
   inboxOnly,
   listPage,
   mailState,
+  loadFiles,
   wholeMessage,
 } from '#services/mail/mailbox_view'
 import { inviteFile, isInlineImage } from '#services/mail/message_presenter'
@@ -37,7 +38,9 @@ export async function readyMail(userId: number) {
   let total = 0
   for (const message of listed.slice(0, WHOLE_MESSAGES)) {
     if ((message.htmlBody ?? '').length + message.textBody.length > MAX_MESSAGE_CHARS) continue
-    if (!(await loadNeededAttachments(message))) continue
+    // Kept encrypted, its files come once it's open: which it needs isn't known here.
+    if (message.sealKey) await loadFiles(message)
+    else if (!(await loadNeededAttachments(message))) continue
     const whole = await wholeMessage(message, 'never')
     const size = JSON.stringify(whole).length
     if (size > MAX_MESSAGE_CHARS) continue

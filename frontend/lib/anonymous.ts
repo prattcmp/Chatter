@@ -13,6 +13,10 @@ const SLOW_OPERATIONS = new Set([
   'blob/get',
   'vault/blob/put',
   'vault/blob/get',
+  'vault/blobs/put',
+  'vault/blobs/get',
+  // A page of a large vault, on a phone.
+  'vault/read',
 ])
 const SLOW_TIMEOUT_MS = 120_000
 /** The server pings a watch every 25s: this long without a word, it's gone. */

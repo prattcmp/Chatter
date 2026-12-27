@@ -1,11 +1,15 @@
 import { DateTime } from 'luxon'
 import logger from '@adonisjs/core/services/logger'
+import { wakeUp } from '#shared/mail/filing'
 import Message from '#models/mail/message'
 import User from '#models/user'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { NoRecipientsError, NoSenderError, SendFailedError } from '#services/mail/mail_errors'
 import ImapWriter from '#services/mail/imap_writer'
 import PhoneMail from '#services/mail/phone_mail'
+import MailSeal from '#services/mail/mail_seal'
+import MailResponders from '#services/mail/mail_responders'
+import MailWakes from '#services/mail/mail_wakes'
 
 /** How often due messages are looked for (undo send waits a few seconds, so this is short). */
 const EVERY_MS = 1000
@@ -37,6 +41,7 @@ export function futureTime(value: string | undefined, now = DateTime.now()) {
 export default class Scheduler {
   private static timer: ReturnType<typeof setInterval> | null = null
   private static running: Promise<unknown> | null = null
+  private static answering: Promise<unknown> | null = null
 
   static start() {
     if (this.timer) return
@@ -47,10 +52,14 @@ export default class Scheduler {
   static async stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
-    await this.running
+    await Promise.all([this.running, this.answering])
   }
 
   private static async tick() {
+    // On its own: a mail server that doesn't answer mustn't keep anything else waiting.
+    this.answering ??= MailResponders.run()
+      .catch((error) => logger.warn({ err: error }, 'Vacation replies failed'))
+      .finally(() => (this.answering = null))
     if (this.running) return
     this.running = this.runDue()
       .catch((error) => logger.warn({ err: error }, 'Scheduled work failed'))
@@ -61,6 +70,7 @@ export default class Scheduler {
   static async runDue(now = DateTime.now()) {
     await this.recoverStuck(now)
     const sent = await this.sendDue(now)
+    await MailWakes.run(now)
     const woken = await this.wakeDue(now)
     return { sent, woken }
   }
@@ -87,8 +97,12 @@ export default class Scheduler {
       const user = await User.find(message.userId)
       if (!user) continue
       try {
+        await MailSeal.openHeld(message)
         await MailDeliveryService.send(user, message)
         sent++
+        // The keys kept with it open nothing from here on.
+        await MailSeal.reseal(message)
+        await message.save()
       } catch (error) {
         const reason =
           error instanceof SendFailedError ||
@@ -97,7 +111,10 @@ export default class Scheduler {
             ? error.message
             : "Chatter couldn't send it. Open it and try again."
         logger.warn({ err: error, messageId: message.id }, 'Scheduled send failed')
+        // It went, and only filing it after that didn't work.
+        if (message.folder === 'sent') continue
         message.merge({ folder: 'drafts', sendError: reason.slice(0, 500) })
+        await MailSeal.reseal(message)
         await message.save()
       }
     }
@@ -113,6 +130,7 @@ export default class Scheduler {
       .where('updatedAt', '<', sqlTime(query, now.minus({ minutes: 10 })))
       .update({
         folder: 'drafts',
+        releasedKeys: null,
         sendError: 'Chatter stopped while sending this, so it may not have gone. Check Sent.',
         updatedAt: sqlTime(query, now),
       })
@@ -135,7 +153,7 @@ export default class Scheduler {
 
 /** Back to the Inbox, unread (and on its IMAP server, if it was snoozed from another folder). */
 export async function wake(message: Message) {
-  message.merge({ folder: 'inbox', snoozedUntil: null, isRead: false, previousFolder: null })
+  wakeUp(message)
   await message.save()
   ImapWriter.queueSync(message, { moved: true })
 }

@@ -60,4 +60,15 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
   engine: {
     info: (options: { start: boolean }) => ipcRenderer.invoke('engine:info', options),
   },
+
+  /**
+   * Private mailboxes, which this computer fetches and sends from itself (src/device_mail.ts).
+   * As the iPhone's MailEngine plugin (frontend/mail/lib/device_mail.ts).
+   */
+  deviceMail: Object.fromEntries(
+    ['status', 'useKeys', 'signIn', 'keep', 'forget', 'turn', 'due', 'vacation'].map((name) => [
+      name,
+      (options?: unknown) => ipcRenderer.invoke(`device-mail:${name}`, options),
+    ])
+  ),
 })

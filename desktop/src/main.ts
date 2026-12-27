@@ -37,6 +37,7 @@ import {
 import {
   appPath,
   bundledFile,
+  contentSecurityPolicy,
   isExternalUrl,
   isMainPath,
   isSignInUrl,
@@ -45,6 +46,13 @@ import {
   ORIGIN,
   signInToken,
 } from './paths'
+import {
+  type OAuthApps,
+  finishSending,
+  registerDeviceMailIpc,
+  startDeviceMail,
+  stopDeviceMail,
+} from './device_mail'
 import { registerEngineIpc, startEngineIfUsed, stopEngine } from './engine'
 import { listenForEmailLink, listenForHandback, stopHandback } from './handback'
 
@@ -55,8 +63,12 @@ const SESSION_FILE = () => join(app.getPath('userData'), 'session.bin')
 const MAX_SESSION = 100_000
 
 /** The server this copy of the app was built for (vite.config.ts writes it). */
-const server = (JSON.parse(readFileSync(join(WWW, 'desktop.json'), 'utf8')) as { server: string })
-  .server
+const built = JSON.parse(readFileSync(join(WWW, 'desktop.json'), 'utf8')) as {
+  server: string
+  /** How this app signs in to Gmail and Microsoft 365 itself (device_mail.ts). */
+  mail?: OAuthApps
+}
+const { server } = built
 
 // app://chatter behaves like an https origin (fetch, storage, BroadcastChannel).
 protocol.registerSchemesAsPrivileged([
@@ -283,6 +295,7 @@ function registerIpc() {
   })
 
   registerEngineIpc(fromApp)
+  registerDeviceMailIpc(fromApp)
 
   // A sign-in or mail account coming back from the browser, to 127.0.0.1 (handback.ts).
   ipcMain.handle('handback:listen', async (event) => {
@@ -351,24 +364,6 @@ function buildMenu() {
 
 /* ---------------------------------- Start --------------------------------- */
 
-/**
- * The page may talk to its server and nothing else (as config/shield.ts for
- * the website). Styles allow inline ones: Vue sets them, and nothing here
- * can carry a nonce.
- */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
-  "font-src 'self' data:",
-  `connect-src 'self' ${server}`,
-  "frame-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-].join('; ')
-
 /** The bundled frontend, with the app's own pages all answered by index.html. */
 async function serveBundle(request: Request) {
   const path = appPath(request.url)
@@ -377,7 +372,7 @@ async function serveBundle(request: Request) {
   const response = await net.fetch(pathToFileURL(file).toString())
   if (!file.endsWith('index.html')) return response
   const headers = new Headers(response.headers)
-  headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY)
+  headers.set('Content-Security-Policy', contentSecurityPolicy(server))
   return new Response(response.body, { status: response.status, headers })
 }
 
@@ -435,14 +430,23 @@ if (!app.requestSingleInstanceLock()) {
     createMainWindow()
     // Mailboxes kept on this computer sync while the app runs.
     startEngineIfUsed()
+    // So do Private ones.
+    startDeviceMail({ server, apps: built.mail })
     const link = linkIn(process.argv)
     if (link) openLink(link)
 
     app.on('activate', () => ensureMainWindow())
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    // An email sent a moment ago still waits for its Undo to run out.
+    const sending = finishSending()
+    if (sending) {
+      event.preventDefault()
+      return void sending.then(() => app.quit())
+    }
     stopHandback()
+    stopDeviceMail()
     quitting = true
   })
   // The mail engine is let go of first (it may be writing mail to its database).

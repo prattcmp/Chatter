@@ -4,7 +4,8 @@
  * ways), each with its own signature; one is the default From. Most sync
  * through the Chatter server. In the desktop app a mailbox can instead be
  * kept on this computer, by the app's mail engine (lib/local_engine.ts):
- * the server never hears of those.
+ * the server never hears of those. A Private one is fetched and sent from by
+ * this person's own devices (lib/device_mail.ts), and kept in their vault.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -12,17 +13,24 @@ import { Monitor, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import ConnectAccount from '~/mail/components/settings/connect_account.vue'
+import SwitchMode from '~/mail/components/settings/switch_mode.vue'
+import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
 import KeepCountField from '~/mail/components/settings/keep_count_field.vue'
 import { ApiError } from '~/mail/lib/http'
 import {
   PROVIDER_LABELS,
   accounts,
+  isOAuthProvider,
   type AccountHome,
   type MailAccount,
   type MailAccountForm,
   type MailAppSettings,
 } from '~/mail/lib/mail'
-import { localMailOffered } from '~/mail/lib/local_engine'
+import { encryption } from '~/mail/lib/encryption_state'
+import { canSignInHere, disconnectHere, fetchesMail } from '~/mail/lib/device_mail'
+import { MODES, modeName, modeOf } from '~/mail/lib/mailbox_modes'
+import { device } from '~/mail/lib/platform'
+import type { MailboxAccess } from '@shared/mail/device/jobs'
 import { localMail, recheckEngine } from '~/mail/lib/sources'
 import { appState, refreshAppState } from '~/mail/lib/app_state'
 import { refresh } from '~/mail/lib/mailbox_store'
@@ -34,19 +42,33 @@ const list = ref<MailAccount[]>([])
 const loaded = ref(false)
 /**
  * The account being edited: its id, 'new' (set up by hand), 'connect'
- * (choosing a provider), or null when nothing is open.
+ * (choosing a provider), 'yahoo' (a new app password for `yahooAgain`), or
+ * null when nothing is open.
  */
-const editing = ref<number | 'new' | 'connect' | null>(null)
+const editing = ref<number | 'new' | 'connect' | 'yahoo' | null>(null)
+const yahooAgain = ref<MailAccount | null>(null)
 const current = computed(() =>
   typeof editing.value === 'number' ? list.value.find((a) => a.id === editing.value) : undefined
 )
-/** Gmail, Microsoft 365 and Proton decide their servers and sign-in; only names and signatures change. */
-const managed = computed(() => Boolean(current.value && current.value.provider !== 'imap'))
+/** Gmail, Microsoft 365, Yahoo and Proton decide their servers and sign-in; only names and signatures change. */
+const managed = computed(() =>
+  Boolean(current.value && (current.value.provider !== 'imap' || byDevices(current.value)))
+)
+const modeIcon = (account: MailAccount) => {
+  const mode = modeOf(account)
+  return mode === 'this-computer' ? Monitor : MODES[mode].icon
+}
+const byDevices = (account: MailAccount) => Boolean(account.private)
 const offersProviders = computed(() => {
   const providers = appState.mail?.providers
-  return Boolean(providers && (providers.google || providers.microsoft || providers.proton))
+  return Boolean(
+    providers && (providers.google || providers.microsoft || providers.yahoo || providers.proton)
+  )
 })
 const mailApps = ref<MailAppSettings | null>(null)
+/** The servers and password are being typed, to sign in on this device. */
+const signingIn = ref(false)
+const showServers = computed(() => !managed.value || signingIn.value)
 const busy = ref('')
 const errors = ref<Record<string, string>>({})
 
@@ -80,7 +102,9 @@ const form = reactive(blank())
 const storage = computed(() => appState.mail?.storage ?? null)
 /** Bytes per message kept through the server so far, for the size estimate. */
 const averageBytes = computed(() => {
-  const kept = list.value.filter((a) => !a.local).reduce((sum, a) => sum + (a.kept ?? 0), 0)
+  const kept = list.value
+    .filter((a) => !a.local && !a.private)
+    .reduce((sum, a) => sum + (a.kept ?? 0), 0)
   return storage.value && kept ? storage.value.used / kept : null
 })
 const backfilling = computed(() => list.value.some((a) => a.backfilling))
@@ -125,6 +149,12 @@ async function load() {
   }
 }
 
+// One may turn up from another device, or finish its way to the server.
+watch(
+  () => appState.mail?.accounts.map(({ id }) => id).join(),
+  () => void load()
+)
+
 /** After adding or removing one: the engine may have started (or have nothing left). */
 async function reloadAll() {
   await recheckEngine()
@@ -132,9 +162,9 @@ async function reloadAll() {
 }
 onMounted(() => {
   void load()
-  // Back from connecting Gmail or Microsoft 365 on the web.
+  // Back from connecting Gmail, Microsoft 365 or Yahoo on the web.
   const connected = new URL(location.href).searchParams.get('connected')
-  if (connected === 'google' || connected === 'microsoft') {
+  if (isOAuthProvider(connected)) {
     toast.success(`${PROVIDER_LABELS[connected]} is connected.`)
     history.replaceState(history.state, '', location.pathname)
     void refreshAppState()
@@ -142,13 +172,15 @@ onMounted(() => {
 })
 
 function add() {
-  if (offersProviders.value || localMailOffered) editing.value = 'connect'
+  // The choice also turns on encryption first, where mail would be stored without it.
+  if (offersProviders.value || encryption.available) editing.value = 'connect'
   else edit(null)
 }
 
-async function added(account: MailAccount | null) {
+async function added(made: MailAccount | number | null) {
   editing.value = null
   await reloadAll()
+  const account = typeof made === 'number' ? list.value.find(({ id }) => id === made) : made
   if (account) {
     toast.success(
       account.local
@@ -165,15 +197,105 @@ function manual(home: AccountHome) {
 }
 
 async function reconnect(account: MailAccount) {
-  if (account.provider !== 'google' && account.provider !== 'microsoft') return
+  if (!isOAuthProvider(account.provider)) return
   try {
     const home: AccountHome = account.local ? 'local' : 'server'
-    const result = await accounts.connect(account.provider, home)
+    if (account.provider === 'yahoo') {
+      const offered = account.local ? await accounts.localProviders() : appState.mail?.providers
+      if (offered?.yahoo !== 'oauth') return yahooSignIn(account)
+    }
+    const result = await accounts.connect(account.provider, home, true)
     if (result && result !== 'opened') toast.success(`${result.label} is connected again.`)
     if (result !== 'opened' || clientKind() === 'ios') await reloadAll()
   } catch (error) {
     toast.error((error as Error).message)
   }
+}
+
+/** Signs in on this device, to a mailbox that another one of this person's added. */
+async function signInHere(account: MailAccount) {
+  const { provider, emailAddress: address } = account
+  if (provider === 'yahoo') return yahooSignIn(account)
+  if (provider !== 'google' && provider !== 'microsoft') return void (signingIn.value = true)
+  try {
+    if (await accounts.signInHere(account, { provider, address })) await signedInTo(account)
+  } catch (error) {
+    toast.error((error as Error).message)
+  }
+}
+
+/** With the servers and password typed in the form. */
+async function signInWithForm() {
+  const account = current.value
+  if (!account) return
+  busy.value = 'save'
+  try {
+    await accounts.signInHere(account, { access: accessFrom() })
+    await signedInTo(account)
+  } catch (error) {
+    toast.error((error as Error).message)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function signedInTo(account: MailAccount) {
+  signingIn.value = false
+  editing.value = null
+  await reloadAll()
+  toast.success(`Signed in to ${account.label} on this ${device}.`)
+  void sync({ ...account, canFetch: true })
+}
+
+async function switched() {
+  editing.value = null
+  await reloadAll()
+  announceChange()
+  await refresh()
+}
+
+async function signOutHere(account: MailAccount) {
+  await disconnectHere(account.id)
+  editing.value = null
+  await reloadAll()
+}
+
+/** The form's servers and sign-in, for this device alone. */
+function accessFrom(): MailboxAccess {
+  const user = orNull(form.imapUsername) ?? form.emailAddress.trim()
+  const { imapPassword: password, smtpPassword } = form
+  const outgoingUser = orNull(form.smtpUsername)
+  return {
+    incoming: {
+      host: form.imapHost?.trim() ?? '',
+      port: port(form.imapPort) ?? (form.imapSecure ? 993 : 143),
+      secure: form.imapSecure,
+    },
+    outgoing: {
+      host: form.smtpHost?.trim() ?? '',
+      port: port(form.smtpPort) ?? (form.smtpSecure ? 465 : 587),
+      secure: form.smtpSecure,
+    },
+    login: { user, password },
+    ...((outgoingUser || smtpPassword) && {
+      outgoingLogin: { user: outgoingUser ?? user, password: smtpPassword || password },
+    }),
+  }
+}
+
+/** With an app password, on the form for that (yahoo_sign_in.vue). */
+function yahooSignIn(account: MailAccount) {
+  yahooAgain.value = account
+  editing.value = 'yahoo'
+}
+
+async function signedInAgain() {
+  const account = yahooAgain.value!
+  yahooAgain.value = null
+  if (byDevices(account)) return signedInTo(account)
+  editing.value = null
+  toast.success(`${account.label} is connected again.`)
+  await reloadAll()
 }
 
 async function showMailApps(account: MailAccount) {
@@ -185,6 +307,7 @@ async function showMailApps(account: MailAccount) {
 }
 
 function edit(account: MailAccount | null) {
+  signingIn.value = false
   mailApps.value = null
   errors.value = {}
   Object.assign(form, blank())
@@ -250,6 +373,20 @@ async function save() {
     keepCount: form.keepCount,
   }
   try {
+    if (editing.value === 'new' && newHome.value === 'device') {
+      const { emailAddress, displayName, signature, isDefault, inUnifiedInbox, notify, keepCount } =
+        payload
+      const about = {
+        emailAddress,
+        displayName,
+        signature,
+        isDefault,
+        inUnifiedInbox,
+        notify,
+        keepCount,
+      }
+      return void (await added(await accounts.addHere({ access: accessFrom() }, about)))
+    }
     const account =
       editing.value === 'new'
         ? await accounts.create(payload, newHome.value)
@@ -309,6 +446,12 @@ async function remove(account: MailAccount) {
 const lastSync = (account: MailAccount) =>
   account.lastSyncedAt ? new Date(account.lastSyncedAt).toLocaleString() : 'never'
 
+const SIGN_IN_NAMES: Partial<Record<MailAccount['provider'], string>> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  yahoo: 'Yahoo',
+}
+
 const section = 'rounded-card border border-line bg-card p-6'
 const check = 'size-4 accent-[var(--btn)]'
 </script>
@@ -364,13 +507,20 @@ const check = 'size-4 accent-[var(--btn)]'
             >
           </span>
           <span class="flex items-center gap-1 truncate text-px-12.5 text-muted">
-            <template v-if="account.local">
-              <Monitor :size="12" class="shrink-0" /> On this computer ·
+            <template v-if="account.local || encryption.available">
+              <component :is="modeIcon(account)" :size="12" class="shrink-0" />
+              {{ modeName(account) }} ·
+              <template v-if="modeOf(account) === 'always-on' && !encryption.keyId"
+                >Not encrypted yet ·
+              </template>
+              <template v-if="byDevices(account) && !account.canFetch"
+                >Not signed in on this {{ device }} ·
+              </template>
             </template>
             <template v-if="account.provider !== 'imap'"
               >{{ PROVIDER_LABELS[account.provider] }} ·
             </template>
-            <template v-if="!account.canFetch">Sending only</template>
+            <template v-if="!account.canFetch && !byDevices(account)">Sending only</template>
             <template v-else-if="account.backfilling">
               Fetching older mail…
               {{ number(account.kept ?? 0) }} of
@@ -411,7 +561,11 @@ const check = 'size-4 accent-[var(--btn)]'
       </li>
     </ul>
     <p
-      v-if="editing === null && storage?.limit"
+      v-if="
+        editing === null &&
+        storage?.limit &&
+        (storage.used || list.some((a) => modeOf(a) === 'always-on'))
+      "
       class="mt-2 text-px-12.5 text-muted"
       data-testid="mail-storage"
     >
@@ -425,6 +579,15 @@ const check = 'size-4 accent-[var(--btn)]'
       @cancel="editing = null"
     />
 
+    <YahooSignIn
+      v-else-if="editing === 'yahoo' && yahooAgain"
+      class="mt-5"
+      :again="yahooAgain"
+      :home="byDevices(yahooAgain) ? 'device' : yahooAgain.local ? 'local' : 'server'"
+      @signed-in="signedInAgain"
+      @back="editing = yahooAgain.id"
+    />
+
     <form v-else class="mt-5 flex flex-col gap-4" @submit.prevent="save">
       <div
         v-if="managed && current"
@@ -433,7 +596,20 @@ const check = 'size-4 accent-[var(--btn)]'
       >
         <p class="font-medium">{{ current.emailAddress }}</p>
         <p class="mt-1 text-muted">
-          <template v-if="current.provider === 'proton'">
+          <template v-if="byDevices(current)">
+            {{
+              !canSignInHere(current.provider)
+                ? 'Your iPhone or computer fetches its mail and sends from it. This website shows it from your vault.'
+                : current.canFetch
+                  ? fetchesMail
+                    ? `This ${device} is signed in.`
+                    : current.provider === 'imap' || current.provider === 'yahoo'
+                      ? 'This website is signed in, and fetches its mail while it’s open.'
+                      : 'This website is signed in for about an hour, and fetches its mail while it’s open.'
+                  : `This ${device} isn't signed in, so it can't send from it or look for new mail.`
+            }}
+          </template>
+          <template v-else-if="current.provider === 'proton'">
             Proton Mail, through the bridge
             {{ current.local ? 'in this app, on this computer' : 'on the Chatter server' }}.
             <template v-if="current.protonAddresses && current.protonAddresses.length > 1">
@@ -441,14 +617,36 @@ const check = 'size-4 accent-[var(--btn)]'
               {{ current.protonAddresses.filter((a) => a !== current!.emailAddress).join(', ') }}.
             </template>
           </template>
+          <template v-else-if="current.provider === 'yahoo' && current.hasImapPassword">
+            Signed in with a Yahoo app password, kept encrypted
+            {{ current.local ? 'on this computer' : 'on the Chatter server' }}. Delete it at Yahoo
+            and Chatter can't get in any more.
+          </template>
           <template v-else>
-            Signed in with {{ current.provider === 'google' ? 'Google' : 'Microsoft' }}; no password
-            is kept here.
+            Signed in with {{ SIGN_IN_NAMES[current.provider] }}; no password is kept here.
           </template>
         </p>
         <div class="mt-3 flex flex-wrap gap-2">
           <button
-            v-if="current.provider === 'google' || current.provider === 'microsoft'"
+            v-if="byDevices(current) && canSignInHere(current.provider) && !signingIn"
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="sign-in-here"
+            @click="signInHere(current)"
+          >
+            {{ current.canFetch ? 'Sign in again' : `Sign in on this ${device}` }}
+          </button>
+          <button
+            v-if="byDevices(current) && current.canFetch"
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="sign-out-here"
+            @click="signOutHere(current)"
+          >
+            Sign out on this {{ device }}
+          </button>
+          <button
+            v-if="!byDevices(current) && isOAuthProvider(current.provider)"
             type="button"
             :class="button({ variant: 'secondary', size: 'sm' })"
             @click="reconnect(current)"
@@ -479,6 +677,12 @@ const check = 'size-4 accent-[var(--btn)]'
           <dd class="font-mono break-all">{{ mailApps.password }}</dd>
         </dl>
       </div>
+      <SwitchMode
+        v-if="current && (current.local || encryption.available)"
+        :key="current.id"
+        :account="current"
+        @switched="switched"
+      />
       <TextField
         v-if="!managed"
         v-model="form.emailAddress"
@@ -547,10 +751,14 @@ const check = 'size-4 accent-[var(--btn)]'
         v-if="managed || form.imapHost"
         v-model="form.keepCount"
         :average-bytes="averageBytes"
-        :cap-bytes="current?.local || newHome === 'local' ? null : (storage?.limit ?? null)"
+        :cap-bytes="
+          current?.local || current?.private || newHome !== 'server'
+            ? null
+            : (storage?.limit ?? null)
+        "
       />
 
-      <template v-if="!managed">
+      <template v-if="showServers">
         <h3 class="mt-2 text-px-13 font-semibold text-ink-2">Incoming (IMAP)</h3>
         <div class="grid grid-cols-[1fr_110px] gap-3">
           <TextField
@@ -628,16 +836,26 @@ const check = 'size-4 accent-[var(--btn)]'
           (port 465)
         </label>
         <p :class="field.hint">
-          Many providers (iCloud, Yahoo) need an app password here, not your usual one.
+          Many providers (iCloud, Fastmail) need an app password here, not your usual one.
           <template v-if="offersProviders"
-            >Gmail, Microsoft 365 and Proton have their own way in: go back and choose
+            >Gmail, Microsoft 365, Yahoo and Proton have their own way in: go back and choose
             one.</template
           >
         </p>
       </template>
 
       <div class="mt-2 flex flex-wrap items-center gap-3">
-        <button type="submit" :class="button({ size: 'sm' })" :disabled="busy === 'save'">
+        <button
+          v-if="signingIn"
+          type="button"
+          :class="button({ size: 'sm' })"
+          :disabled="busy === 'save'"
+          data-testid="sign-in-with-form"
+          @click="signInWithForm"
+        >
+          {{ busy === 'save' ? 'Signing in…' : 'Sign in' }}
+        </button>
+        <button v-else type="submit" :class="button({ size: 'sm' })" :disabled="busy === 'save'">
           Save
         </button>
         <button

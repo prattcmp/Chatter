@@ -305,6 +305,9 @@ importers:
       imapflow:
         specifier: ^2.15.2
         version: 2.15.2
+      libcurl.js:
+        specifier: 0.7.5
+        version: 0.7.5
       libphonenumber-js:
         specifier: ^1.13.18
         version: 1.13.18
@@ -3838,6 +3841,9 @@ packages:
   libbase64@1.4.1:
     resolution: {integrity: sha512-Nyh3H90B3gRtrcxIe56Ayy7635J0jmh6AbxbQgQae8wrSPQMH5wFqJChiMTB13yKG512L3YspbA5DzumhFTITA==}
     engines: {node: '>=20.0.0'}
+
+  libcurl.js@0.7.5:
+    resolution: {integrity: sha512-O7OizjbbSYvAGFkbat3gwih2PXpI4jKTk25SD2tPJnMsmKTU5UIK7x8exbD9DCBFPkL3FEcqYJAvqlELESBmYA==}
 
   libmime@5.6.5:
     resolution: {integrity: sha512-2mbKYlwUP2mWys7kUE0MBHNdOndOe++8TIdmGXtt/hMYWSgbjHkSIXyC4jCpVSc/sAox3GSxWn1dSmyiQimLNA==}
@@ -8726,6 +8732,8 @@ snapshots:
       type-check: 0.4.0
 
   libbase64@1.4.1: {}
+
+  libcurl.js@0.7.5: {}
 
   libmime@5.6.5:
     dependencies:

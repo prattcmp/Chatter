@@ -497,7 +497,7 @@ export class MailAccountSchema extends BaseModel {
 }
 
 export class MailAttachmentSchema extends BaseModel {
-  static $columns = ['content', 'contentId', 'contentType', 'createdAt', 'filename', 'id', 'messageId', 'size'] as const
+  static $columns = ['content', 'contentId', 'contentType', 'createdAt', 'filename', 'id', 'messageId', 'sealKey', 'sealSalt', 'sealedMeta', 'size'] as const
   $columns = MailAttachmentSchema.$columns
   @column()
   declare content: Buffer
@@ -513,6 +513,12 @@ export class MailAttachmentSchema extends BaseModel {
   declare id: number
   @column()
   declare messageId: number
+  @column()
+  declare sealKey: string | null
+  @column()
+  declare sealSalt: string | null
+  @column()
+  declare sealedMeta: string | null
   @column()
   declare size: number
 }
@@ -535,12 +541,14 @@ export class MailContactSchema extends BaseModel {
 }
 
 export class MailDeviceSchema extends BaseModel {
-  static $columns = ['createdAt', 'expiresAt', 'id', 'keyHash', 'updatedAt', 'userId'] as const
+  static $columns = ['createdAt', 'expiresAt', 'fetches', 'id', 'keyHash', 'updatedAt', 'userId'] as const
   $columns = MailDeviceSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column.dateTime()
   declare expiresAt: DateTime
+  @column()
+  declare fetches: boolean
   @column({ isPrimary: true })
   declare id: number
   @column()
@@ -563,6 +571,23 @@ export class MailFolderSchema extends BaseModel {
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime | null
   @column()
+  declare userId: number
+}
+
+export class MailKeySchema extends BaseModel {
+  static $columns = ['createdAt', 'keyId', 'publicKey', 'sealedAt', 'updatedAt', 'userId'] as const
+  $columns = MailKeySchema.$columns
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare keyId: string
+  @column()
+  declare publicKey: string
+  @column.dateTime()
+  declare sealedAt: DateTime | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column({ isPrimary: true })
   declare userId: number
 }
 
@@ -593,7 +618,7 @@ export class MailMessageLabelSchema extends BaseModel {
 }
 
 export class MailMessageSchema extends BaseModel {
-  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'rawSize', 'references', 'replyTo', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
+  static $columns = ['bcc', 'cc', 'createdAt', 'customFolderId', 'date', 'filteredByRuleId', 'flagColor', 'folder', 'fromAddress', 'fromName', 'htmlBody', 'id', 'imapPath', 'imapUid', 'inReplyTo', 'inviteResponse', 'isMuted', 'isRead', 'isStarred', 'listUnsubscribe', 'listUnsubscribePost', 'mailAccountId', 'messageId', 'previousFolder', 'rawSize', 'references', 'releasedKeys', 'replyTo', 'sealKey', 'sealSalt', 'sealedBody', 'sealedHead', 'sealedText', 'sendAt', 'sendError', 'snippet', 'snoozedUntil', 'source', 'subject', 'textBody', 'threadKey', 'to', 'updatedAt', 'userId'] as const
   $columns = MailMessageSchema.$columns
   @column()
   declare bcc: string
@@ -648,7 +673,19 @@ export class MailMessageSchema extends BaseModel {
   @column()
   declare references: string | null
   @column()
+  declare releasedKeys: string | null
+  @column()
   declare replyTo: string
+  @column()
+  declare sealKey: string | null
+  @column()
+  declare sealSalt: string | null
+  @column()
+  declare sealedBody: string | null
+  @column()
+  declare sealedHead: string | null
+  @column()
+  declare sealedText: string | null
   @column.dateTime()
   declare sendAt: DateTime | null
   @column()
@@ -667,6 +704,41 @@ export class MailMessageSchema extends BaseModel {
   declare threadKey: string | null
   @column()
   declare to: string
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+  @column()
+  declare userId: number
+}
+
+export class MailResponderSchema extends BaseModel {
+  static $columns = ['access', 'address', 'body', 'checkedAt', 'createdAt', 'endsAt', 'id', 'lastUid', 'name', 'problem', 'startsAt', 'subject', 'uidValidity', 'updatedAt', 'userId'] as const
+  $columns = MailResponderSchema.$columns
+  @column()
+  declare access: string
+  @column()
+  declare address: string
+  @column()
+  declare body: string
+  @column.dateTime()
+  declare checkedAt: DateTime | null
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column.dateTime()
+  declare endsAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare lastUid: bigint | number | null
+  @column()
+  declare name: string | null
+  @column()
+  declare problem: string | null
+  @column.dateTime()
+  declare startsAt: DateTime
+  @column()
+  declare subject: string | null
+  @column()
+  declare uidValidity: bigint | number | null
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime | null
   @column()
@@ -764,6 +836,19 @@ export class MailVacationReplySchema extends BaseModel {
   declare id: number
   @column.dateTime()
   declare sentAt: DateTime
+  @column()
+  declare userId: number
+}
+
+export class MailWakeSchema extends BaseModel {
+  static $columns = ['dueAt', 'id', 'told', 'userId'] as const
+  $columns = MailWakeSchema.$columns
+  @column.dateTime()
+  declare dueAt: DateTime
+  @column({ isPrimary: true })
+  declare id: string
+  @column()
+  declare told: number
   @column()
   declare userId: number
 }

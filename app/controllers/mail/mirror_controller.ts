@@ -14,7 +14,8 @@ import { FLAG_COLORS } from '#shared/mail/flags'
 
 const id = () => vine.number().withoutDecimals()
 
-export const mirrorValidator = vine.create({
+/** What the Email tab's settings are made of, but for the vacation reply. */
+export const mirrorParts = {
   labels: vine
     .array(
       vine.object({
@@ -53,6 +54,10 @@ export const mirrorValidator = vine.create({
     )
     .maxLength(500),
   trustedSenders: vine.array(vine.string().maxLength(254)).maxLength(5000),
+}
+
+export const mirrorValidator = vine.create({
+  ...mirrorParts,
   vacation: vine.object({
     enabled: vine.boolean(),
     startsAt: vine.string().maxLength(40).nullable(),

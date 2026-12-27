@@ -93,6 +93,47 @@ export function matchesText(haystack: string, op: TextOp, needle: string) {
 }
 
 /**
+ * Whether a rule matches a message. Plain conditions are checked first; a
+ * question for the local AI (`ask`) only when it can still matter. Used by
+ * the server as mail arrives, and by the app on mail only it can read.
+ */
+export async function ruleMatches(
+  rule: { match: 'all' | 'any'; conditions: RuleCondition[] },
+  subject: RuleSubject,
+  ask: (condition: Extract<RuleCondition, { field: 'ai' }>) => Promise<boolean>
+) {
+  const isAi = (condition: RuleCondition) => condition.field === 'ai'
+  const ordered = [...rule.conditions].sort((a, b) => Number(isAi(a)) - Number(isAi(b)))
+  for (const condition of ordered) {
+    const hit =
+      condition.field === 'ai' ? await ask(condition) : conditionMatches(condition, subject)
+    if (rule.match === 'all' && !hit) return false
+    if (rule.match === 'any' && hit) return true
+  }
+  return rule.match === 'all'
+}
+
+function conditionMatches(
+  condition: Exclude<RuleCondition, { field: 'ai' }>,
+  subject: RuleSubject
+) {
+  switch (condition.field) {
+    case 'has_attachments':
+      return subject.hasAttachments === condition.value
+    case 'account':
+      return subject.accountId === condition.value
+    case 'anywhere': {
+      const texts = [subject.from, subject.to, subject.cc, subject.subject, subject.body]
+      return condition.op === 'not_contains'
+        ? texts.every((text) => matchesText(text, 'not_contains', condition.value))
+        : texts.some((text) => matchesText(text, condition.op, condition.value))
+    }
+    default:
+      return matchesText(subject[condition.field], condition.op, condition.value)
+  }
+}
+
+/**
  * Checks a rule as the app sent it and returns it cleaned, or a message
  * saying what's wrong. Anything not listed above is refused.
  */

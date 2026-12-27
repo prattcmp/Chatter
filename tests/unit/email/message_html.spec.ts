@@ -5,7 +5,7 @@ import {
   sanitizeMessageHtml,
   snippetOf,
   textToHtml,
-} from '#services/mail/message_html'
+} from '#shared/mail/message_html'
 
 const none = () => null
 

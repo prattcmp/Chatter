@@ -141,8 +141,12 @@ export interface ApiDefinition {
       tab: typeof routes['mail.settings.tab']
     }
     state: typeof routes['mail.state']
-    device: typeof routes['mail.device']
+    encryption: {
+      show: typeof routes['mail.encryption.show']
+      update: typeof routes['mail.encryption.update']
+    }
     messages: {
+      images: typeof routes['mail.messages.images']
       folders: typeof routes['mail.messages.folders']
       index: typeof routes['mail.messages.index']
       show: typeof routes['mail.messages.show']
@@ -155,11 +159,13 @@ export interface ApiDefinition {
       unsnooze: typeof routes['mail.messages.unsnooze']
       mute: typeof routes['mail.messages.mute']
       eml: typeof routes['mail.messages.eml']
+      openEml: typeof routes['mail.messages.open_eml']
       unsubscribe: typeof routes['mail.messages.unsubscribe']
       block: typeof routes['mail.messages.block']
       labels: typeof routes['mail.messages.labels']
       bulk: typeof routes['mail.messages.bulk']
     }
+    device: typeof routes['mail.device']
     drafts: {
       editAsNew: typeof routes['mail.drafts.edit_as_new']
       cancelSend: typeof routes['mail.drafts.cancel_send']
@@ -175,8 +181,18 @@ export interface ApiDefinition {
       show: typeof routes['mail.vacation.show']
       update: typeof routes['mail.vacation.update']
     }
+    responders: {
+      index: typeof routes['mail.responders.index']
+      store: typeof routes['mail.responders.store']
+      destroy: typeof routes['mail.responders.destroy']
+    }
     mirror: {
       update: typeof routes['mail.mirror.update']
+    }
+    settingsHome: {
+      show: typeof routes['mail.settings_home.show']
+      store: typeof routes['mail.settings_home.store']
+      destroy: typeof routes['mail.settings_home.destroy']
     }
     customFolders: {
       index: typeof routes['mail.custom_folders.index']
@@ -193,6 +209,9 @@ export interface ApiDefinition {
     search: {
       changes: typeof routes['mail.search.changes']
       ids: typeof routes['mail.search.ids']
+    }
+    wakes: {
+      store: typeof routes['mail.wakes.store']
     }
     attachments: {
       store: typeof routes['mail.attachments.store']
@@ -221,6 +240,9 @@ export interface ApiDefinition {
       sync: typeof routes['mail.accounts.sync']
       syncAll: typeof routes['mail.accounts.sync_all']
     }
+    yahoo: {
+      signIn: typeof routes['mail.yahoo.sign_in']
+    }
     proton: {
       begin: typeof routes['mail.proton.begin']
       continue: typeof routes['mail.proton.continue']
@@ -232,6 +254,8 @@ export interface ApiDefinition {
       index: typeof routes['mail.rules.index']
       store: typeof routes['mail.rules.store']
       preview: typeof routes['mail.rules.preview']
+      inbox: typeof routes['mail.rules.inbox']
+      apply: typeof routes['mail.rules.apply']
       reorder: typeof routes['mail.rules.reorder']
       update: typeof routes['mail.rules.update']
       destroy: typeof routes['mail.rules.destroy']
@@ -242,6 +266,7 @@ export interface ApiDefinition {
       download: typeof routes['mail.ai.download']
       destroy: typeof routes['mail.ai.destroy']
       try: typeof routes['mail.ai.try']
+      ask: typeof routes['mail.ai.ask']
     }
   }
   calendar: typeof routes['calendar'] & {

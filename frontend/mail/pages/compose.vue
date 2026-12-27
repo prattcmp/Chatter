@@ -25,6 +25,7 @@ import {
 import { formatAddressList } from '@shared/mail/addresses'
 import { ApiError } from '~/mail/lib/http'
 import {
+  defaultSender,
   mail,
   templates,
   type AttachmentInfo,
@@ -43,6 +44,7 @@ import {
   windowKeys,
   windowPaths,
 } from '~/mail/lib/windows'
+import { homeOf } from '~/mail/lib/sources'
 import { loadCounts, loadFolder, refresh, store } from '~/mail/lib/mailbox_store'
 import { useOpen } from '~/mail/composables/use_open'
 import AddressInput from '~/mail/components/address_input.vue'
@@ -52,7 +54,8 @@ import DropdownMenu from '~/mail/components/dropdown_menu.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { undoSeconds } from '~/mail/lib/undo_send'
 import { ask } from '~/mail/lib/ask'
-import { offerUndo, scheduledNotice } from '~/mail/lib/sending'
+import { checkSent, offerUndo, scheduledNotice } from '~/mail/lib/sending'
+import { isVaultNumber } from '@shared/mail/vault/seal'
 import { button, iconButton, menuItem } from '~/styles'
 
 const route = useRoute()
@@ -62,13 +65,9 @@ const { inWindow, openDraft } = useOpen()
 const SAVE_AFTER_MS = 700
 
 const draftId = ref<number | null>(route.params.draftId ? Number(route.params.draftId) : null)
-const defaultAccount = () => {
-  const sending = appState.mail?.accounts.filter((a) => a.canSend) ?? []
-  return sending.find((a) => a.isDefault) ?? sending[0] ?? null
-}
 /** The form as saved: `html` is the formatted text (the server makes the plain text from it). */
 const fields = reactive<Omit<DraftFields, 'body'> & { html: string }>({
-  from: defaultAccount()?.id ?? null,
+  from: defaultSender()?.id ?? null,
   to: '',
   cc: '',
   bcc: '',
@@ -210,18 +209,11 @@ function save(): Promise<void> {
   status.value = 'saving'
   saving = (async () => {
     try {
-      if (draftId.value) {
-        await mail.saveDraft(draftId.value, { ...fields })
-      } else {
-        const draft = await mail.createDraft({ ...fields })
-        draftId.value = draft.id
-        // The address follows, without starting the page over (see pane_key.ts).
-        await router.replace(
-          inWindow()
-            ? windowPaths.compose(draft.id)
-            : mainPaths.compose(String(route.params.folder ?? 'drafts'), draft.id)
-        )
-      }
+      const was = draftId.value
+      const draft = was
+        ? await mail.saveDraft(was, { ...fields })
+        : await mail.createDraft({ ...fields })
+      if (draft.id !== was) await follow(draft)
       errors.value = {}
       status.value = 'saved'
       announceChange({ draftId: draftId.value! })
@@ -242,6 +234,21 @@ function save(): Promise<void> {
   return saving
 }
 
+/**
+ * It has its first id, or another one: a draft is kept where it's sent from,
+ * so picking another From can move it. The address follows, without starting
+ * the page over (see pane_key.ts).
+ */
+async function follow(draft: { id: number; attachments: AttachmentInfo[] }) {
+  if (draftId.value) attachments.value = draft.attachments
+  draftId.value = draft.id
+  await router.replace(
+    inWindow()
+      ? windowPaths.compose(draft.id)
+      : mainPaths.compose(String(route.params.folder ?? 'drafts'), draft.id)
+  )
+}
+
 /** Saves anything not saved yet, and waits for it. */
 async function flush() {
   clearTimeout(timer)
@@ -257,6 +264,9 @@ function leave() {
   else void router.push(`/mail/${route.params.folder ?? 'inbox'}`)
 }
 
+/** Its mailbox is one that only this person's devices send from: one of them does. */
+const byDevice = computed(() => fields.from !== null && isVaultNumber(fields.from))
+
 /** Sends now (after the seconds Settings gives to undo it), or at a time. */
 async function send(at?: Date) {
   if (sending.value) return
@@ -265,11 +275,12 @@ async function send(at?: Date) {
   try {
     clearTimeout(timer)
     if (saving) await saving
-    if (!draftId.value) await save()
+    // A draft that moves with its From goes first, so this follows it.
+    const moves = draftId.value && fields.from && homeOf(draftId.value) !== homeOf(fields.from)
+    if (!draftId.value || moves) await save()
     if (!draftId.value) throw new Error("Couldn't save the message. Try again.")
-    const id = draftId.value
     const delay = at ? 0 : undoSeconds.value
-    await mail.send(id, {
+    const { id } = await mail.send(draftId.value, {
       ...fields,
       ...(at ? { sendAt: at.toISOString() } : delay ? { delay } : {}),
     })
@@ -285,6 +296,10 @@ async function send(at?: Date) {
           void load(id)
         } else void openDraft(id, 'main')
       })
+    } else if (byDevice.value) {
+      const notice = `send-${id}`
+      toast.loading('Sending…', { id: notice, duration: Number.POSITIVE_INFINITY })
+      setTimeout(() => void checkSent(id, 0, notice).then(refresh), 1000)
     } else {
       toast.success('Sent')
     }

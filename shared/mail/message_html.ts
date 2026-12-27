@@ -1,5 +1,5 @@
 import sanitizeHtml from 'sanitize-html'
-import { COMPOSE_TAGS } from '#shared/mail/compose_html'
+import { COMPOSE_TAGS } from './compose_html.js'
 
 /**
  * HTML mail is untrusted: anyone can send it. Before the app shows a

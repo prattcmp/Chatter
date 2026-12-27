@@ -1,8 +1,15 @@
 import { DateTime } from 'luxon'
-import type { ImapFlow, ListResponse } from 'imapflow'
+import type { ImapFlow } from 'imapflow'
 import logger from '@adonisjs/core/services/logger'
-import type { Folder } from '#shared/mail/folders'
 import { colorFromKeywords } from '#shared/mail/flags'
+import {
+  BACKFILL_ORDER,
+  FLAG_WINDOW,
+  backfillBatch,
+  customFolders,
+  type Listed,
+  mapFolders,
+} from '#shared/mail/server_folders'
 import MailAccount, { DEFAULT_KEEP_COUNT } from '#models/mail/mail_account'
 import MailAccountFolder from '#models/mail/mail_account_folder'
 import CustomFolder from '#models/mail/custom_folder'
@@ -14,88 +21,13 @@ import PhoneMail from '#services/mail/phone_mail'
 import MailQuota, { quotaFullError, type SyncBudget } from '#services/mail/mail_quota'
 import { runInBackground } from '#services/mail/background'
 
-/**
- * Older mail comes in batches per folder, newest first: the first 10, the
- * next 25, then 50 at a time (by how many the folder has here already).
- */
-export function backfillBatch(held: number) {
-  if (held < 10) return 10
-  if (held < 35) return 25
-  return 50
-}
-
-/** Which folders go first each back-fill round: what people look at most, Junk and Trash last. */
-const BACKFILL_ORDER: Folder[] = ['inbox', 'sent', 'archive', 'custom', 'junk', 'trash']
-
 /** Accounts with back-fill rounds queued in the background. */
 const backfillQueued = new Set<number>()
-
-/** Read and starred are brought up to date for this many of a folder's newest messages. */
-const FLAG_WINDOW = 500
 
 export type SyncResult = { fetched: number; error: string | null }
 
 /** Syncs under way, by account id. */
 const running = new Map<number, Promise<SyncResult>>()
-
-/** IMAP's special-use marks (RFC 6154), and the names servers commonly use without them. */
-const SPECIAL_USE: Record<string, Folder> = {
-  '\\Sent': 'sent',
-  '\\Archive': 'archive',
-  '\\Junk': 'junk',
-  '\\Trash': 'trash',
-}
-const COMMON_NAMES: Record<Folder, string[]> = {
-  inbox: ['inbox'],
-  snoozed: [],
-  drafts: [],
-  scheduled: [],
-  custom: [],
-  sent: ['sent', 'sent items', 'sent messages', 'sent mail'],
-  archive: ['archive', 'archives'],
-  junk: ['junk', 'spam', 'junk e-mail', 'junk email', 'bulk mail'],
-  trash: ['trash', 'deleted items', 'deleted messages', 'bin'],
-}
-
-type Listed = Pick<ListResponse, 'path' | 'name' | 'specialUse' | 'flags'>
-
-/** Which IMAP folder is which Chatter folder. Drafts stay in Chatter (they're edited here). */
-export function mapFolders(list: Listed[]) {
-  const map = new Map<Folder, string>()
-  const selectable = list.filter((entry) => !entry.flags?.has('\\Noselect'))
-  for (const entry of selectable) {
-    if (entry.path.toUpperCase() === 'INBOX') map.set('inbox', entry.path)
-    const special = entry.specialUse ? SPECIAL_USE[entry.specialUse] : undefined
-    if (special && !map.has(special)) map.set(special, entry.path)
-  }
-  for (const [folder, names] of Object.entries(COMMON_NAMES) as [Folder, string[]][]) {
-    if (map.has(folder)) continue
-    const match = selectable.find(
-      (entry) =>
-        names.includes(entry.name.toLowerCase()) || names.includes(entry.path.toLowerCase())
-    )
-    if (match) map.set(folder, match.path)
-  }
-  return map
-}
-
-/** Folders on a server that aren't Chatter's usual ones, or Gmail's own views, or drafts. */
-const NOT_CUSTOM_USE = new Set(['\\All', '\\Drafts', '\\Flagged', '\\Important'])
-const NOT_CUSTOM_NAMES = new Set(['drafts', 'draft', 'outbox', 'notes', 'templates'])
-
-export function customFolders(list: Listed[], mapped: Set<string>) {
-  return list.filter(
-    (entry) =>
-      !entry.flags?.has('\\Noselect') &&
-      !entry.flags?.has('\\NonExistent') &&
-      !mapped.has(entry.path) &&
-      !(entry.specialUse && NOT_CUSTOM_USE.has(entry.specialUse)) &&
-      !(entry.specialUse && SPECIAL_USE[entry.specialUse]) &&
-      !/^\[(Gmail|Google Mail)\](\/|$)/i.test(entry.path) &&
-      !NOT_CUSTOM_NAMES.has(entry.name.toLowerCase()) &&
-      entry.path.toUpperCase() !== 'INBOX'
-  )
-}
 
 /**
  * Keeps Chatter and an account's IMAP server in step, both ways:
@@ -131,6 +63,15 @@ export default class MailSyncService {
     return sync
   }
 
+  /** Once whatever is syncing an account now is done. */
+  static async settled(accountId: number) {
+    await running.get(accountId)?.catch(() => undefined)
+  }
+
+  static syncing(accountId: number) {
+    return running.has(accountId)
+  }
+
   /** Whether older mail is still being brought in for an account (for Settings and the Inbox). */
   static backfilling(accountId: number) {
     return backfillQueued.has(accountId)
@@ -156,7 +97,7 @@ export default class MailSyncService {
       account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
     } catch (error) {
       logger.warn({ err: error, accountId: account.id }, 'Mail sync failed')
-      account.lastSyncError = mailServerProblem(error, 'incoming')
+      account.lastSyncError = mailServerProblem(error, 'incoming', account)
       client?.close()
     }
     account.lastSyncedAt = DateTime.now()
@@ -169,7 +110,10 @@ export default class MailSyncService {
 
   /** The account's folders on its server, as rows here (made the first time), in back-fill order. */
   private static async folderRows(client: ImapFlow, account: MailAccount) {
-    const listed = await client.list()
+    return this.rowsFor(account, await client.list())
+  }
+
+  static async rowsFor(account: MailAccount, listed: Listed[]) {
     const mapped = mapFolders(listed)
     const rows: MailAccountFolder[] = []
     for (const [folder, path] of mapped) {
@@ -306,7 +250,9 @@ export default class MailSyncService {
     while (top >= 1 && found.length < count) {
       const bottom = Math.max(1, top - width + 1)
       const uids = await client.search({ uid: `${bottom}:${top}` }, { uid: true })
-      const inRange = (uids || []).map(Number).filter((uid) => uid >= bottom && uid <= top)
+      // Refused (a busy server), which isn't the same as nothing older there.
+      if (!uids) throw new Error('The server refused to list older messages.')
+      const inRange = uids.map(Number).filter((uid) => uid >= bottom && uid <= top)
       found.push(...inRange.sort((a, b) => b - a))
       top = bottom - 1
       width *= 4
@@ -315,7 +261,7 @@ export default class MailSyncService {
   }
 
   /** How many more messages the account may keep (Infinity: all). */
-  private static async leftToKeep(account: MailAccount) {
+  static async leftToKeep(account: MailAccount) {
     // Not loaded from the database yet (made in code): the default, as the column's.
     const keep = account.keepCount === undefined ? DEFAULT_KEEP_COUNT : account.keepCount
     if (keep === null) return Number.POSITIVE_INFINITY
@@ -412,7 +358,7 @@ export default class MailSyncService {
       return round.more && round.fetched > 0
     } catch (error) {
       logger.warn({ err: error, accountId }, 'Bringing in older mail failed')
-      account.lastSyncError = mailServerProblem(error, 'incoming')
+      account.lastSyncError = mailServerProblem(error, 'incoming', account)
       await account.save()
       client?.close()
       return false
@@ -544,7 +490,9 @@ export default class MailSyncService {
       // folder (a big mailbox's list of every message is slow to come).
       const lowest = Math.min(...known.map((message) => message.imapUid!))
       const found = await client.search({ uid: `${lowest}:*` }, { uid: true })
-      const present = new Set<number>((found || []).map(Number))
+      // Refused (a busy server), which isn't the same as everything being gone.
+      if (!found) return fetched
+      const present = new Set<number>(found.map(Number))
       for (const message of known) {
         // Deleted or moved by another app. A move comes back as new mail in its new folder.
         if (!present.has(message.imapUid!)) await message.delete()

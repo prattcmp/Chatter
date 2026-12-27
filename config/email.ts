@@ -39,7 +39,7 @@ const emailConfig = {
   checkMinutes: env.get('EMAIL_CHECK_MINUTES', 5),
 
   /**
-   * Gmail and Microsoft 365 by OAuth (services/mail/mail_oauth_service.ts).
+   * Gmail, Microsoft 365 and Yahoo by OAuth (services/mail/mail_oauth_service.ts).
    * Each is offered only with an id and secret: their own, or else the
    * social-login app's (config/ally.ts). Their redirect URI is
    * APP_URL/mail/oauth/<provider>/callback.
@@ -60,6 +60,33 @@ const emailConfig = {
         '',
       tenant: env.get('MICROSOFT_TENANT', 'common'),
     },
+    /**
+     * Only for a server whose Yahoo app has been given mail access: Yahoo
+     * decides that, on request. Without these, Yahoo Mail is still offered,
+     * with an app password (services/mail/yahoo_mail_service.ts).
+     */
+    yahoo: {
+      clientId: env.get('YAHOO_MAIL_CLIENT_ID', ''),
+      clientSecret: env.get('YAHOO_MAIL_CLIENT_SECRET')?.release() ?? '',
+    },
+  },
+
+  /**
+   * The website, for Private mailboxes: people sign in to Gmail or Microsoft
+   * 365 in their browser, which fetches and sends their mail itself
+   * (frontend/mail/lib/website_mail.ts). Only a client id each, no secret.
+   * The return address is APP_URL/mail-signed-in.html.
+   */
+  website: {
+    google: env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ?? null,
+    microsoft: env.get('MICROSOFT_WEBSITE_MAIL_CLIENT_ID') ?? null,
+    /**
+     * Any other provider: the page signs in to its mail server through this
+     * one, which only passes encrypted bytes along
+     * (controllers/mail/tunnel_controller.ts). False takes the choice away,
+     * at once; mail that's already here stays.
+     */
+    imap: env.get('EMAIL_WEBSITE_TUNNEL', true),
   },
 
   /**

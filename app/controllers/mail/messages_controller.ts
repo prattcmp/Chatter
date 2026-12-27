@@ -1,7 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import config from '@adonisjs/core/services/config'
 import logger from '@adonisjs/core/services/logger'
-import type { Folder } from '#shared/mail/folders'
+import { isElsewhere, moveTo, mute, restoreFrom, setFlag, snoozeUntil } from '#shared/mail/filing'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
 import MailAccount from '#models/mail/mail_account'
@@ -13,16 +13,26 @@ import { parseListUnsubscribe } from '#shared/mail/unsubscribe'
 import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
 import { withLabelIds } from '#services/mail/labels'
-import type { FlagColor } from '#shared/mail/flags'
-import { folderCounts, inboxOnly, listPage, wholeMessage } from '#services/mail/mailbox_view'
+import {
+  folderCounts,
+  inboxOnly,
+  listPage,
+  loadFiles,
+  wholeMessage,
+} from '#services/mail/mailbox_view'
 import { listItem, unsubscribeOption } from '#services/mail/message_presenter'
+import MailSeal from '#services/mail/mail_seal'
+import { fetchRemoteImages } from '#services/mail/remote_images'
 import { safeFetch } from '#services/mail/safe_fetch'
 import { futureTime, sqlTime } from '#services/mail/scheduler'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { SendFailedError } from '#services/mail/mail_errors'
 import {
+  blockValidator,
   bulkValidator,
   folderValidator,
+  imagesValidator,
+  itemKeysValidator,
   listValidator,
   messageLabelsValidator,
   muteValidator,
@@ -72,6 +82,7 @@ export default class MessagesController {
     if (filter === 'unread') query.where('isRead', false)
     if (filter === 'starred') query.where('isStarred', true)
     if (filter === 'attachments') query.has('attachments')
+    // What's kept encrypted can't be searched here: the app searches its own copy.
     if (q) {
       // "!" escapes LIKE's wildcards the same way on SQLite and MySQL.
       const like = `%${q.replace(/[!%_]/g, (c) => `!${c}`)}%`
@@ -88,17 +99,20 @@ export default class MessagesController {
     return result
   }
 
-  /** One message. Opening it marks it read (not a draft: those are being written). */
+  /**
+   * One message. Opening it marks it read (not a draft: those are being
+   * written), unless it's the app that looks at it (`peek`), not the person.
+   */
   async show({ auth, params, request }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
-    const { images } = await request.validateUsing(showValidator, { data: request.qs() })
-    if (!message.isRead) {
+    const { images, peek } = await request.validateUsing(showValidator, { data: request.qs() })
+    if (!message.isRead && !peek) {
       message.isRead = true
       await message.save()
       // On its own server too, or the next sync would make it unread again.
       ImapWriter.queueSync(message)
     }
-    await message.load('attachments')
+    await loadFiles(message)
     // Pictures from elsewhere: when asked this time, or always for a trusted sender.
     return { message: await wholeMessage(message, images ? 'always' : 'trusted') }
   }
@@ -114,15 +128,12 @@ export default class MessagesController {
       return response.unprocessableEntity({ error: 'Choose a folder.' })
     }
     if (changes.isRead !== undefined) message.isRead = changes.isRead
-    if (changes.isStarred !== undefined) this.flag(message, changes.isStarred)
+    if (changes.isStarred !== undefined) setFlag(message, changes.isStarred)
     if (changes.flagColor !== undefined) {
-      this.flag(message, changes.flagColor !== null, changes.flagColor ?? undefined)
+      setFlag(message, changes.flagColor !== null, changes.flagColor ?? undefined)
     }
-    const moved = Boolean(
-      changes.folder &&
-      (changes.folder !== message.folder || (custom && custom.id !== message.customFolderId))
-    )
-    if (moved) this.move(message, changes.folder!, custom?.id)
+    const moved = Boolean(changes.folder && isElsewhere(message, changes.folder, custom?.id))
+    if (moved) moveTo(message, changes.folder!, custom?.id)
     await message.save()
     ImapWriter.queueSync(message, { moved })
     await withLabelIds([message])
@@ -149,11 +160,7 @@ export default class MessagesController {
   /** Out of Trash, back to where it was. */
   async restore({ auth, params }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
-    if (message.folder === 'trash') {
-      const back = message.previousFolder ?? 'inbox'
-      // A folder of your own that has since been deleted: the Inbox instead.
-      message.folder = back === 'custom' && !message.customFolderId ? 'inbox' : back
-      message.previousFolder = null
+    if (restoreFrom(message)) {
       await message.save()
       ImapWriter.queueSync(message, { moved: true })
     }
@@ -168,7 +175,7 @@ export default class MessagesController {
       await message.delete()
       return { deleted: true }
     }
-    this.move(message, 'trash')
+    moveTo(message, 'trash')
     await message.save()
     ImapWriter.queueSync(message, { moved: true })
     return { deleted: false, message: listItem(message) }
@@ -193,16 +200,16 @@ export default class MessagesController {
     if ((action === 'label' || action === 'unlabel') && !label) {
       return response.unprocessableEntity({ error: 'Choose a label.' })
     }
-    const snoozeUntil = action === 'snooze' ? futureTime(until) : null
-    if (action === 'snooze' && !snoozeUntil) {
+    const snoozed = action === 'snooze' ? futureTime(until) : null
+    if (action === 'snooze' && !snoozed) {
       return response.unprocessableEntity({ error: 'Pick a time in the future.' })
     }
     const messages = await Message.query().where('userId', userId).whereIn('id', ids)
     let deleted = 0
     for (const message of messages) {
       let moved = false
-      if (snoozeUntil) {
-        if (this.snoozeOne(message, snoozeUntil)) await message.save()
+      if (snoozed) {
+        if (snoozeUntil(message, snoozed)) await message.save()
         continue
       }
       if (label) {
@@ -214,14 +221,10 @@ export default class MessagesController {
       }
       if (action === 'read') message.isRead = true
       if (action === 'unread') message.isRead = false
-      if (action === 'star') this.flag(message, true, flagColor)
-      if (action === 'unstar') this.flag(message, false)
-      if (
-        action === 'move' &&
-        folder &&
-        (folder !== message.folder || (custom && custom.id !== message.customFolderId))
-      ) {
-        this.move(message, folder, custom?.id)
+      if (action === 'star') setFlag(message, true, flagColor)
+      if (action === 'unstar') setFlag(message, false)
+      if (action === 'move' && folder && isElsewhere(message, folder, custom?.id)) {
+        moveTo(message, folder, custom?.id)
         moved = true
       }
       if (action === 'delete') {
@@ -231,7 +234,7 @@ export default class MessagesController {
           deleted++
           continue
         }
-        this.move(message, 'trash')
+        moveTo(message, 'trash')
         moved = true
       }
       await message.save()
@@ -250,7 +253,7 @@ export default class MessagesController {
     const { until } = await request.validateUsing(snoozeValidator)
     const at = futureTime(until)
     if (!at) return response.unprocessableEntity({ error: 'Pick a time in the future.' })
-    if (!this.snoozeOne(message, at)) {
+    if (!snoozeUntil(message, at)) {
       return response.unprocessableEntity({ error: 'Only received mail can be snoozed.' })
     }
     await message.save()
@@ -261,7 +264,7 @@ export default class MessagesController {
   async unsnooze({ auth, params }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
     if (message.folder === 'snoozed') {
-      this.move(message, 'inbox')
+      moveTo(message, 'inbox')
       await message.save()
       ImapWriter.queueSync(message, { moved: true })
     }
@@ -276,9 +279,7 @@ export default class MessagesController {
       ? await Message.query().where('userId', message.userId).where('threadKey', message.threadKey)
       : [message]
     for (const each of thread) {
-      each.isMuted = muted
-      const leave = muted && each.folder === 'inbox'
-      if (leave) this.move(each, 'archive')
+      const leave = mute(each, muted)
       await each.save()
       if (leave) ImapWriter.queueSync(each, { moved: true })
     }
@@ -313,10 +314,26 @@ export default class MessagesController {
     return { changed: unread.length }
   }
 
-  /** The message as a standard .eml file, for saving or opening in another mail app. */
-  async eml({ auth, params, response }: HttpContext) {
+  /**
+   * Pictures from elsewhere, for a message only the app can read: fetched by
+   * this server, so the sender doesn't see the device's address. It learns
+   * the pictures' addresses, and nothing else about the message.
+   */
+  async images({ request }: HttpContext) {
+    const { urls } = await request.validateUsing(imagesValidator)
+    return { images: Object.fromEntries(await fetchRemoteImages(urls)) }
+  }
+
+  /**
+   * The message as a standard .eml file, for saving or opening in another
+   * mail app. For one kept encrypted, the app sends its keys (a POST).
+   */
+  async eml({ auth, params, request, response }: HttpContext) {
     const message = await this.find(auth.getUserOrFail().id, params.id)
+    const { keys } = await request.validateUsing(itemKeysValidator, { data: request.body() })
+    await MailSeal.release(message, keys)
     await message.load('attachments')
+    await MailSeal.openFiles(message)
     const own = message.folder === 'sent' || message.isDraft || message.folder === 'scheduled'
     const raw = new MailComposer({
       from: message.from ? formatAddress(message.from) : undefined,
@@ -357,9 +374,11 @@ export default class MessagesController {
    * account the message came to. A list that only gives a web page is
    * opened by the app, in the browser.
    */
-  async unsubscribe({ auth, params, response }: HttpContext) {
+  async unsubscribe({ auth, params, request, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const message = await this.find(user.id, params.id)
+    const { keys } = await request.validateUsing(itemKeysValidator)
+    await MailSeal.release(message, keys)
     const option = unsubscribeOption(message)
     const parsed = parseListUnsubscribe(message.listUnsubscribe)
     if (!option)
@@ -393,7 +412,7 @@ export default class MessagesController {
           'the account it came to has no outgoing (SMTP) server. Add one in Settings → Email → Accounts.'
         )
       }
-      const request = await Message.create({
+      const leaving = await Message.create({
         userId: user.id,
         folder: 'drafts',
         to: [{ name: '', address: email.address }],
@@ -410,9 +429,9 @@ export default class MessagesController {
         date: DateTime.now(),
       })
       try {
-        await MailDeliveryService.send(user, request)
+        await MailDeliveryService.send(user, leaving)
       } catch (error) {
-        await request.delete()
+        await leaving.delete()
         throw error
       }
       return { method: option.method, done: true, to: email.address }
@@ -424,12 +443,14 @@ export default class MessagesController {
   /**
    * Blocking a sender: a rule, at the top of the list, that moves their mail
    * to Junk (it's in Settings → Rules, where deleting it unblocks them).
-   * This message goes to Junk now.
+   * This message goes to Junk now. For one kept encrypted, the app says whose
+   * it is: a rule needs to know who to look out for.
    */
-  async block({ auth, params }: HttpContext) {
+  async block({ auth, params, request }: HttpContext) {
     const user = auth.getUserOrFail()
     const message = await this.find(user.id, params.id)
-    const address = message.fromAddress?.toLowerCase()
+    const { address: given } = await request.validateUsing(blockValidator)
+    const address = (message.sealKey ? given : message.fromAddress)?.toLowerCase()
     if (!address) return { rule: null }
     const first = await Rule.query().where('userId', user.id).min('position as min').first()
     const rule = await Rule.create({
@@ -446,21 +467,12 @@ export default class MessagesController {
       position: Number(first?.$extras.min ?? 1) - 1,
     })
     if (message.folder !== 'junk' && !message.isDraft && message.folder !== 'sent') {
-      this.move(message, 'junk')
+      moveTo(message, 'junk')
       message.filteredByRuleId = rule.id
       await message.save()
       ImapWriter.queueSync(message, { moved: true })
     }
     return { rule: { id: rule.id, name: rule.name }, message: listItem(message) }
-  }
-
-  /** Puts a received message in Snoozed until a time. False if it can't be snoozed. */
-  private snoozeOne(message: Message, until: DateTime) {
-    if (!['inbox', 'archive', 'junk', 'snoozed'].includes(message.folder)) return false
-    message.previousFolder = null
-    message.folder = 'snoozed'
-    message.snoozedUntil = until
-    return true
   }
 
   async emptyTrash({ auth }: HttpContext) {
@@ -472,22 +484,6 @@ export default class MessagesController {
       await message.delete()
     }
     return { deleted: messages.length }
-  }
-
-  /** Flags it (in `color`, or the color it had, or red) or takes the flag off. */
-  private flag(message: Message, on: boolean, color?: FlagColor) {
-    message.isStarred = on
-    message.flagColor = on ? (color ?? message.flagColor ?? 'red') : null
-  }
-
-  private move(message: Message, folder: Folder, customFolderId?: number) {
-    message.previousFolder = folder === 'trash' ? message.folder : null
-    // Out of Trash, a message from one of your folders goes back to that folder.
-    if (folder === 'trash' && message.folder !== 'custom') message.customFolderId = null
-    message.folder = folder
-    if (folder === 'custom') message.customFolderId = customFolderId ?? message.customFolderId
-    else if (folder !== 'trash') message.customFolderId = null
-    if (folder !== 'snoozed') message.snoozedUntil = null
   }
 
   /** One of the user's own folders, or null. */

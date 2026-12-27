@@ -24,6 +24,7 @@ export const ED25519_SIG_LEN = 64
 export const MLKEM_EK_LEN = 1568
 export const MLKEM_DK_LEN = 3168
 export const MLKEM_CT_LEN = 1568
+export const MLKEM_SEED_LEN = 64
 export const MLDSA_PUB_LEN = 2592
 export const MLDSA_SIG_LEN = 4627
 export const MLDSA_SEED_LEN = 32
@@ -70,6 +71,12 @@ export const Ed25519 = {
 export const MLKEM1024 = {
   generate(): KeyPair {
     const { publicKey, secretKey } = ml_kem1024.keygen()
+    return { publicKey: copy(publicKey), secretKey: copy(secretKey) }
+  },
+  /** The same pair every time from the same 64-byte seed (FIPS 203's d and z). */
+  fromSeed(seed: Uint8Array): KeyPair {
+    if (seed.length !== MLKEM_SEED_LEN) throw new Error('ML-KEM seed must be 64 bytes')
+    const { publicKey, secretKey } = ml_kem1024.keygen(seed)
     return { publicKey: copy(publicKey), secretKey: copy(secretKey) }
   },
   encapsulate(publicKey: Uint8Array): { ciphertext: Bytes; sharedSecret: Bytes } {

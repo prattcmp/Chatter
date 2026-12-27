@@ -121,6 +121,21 @@ export function toMeta(m: ProtonMessageMetadata): Meta {
   }
 }
 
+/**
+ * The state without what messages say: no subjects, people or Message-IDs.
+ * Mail opens and syncs the same. Only searching for those from another mail
+ * app finds just the messages that came since the bridge started.
+ */
+export function withoutContent(state: AccountState): AccountState {
+  const blank = { subject: '', from: '', to: '', cc: '', bcc: '', externalId: null }
+  return {
+    ...state,
+    messages: Object.fromEntries(
+      Object.entries(state.messages ?? {}).map(([id, meta]) => [id, { ...meta, ...blank }])
+    ),
+  }
+}
+
 const FLAG_RECEIVED = 1
 const FLAG_SENT = 2
 export const isDraft = (meta: Meta) => (meta.flags & (FLAG_RECEIVED | FLAG_SENT)) === 0

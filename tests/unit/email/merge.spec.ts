@@ -59,6 +59,19 @@ test.group('Mail from two places, merged', () => {
     )
   })
 
+  test('the first page is a whole one when its size comes with it', async ({ assert }) => {
+    const server = source(dated('s', [1, 2, 3, 4, 5]), 3)
+    let size = 0
+    const measured = async (page: number) => {
+      const answer = await server.fetch(page)
+      size = Math.max(size, answer.messages.length)
+      return answer
+    }
+    const list = new MergedList([measured, async () => null], () => Math.max(size, 1))
+    const first = await list.next()
+    assert.lengthOf(first.messages, 3)
+  })
+
   test('a source claiming more but sending nothing ends', async ({ assert }) => {
     const stuck = async (page: number): Promise<Page<M>> => ({
       messages: [],
