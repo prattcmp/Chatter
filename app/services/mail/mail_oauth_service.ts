@@ -99,7 +99,7 @@ export default class MailOAuthService {
   }
 
   static isProvider(value: unknown): value is OAuthProvider {
-    return value === 'google' || value === 'microsoft'
+    return typeof value === 'string' && Object.hasOwn(OAUTH_PROVIDERS, value)
   }
 
   private static url(template: string, provider: OAuthProvider) {
@@ -160,6 +160,8 @@ export default class MailOAuthService {
       state: encryption.encrypt(state, '15 minutes', STATE_PURPOSE),
       code_challenge: b64url(createHash('sha256').update(verifier).digest()),
       code_challenge_method: 'S256',
+      // Yahoo's OpenID Connect asks for one. The state and its cookie are what's checked.
+      ...(ticket.p === 'yahoo' ? { nonce: b64url(randomBytes(16)) } : {}),
       ...provider.extraParams,
     })
     return { url: `${this.url(provider.authorizeUrl, ticket.p)}?${params}`, nonce }
@@ -232,7 +234,11 @@ export default class MailOAuthService {
           name?: string
         })
       : {}
-    const email = (claims.email ?? claims.preferred_username ?? '').trim().toLowerCase()
+    const address =
+      claims.email ??
+      claims.preferred_username ??
+      (await this.addressFromUserInfo(state.p, tokens.access_token!))
+    const email = (address ?? '').trim().toLowerCase()
     if (!email.includes('@')) throw new Error('The provider didn’t say which address this is.')
     if (!tokens.refresh_token)
       throw new Error('The provider didn’t allow offline access. Try connecting again.')
@@ -247,39 +253,85 @@ export default class MailOAuthService {
     }
   }
 
+  /** The provider's own answer to whose access token this is. */
+  private static async addressFromUserInfo(provider: OAuthProvider, accessToken: string) {
+    const url = OAUTH_PROVIDERS[provider].userInfoUrl
+    if (!url) return null
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000),
+    })
+    const data = (await response.json().catch(() => ({}))) as { email?: string }
+    return response.ok ? (data.email ?? null) : null
+  }
+
   /** Makes (or brings up to date) the mail account for what signing in gave. */
-  static async save(userId: number, connected: Connected) {
-    const { provider, email } = connected
+  static save(userId: number, connected: Connected) {
+    return this.keep(userId, connected.provider, connected.email, connected.name, {
+      imapPassword: null,
+      smtpPassword: null,
+      oauthRefreshToken: connected.refreshToken,
+      oauthAccessToken: connected.accessToken,
+      oauthExpiresAt: DateTime.now().plus({ seconds: connected.expiresIn }),
+      alwaysOn: connected.alwaysOn,
+    })
+  }
+
+  /**
+   * The account someone already has for an address at a provider. For Yahoo,
+   * also one added by hand with Yahoo's servers: it's the same mailbox, so
+   * it becomes a Yahoo account instead of syncing a second time.
+   */
+  static existing(userId: number, provider: OAuthProvider, email: string) {
+    return MailAccount.query()
+      .where('userId', userId)
+      .where('emailAddress', email)
+      .where((query) => {
+        query.where('provider', provider)
+        if (provider !== 'yahoo') return
+        query.orWhere((byHand) => {
+          byHand.where('provider', 'imap').where('imapHost', OAUTH_PROVIDERS.yahoo.imap.host)
+        })
+      })
+      .orderBy('provider', 'desc')
+      .first()
+  }
+
+  /** The mail account for an address at a provider, made or updated with how it signs in now. */
+  static async keep(
+    userId: number,
+    provider: OAuthProvider,
+    email: string,
+    name: string | null,
+    {
+      alwaysOn,
+      ...signIn
+    }: Pick<
+      MailAccount,
+      'imapPassword' | 'smtpPassword' | 'oauthRefreshToken' | 'oauthAccessToken' | 'oauthExpiresAt'
+    > & { alwaysOn: boolean }
+  ) {
     const info = OAUTH_PROVIDERS[provider]
-    const account =
-      (await MailAccount.query()
-        .where('userId', userId)
-        .where('provider', provider)
-        .where('emailAddress', email)
-        .first()) ?? new MailAccount()
+    const account = (await this.existing(userId, provider, email)) ?? new MailAccount()
     const isNew = !account.$isPersisted
-    if (isNew && MailSealing.mustChoose(connected.alwaysOn)) {
+    if (isNew && MailSealing.mustChoose(alwaysOn)) {
       throw new NotConnectedError(NOT_CHOSEN.error)
     }
     account.merge({
       userId,
       provider,
       emailAddress: email,
-      displayName: account.displayName ?? connected.name,
+      displayName: account.displayName ?? name,
       // Shown in Settings; connections use OAUTH_PROVIDERS.
       imapHost: info.imap.host,
       imapPort: info.imap.port,
       imapSecure: info.imap.secure,
       imapUsername: email,
-      imapPassword: null,
       smtpHost: info.smtp.host,
       smtpPort: info.smtp.port,
       smtpSecure: info.smtp.secure,
       smtpUsername: email,
-      smtpPassword: null,
-      oauthRefreshToken: connected.refreshToken,
-      oauthAccessToken: connected.accessToken,
-      oauthExpiresAt: DateTime.now().plus({ seconds: connected.expiresIn }),
+      ...signIn,
       lastSyncError: null,
     })
     if (isNew) {
@@ -341,7 +393,10 @@ export default class MailOAuthService {
       tokens = await this.token(provider, {
         grant_type: 'refresh_token',
         refresh_token: account.oauthRefreshToken,
-        scope: OAUTH_PROVIDERS[provider].scopes.join(' '),
+        // Yahoo's refresh takes the redirect address instead of scopes.
+        ...(provider === 'yahoo'
+          ? { redirect_uri: this.redirectUri(provider) }
+          : { scope: OAUTH_PROVIDERS[provider].scopes.join(' ') }),
       })
     } catch (error) {
       if ((error as { code?: string }).code === 'invalid_grant') {

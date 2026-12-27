@@ -405,7 +405,7 @@ carry their own copy.
   nothing is ever sent twice by itself. If no device is on, it goes once one is,
   and your iPhone asks you to open Chatter.
 - **Vacation replies:** Gmail and Microsoft send their own, which your device sets
-  up there. For any other mailbox the server has to: once you've agreed, it gets
+  up there. For any other mailbox, Yahoo's too, the server has to: once you've agreed, it gets
   the mailbox's sign-in for the dates you pick, looks at the header lines of new mail to
   see who to answer, keeps none of them, and then deletes the sign-in
   (`app/services/mail/mail_responders.ts`).
@@ -555,6 +555,16 @@ drawn in a sandboxed frame that can't run scripts, and shows pictures from
 elsewhere only when you ask. The apps search a copy kept on the device, which
 logging out deletes. Rules can ask a small AI model that runs on this server, or
 in the desktop app for Private mailboxes; nothing is sent to anyone else.
+
+**Yahoo Mail** connects with an app password, which you make at Yahoo (Account
+security → Create app password): Chatter has the servers, and checks it before
+adding the account. For Always on mailboxes, Yahoo's own sign-in page would do
+too, but Yahoo gives mail access only to apps it has approved, on request. A
+server with such an app sets `YAHOO_MAIL_CLIENT_ID` and `YAHOO_MAIL_CLIENT_SECRET` (see
+`.env.example`), and people then sign in with Yahoo as they do with Gmail. Either
+way everything after that is the same as for any other account. A Private mailbox
+always takes an app password, typed once on each device (the same one works), and
+only the device gets it. Yahoo keeps no flag colors, so those stay in Chatter.
 
 **Each mailbox has two switches** in Settings → Email → Accounts, both on to
 begin with and the same on all your devices:

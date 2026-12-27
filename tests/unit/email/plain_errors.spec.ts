@@ -40,6 +40,16 @@ test.group('Plain errors', () => {
     assert.equal(mailServerProblem(refused, 'outgoing'), 'the outgoing server said: No such user')
   })
 
+  test('Yahoo turning an app password down says to make a new one', ({ assert }) => {
+    const refused = failure('Command failed', { authenticationFailed: true })
+    const yahoo = { isYahoo: true, isOAuth: false }
+    assert.match(mailServerProblem(refused, 'incoming', yahoo), /new app password at Yahoo/)
+    assert.notMatch(
+      mailServerProblem(refused, 'incoming', { isYahoo: true, isOAuth: true }),
+      /at Yahoo/
+    )
+  })
+
   test('a model download that stops says why', ({ assert }) => {
     assert.match(downloadProblem(failure('write ENOSPC', { code: 'ENOSPC' })), /free space/)
     assert.match(downloadProblem(new TypeError('fetch failed')), /Check the connection/)

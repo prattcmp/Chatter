@@ -3,6 +3,7 @@ import encryption from '@adonisjs/core/services/encryption'
 import { BaseModel, beforeCreate, column, hasMany } from '@adonisjs/lucid/orm'
 import type { HasMany } from '@adonisjs/lucid/types/relations'
 import type { Address } from '#shared/mail/addresses'
+import { isYahooServer } from '#shared/mail/yahoo'
 import MailAccountFolder from '#models/mail/mail_account_folder'
 
 /** How many messages a new account keeps (database/migrations/1797000000008_add_mail_keep_count.ts). */
@@ -17,11 +18,12 @@ const secret = {
 
 /**
  * How an account signs in: a host and password (imap), OAuth with Google
- * or Microsoft (XOAUTH2), or the Proton bridge built into this server.
+ * or Microsoft (XOAUTH2), Yahoo's OAuth or an app password made there, or
+ * the Proton bridge built into this server.
  */
-export const MAIL_PROVIDERS = ['imap', 'google', 'microsoft', 'proton'] as const
+export const MAIL_PROVIDERS = ['imap', 'google', 'microsoft', 'yahoo', 'proton'] as const
 export type MailProvider = (typeof MAIL_PROVIDERS)[number]
-export type OAuthProvider = 'google' | 'microsoft'
+export type OAuthProvider = 'google' | 'microsoft' | 'yahoo'
 
 export default class MailAccount extends BaseModel {
   static table = 'mail_accounts'
@@ -42,7 +44,7 @@ export default class MailAccount extends BaseModel {
   @column()
   declare provider: MailProvider
 
-  /** Google and Microsoft: the long-lived token that gets new access tokens. */
+  /** Google, Microsoft and Yahoo's OAuth: the long-lived token that gets new access tokens. */
   @column({ serializeAs: null, ...secret })
   declare oauthRefreshToken: string | null
 
@@ -145,8 +147,15 @@ export default class MailAccount extends BaseModel {
     return { name: this.displayName ?? fullName ?? '', address: this.emailAddress! }
   }
 
+  /** Signs in with tokens. A Yahoo account does unless it has an app password. */
   get isOAuth() {
+    if (this.provider === 'yahoo') return !this.imapPassword
     return this.provider === 'google' || this.provider === 'microsoft'
+  }
+
+  /** At Yahoo, whether it was added as Yahoo Mail or by hand with Yahoo's servers. */
+  get isYahoo() {
+    return this.provider === 'yahoo' || isYahooServer(this.imapHost)
   }
 
   /** Whether this server can. */
@@ -164,8 +173,10 @@ export default class MailAccount extends BaseModel {
   /**
    * Whether the provider files a copy of sent mail itself: Gmail, Microsoft
    * 365 (Sent Items) and Proton do, so Chatter mustn't add a second one.
+   * Yahoo doesn't say, so its Sent folder is looked in first (MailDeliveryService).
    */
   get keepsSentCopy() {
+    if (this.isYahoo) return false
     return (
       this.provider !== 'imap' || /(^|\.)gmail\.com$|googlemail\.com$/i.test(this.imapHost ?? '')
     )

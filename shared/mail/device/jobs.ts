@@ -4,9 +4,10 @@
  * desktop app.
  */
 import { randomBytes, toB64 } from '../../e2ee/bytes.js'
-import { OAUTH_PROVIDERS, type OAuthProvider } from '../oauth_providers.js'
+import { OAUTH_PROVIDERS, type DeviceOAuthProvider } from '../oauth_providers.js'
 import { type Attempt, attempt, dueFrom, nextDue, outgoingOf } from '../private/outbox.js'
 import type { FolderRecord, MessageRecord } from '../private/records.js'
+import { isYahooServer } from '../yahoo.js'
 import type { MailVaultKeysText } from '../vault/seal.js'
 import type { MailVault } from '../vault/vault.js'
 import { type Endpoint, type Host, type Login, MailServerError, mailProblem } from './host.js'
@@ -41,7 +42,7 @@ export type MailJob =
   /** The page to open to sign in to a provider, coming back to `redirect`. */
   | {
       kind: 'startSignIn'
-      provider: OAuthProvider
+      provider: DeviceOAuthProvider
       redirect: string
       address?: string
       /** Asks to change the person's vacation reply, too. */
@@ -50,7 +51,7 @@ export type MailJob =
   /** It came back, to `callback`: what to keep. */
   | {
       kind: 'finishSignIn'
-      provider: OAuthProvider
+      provider: DeviceOAuthProvider
       redirect: string
       start: SignInStart
       callback: string
@@ -228,10 +229,26 @@ async function ready(host: Host, access: Open, vault: MailVault, mailbox: string
       )
       await session.send({ from: draft.from.address, to: [...to.values()] }, raw, last)
       const folder = KEEPS_COPY.test(access.incoming.host) ? null : sentFolder(vault, mailbox)
-      const copy = async () => (folder ? keepCopy(host, access, folder, raw) : undefined)
+      const copy = async () =>
+        folder ? keepCopy(host, access, folder, raw, draft.messageId) : undefined
       return { date, keepCopy: copy }
     },
   }
+}
+
+/** How long Yahoo gets to file its own copy (MailDeliveryService.yahooCopyWaitMs). */
+export const yahooFilesIt = { after: 3000 }
+
+/**
+ * Whether Yahoo filed its own copy: it seems to for some accounts and doesn't
+ * say when, and a second one would show twice in every other mail app.
+ */
+async function filedAlready(client: ImapClient, folder: string, id: string) {
+  const { uidNext, exists } = await client.openFolder(folder)
+  if (!exists) return false
+  const newest = await client.search(`UID ${Math.max(1, uidNext - 20)}:*`)
+  const ids = await client.messageIds(newest)
+  return [...ids.values()].includes(id)
 }
 
 /** Where the mailbox files what was sent, if a device has seen its folders. */
@@ -242,9 +259,12 @@ function sentFolder(vault: MailVault, mailbox: string) {
   return null
 }
 
-async function keepCopy(host: Host, access: Open, folder: string, raw: Uint8Array) {
+async function keepCopy(host: Host, access: Open, folder: string, raw: Uint8Array, id: string) {
+  const yahoo = isYahooServer(access.incoming.host)
+  if (yahoo) await new Promise((resolve) => setTimeout(resolve, yahooFilesIt.after))
   const client = await ImapClient.open(host, access.incoming, access.login)
   try {
+    if (yahoo && (await filedAlready(client, folder, id))) return
     await client.append(folder, raw, ['\\Seen'])
   } finally {
     await client.logout()

@@ -13,20 +13,25 @@ type Seed = { raw: string; flags?: string[] }
 export async function startImapServer(
   messages: Seed[],
   folders: Record<string, { specialUse?: string; messages?: Seed[] }> = {},
-  /** Can be made secure (STARTTLS), with a certificate for localhost: devices insist. */
-  options: { tls?: boolean; secure?: boolean; certificate?: { key: Buffer; cert: Buffer } } = {}
+  /** Can be made secure (STARTTLS), with a certificate for localhost: devices insist. The rest is the server's own. */
+  {
+    tls,
+    secure,
+    certificate,
+    ...options
+  }: {
+    tls?: boolean
+    secure?: boolean
+    certificate?: { key: Buffer; cert: Buffer }
+    [option: string]: unknown
+  } = {}
 ) {
   const server = hoodiecrow({
-    plugins: [
-      'IDLE',
-      'SPECIAL-USE',
-      'MOVE',
-      'UIDPLUS',
-      ...(options.tls && !options.secure ? ['STARTTLS'] : []),
-    ],
-    ...(options.tls ? { credentials: options.certificate ?? testCertificate } : {}),
+    plugins: ['IDLE', 'SPECIAL-USE', 'MOVE', 'UIDPLUS', ...(tls && !secure ? ['STARTTLS'] : [])],
+    ...(tls ? { credentials: certificate ?? testCertificate } : {}),
     // Encrypted from the first byte.
-    secureConnection: Boolean(options.secure),
+    secureConnection: Boolean(secure),
+    ...options,
     storage: {
       'INBOX': { messages },
       '': {
@@ -65,6 +70,50 @@ export async function startImapServer(
     },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   }
+}
+
+/**
+ * As Yahoo's IMAP server is set up: app password or OAuth token (OAUTHBEARER),
+ * UID-only sessions, and at most `messageLimit` messages to a command (1000
+ * there). Without UID-only, a client gets only the newest that many.
+ */
+export function startYahooServer(
+  messages: Seed[],
+  { messageLimit = 1000, sent = [] as Seed[], tls = false } = {}
+) {
+  return startImapServer(
+    messages,
+    {
+      Sent: { specialUse: '\\Sent', messages: sent },
+      Bulk: { specialUse: '\\Junk' },
+      Trash: { specialUse: '\\Trash' },
+      Archive: { specialUse: '\\Archive' },
+    },
+    {
+      plugins: [
+        'AUTH-PLAIN',
+        'OAUTHBEARER',
+        'SASL-IR',
+        'IDLE',
+        'SPECIAL-USE',
+        'MOVE',
+        'UIDPLUS',
+        'ENABLE',
+        'UIDONLY',
+        'PARTIAL',
+        'MESSAGELIMIT',
+        ...(tls ? ['STARTTLS'] : []),
+      ],
+      tls,
+      messageLimit,
+      users: {
+        'ada@yahoo.com': {
+          password: 'abcdefghijklmnop',
+          xoauth2: { accessToken: 'access-1', sessionTimeout: 3_600_000 },
+        },
+      },
+    }
+  )
 }
 
 export function rawMessage(n: number) {

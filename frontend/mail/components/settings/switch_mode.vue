@@ -9,6 +9,7 @@ import { toast } from 'vue-sonner'
 import EncryptFirst from '~/mail/components/settings/encrypt_first.vue'
 import TextField from '~/mail/components/text_field.vue'
 import { accounts, PROVIDER_LABELS, type MailAccount } from '~/mail/lib/mail'
+import { appState } from '~/mail/lib/app_state'
 import { canSignInHere, fetchesMail } from '~/mail/lib/device_mail'
 import { useE2ee } from '~/composables/use_e2ee'
 import { encryption } from '~/mail/lib/encryption_state'
@@ -26,11 +27,15 @@ const step = ref<'closed' | 'encrypt' | 'agree'>('closed')
 const busy = ref(false)
 const password = ref('')
 
-const oauth = computed(() =>
-  props.account.provider === 'google' || props.account.provider === 'microsoft'
-    ? props.account.provider
-    : null
-)
+/** Signed in to on the provider's own page, where it's going. */
+const oauth = computed(() => {
+  const { provider } = props.account
+  if (provider === 'google' || provider === 'microsoft') return provider
+  const onItsPage = other.value === 'always-on' && appState.mail?.providers?.yahoo === 'oauth'
+  return provider === 'yahoo' && onItsPage ? provider : null
+})
+/** Yahoo's are known: only the app password is asked for. */
+const yahoo = computed(() => props.account.provider === 'yahoo')
 /** Another provider's servers: only known where the mailbox was fetched from. */
 const servers = ref({
   imapHost: props.account.imapHost ?? '',
@@ -139,7 +144,7 @@ async function agree() {
         <li v-for="change in changes" :key="change">{{ change }}</li>
       </ul>
       <template v-if="!oauth">
-        <div class="grid gap-3 min-[560px]:grid-cols-2">
+        <div v-if="!yahoo" class="grid gap-3 min-[560px]:grid-cols-2">
           <TextField v-model="servers.imapHost" label="Incoming server" name="switchImapHost" />
           <TextField
             v-model="servers.smtpHost"
@@ -148,24 +153,33 @@ async function agree() {
             name="switchSmtpHost"
           />
         </div>
-        <TextField v-model="servers.user" label="User name" name="switchUser" autocomplete="off" />
+        <TextField
+          v-if="!yahoo"
+          v-model="servers.user"
+          label="User name"
+          name="switchUser"
+          autocomplete="off"
+        />
         <TextField
           v-model="password"
-          label="The mailbox's password"
+          :label="yahoo ? 'Yahoo app password' : 'The mailbox\'s password'"
           name="switchPassword"
           type="password"
           autocomplete="off"
-          hint="Often an app password. It's asked for again because no saved one is ever handed over."
+          :hint="`${yahoo ? 'The one you have, or a new one from Yahoo.' : 'Often an app password.'} It's asked for again because no saved one is ever handed over.`"
         />
       </template>
       <p v-else :class="field.hint">
-        You sign in with {{ oauth === 'google' ? 'Google' : 'Microsoft' }} next.
+        You sign in with
+        {{ { google: 'Google', microsoft: 'Microsoft', yahoo: 'Yahoo' }[oauth] }} next.
       </p>
       <div class="flex flex-wrap gap-2">
         <button
           type="button"
           :class="button({ size: 'sm' })"
-          :disabled="busy || (!oauth && (!password || !servers.imapHost || !servers.smtpHost))"
+          :disabled="
+            busy || (!oauth && (!password || !(yahoo || (servers.imapHost && servers.smtpHost))))
+          "
           data-testid="switch-confirm"
           @click="agree"
         >

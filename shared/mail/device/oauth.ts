@@ -6,7 +6,7 @@
  */
 import { randomBytes, fromB64, fromUtf8, toB64, utf8 } from '../../e2ee/bytes.js'
 import { sha256Hash } from '../../e2ee/primitives.js'
-import { OAUTH_PROVIDERS, type OAuthProvider } from '../oauth_providers.js'
+import { OAUTH_PROVIDERS, type DeviceOAuthProvider } from '../oauth_providers.js'
 import { type Host, type Login, MailServerError } from './host.js'
 
 /** An app registered with a provider. */
@@ -15,12 +15,12 @@ export type OAuthApp = {
   /** Google gives desktop apps one, and says it isn't a secret. Never needed on the iPhone. */
   clientSecret?: string
 }
-export type OAuthApps = Partial<Record<OAuthProvider, OAuthApp>>
+export type OAuthApps = Partial<Record<DeviceOAuthProvider, OAuthApp>>
 
 /** What a device keeps to sign in with. */
 export type OAuthLogin = {
   user: string
-  provider: OAuthProvider
+  provider: DeviceOAuthProvider
   refreshToken: string
   /** The person also let it change their vacation reply. */
   vacation?: boolean
@@ -31,7 +31,7 @@ export type SignInStart = { url: string; state: string; verifier: string }
 
 /** The provider signed this device out (or its access was taken back). */
 export class SignedOutError extends MailServerError {
-  constructor(provider: OAuthProvider) {
+  constructor(provider: DeviceOAuthProvider) {
     super('signed-out', OAUTH_PROVIDERS[provider].label)
   }
 }
@@ -44,7 +44,7 @@ const form = (fields: Record<string, string>) =>
 const at = (url: string) => url.replace('{tenant}', 'common')
 
 export function startSignIn(
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   app: OAuthApp,
   redirect: string,
   address?: string,
@@ -70,7 +70,7 @@ export function startSignIn(
 /** The page came back to `callback`. Null: the person said no there. */
 export async function finishSignIn(
   host: Host,
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   app: OAuthApp,
   redirect: string,
   start: Pick<SignInStart, 'state' | 'verifier'>,
@@ -130,7 +130,7 @@ type Tokens = {
 }
 
 /** Microsoft's tokens are each for one service: for its mail servers, unless `scope` says otherwise. */
-const forMail = (provider: OAuthProvider): Record<string, string> =>
+const forMail = (provider: DeviceOAuthProvider): Record<string, string> =>
   provider === 'microsoft' ? { scope: OAUTH_PROVIDERS.microsoft.scopes.join(' ') } : {}
 
 /** Access tokens still good, by the refresh token they came from. Never stored. */
@@ -198,7 +198,7 @@ export async function vacationToken(
 
 async function askForTokens(
   host: Host,
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   app: OAuthApp,
   fields: Record<string, string>
 ) {

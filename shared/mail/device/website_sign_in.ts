@@ -9,13 +9,13 @@
  */
 import { fromB64, fromUtf8, randomBytes, toB64, utf8 } from '../../e2ee/bytes.js'
 import { sha256Hash } from '../../e2ee/primitives.js'
-import { OAUTH_PROVIDERS, type OAuthProvider } from '../oauth_providers.js'
+import { OAUTH_PROVIDERS, type DeviceOAuthProvider } from '../oauth_providers.js'
 import { MailServerError } from './host.js'
 import { SignedOutError, type SignInStart } from './oauth.js'
 import { type Fetch, GmailApi } from './provider_api.js'
 
 /** What each provider's web service asks for. Gmail's is the same as for IMAP. */
-const SCOPES: Record<OAuthProvider, string[]> = {
+const SCOPES: Record<DeviceOAuthProvider, string[]> = {
   google: ['https://mail.google.com/'],
   microsoft: [
     'openid',
@@ -28,7 +28,7 @@ const SCOPES: Record<OAuthProvider, string[]> = {
 }
 
 export type WebsiteLogin = {
-  provider: OAuthProvider
+  provider: DeviceOAuthProvider
   address: string
   token: string
   /** When the token ends (ms since 1970). */
@@ -39,13 +39,13 @@ export type WebsiteLogin = {
   vacation: boolean
 }
 
-const scopesFor = (provider: OAuthProvider, vacation: boolean) =>
+const scopesFor = (provider: DeviceOAuthProvider, vacation: boolean) =>
   [...SCOPES[provider], ...(vacation ? [OAUTH_PROVIDERS[provider].vacationScope] : [])].join(' ')
 
 const at = (url: string) => url.replace('{tenant}', 'common')
 
 export function startWebsiteSignIn(
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   clientId: string,
   redirect: string,
   { address, vacation = false }: { address?: string; vacation?: boolean } = {}
@@ -77,7 +77,7 @@ export const answers = (start: SignInStart, answer: string) =>
 /** `answer`: what came after the "#". Null: the person said no there. */
 export async function finishWebsiteSignIn(
   fetcher: Fetch,
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   clientId: string,
   redirect: string,
   start: SignInStart,

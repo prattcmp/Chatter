@@ -76,6 +76,7 @@ import type { MailboxAccess } from '@shared/mail/device/jobs'
 import type { Copied } from '@shared/mail/private/settings'
 import { ownFolderCalled } from '@shared/mail/private/courier'
 import { isVaultNumber } from '@shared/mail/vault/seal'
+import { NOT_ACCEPTED, isYahooServer, notYahoo, yahooAccess } from '@shared/mail/yahoo'
 import type { MailProviders } from '~/mail/lib/app_state'
 
 export type MessageSummary = {
@@ -938,6 +939,16 @@ export async function settleHome() {
 /** A Private mailbox that the server has now: here it goes, with its mail. */
 async function leftForServer(id: number, now: number) {
   await disconnectHere(id)
+  // Signed in at the provider, the server knows its address and little else yet.
+  const box = privateAccounts().find((one) => one.id === id)
+  if (box && box.provider !== 'imap') {
+    const { displayName, signature, ...about } = aboutMailbox(box)
+    await api.put(`/api/mail/accounts/${now}`, {
+      ...{ ...about, emailAddress: box.emailAddress },
+      ...(displayName && { displayName }),
+      ...(signature && { signature }),
+    })
+  }
   await inPrivate((here) => here.settings.removeMailbox(id, { mail: true, now }))
   await renumberAccount(id, now)
 }
@@ -1219,13 +1230,19 @@ export type MailAccountForm = {
   keepCount?: number | null
 }
 
-/** How an account signs in: its own servers and password, OAuth, or the Proton bridge. */
-export type MailProvider = 'imap' | 'google' | 'microsoft' | 'proton'
+/** How an account signs in: its own servers and password, OAuth, Yahoo's app password, or the Proton bridge. */
+export type MailProvider = 'imap' | 'google' | 'microsoft' | 'yahoo' | 'proton'
+
+/** The ones that sign in on their own page. Yahoo only where the server's app may (MailProviders). */
+export type OAuthProvider = 'google' | 'microsoft' | 'yahoo'
+export const isOAuthProvider = (value: unknown): value is OAuthProvider =>
+  value === 'google' || value === 'microsoft' || value === 'yahoo'
 
 export const PROVIDER_LABELS: Record<MailProvider, string> = {
   imap: 'IMAP',
   google: 'Gmail',
   microsoft: 'Microsoft 365',
+  yahoo: 'Yahoo Mail',
   proton: 'Proton Mail',
 }
 
@@ -1328,7 +1345,10 @@ function aboutMailbox(account: MailAccount) {
   return { displayName, signature, isDefault, inUnifiedInbox, notify, keepCount }
 }
 
-const providerOf = (how: SignIn) => ('provider' in how ? how.provider : 'imap')
+const providerOf = (how: SignIn) => {
+  if ('provider' in how) return how.provider
+  return isYahooServer(how.access.incoming.host) ? 'yahoo' : 'imap'
+}
 
 /** Private mailboxes, as the vault has them and this device sees them. */
 function privateAccounts(): MailAccount[] {
@@ -1388,7 +1408,9 @@ export const accounts = {
     const how: SignIn =
       provider === 'google' || provider === 'microsoft'
         ? { provider, address: emailAddress }
-        : { access: accessOf(account, typed) }
+        : provider === 'yahoo'
+          ? { access: yahooAccess(emailAddress, typed.password) }
+          : { access: accessOf(account, typed) }
     const waiting = await mail.list('scheduled', { account: id })
     if (waiting.total) {
       throw new Error('Mail is scheduled to go from this mailbox. Send it or cancel it first.')
@@ -1425,7 +1447,9 @@ export const accounts = {
     await inPrivate((here) => here.settings.leave(id, true))
     await flushPrivateMail()
     try {
-      if (provider === 'google' || provider === 'microsoft') {
+      if (provider === 'yahoo' && appState.mail?.providers?.yahoo !== 'oauth') {
+        await accounts.yahooSignIn(emailAddress, typed.password)
+      } else if (isOAuthProvider(provider)) {
         const result = await accounts.connect(provider, 'server')
         // On the website the page is gone by now, and the next one finishes this.
         if (result === null || result === 'opened') return result !== null
@@ -1530,9 +1554,9 @@ export const accounts = {
       )
     }),
 
-  /** Gmail and Microsoft 365: the address to open in a browser to connect. */
+  /** Gmail, Microsoft 365 and Yahoo: the address to open in a browser to connect. */
   oauthStart: (
-    provider: 'google' | 'microsoft',
+    provider: OAuthProvider,
     client: 'web' | 'ios' | 'desktop',
     home: AccountHome = 'server',
     challenge: string | null = null,
@@ -1549,7 +1573,7 @@ export const accounts = {
       .then((r) => r.url),
 
   /**
-   * Connects (or signs in again to) Gmail or Microsoft 365, straight to the
+   * Connects (or signs in again to) Gmail, Microsoft 365 or Yahoo, straight to the
    * provider's sign-in:
    * - the website goes there in this tab and comes back to Settings;
    * - the iOS and desktop apps open it in the sign-in sheet or the browser,
@@ -1562,7 +1586,7 @@ export const accounts = {
    * 'opened' when it finishes elsewhere.
    */
   connect: async (
-    provider: 'google' | 'microsoft',
+    provider: OAuthProvider,
     home: AccountHome = 'server',
     /** Only signs in again, to a mailbox that's Always on already. */
     again = false
@@ -1584,6 +1608,43 @@ export const accounts = {
     }
     await openConnectPage(await accounts.oauthStart(provider, client, home, null, null, again))
     return 'opened'
+  },
+
+  /**
+   * Yahoo Mail with an app password made there: checked at Yahoo, then added
+   * (or updated). Not the server's: this device signs in, and it's Private.
+   */
+  yahooSignIn: async (
+    emailAddress: string,
+    password: string,
+    home: AccountHome = 'server',
+    /** Only signs in again, to a mailbox that's there already. */
+    again: MailAccount | null = null
+  ): Promise<MailAccount | number | null> => {
+    if (home !== 'device') {
+      if (home === 'server') serverMail.keeps = true
+      const reply = await at(home).post<{ account: MailAccount }>('/api/mail/yahoo/sign-in', {
+        ...{ emailAddress, password },
+        ...(!again && promised(home)),
+      })
+      return reply.account
+    }
+    const wrong = notYahoo(emailAddress)
+    if (wrong) throw new Error(wrong)
+    const how = { access: yahooAccess(emailAddress, password) }
+    if (again && !sameAddress(emailAddress, again.emailAddress)) {
+      throw new Error(`That’s ${emailAddress}. Sign in as ${again.emailAddress}.`)
+    }
+    try {
+      if (!again) return await accounts.addHere(how, { emailAddress })
+      return (await accounts.signInHere(again, how)) ? again.id : null
+    } catch (error) {
+      // Said of any mail server (mailProblem). Yahoo's needs saying more plainly.
+      if (/accept the user name or password/.test((error as Error).message)) {
+        throw new Error(NOT_ACCEPTED)
+      }
+      throw error
+    }
   },
 
   /** Proton Mail, signed in a step at a time through the server's bridge or this computer's. */

@@ -28,7 +28,7 @@ const account = computed(() =>
         ({ id, private: isPrivate, provider, canFetch }) =>
           isPrivate &&
           !canFetch &&
-          provider !== 'imap' &&
+          (provider === 'google' || provider === 'microsoft') &&
           canSignInHere(provider) &&
           !later.value.includes(id)
       )

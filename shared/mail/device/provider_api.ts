@@ -8,7 +8,7 @@
  */
 import type { Marks } from '../private/records.js'
 import type { Folder } from '../folders.js'
-import type { OAuthProvider } from '../oauth_providers.js'
+import type { DeviceOAuthProvider } from '../oauth_providers.js'
 import { MailServerError, base64, fromBase64, ascii } from './host.js'
 import { SignedOutError } from './oauth.js'
 import { SendUnknownError } from './smtp.js'
@@ -68,7 +68,7 @@ abstract class Service {
   protected abstract readonly base: string
 
   constructor(
-    private readonly provider: OAuthProvider,
+    private readonly provider: DeviceOAuthProvider,
     private readonly token: string,
     private readonly fetcher: Fetch
   ) {}

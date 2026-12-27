@@ -46,6 +46,7 @@ test.group('Mailboxes are Private unless someone picks Always on', (group) => {
       ['accounts', { ...imap, alwaysOn: 'false' }],
       ['oauth/google/start', { client: 'web' }],
       ['oauth/google/start', { client: 'web', encrypted: true }],
+      ['yahoo/sign-in', { emailAddress: 'ada@yahoo.com', password: 'x' }],
       ['proton/login', { username: 'ada', password: 'x' }],
     ]
 

@@ -30,7 +30,11 @@ function serverSaid(text: string) {
 }
 
 /** Why a mail server couldn't be used. `kind` names it as Settings → Email → Accounts does. */
-export function mailServerProblem(error: unknown, kind: 'incoming' | 'outgoing'): string {
+export function mailServerProblem(
+  error: unknown,
+  kind: 'incoming' | 'outgoing',
+  account?: { isYahoo: boolean; isOAuth: boolean }
+): string {
   const e = (error instanceof Error ? error : new Error(String(error))) as MailError
   const code = e.code ?? ''
   const about = `${code} ${e.message}`
@@ -38,7 +42,12 @@ export function mailServerProblem(error: unknown, kind: 'incoming' | 'outgoing')
   if (error instanceof BlockedAddressError) {
     return `the ${kind} server isn't on the public internet, so this Chatter server won't connect to it.`
   }
+  // Signed out by the provider: it already says what to do (MailOAuthService).
+  if (e.name === 'MailAuthExpired') return e.message
   if (e.authenticationFailed || code === 'EAUTH') {
+    if (account?.isYahoo && !account.isOAuth) {
+      return "Yahoo didn't accept the app password. Make a new app password at Yahoo, then sign in again in Settings → Email → Accounts."
+    }
     return `the ${kind} server didn't accept the user name or password. Some providers need an app password.`
   }
   const said = serverSaid(e.responseText ?? e.response ?? '')

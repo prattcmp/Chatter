@@ -4,7 +4,7 @@
  * off. This turns them on and off there, and the Chatter server hears nothing
  * of it, not even that there is one.
  */
-import type { OAuthProvider } from '../oauth_providers.js'
+import type { DeviceOAuthProvider } from '../oauth_providers.js'
 import { type Host, MailServerError } from './host.js'
 
 export type Vacation = {
@@ -18,7 +18,7 @@ export type Vacation = {
   contactsOnly: boolean
 }
 
-const URLS: Record<OAuthProvider, string> = {
+const URLS: Record<DeviceOAuthProvider, string> = {
   google: 'https://gmail.googleapis.com/gmail/v1/users/me/settings/vacation',
   microsoft: 'https://graph.microsoft.com/v1.0/me/mailboxSettings',
 }
@@ -32,7 +32,7 @@ export class NotAllowedError extends Error {
 
 async function ask(
   host: Host,
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   token: string,
   method: string,
   body?: object
@@ -58,7 +58,7 @@ async function ask(
 
 export async function readVacation(
   host: Host,
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   token: string
 ): Promise<Vacation> {
   const said = await ask(host, provider, token, 'GET')
@@ -90,7 +90,7 @@ export async function readVacation(
 
 export async function writeVacation(
   host: Host,
-  provider: OAuthProvider,
+  provider: DeviceOAuthProvider,
   token: string,
   vacation: Vacation
 ) {

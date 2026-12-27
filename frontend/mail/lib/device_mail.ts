@@ -93,8 +93,9 @@ const state = reactive({
 })
 
 /** Whether this device can sign in to a provider's mailboxes itself. */
-export const canSignInHere = (provider: 'imap' | 'google' | 'microsoft' | 'proton') =>
-  provider === 'imap'
+export const canSignInHere = (provider: 'imap' | 'google' | 'microsoft' | 'yahoo' | 'proton') =>
+  // Yahoo's own page takes only apps it approved: devices have an app password.
+  provider === 'imap' || provider === 'yahoo'
     ? fetchesMail || state.passwords
     : provider !== 'proton' && state.providers.includes(provider)
 

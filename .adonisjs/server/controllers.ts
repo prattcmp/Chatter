@@ -50,6 +50,7 @@ export const controllers = {
     Tunnel: () => import('#controllers/mail/tunnel_controller'),
     Vacation: () => import('#controllers/mail/vacation_controller'),
     Wakes: () => import('#controllers/mail/wakes_controller'),
+    Yahoo: () => import('#controllers/mail/yahoo_controller'),
   },
   Messages: () => import('#controllers/messages_controller'),
   Phone: () => import('#controllers/phone_controller'),

@@ -16,6 +16,7 @@ import {
   saslPlain,
   xoauth2,
 } from './host.js'
+import { isYahooServer } from '../yahoo.js'
 
 const CONNECT_MS = 15_000
 const ANSWER_MS = 60_000
@@ -170,6 +171,13 @@ function readUidSet(set: string) {
   return uids
 }
 
+/**
+ * A server that does only so many messages at a time, newest first (Yahoo:
+ * 1,000), says how far it got: its lowest UID (RFC 9738). What's below it
+ * hasn't been looked at, and isn't gone.
+ */
+const stoppedAt = (text: string) => Number(/\[MESSAGELIMIT \d+ (\d+)\]/i.exec(text)?.[1] ?? 0)
+
 const pieces = <T>(list: T[], size: number) =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) =>
     list.slice(i * size, (i + 1) * size)
@@ -205,11 +213,22 @@ export class ImapClient {
       if (!endpoint.secure) await client.startTls()
       await client.askCapabilities()
       await client.signIn(login)
+      // Yahoo shows only a folder's newest messages (1,000 or so) unless they're
+      // asked for by UID alone (RFC 9586), as everything here does.
+      if (isYahooServer(endpoint.host) && client.has('UIDONLY')) await client.uidOnly()
       return client
     } catch (error) {
       client.close()
       throw error
     }
+  }
+
+  /** Answers name messages by UID from here on: "* 7 UIDFETCH (…)". */
+  private async uidOnly() {
+    // A server that says no goes on as before.
+    await this.run(['ENABLE', 'UIDONLY']).catch((error) => {
+      if (!(error instanceof MailServerError && error.kind === 'said')) throw error
+    })
   }
 
   has(capability: string) {
@@ -344,21 +363,25 @@ export class ImapClient {
   /** UIDs in the open folder that fit, such as "UID 10:*". */
   async search(criteria: string): Promise<number[]> {
     const uids: number[] = []
-    await this.run(['UID', 'SEARCH', criteria], (answer) => {
-      if (textOf(answer[0]).toUpperCase() !== 'SEARCH') return
-      for (const item of answer.slice(1)) {
-        const uid = Number(textOf(item))
-        if (Number.isInteger(uid) && uid > 0) uids.push(uid)
-      }
-    })
-    return uids
+    for (let rest = criteria; ;) {
+      const { text } = await this.run(['UID', 'SEARCH', rest], (answer) => {
+        if (textOf(answer[0]).toUpperCase() !== 'SEARCH') return
+        for (const item of answer.slice(1)) {
+          const uid = Number(textOf(item))
+          if (Number.isInteger(uid) && uid > 0) uids.push(uid)
+        }
+      })
+      const stopped = stoppedAt(text)
+      if (!stopped || stopped <= 1) return [...new Set(uids)]
+      rest = `${criteria} UID 1:${stopped - 1}`
+    }
   }
 
   /** Sizes and flags of messages in the open folder. */
   async info(uids: number[]) {
     const found: Fetched[] = []
     for (const some of pieces(uids, UIDS_AT_ONCE)) {
-      await this.fetch(uidSet(some), '(UID FLAGS RFC822.SIZE)', (item) => found.push(item))
+      await this.fetch(some, '(UID FLAGS RFC822.SIZE)', (item) => found.push(item))
     }
     return found
   }
@@ -367,16 +390,31 @@ export class ImapClient {
   async source(uid: number, limit?: number): Promise<Uint8Array | null> {
     let source: Uint8Array | null = null
     const part = limit ? `BODY.PEEK[]<0.${limit}>` : 'BODY.PEEK[]'
-    await this.fetch(String(uid), `(UID ${part})`, (item) => {
+    await this.fetch([uid], `(UID ${part})`, (item) => {
       if (item.uid === uid && item.source) source = item.source
     })
     return source
   }
 
-  private async fetch(set: string, items: string, each: (item: Fetched) => void) {
-    await this.run(['UID', 'FETCH', set, items], (answer) => {
-      if (textOf(answer[1]).toUpperCase() !== 'FETCH' || !Array.isArray(answer[2])) return
-      const item: Fetched = { uid: 0, size: 0, flags: new Set(), source: null }
+  /** The Message-IDs of messages in the open folder, by UID. */
+  async messageIds(uids: number[]) {
+    const found = new Map<number, string>()
+    for (const some of pieces(uids, UIDS_AT_ONCE)) {
+      const items = '(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])'
+      await this.fetch(some, items, ({ uid, source }) => {
+        const id = /<[^<>\s]+>/.exec(source ? latin1(source) : '')
+        if (id) found.set(uid, id[0])
+      })
+    }
+    return found
+  }
+
+  private async fetch(uids: number[], items: string, each: (item: Fetched) => void) {
+    const { text } = await this.run(['UID', 'FETCH', uidSet(uids), items], (answer) => {
+      const kind = textOf(answer[1]).toUpperCase()
+      if (!['FETCH', 'UIDFETCH'].includes(kind) || !Array.isArray(answer[2])) return
+      const uid = kind === 'UIDFETCH' ? Number(textOf(answer[0])) : 0
+      const item: Fetched = { uid, size: 0, flags: new Set(), source: null }
       const pairs = answer[2]
       for (let i = 0; i + 1 < pairs.length; i += 2) {
         const name = textOf(pairs[i]).toUpperCase()
@@ -384,12 +422,15 @@ export class ImapClient {
         if (name === 'UID') item.uid = Number(textOf(value))
         else if (name === 'RFC822.SIZE') item.size = Number(textOf(value))
         else if (name === 'FLAGS' && Array.isArray(value)) item.flags = new Set(value.map(textOf))
-        else if (name.startsWith('BODY[]')) {
+        else if (/^BODY\[(HEADER\.FIELDS .*)?\]/.test(name)) {
           item.source = value instanceof Uint8Array ? value : ascii(textOf(value))
         }
       }
       if (item.uid) each(item)
     })
+    const stopped = stoppedAt(text)
+    const rest = stopped ? uids.filter((uid) => uid < stopped) : []
+    if (rest.length) await this.fetch(rest, items, each)
   }
 
   /** Adds or takes away flags. */

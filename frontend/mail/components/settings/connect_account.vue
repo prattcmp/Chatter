@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * Adding a mail account: Gmail and Microsoft 365 sign in with their own
- * page (OAuth), Proton Mail signs in here a step at a time; anything else
- * is set up by hand (the form in accounts_section.vue).
+ * page (OAuth), and so does Yahoo where the server's app may, else with an
+ * app password (yahoo_sign_in.vue). Proton Mail signs in here a step at a
+ * time; anything else is set up by hand (the form in accounts_section.vue).
  *
  * First the choice of how it works (mailbox_mode.vue): Private, unless the
  * person says otherwise, where this device signs in to the mailbox itself
@@ -17,12 +18,14 @@ import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import MailboxMode from '~/mail/components/settings/mailbox_mode.vue'
 import EncryptFirst from '~/mail/components/settings/encrypt_first.vue'
+import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
 import {
   PROVIDER_LABELS,
   accounts,
   type AccountHome,
   type MailAccount,
   type MailProvider,
+  type OAuthProvider,
   type ProtonContinue,
   type ProtonStep,
 } from '~/mail/lib/mail'
@@ -52,7 +55,7 @@ const mode = computed<Mode>({
   set: (now) => (picked.value = now),
 })
 const home = computed<AccountHome>(() => (mode.value === 'private' ? 'device' : 'server'))
-const choosing = ref<'pick' | 'proton'>('pick')
+const choosing = ref<'pick' | 'proton' | 'yahoo'>('pick')
 const busy = ref(false)
 const error = ref('')
 
@@ -81,22 +84,32 @@ function unavailable(provider: MailProvider) {
 }
 
 /** Why, in a line. */
-const why = (provider: 'google' | 'microsoft') =>
+const why = (provider: MailProvider) =>
   fetchesMail
     ? `Private isn't set up for ${PROVIDER_LABELS[provider]} in this app yet.`
     : 'Private: add it in the iPhone or computer app, then it shows here too.'
 
-/* ---------------------------- Gmail, Microsoft ---------------------------- */
+/* ------------------------- Gmail, Microsoft, Yahoo ------------------------ */
 
 /** Waiting for the browser (desktop) to finish signing in. */
-const waitingFor = ref<'google' | 'microsoft' | null>(null)
+const waitingFor = ref<OAuthProvider | null>(null)
 
-/** Straight to Google's or Microsoft's sign-in (accounts.connect). */
-async function connect(provider: 'google' | 'microsoft') {
+/** How Yahoo is signed in to: on its own page where the server's app may, else with an app password. */
+const yahooWay = computed(() => (home.value === 'server' ? providers.value?.yahoo : 'app-password'))
+
+function chooseYahoo() {
+  if (yahooWay.value === 'oauth') return void connect('yahoo')
+  signingInAt.value = home.value
+  choosing.value = 'yahoo'
+}
+
+/** Straight to the provider's own sign-in (accounts.connect). */
+async function connect(provider: OAuthProvider) {
   busy.value = true
   if (clientKind() === 'desktop') waitingFor.value = provider
   try {
-    if (home.value === 'device') {
+    // Not Yahoo: chooseYahoo.
+    if (home.value === 'device' && provider !== 'yahoo') {
       const id = await accounts.addHere({ provider })
       waitingFor.value = null
       if (id !== null) emit('added', id)
@@ -296,6 +309,26 @@ const option =
         </span>
       </button>
       <button
+        v-if="providers?.yahoo"
+        type="button"
+        :class="option"
+        :disabled="busy || unavailable('yahoo')"
+        data-testid="connect-yahoo"
+        @click="encryptedFirst(chooseYahoo)"
+      >
+        <ProviderIcon provider="yahoo" />
+        <span class="flex-1">
+          <span class="block text-sm font-medium">Yahoo Mail</span>
+          <span class="block text-px-12.5 text-muted">
+            <template v-if="home === 'device' && unavailable('yahoo')">{{ why('yahoo') }}</template>
+            <template v-else-if="yahooWay === 'oauth'">
+              Sign in with Yahoo. No app password needed.
+            </template>
+            <template v-else>With an app password you make at Yahoo.</template>
+          </span>
+        </span>
+      </button>
+      <button
         v-if="providers?.proton"
         type="button"
         :class="option"
@@ -344,6 +377,13 @@ const option =
         </button>
       </div>
     </div>
+
+    <YahooSignIn
+      v-else-if="choosing === 'yahoo'"
+      :home="signingInAt"
+      @signed-in="emit('added', $event)"
+      @back="choosing = 'pick'"
+    />
 
     <form
       v-else
