@@ -216,11 +216,22 @@ async function folderFor(messageId: number, folderId: number | undefined) {
   return folder.id
 }
 
-/** A Private message, with the folder it's in numbered as the Email tab numbers folders. */
-const fromVault = <M extends { customFolderId: number | null }>(message: M): M => ({
+/**
+ * A message whose folder has the number it has where it's kept, as the Email
+ * tab numbers folders. So does the rest of its conversation, which can be in
+ * other folders.
+ */
+const inFolders = <M extends { customFolderId: number | null; thread?: MessageSummary[] }>(
+  kept: 'vaultId' | 'localId',
+  message: M
+): M => ({
   ...message,
-  customFolderId: customFolders.merged('vaultId', message.customFolderId),
+  customFolderId: customFolders.merged(kept, message.customFolderId),
+  ...(message.thread && { thread: message.thread.map((one) => inFolders(kept, one)) }),
 })
+const fromVault = <M extends { customFolderId: number | null; thread?: MessageSummary[] }>(
+  message: M
+) => inFolders('vaultId', message)
 
 /**
  * A call on one message: asked of the server, or of this computer's engine
@@ -255,10 +266,7 @@ const onOpened = <T>(
 
 /** The engine's folder ids on its messages, as the Email tab numbers folders. */
 function withMergedFolders<T>(reply: T): T {
-  const fix = (m: any) =>
-    m && 'customFolderId' in m
-      ? { ...m, customFolderId: customFolders.merged('localId', m.customFolderId) }
-      : m
+  const fix = (m: any) => (m && 'customFolderId' in m ? inFolders('localId', m) : m)
   const out: any = reply && typeof reply === 'object' ? { ...reply } : reply
   if (out?.message) out.message = fix(out.message)
   if (Array.isArray(out?.messages)) out.messages = out.messages.map(fix)
