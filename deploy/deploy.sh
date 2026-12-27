@@ -66,6 +66,8 @@ mkdir -p build/mobile build/desktop build/deploy
 cp mobile/package.json build/mobile/
 cp desktop/package.json build/desktop/
 cp deploy/release.sh build/deploy/
+# For `sudo bash /opt/chatter/current/deploy/setup-vm.sh` on the VM, to run it again.
+cp deploy/setup-vm.sh deploy/chatter.service deploy/update-bridge.sh build/deploy/
 
 id=$(date -u +%Y%m%d-%H%M%S)
 echo "==> Upload release $id"

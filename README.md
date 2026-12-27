@@ -541,10 +541,10 @@ at Proton and deletes its copy.
 
 **Setting it up,** on the server (Linux):
 
-1. Install Proton Mail Bridge from Proton (proton.me/mail/bridge), and two packages:
-   `sudo apt-get install pass gnupg`. `setup-vm.sh` installs those two. There's nothing
-   to set up in them: Chatter makes a store and a key of its own for Bridge, and
-   unlocks them itself at each start.
+1. Run `setup-vm.sh` (again: `sudo bash /opt/chatter/current/deploy/setup-vm.sh`). It
+   installs `pass` and `gnupg`, and Proton Mail Bridge's latest release, which it keeps
+   up to date (below). There's nothing to set up in them: Chatter makes a store and a
+   key of its own for Bridge, and unlocks them itself at each start.
 2. Find Bridge's own program: `dpkg -L protonmail-bridge | grep '/bridge/bridge$'`. Not
    `protonmail-bridge`, its launcher: that starts Bridge's window.
 3. In `/opt/chatter/.env`, set `EMAIL_PROTON_BRIDGE` to that path and
@@ -572,8 +572,14 @@ know:
 - **Without `pass` and `gnupg`** Bridge isn't started, since it would keep its accounts
   unencrypted. Signing in to Proton then says that Bridge isn't running, and the rest
   of Chatter goes on.
-- **Updates:** Bridge doesn't update itself here. Do it with the system's packages and
-  restart Chatter. Proton turns old versions away after a while; that's in the log.
+- **Updates:** Bridge's own updater is off. Instead, every night at about 4:30,
+  `chatter-bridge-update.timer` runs `deploy/update-bridge.sh` as root (installed as
+  `/usr/local/sbin/chatter-update-bridge`). It takes the newest release from Proton's
+  GitHub, installs it only if Proton signed it with Bridge's key (whose fingerprint is
+  in the script), and then restarts Chatter. With the newest one there already it does
+  nothing. To update now: `sudo chatter-update-bridge`. To see what it did:
+  `journalctl -u chatter-bridge-update`. Proton turns old versions away after a while;
+  that's in the log.
 - **Restarts:** while Bridge restarts, everyone's Proton mail waits for a few seconds.
 - **Backups** of the database don't hold Bridge's folder. If it's lost, or `APP_KEY`
   changes (then delete the folder), people sign in to Proton again.
