@@ -56,10 +56,8 @@ export async function mailState(userId: number) {
         proton: ProtonBridgeService.enabled,
         protonMailApps: ProtonBridgeService.publicEndpoints() !== null,
       },
-      /** For Private mailboxes on the website: its client ids, which are no secret, and whether it reaches other providers. */
-      website: config.get<{ google: string | null; microsoft: string | null; imap: boolean }>(
-        'email.website'
-      ),
+      /** For Private mailboxes on the website: its client ids. They're no secret. */
+      website: config.get<{ google: string | null; microsoft: string | null }>('email.website'),
       /** Whether this server has any mail of theirs. Without, their settings are in their vault. */
       keepsMail: await keepsMail(userId),
       /** Synced mail kept here, against the cap (null: no cap, the desktop app's engine). */

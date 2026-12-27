@@ -10,12 +10,7 @@
 */
 
 import { middleware } from '#start/kernel'
-import {
-  mailAccountThrottle,
-  mailReadyThrottle,
-  mailSyncThrottle,
-  mailTunnelThrottle,
-} from '#start/limiter'
+import { mailAccountThrottle, mailReadyThrottle, mailSyncThrottle } from '#start/limiter'
 import { controllers } from '#generated/controllers'
 import router from '@adonisjs/core/services/router'
 
@@ -61,17 +56,6 @@ router
 
         // An iPhone asks for its key when the app opens.
         router.post('device', [controllers.mail.Ready, 'keep']).as('mail.device')
-
-        // The website's way to mail servers, for Private mailboxes there (TunnelController).
-        router
-          .group(() => {
-            router.post('', [controllers.mail.Tunnel, 'open']).as('open').use(mailTunnelThrottle)
-            router.get(':id', [controllers.mail.Tunnel, 'hear']).as('hear')
-            router.post(':id', [controllers.mail.Tunnel, 'say']).as('say')
-            router.delete(':id', [controllers.mail.Tunnel, 'close']).as('close')
-          })
-          .prefix('tunnel')
-          .as('mail.tunnel')
 
         router.get('folders', [controllers.mail.Messages, 'folders']).as('mail.messages.folders')
         router.get('messages', [controllers.mail.Messages, 'index']).as('mail.messages.index')

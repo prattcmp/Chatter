@@ -36,8 +36,6 @@ export type Engine = {
     account: number | null
     mailboxes: string[]
     providers: OAuthProvider[]
-    /** The website: whether it can sign in to other providers. The apps always can. */
-    passwords?: boolean
   }>
   /** What opens the vault (MailVaultKeysText as JSON), and nothing else of the person's. */
   useKeys(options: { account: number; vault: string }): Promise<void>
@@ -87,7 +85,6 @@ export const fetchesMail = inApp !== null
 const state = reactive({
   mailboxes: [] as string[],
   providers: [] as OAuthProvider[],
-  passwords: false,
   /** Why a mailbox couldn't be fetched the last time, by name. */
   problems: {} as Record<string, string | null>,
 })
@@ -96,7 +93,7 @@ const state = reactive({
 export const canSignInHere = (provider: 'imap' | 'google' | 'microsoft' | 'yahoo' | 'proton') =>
   // Yahoo's own page takes only apps it approved: devices have an app password.
   provider === 'imap' || provider === 'yahoo'
-    ? fetchesMail || state.passwords
+    ? fetchesMail
     : provider !== 'proton' && state.providers.includes(provider)
 
 /** The Email tab knows a mailbox by its number, the vault and the engine by its name. */
@@ -106,19 +103,17 @@ const nameOf = (id: number) => privateMail.here?.mail.shown.mailboxCalled(id) ??
 export const signedInHere = (id: number) => state.mailboxes.includes(nameOf(id) ?? '')
 export const problemHere = (id: number) => state.problems[nameOf(id) ?? ''] ?? null
 export const deviceProviders = computed(() => state.providers)
-/** Whether it can sign in to any other provider, with its servers and a password. */
-export const takesPasswords = computed(() => canSignInHere('imap'))
 
 /* --------------------------- What this device has -------------------------- */
 
 /** Looks at what this device is signed in to. Another person's sign-ins aren't theirs: they go. */
 export async function loadDeviceMailboxes(website?: WebsiteApps) {
-  if (onWebsite) await setWebsiteApps(website)
+  if (onWebsite) setWebsiteApps(website)
   const user = app.user?.id
   if (!engine || !user) return
-  const { account, mailboxes, providers, passwords = false } = await engine.status()
+  const { account, mailboxes, providers } = await engine.status()
   if (account !== null && account !== user) await engine.forget({})
-  Object.assign(state, { mailboxes: account === user ? mailboxes : [], providers, passwords })
+  Object.assign(state, { mailboxes: account === user ? mailboxes : [], providers })
   await settle()
 }
 

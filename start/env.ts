@@ -117,8 +117,6 @@ export default await Env.create(new URL('../', import.meta.url), {
   MICROSOFT_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
   GOOGLE_WEBSITE_MAIL_CLIENT_ID: Env.schema.string.optional(),
   MICROSOFT_WEBSITE_MAIL_CLIENT_ID: Env.schema.string.optional(),
-  // Whether the website reaches other providers for Private mailboxes (TunnelController).
-  EMAIL_WEBSITE_TUNNEL: Env.schema.boolean.optional(),
   /** Yahoo by OAuth, for an app Yahoo has approved for mail (else: app passwords). */
   YAHOO_MAIL_CLIENT_ID: Env.schema.string.optional(),
   YAHOO_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),

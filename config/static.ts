@@ -43,19 +43,6 @@ const staticServerConfig = defineConfig({
   ],
 
   /**
-   * Only this worker may run WebAssembly (libcurl.js, for Private mailboxes
-   * on the website), and it may talk to this server alone. The page's own
-   * policy stays as strict as it was (config/shield.ts, spa_middleware.ts).
-   */
-  headers: (path) =>
-    /[/\\]mail_tunnel-[\w-]+\.js$/.test(path)
-      ? {
-          'Content-Security-Policy':
-            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'",
-        }
-      : {},
-
-  /**
    * Generate ETag headers for client/proxy caching.
    */
   etag: true,

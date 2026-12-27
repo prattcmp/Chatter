@@ -31,13 +31,11 @@ import {
 } from '~/mail/lib/mail'
 import { appState } from '~/mail/lib/app_state'
 import { encryption } from '~/mail/lib/encryption_state'
-import { canSignInHere, deviceProviders, fetchesMail, takesPasswords } from '~/mail/lib/device_mail'
+import { canSignInHere, deviceProviders, fetchesMail } from '~/mail/lib/device_mail'
 import type { MailboxMode as Mode } from '~/mail/lib/mailbox_modes'
 import { clientKind, openConnectPage } from '~/lib/native'
 import { useE2ee } from '~/composables/use_e2ee'
 import { button, field } from '~/styles'
-// For libcurl.js, which reaches other providers from the website.
-import notice from '~/mail/lib/tunnel/NOTICE.txt?url'
 
 const emit = defineEmits<{
   /** Set up by hand instead, there. */
@@ -248,16 +246,7 @@ const option =
         class="mb-2 rounded-lg bg-paper px-4 py-3 text-px-13"
         data-testid="private-needs-app"
       >
-        <template v-if="takesPasswords">
-          This website can fetch it and send from it while it's open. The password stays encrypted
-          in this browser.
-          <template v-if="deviceProviders.length">
-            Gmail and Microsoft 365 ask you to sign in again about every hour.
-          </template>
-          To go on without the website, sign in on your phone or computer too.
-          <a :href="notice" target="_blank" rel="noopener" class="underline">Licences</a>
-        </template>
-        <template v-else-if="deviceProviders.length">
+        <template v-if="deviceProviders.length">
           This website can fetch it and send from it while it's open, about an hour for each
           sign-in. Sign in on your phone or computer too, and it goes on without the website. Any
           other provider has to be added there.

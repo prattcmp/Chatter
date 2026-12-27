@@ -47,7 +47,6 @@ export const controllers = {
     State: () => import('#controllers/mail/state_controller'),
     Templates: () => import('#controllers/mail/templates_controller'),
     TrustedSenders: () => import('#controllers/mail/trusted_senders_controller'),
-    Tunnel: () => import('#controllers/mail/tunnel_controller'),
     Vacation: () => import('#controllers/mail/vacation_controller'),
     Wakes: () => import('#controllers/mail/wakes_controller'),
     Yahoo: () => import('#controllers/mail/yahoo_controller'),
