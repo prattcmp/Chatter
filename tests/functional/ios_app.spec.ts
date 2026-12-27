@@ -9,7 +9,7 @@ import {
   givePassword,
   overrideConfig,
   recentlyConfirmed,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
 import { NATIVE_ORIGIN } from '#services/client_request'
@@ -37,8 +37,7 @@ async function signInSheet(client: Parameters<typeof completeOAuth>[0], assert: 
 }
 
 test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => overrideConfig('chatter.auth.providers', ['google']))
   let providers: ReturnType<typeof mockOAuthProviders>
   group.each.setup(() => {
@@ -172,8 +171,7 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
 })
 
 test.group('iOS app: staying signed in', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('a token restores a lapsed session; signing others out revokes tokens and pushes', async ({
     client,
@@ -218,8 +216,7 @@ test.group('iOS app: staying signed in', (group) => {
 })
 
 test.group('iOS app: notifications', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('registers this device, moves it to whoever signs in next; signing out unregisters', async ({
     client,

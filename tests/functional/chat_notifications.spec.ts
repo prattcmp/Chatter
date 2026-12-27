@@ -2,7 +2,6 @@ import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
-import mail from '@adonisjs/mail/services/main'
 import PushRegistration from '#models/push_registration'
 import User from '#models/user'
 import PushService, { NEW_MESSAGE } from '#services/push_service'
@@ -10,7 +9,7 @@ import { newRef, ringFor } from '#shared/chat/protocol'
 import { DEFAULT_FOLLOW_UPS } from '#shared/chat/follow_ups'
 import { TestBrowser } from '#tests/chat_helpers'
 import { settle } from '#tests/e2ee_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { withSignIn, fakeMail } from '#tests/helpers'
 
 const PHONE = 'ab'.repeat(32)
 const to = (address: string) => ({ address, label: address })
@@ -38,12 +37,8 @@ const links = () => db.from('mailbox_pushes')
 const pause = () => new Promise((resolve) => setTimeout(resolve, 100))
 
 test.group('Chat notifications', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test('on by default once the phone has a token, until turned off', async ({
     client,

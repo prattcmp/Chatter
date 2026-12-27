@@ -15,14 +15,19 @@ const original = {
 }
 
 test.group('Replies and forwards', () => {
-  test('one Re: and one Fwd:', ({ assert }) => {
+  test('one Re: and one Fwd:, and every line quoted', ({ assert }) => {
     assert.equal(replySubject('Plans'), 'Re: Plans')
     assert.equal(replySubject('RE: Plans'), 'RE: Plans')
     assert.equal(forwardSubject('Plans'), 'Fwd: Plans')
     assert.equal(forwardSubject('Fw: Plans'), 'Fw: Plans')
+
+    // Quotes every line.
+    const text = quote(original)
+    assert.include(text, 'Bob <bob@example.com> wrote:')
+    assert.include(text, '> Line one\n> Line two')
   })
 
-  test('reply goes to the sender; reply all adds the rest but not me', ({ assert }) => {
+  test('reply goes to the sender or Reply-To; reply all adds the rest but not me', ({ assert }) => {
     assert.deepEqual(replyRecipients(original, 'ada@example.com', false), {
       to: [original.from],
       cc: [],
@@ -32,19 +37,12 @@ test.group('Replies and forwards', () => {
       all.cc.map((a) => a.address),
       ['carol@example.com', 'dave@example.com']
     )
-  })
 
-  test('Reply-To wins over From', ({ assert }) => {
+    // Reply-To wins over From.
     const list = { ...original, replyTo: [{ name: 'List', address: 'list@example.com' }] }
     assert.deepEqual(
       replyRecipients(list, 'ada@example.com', false).to.map((a) => a.address),
       ['list@example.com']
     )
-  })
-
-  test('quotes every line', ({ assert }) => {
-    const text = quote(original)
-    assert.include(text, 'Bob <bob@example.com> wrote:')
-    assert.include(text, '> Line one\n> Line two')
   })
 })

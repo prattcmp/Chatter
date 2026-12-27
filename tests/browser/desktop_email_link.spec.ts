@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { test } from '@japa/runner'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
-import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
+import { fakeMagicLinks, withSignIn } from '#tests/helpers'
 import { follow, submit } from './helpers.js'
 
 const CHALLENGE = createHash('sha256').update('a-verifier-the-app-keeps').digest('base64url')
@@ -15,8 +15,7 @@ const CHALLENGE = createHash('sha256').update('a-verifier-the-app-keeps').digest
  * "Continue" has to load it (it once ended on "Not found").
  */
 test.group('Browser: a sign-in link from the desktop app', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('signs in the browser, without the app installed', async ({ visit, cleanup, assert }) => {
     const links = fakeMagicLinks()

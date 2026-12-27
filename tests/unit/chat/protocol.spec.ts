@@ -367,14 +367,15 @@ test.group('Notifications', () => {
     return { ...chat, members, apply, ada, place, grace, adaBox, graceBox }
   }
 
-  test('a "peek" entry from an older app changes nothing', ({ assert }) => {
+  test('a ring matches what the iOS extension works out; an old "peek" changes nothing', async ({
+    assert,
+  }) => {
     const { apply, members, ada, adaBox } = twoPeople()
     const old = { type: 'peek', memberId: ada.memberId, boxId: adaBox.id, key: newRef(), n: 0 }
     assert.isFalse(apply({ ...old, sig: { ed: '', pq: '' } } as never))
     assert.notProperty(members[0], 'peeks')
-  })
 
-  test('a ring matches what the iOS extension works out (test vector)', async ({ assert }) => {
+    // A ring matches what the iOS extension works out (test vector).
     const vector = JSON.parse(
       await readFile(new URL('../../fixtures/ring_vector.json', import.meta.url), 'utf8')
     )
@@ -430,7 +431,7 @@ test.group('Group chats', () => {
     if (!ok) throw new Error('Setup failed')
   }
 
-  test('only chats of three or more are groups; only the owner makes and unmakes admins', ({
+  test('groups are three or more; the owner makes admins, who remove members but not each other', ({
     assert,
   }) => {
     assert.isFalse(isGroup(newChat(1).charter))
@@ -448,6 +449,25 @@ test.group('Group chats', () => {
     assert.isFalse(act('grace', 'unadmin', 'linus'))
     assert.isTrue(act('ada', 'unadmin', 'linus'))
     assert.deepEqual(group.admins, [all.grace.memberId])
+
+    // Admins remove members, but not the owner or other admins; all but the owner can leave.
+    assert.isFalse(act('ada', 'leave'))
+    act('ada', 'admin', 'grace')
+    act('ada', 'admin', 'linus')
+    assert.isFalse(act('grace', 'remove', 'ada'))
+    assert.isFalse(act('grace', 'remove', 'linus'))
+    assert.isFalse(act('mallory', 'remove', 'grace'))
+    assert.isTrue(act('grace', 'remove', 'mallory'))
+    assert.equal(group.gone[all.mallory.memberId], 'removed')
+    // Once out, nothing of theirs counts.
+    assert.isFalse(act('mallory', 'leave'))
+    // Only the owner removes an admin, who then isn't one.
+    assert.isTrue(act('ada', 'remove', 'linus'))
+    assert.deepEqual(group.admins, [all.grace.memberId])
+    // An admin who leaves isn't one either.
+    assert.isTrue(act('grace', 'leave'))
+    assert.equal(group.gone[all.grace.memberId], 'left')
+    assert.deepEqual(group.admins, [])
   }).timeout(20_000)
 
   test('an owner who goes leaves the group to whoever was added first and is still in', ({
@@ -468,29 +488,6 @@ test.group('Group chats', () => {
     act('ada', 'leave')
     act('linus', 'leave')
     assert.isNull(successorOf(charter, group, joined))
-  }).timeout(10_000)
-
-  test('admins remove members, but not the owner or other admins; all but the owner can leave', ({
-    assert,
-  }) => {
-    const { group, all, act } = newGroup()
-    assert.isFalse(act('ada', 'leave'))
-    act('ada', 'admin', 'grace')
-    act('ada', 'admin', 'linus')
-    assert.isFalse(act('grace', 'remove', 'ada'))
-    assert.isFalse(act('grace', 'remove', 'linus'))
-    assert.isFalse(act('mallory', 'remove', 'grace'))
-    assert.isTrue(act('grace', 'remove', 'mallory'))
-    assert.equal(group.gone[all.mallory.memberId], 'removed')
-    // Once out, nothing of theirs counts.
-    assert.isFalse(act('mallory', 'leave'))
-    // Only the owner removes an admin, who then isn't one.
-    assert.isTrue(act('ada', 'remove', 'linus'))
-    assert.deepEqual(group.admins, [all.grace.memberId])
-    // An admin who leaves isn't one either.
-    assert.isTrue(act('grace', 'leave'))
-    assert.equal(group.gone[all.grace.memberId], 'left')
-    assert.deepEqual(group.admins, [])
   }).timeout(10_000)
 
   test('the owner hands over the group, stays on as an admin, and only the owner deletes it', ({
@@ -668,19 +665,17 @@ test.group('Group chats: moving boards', () => {
     assert.equal(rotatorOf(second.group), second.id('ada'))
   }).timeout(10_000)
 
-  test('each member makes the same next board every time, and nobody else can', ({ assert }) => {
-    const { chatId, all } = newGroup()
+  test('each member makes the same next board, where only its own mailbox entries count', ({
+    assert,
+  }) => {
+    const { chatId, all, charter, members } = newGroup()
     const once = nextBoardSecret(all.ada.secrets, chatId, 4)
     assert.deepEqual(nextBoardSecret(all.ada.secrets, chatId, 4), once)
     assert.notDeepEqual(nextBoardSecret(all.ada.secrets, chatId, 5), once)
     assert.notDeepEqual(nextBoardSecret(all.grace.secrets, chatId, 4), once)
     assert.notEqual(boardKeys(once).boardId, chatKeys(once).chatId)
-  }).timeout(10_000)
 
-  test('a mailbox entry counts only on its own board, and a later one gives a new token', ({
-    assert,
-  }) => {
-    const { chatId, charter, members, all } = newGroup()
+    // A mailbox entry counts only on its own board, and a later one gives a new token.
     const box = newBox()
     const grace = all.grace
     const entry = (epoch: number, send = box.send) =>

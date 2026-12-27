@@ -1,6 +1,6 @@
 import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
-import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
+import { assertRedirect, overrideConfig, withSignIn } from '#tests/helpers'
 
 /**
  * Routing around OAuth. Full round trips with mocked providers are in
@@ -8,8 +8,7 @@ import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
  * unit tests.
  */
 test.group('Social login', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('a configured provider redirects to its sign-in page; others respond 404', async ({
     client,

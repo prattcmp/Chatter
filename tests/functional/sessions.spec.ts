@@ -10,14 +10,14 @@ import {
   recentlyConfirmed,
   totpCode,
   resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 // The session version a session was created with (see SessionVersionService).
 const atVersion = (version: number) => ({ 'auth.session_version': version })
 
 test.group('Signing out other sessions', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('changing the password or 2FA signs out other sessions, not this one', async ({
     client,

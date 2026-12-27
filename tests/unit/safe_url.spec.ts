@@ -3,11 +3,20 @@ import { hasHiddenCharacters, imageDataUrl, safeAppPath, safeHref } from '#share
 import { checkPreview, linkHref, linkify } from '#shared/chat/links'
 
 test.group('Safe link addresses', () => {
-  test('keeps whole http(s) addresses', ({ assert }) => {
+  test('keeps whole http(s) addresses, and refuses what is not text, in previews too', ({
+    assert,
+  }) => {
     assert.equal(safeHref('https://example.com'), 'https://example.com/')
     assert.equal(safeHref('http://example.com/a?b=1#c'), 'http://example.com/a?b=1#c')
     // The scheme is read the way the browser reads it.
     assert.equal(safeHref('HTTPS://Example.com/x'), 'https://example.com/x')
+
+    // Refuses things that are not text.
+    const values = [null, undefined, 1, {}, ['https://example.com'], new URL('https://x.io')]
+    for (const value of values) assert.isUndefined(safeHref(value))
+
+    // A preview can't carry an unsafe link.
+    assert.isNull(checkPreview({ url: 'javascript:alert(1)', title: 'Hi' }, 'javascript:alert(1)'))
   })
 
   test('refuses {0}')
@@ -45,11 +54,6 @@ test.group('Safe link addresses', () => {
       assert.isUndefined(safeHref(value))
     })
 
-  test('refuses things that are not text', ({ assert }) => {
-    const values = [null, undefined, 1, {}, ['https://example.com'], new URL('https://x.io')]
-    for (const value of values) assert.isUndefined(safeHref(value))
-  })
-
   test('message links never come out with another scheme', ({ assert }) => {
     for (const body of [
       'javascript:alert(1)',
@@ -68,16 +72,17 @@ test.group('Safe link addresses', () => {
     // A control character makes it plain text rather than a link.
     assert.isNull(linkHref('https://example.com/\u0001'))
   })
-
-  test("a preview can't carry an unsafe link", ({ assert }) => {
-    assert.isNull(checkPreview({ url: 'javascript:alert(1)', title: 'Hi' }, 'javascript:alert(1)'))
-  })
 })
 
 test.group('Safe paths to go to next', () => {
-  test('keeps paths on this site', ({ assert }) => {
+  test('keeps paths on this site, and spots characters a browser would drop', ({ assert }) => {
     assert.equal(safeAppPath('/chats'), '/chats')
     assert.equal(safeAppPath('/settings/security?x=1#y'), '/settings/security?x=1#y')
+
+    // Spots characters a browser would drop.
+    assert.isTrue(hasHiddenCharacters('/\t/example.com'))
+    assert.isTrue(hasHiddenCharacters('https://a.com/\u2066'))
+    assert.isFalse(hasHiddenCharacters('https://a.com/b?c=d'))
   })
 
   test('refuses {0}')
@@ -97,12 +102,6 @@ test.group('Safe paths to go to next', () => {
     .run(({ assert }, value) => {
       assert.isNull(safeAppPath(value))
     })
-
-  test('spots characters a browser would drop', ({ assert }) => {
-    assert.isTrue(hasHiddenCharacters('/\t/example.com'))
-    assert.isTrue(hasHiddenCharacters('https://a.com/\u2066'))
-    assert.isFalse(hasHiddenCharacters('https://a.com/b?c=d'))
-  })
 })
 
 test.group('Picture addresses', () => {

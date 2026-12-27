@@ -1,20 +1,13 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
-import {
-  assertRedirect,
-  enableTwoFactor,
-  overrideConfig,
-  recentlyConfirmed,
-  resetDatabase,
-} from '#tests/helpers'
+import { assertRedirect, enableTwoFactor, recentlyConfirmed, withSignIn } from '#tests/helpers'
 
 /**
  * The optional 2FA step after signing up. Passwords are no longer set here:
  * a first password is created when turning on encryption.
  */
 test.group('Account setup', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('only signed-in accounts without 2FA see it; it offers 2FA, never a password', async ({
     client,

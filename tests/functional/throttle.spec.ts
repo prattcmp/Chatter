@@ -1,11 +1,10 @@
 import { test } from '@japa/runner'
-import { assertRedirect, fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
+import { assertRedirect, fakeMagicLinks, withSignIn } from '#tests/helpers'
 
 test.group('Magic link throttle', (group) => {
   let links: ReturnType<typeof fakeMagicLinks>
   // Truncating also clears the rate_limits table between tests.
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => {
     links = fakeMagicLinks()
     return () => links.restore()

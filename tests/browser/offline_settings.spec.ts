@@ -3,13 +3,7 @@ import type { Page } from 'playwright'
 import jsQRModule from 'jsqr'
 import { PNG } from 'pngjs'
 import User from '#models/user'
-import {
-  givePassword,
-  overrideConfig,
-  recentlyConfirmed,
-  totpCode,
-  resetDatabase,
-} from '#tests/helpers'
+import { givePassword, recentlyConfirmed, totpCode, withSignIn } from '#tests/helpers'
 import { fill, follow, logOut, submit } from './helpers.js'
 
 // jsqr is CommonJS: at runtime the default import is the decode function, but
@@ -41,8 +35,7 @@ async function openSettings(page: Page) {
  * comes from Vite, so each page is opened once online first.
  */
 test.group('Browser: two-factor authentication and Settings offline', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('turn 2FA on from the QR code, sign in with a code; Settings then works offline', async ({
     visit,

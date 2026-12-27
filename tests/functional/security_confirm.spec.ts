@@ -6,13 +6,12 @@ import {
   enableTwoFactor,
   fakeMagicLinks,
   givePassword,
-  overrideConfig,
   passwordIs,
   passwordProof,
   recentlyConfirmed,
   redeemMagicLink,
   totpCode,
-  resetDatabase,
+  withSignIn,
 } from '#tests/helpers'
 
 // A sign-in older than the 10-minute window.
@@ -38,8 +37,7 @@ const adaWithPassword = async () =>
  * borrowed or stolen session alone can't make them.
  */
 test.group("Confirm it's you", (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('a stale session must confirm before a security change; a recent sign-in need not', async ({
     client,

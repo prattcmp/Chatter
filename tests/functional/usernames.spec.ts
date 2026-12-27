@@ -2,7 +2,6 @@ import { test } from '@japa/runner'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
-import mail from '@adonisjs/mail/services/main'
 import env from '#start/env'
 import User from '#models/user'
 import AccountService from '#services/account_service'
@@ -11,22 +10,14 @@ import { sqlTime } from '#services/database'
 import DefaultUserService from '#services/default_user_service'
 import UsernameService, { MAX_HOLDS } from '#services/username_service'
 import { addressHash } from '#shared/chat/address_proof'
-import { TestBrowser, signedPasses } from '#tests/chat_helpers'
+import { TestBrowser, signedPasses, person } from '#tests/chat_helpers'
 import { TestDevice } from '#tests/e2ee_helpers'
-import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
+import { fakeMagicLinks, overrideConfig, withSignIn, fakeMail } from '#tests/helpers'
 
 /**
  * Optional usernames: set in Settings → Messages, unique however they're
  * typed, and a way to start a chat with someone. Never a way to sign in.
  */
-
-const person = (name: string, extra: Partial<User> = {}) =>
-  User.create({
-    email: `${name.toLowerCase()}@example.com`,
-    fullName: `${name} Full`,
-    emailVerifiedAt: DateTime.now(),
-    ...extra,
-  })
 
 async function anon(operation: string, body: unknown) {
   const response = await fetch(`http://${env.get('HOST')}:${env.get('PORT')}/m/${operation}`, {
@@ -65,28 +56,12 @@ function saveUsername(client: ApiClient, user: User, username: string) {
 }
 
 test.group('Usernames / choosing one', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
-  test('saved in lowercase from Settings → Messages, and shown back to its owner', async ({
+  test('saved in lowercase and shown to its owner; names that break the rules say why', async ({
     client,
     assert,
   }) => {
-    const ada = await person('Ada')
-    const saved = await saveUsername(client, ada, '@Ada_L')
-    saved.assertStatus(302)
-    saved.assertHeader('location', '/settings/messages')
-    saved.assertFlashMessage('success', 'Your username is @ada_l.')
-    assert.equal(await usernameOf(ada), 'ada_l')
-
-    const page = await client.get('/settings/messages').loginAs(ada).accept('json')
-    page.assertStatus(200)
-    assert.equal(page.body().username, 'ada_l')
-    const state = await client.get('/app-state').loginAs(ada).accept('json')
-    assert.equal(state.body().user.username, 'ada_l')
-  })
-
-  test('refuses names that break the rules, saying why', async ({ client, assert }) => {
     const ada = await person('Ada')
     const cases = [
       ['ab', 'Use at least 3 characters.'],
@@ -100,9 +75,25 @@ test.group('Usernames / choosing one', (group) => {
       response.assertFlashMessage('inputErrorsBag', { username: [message] })
     }
     assert.isNull(await usernameOf(ada))
+
+    // Saved in lowercase from Settings → Messages, and shown back to its owner.
+    const saved = await saveUsername(client, ada, '@Ada_L')
+    saved.assertStatus(302)
+    saved.assertHeader('location', '/settings/messages')
+    saved.assertFlashMessage('success', 'Your username is @ada_l.')
+    assert.equal(await usernameOf(ada), 'ada_l')
+
+    const page = await client.get('/settings/messages').loginAs(ada).accept('json')
+    page.assertStatus(200)
+    assert.equal(page.body().username, 'ada_l')
+    const state = await client.get('/app-state').loginAs(ada).accept('json')
+    assert.equal(state.body().user.username, 'ada_l')
   })
 
-  test('unique however it is typed, down to the database', async ({ client, assert }) => {
+  test('unique however it is typed, down to the database; a deleted one is held for nobody', async ({
+    client,
+    assert,
+  }) => {
     const ada = await person('Ada', { username: 'ada' })
     const bob = await person('Bob')
     const taken = await saveUsername(client, bob, 'ADA')
@@ -116,6 +107,15 @@ test.group('Usernames / choosing one', (group) => {
     // Accounts without one are fine side by side.
     await person('Carol')
     assert.lengthOf(await db.from('users').whereNull('username'), 2)
+
+    // A deleted account's name is held for nobody.
+    await AccountService.delete(ada)
+    const [hold] = await db.from('username_holds')
+    assert.equal(hold.username, 'ada')
+    assert.isNull(hold.user_id)
+    assert.isFalse(await claims(bob, 'ada'))
+    await holdsRunOut()
+    assert.isTrue(await claims(bob, 'ada'))
   })
 
   test('an old name is held for its owner for 30 days, then anyone can take it', async ({
@@ -166,18 +166,6 @@ test.group('Usernames / choosing one', (group) => {
     assert.isTrue(await claims(ada, 'ada0'))
   })
 
-  test("a deleted account's name is held for nobody", async ({ assert }) => {
-    const ada = await person('Ada', { username: 'ada' })
-    const bob = await person('Bob')
-    await AccountService.delete(ada)
-    const [hold] = await db.from('username_holds')
-    assert.equal(hold.username, 'ada')
-    assert.isNull(hold.user_id)
-    assert.isFalse(await claims(bob, 'ada'))
-    await holdsRunOut()
-    assert.isTrue(await claims(bob, 'ada'))
-  })
-
   test('only with sign-in on', async ({ client, cleanup }) => {
     cleanup(overrideConfig('chatter.auth.enabled', false))
     const user = await DefaultUserService.create('Ada')
@@ -192,8 +180,7 @@ test.group('Usernames / choosing one', (group) => {
 })
 
 test.group('Usernames / never for signing in', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let links: ReturnType<typeof fakeMagicLinks>
   group.each.setup(() => {
     links = fakeMagicLinks()
@@ -224,12 +211,8 @@ test.group('Usernames / never for signing in', (group) => {
 })
 
 test.group('Usernames / starting a chat', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.setup(() => {
-    mail.fake()
-    return () => mail.restore()
-  })
+  withSignIn(group)
+  group.each.setup(fakeMail)
 
   test('a chat started with @username reaches its owner, however it is typed', async ({
     client,

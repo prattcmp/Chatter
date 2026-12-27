@@ -5,7 +5,7 @@ import env from '#start/env'
 import User from '#models/user'
 import PushService from '#services/push_service'
 import { settle } from '#tests/e2ee_helpers'
-import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
+import { givePassword, withSignIn } from '#tests/helpers'
 import { fill, follow, submit } from './helpers.js'
 
 const PHONE = 'ab'.repeat(32)
@@ -140,8 +140,7 @@ test.group('Browser: chat notifications', (group) => {
   group.each.teardown(async () => {
     for (const context of contexts.splice(0)) await context.close()
   })
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('the app notifies by default, reminders can be chosen, the chat menu turns it off and on', async ({
     browser,

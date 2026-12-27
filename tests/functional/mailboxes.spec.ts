@@ -15,7 +15,7 @@ import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { verifyBundle } from '#shared/e2ee/keys'
 import E2eeService from '#services/e2ee_service'
 import { TestDevice, call } from '#tests/e2ee_helpers'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { overrideConfig, withSignIn } from '#tests/helpers'
 import StorageGuard from '#services/storage_guard'
 
 const suite = RSABSSA.SHA384.PSS.Randomized()
@@ -103,8 +103,7 @@ const watch = (boxes: unknown, signal: AbortSignal) =>
   })
 
 test.group('Anonymous mailboxes', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('only the read token reads, once, and wrong tokens look like no mailbox', async ({
     client,
@@ -305,8 +304,7 @@ test.group('Anonymous mailboxes', (group) => {
 })
 
 test.group('Anonymous passes', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('a pass is unlinkable, works once and is never forged; its key is public (L-I)', async ({
     client,
@@ -372,8 +370,7 @@ test.group('Anonymous passes', (group) => {
 })
 
 test.group('Boards and vaults', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('only members read a board; a busy one takes passes, never past its limit (L-E)', async ({
     client,
@@ -628,8 +625,7 @@ test.group('Boards and vaults', (group) => {
 })
 
 test.group('Front door', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('decoys use as many browsers as a real account does', async ({ client, assert }) => {
     assert.equal(await E2eeService.decoyDeviceCount(), 1)

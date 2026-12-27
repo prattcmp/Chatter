@@ -4,7 +4,7 @@ import User from '#models/user'
 import E2eeUnlockMethod from '#models/e2ee_unlock_method'
 import { toB64, randomBytes } from '#shared/e2ee/bytes'
 import { newAccountMasterKey, newRecoveryKey, wrapAmk } from '#shared/e2ee/backup'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { withSignIn } from '#tests/helpers'
 import { TestDevice } from '#tests/e2ee_helpers'
 
 /**
@@ -50,8 +50,7 @@ const recoveries = (user: User) =>
   E2eeUnlockMethod.query().where('userId', user.id).where('kind', 'recovery')
 
 test.group('Recovery key / replace', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('needs a recent confirmation and a recovery key, then replaces the old one', async ({
     client,

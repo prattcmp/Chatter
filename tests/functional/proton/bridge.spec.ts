@@ -69,11 +69,11 @@ async function setUp(options: ConstructorParameters<typeof FakeProton>[0] = {}) 
 }
 
 test.group('Proton bridge', () => {
-  test('signs in with SRP, lists labels as mailboxes and serves messages as RFC822', async ({
+  test('signs in with SRP, serves labels and messages, and takes changes back to Proton', async ({
     assert,
     cleanup,
   }) => {
-    const { proton, bridge, imap, vault } = await setUp()
+    const { proton, bridge, imap, vault, account } = await setUp()
     cleanup(async () => {
       await imap.logout().catch(() => undefined)
       await bridge.stop()
@@ -147,19 +147,12 @@ test.group('Proton bridge', () => {
     }
     assert.equal(work.messages, 1)
     assert.equal(work.unseen, 1)
-  }).timeout(60_000)
 
-  test('flags, moves, deletes and appends reach Proton', async ({ assert, cleanup }) => {
-    const { proton, bridge, imap, account } = await setUp()
-    cleanup(async () => {
-      await imap.logout().catch(() => undefined)
-      await bridge.stop()
-      await proton.stop()
-    })
+    // Flags, moves, deletes and appends reach Proton.
     const byLabel = (label: string) =>
       [...proton.messages.values()].filter((m) => m.LabelIDs.includes(label))
 
-    let lock = await imap.getMailboxLock('INBOX')
+    let secondLock = await imap.getMailboxLock('INBOX')
     try {
       const [first] = (await imap.search({ subject: 'Hello Ada' }, { uid: true })) || []
       await imap.messageFlagsAdd(String(first), ['\\Seen', '\\Flagged', '$MailFlagBit1'], {
@@ -176,23 +169,23 @@ test.group('Proton bridge', () => {
       assert.notInclude(hello.LabelIDs, '0')
       assert.equal(imap.mailbox && imap.mailbox.exists, 1)
     } finally {
-      lock.release()
+      secondLock.release()
     }
 
     // Deleting from the Inbox moves to Trash; deleting from Trash is for good.
-    lock = await imap.getMailboxLock('INBOX')
+    secondLock = await imap.getMailboxLock('INBOX')
     try {
       await imap.messageDelete('1:*')
     } finally {
-      lock.release()
+      secondLock.release()
     }
     assert.lengthOf(byLabel('3'), 1)
-    lock = await imap.getMailboxLock('Trash')
+    secondLock = await imap.getMailboxLock('Trash')
     try {
       assert.equal(imap.mailbox && imap.mailbox.exists, 1)
       await imap.messageDelete('1:*')
     } finally {
-      lock.release()
+      secondLock.release()
     }
     assert.lengthOf(byLabel('3'), 0)
 
@@ -205,7 +198,7 @@ test.group('Proton bridge', () => {
       byLabel('8').filter((m) => m.ID.startsWith('imported-')),
       1
     )
-    lock = await imap.getMailboxLock('Drafts')
+    secondLock = await imap.getMailboxLock('Drafts')
     try {
       const draft = (await imap.fetchOne('*', { source: true, flags: true })) || null
       const parsed = await simpleParser(draft!.source!)
@@ -213,7 +206,7 @@ test.group('Proton bridge', () => {
       assert.equal(parsed.text?.trim(), 'Unfinished thought')
       assert.isTrue(draft && draft.flags!.has('\\Draft'))
     } finally {
-      lock.release()
+      secondLock.release()
     }
 
     // New folders become Proton folders.
@@ -337,7 +330,7 @@ test.group('Proton bridge', () => {
     }
   }).timeout(60_000)
 
-  test('asks for Proton’s human check, then signs in with its token', async ({
+  test('asks for Proton’s human check and signs in with its token, or says it can’t', async ({
     assert,
     cleanup,
   }) => {
@@ -361,17 +354,16 @@ test.group('Proton bridge', () => {
     assert.isNull(login.verifyUrl)
     assert.equal(await login.totp('123456'), 'done')
     assert.equal(login.result?.email, proton.email)
-  }).timeout(60_000)
 
-  test('says so when Proton offers no CAPTCHA for its check', async ({ assert, cleanup }) => {
-    const proton = await new FakeProton({
+    // Says so when Proton offers no CAPTCHA for its check.
+    const secondProton = await new FakeProton({
       humanVerification: true,
       humanVerificationMethods: ['email', 'sms'],
     }).start()
-    cleanup(() => proton.stop())
-    const login = new ProtonLogin({ baseUrl: proton.url })
+    cleanup(() => secondProton.stop())
+    const secondLogin = new ProtonLogin({ baseUrl: secondProton.url })
     try {
-      await login.start('ada', 'correct horse')
+      await secondLogin.start('ada', 'correct horse')
       assert.fail('should refuse')
     } catch (error) {
       assert.include((error as Error).message, 'email or text message')

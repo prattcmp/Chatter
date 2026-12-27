@@ -2,7 +2,9 @@ import { test } from '@japa/runner'
 import { formatAddress, formatAddressList, parseAddressList } from '#shared/mail/addresses'
 
 test.group('Address lists', () => {
-  test('reads names, bare addresses, quotes and either separator', ({ assert }) => {
+  test('reads names, bare addresses, quotes and either separator, and says what it can’t', ({
+    assert,
+  }) => {
     const { addresses, invalid } = parseAddressList(
       'Ada Lovelace <Ada@Example.com>; bob@example.com, "Smith, Carol" <carol@example.org>'
     )
@@ -12,15 +14,15 @@ test.group('Address lists', () => {
       { name: '', address: 'bob@example.com' },
       { name: 'Smith, Carol', address: 'carol@example.org' },
     ])
-  })
 
-  test('points out what it cannot read', ({ assert }) => {
-    const { addresses, invalid } = parseAddressList('ok@example.com, nope, a@b')
-    assert.lengthOf(addresses, 1)
-    assert.deepEqual(invalid, ['nope', 'a@b'])
-  })
+    // Points out what it cannot read.
+    const { addresses: secondAddresses, invalid: secondInvalid } = parseAddressList(
+      'ok@example.com, nope, a@b'
+    )
+    assert.lengthOf(secondAddresses, 1)
+    assert.deepEqual(secondInvalid, ['nope', 'a@b'])
 
-  test('empty is empty', ({ assert }) => {
+    // Empty is empty.
     assert.deepEqual(parseAddressList('  , ;'), { addresses: [], invalid: [] })
   })
 

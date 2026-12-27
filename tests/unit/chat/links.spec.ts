@@ -91,15 +91,14 @@ test.group('Previews still loading when a text is sent', () => {
   const later = <T>(value: T, ms: number) =>
     new Promise<T>((resolve) => setTimeout(() => resolve(value), ms))
 
-  test('are waited for, so the text still goes with them', async ({ assert }) => {
+  test('are waited for, but left out when there is none, it fails or takes too long', async ({
+    assert,
+  }) => {
     assert.deepEqual(await settlePreview(later(preview, 20), 500), preview)
     assert.deepEqual(await settlePreview(preview), preview)
     assert.isUndefined(await settlePreview(undefined))
-  })
 
-  test('are left out when there is none, the fetch fails, or it takes too long', async ({
-    assert,
-  }) => {
+    // Are left out when there is none, the fetch fails, or it takes too long.
     assert.isUndefined(await settlePreview(Promise.resolve(null)))
     assert.isUndefined(await settlePreview(Promise.reject(new Error('offline'))))
     const started = Date.now()
@@ -107,7 +106,9 @@ test.group('Previews still loading when a text is sent', () => {
     assert.isBelow(Date.now() - started, 500)
   })
 
-  test('hold back what was sent after them, keeping the order', async ({ assert }) => {
+  test('hold back what was sent after them, in order, only until the wait is over', async ({
+    assert,
+  }) => {
     const inOrder = previewQueue(500)
     const sent: string[] = []
     const send = async (text: string, pending?: Promise<LinkPreview | null> | LinkPreview) => {
@@ -116,16 +117,13 @@ test.group('Previews still loading when a text is sent', () => {
     }
     await Promise.all([send('first', later(preview, 40)), send('second'), send('third', preview)])
     assert.deepEqual(sent, ['first (X)', 'second', 'third (X)'])
-  })
 
-  test('that never arrive hold back the next ones only until the wait is over', async ({
-    assert,
-  }) => {
-    const inOrder = previewQueue(30)
+    // That never arrive hold back the next ones only until the wait is over.
+    const secondInOrder = previewQueue(30)
     const started = Date.now()
     const [first, second] = await Promise.all([
-      inOrder(new Promise<LinkPreview | null>(() => {})),
-      inOrder(undefined),
+      secondInOrder(new Promise<LinkPreview | null>(() => {})),
+      secondInOrder(undefined),
     ])
     assert.isUndefined(first)
     assert.isUndefined(second)

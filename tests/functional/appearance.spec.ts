@@ -1,6 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
-import { overrideConfig, resetDatabase } from '#tests/helpers'
+import { withSignIn } from '#tests/helpers'
 
 /**
  * Settings → Appearance (theme and text size). Both settings are kept on
@@ -8,8 +8,7 @@ import { overrideConfig, resetDatabase } from '#tests/helpers'
  * the rest of Settings. (With auth disabled it's a 404: auth_disabled.spec.ts.)
  */
 test.group('Settings / appearance', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
 
   test('opens for a signed-in account; a signed-out fetch gets 401', async ({ client }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })

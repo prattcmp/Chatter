@@ -7,7 +7,13 @@ import PhoneService from '#services/phone_service'
 import SmsService, { type SmsPurpose } from '#services/sms_service'
 import { defaultPhoneCountry, isUnsupportedPhone, normalizePhone } from '#shared/phone'
 import db from '@adonisjs/lucid/services/db'
-import { assertRedirect, overrideConfig, recentlyConfirmed, resetDatabase } from '#tests/helpers'
+import {
+  assertRedirect,
+  overrideConfig,
+  recentlyConfirmed,
+  resetDatabase,
+  withSignIn,
+} from '#tests/helpers'
 import mail from '@adonisjs/mail/services/main'
 import PhoneMovedNotification from '#mails/phone_moved_notification'
 import { TestBrowser } from '#tests/chat_helpers'
@@ -51,8 +57,7 @@ async function requestCode(client: any, user: User, typed: string) {
 }
 
 test.group('Phone numbers / adding one', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let sent: ReturnType<typeof SmsService.fake>['sent']
   group.each.setup(() => {
     const sms = SmsService.fake()
@@ -278,8 +283,7 @@ test.group('Phone numbers / adding one', (group) => {
 })
 
 test.group('Phone numbers / chatting by number', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   let sent: ReturnType<typeof SmsService.fake>['sent']
   group.each.setup(() => {
     const sms = SmsService.fake()
@@ -363,8 +367,7 @@ test.group('Phone numbers / monthly budget', (group) => {
 })
 
 test.group('Phone numbers / Bird', (group) => {
-  group.each.setup(resetDatabase)
-  group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
+  withSignIn(group)
   group.each.setup(() => overrideConfig('chatter.sms.driver', 'bird'))
   group.each.setup(() => overrideConfig('chatter.sms.birdApiKey', new Secret('bk_us1_test')))
 
