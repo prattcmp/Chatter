@@ -29,8 +29,6 @@ export type Engine = {
     account: number | null
     mailboxes: number[]
     providers: OAuthProvider[]
-    /** The website: whether it can sign in to other providers. The apps always can. */
-    passwords?: boolean
     /** Whether it has its key for the Chatter server (the desktop app; the iPhone's is lib/ready_mail.ts's). */
     hasKey?: boolean
   }>
@@ -98,30 +96,25 @@ export const fetchesMail = inApp !== null
 
 /** Whether this device can sign in to a provider's mailboxes itself. */
 export const canSignInHere = (provider: 'imap' | 'google' | 'microsoft' | 'proton') =>
-  provider === 'imap'
-    ? fetchesMail || state.passwords
-    : provider !== 'proton' && state.providers.includes(provider)
+  provider === 'imap' ? fetchesMail : provider !== 'proton' && state.providers.includes(provider)
 
-const state = reactive<{ mailboxes: number[]; providers: OAuthProvider[]; passwords: boolean }>({
+const state = reactive<{ mailboxes: number[]; providers: OAuthProvider[] }>({
   mailboxes: [],
   providers: [],
-  passwords: false,
 })
 
 /** Mailboxes signed in to on this device. */
 export const signedInHere = (id: number) => state.mailboxes.includes(id)
 export const deviceProviders = computed(() => state.providers)
-/** Whether it can sign in to any other provider, with its servers and a password. */
-export const takesPasswords = computed(() => canSignInHere('imap'))
 
 /** Looks at what this device is signed in to. Another person's sign-ins aren't theirs: they go. */
 export async function loadDeviceMailboxes(website?: WebsiteApps) {
-  if (onWebsite) await setWebsiteApps(website)
+  if (onWebsite) setWebsiteApps(website)
   const user = app.user?.id
   if (!engine || !user) return
-  const { account, mailboxes, providers, passwords = false } = await engine.status()
+  const { account, mailboxes, providers } = await engine.status()
   if (account !== null && account !== user) await engine.forget({})
-  Object.assign(state, { mailboxes: account === user ? mailboxes : [], providers, passwords })
+  Object.assign(state, { mailboxes: account === user ? mailboxes : [], providers })
   await giveKeys()
   if (state.mailboxes.length) await keepKey().catch(() => undefined)
 }
@@ -129,11 +122,10 @@ export async function loadDeviceMailboxes(website?: WebsiteApps) {
 let given: string | null = null
 
 /** Gives the engine what it seals with, once this device's keys are unlocked. */
-export async function giveKeys(always = false) {
+export async function giveKeys() {
   const user = app.user?.id
   const keys = mailKeys.value
-  if (!engine || !user || !keys || given === keys.id) return
-  if (!always && !state.mailboxes.length) return
+  if (!engine || !user || !keys || !state.mailboxes.length || given === keys.id) return
   const publicKey: MailPublicKey = keys.public
   await engine.useKeys({
     account: user,
@@ -193,8 +185,6 @@ export async function connectHere(
   mailbox: (address: string | null) => Promise<number>
 ): Promise<number | null> {
   const user = app.user!.id
-  // The website keeps a password encrypted, so it needs the keys for that.
-  if (onWebsite) await giveKeys(true)
   const signedIn = await signIn(how)
   if (!signedIn) return null
   const id = await mailbox(signedIn.address)

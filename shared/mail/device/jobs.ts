@@ -3,20 +3,13 @@
  * JSON: between Swift and JavaScript on the iPhone, between processes in the
  * desktop app.
  */
-import type { MailPublicKey } from '../../e2ee/mail.js'
-import { fromB64, randomBytes, toB64 } from '../../e2ee/bytes.js'
-import type { Address } from '../addresses.js'
+import { randomBytes, toB64 } from '../../e2ee/bytes.js'
 import { OAUTH_PROVIDERS, type OAuthProvider } from '../oauth_providers.js'
-import type { Chatter } from './courier_api.js'
-import {
-  MailServerError,
-  type Endpoint,
-  type Host,
-  type Login,
-  fromBase64,
-  mailProblem,
-  ascii,
-} from './host.js'
+import { type Attempt, attempt, dueFrom, nextDue, outgoingOf } from '../private/outbox.js'
+import type { FolderRecord, MessageRecord } from '../private/records.js'
+import type { MailVaultKeysText } from '../vault/seal.js'
+import type { MailVault } from '../vault/vault.js'
+import { type Endpoint, type Host, type Login, MailServerError, mailProblem } from './host.js'
 import { ImapClient } from './imap.js'
 import {
   type OAuthApps,
@@ -27,7 +20,6 @@ import {
   startSignIn,
   vacationToken,
 } from './oauth.js'
-import { type Attempt, type Report, type Waiting, attempt, tell } from './outbox.js'
 import { checkSmtp, openSmtp } from './smtp.js'
 import { type SyncOutcome, syncMailbox } from './sync.js'
 import { NotAllowedError, type Vacation, readVacation, writeVacation } from './vacation.js'
@@ -44,22 +36,6 @@ export type MailboxAccess = {
 
 /** Signed in to, for one job. */
 type Open = MailboxAccess & { login: Login }
-
-export type OutgoingDraft = {
-  /** With its angle brackets. Made once, before the first attempt. */
-  messageId: string
-  from: Address
-  to: Address[]
-  cc: Address[]
-  bcc: Address[]
-  subject: string
-  text: string
-  html: string
-  inReplyTo: string | null
-  references: string | null
-  /** `content` in base64. */
-  files: { filename: string; contentType: string; contentId: string | null; content: string }[]
-}
 
 export type MailJob =
   /** The page to open to sign in to a provider, coming back to `redirect`. */
@@ -82,41 +58,44 @@ export type MailJob =
     }
   /** Whether it can sign in to both servers. */
   | { kind: 'check'; access: MailboxAccess }
+  /**
+   * A turn at a mailbox: sends what's due from it, makes the changes made in
+   * Chatter, and brings in what's new.
+   */
   | {
-      kind: 'sync'
-      accountId: number
+      kind: 'turn'
+      /** The mailbox's name in the vault. */
+      mailbox: string
       access: MailboxAccess
-      publicKey: MailPublicKey
-      hashKey: string
+      vault: MailVaultKeysText
       /** Stop by then (ms since 1970). */
       until?: number
       older?: boolean
-    }
-  /** One attempt at sending a message that waits for it (outbox.ts). */
-  | {
-      kind: 'send'
-      access: MailboxAccess
-      message: Waiting
-      draft: OutgoingDraft
-      /** The mailbox's Sent folder, if it's known. */
-      sentFolder: string | null
+      /** Nothing but sending. */
+      onlySend?: boolean
     }
   /** The mailbox's vacation reply, at Gmail or Microsoft: what it is, or `set` it. */
   | { kind: 'vacation'; access: MailboxAccess; set?: Vacation }
-  /** Says how an earlier attempt went, if the Chatter server couldn't be told then. */
-  | { kind: 'report'; id: number; report: Report }
+
+export type TurnOutcome = SyncOutcome & {
+  /** Messages that went out, or didn't: what became of each attempt. */
+  sent: Attempt[]
+  /** When the next message is due from any mailbox (ms since 1970). */
+  next: number | null
+}
 
 export type JobResults = {
   startSignIn: SignInStart
   /** Null: the person said no. */
   finishSignIn: { access: MailboxAccess; address: string } | null
   check: { problem: string | null }
-  sync: SyncOutcome
-  send: Attempt
-  report: Attempt
+  turn: TurnOutcome
   /** Not `allowed`: the person has to sign in once more, saying yes to it. */
   vacation: { vacation: Vacation | null; allowed: boolean; problem: string | null }
 }
+
+/** This device's copy of the person's vault, opened once and then kept open. */
+export type OpenVault = (keys: MailVaultKeysText) => Promise<MailVault>
 
 /** Gmail and Microsoft 365 file what's sent through them themselves (MailAccount.keepsSentCopy). */
 const KEEPS_COPY = /(^|\.)(gmail|googlemail|office365|outlook)\.com$/i
@@ -127,16 +106,12 @@ const KEEPS_COPY = /(^|\.)(gmail|googlemail|office365|outlook)\.com$/i
  */
 export async function runMailJob<J extends MailJob>(
   host: Host,
-  chatter: Chatter,
+  openVault: OpenVault,
   apps: OAuthApps,
   job: J
 ): Promise<{ result: JobResults[J['kind']]; refreshToken: string | null }> {
   if (job.kind === 'startSignIn' || job.kind === 'finishSignIn') {
     const result = await signIn(host, apps, job)
-    return { result: result as JobResults[J['kind']], refreshToken: null }
-  }
-  if (job.kind === 'report') {
-    const result = await tell(chatter, job.id, job.report)
     return { result: result as JobResults[J['kind']], refreshToken: null }
   }
   if (job.kind === 'vacation') {
@@ -149,15 +124,12 @@ export async function runMailJob<J extends MailJob>(
   try {
     let login = access.login
     if ('refreshToken' in login) ({ login, refreshToken } = await freshLogin(host, apps, login))
-    result = await withAccess(host, chatter, job, { ...access, login })
+    result = await withAccess(host, openVault, job, { ...access, login })
   } catch (error) {
     // The provider's sign-in failed, before the mail server was asked anything.
     if (!(error instanceof MailServerError)) throw error
-    const problem = mailProblem(error, job.kind === 'send' ? 'outgoing' : 'incoming')
-    result =
-      job.kind === 'send'
-        ? { state: 'waiting', problem }
-        : { fetched: 0, busy: false, more: false, problem }
+    const problem = mailProblem(error, 'incoming')
+    result = { fetched: 0, more: false, problem, sent: [], next: null }
   }
   return { result: result as JobResults[J['kind']], refreshToken }
 }
@@ -180,20 +152,27 @@ async function signIn(
 
 async function withAccess(
   host: Host,
-  chatter: Chatter,
-  job: Extract<MailJob, { kind: 'check' | 'sync' | 'send' }>,
+  openVault: OpenVault,
+  job: Extract<MailJob, { kind: 'check' | 'turn' }>,
   access: Open
-) {
+): Promise<JobResults['check'] | TurnOutcome> {
   if (job.kind === 'check') return check(host, access)
-  if (job.kind === 'send') return attempt(chatter, job.message, () => ready(host, access, job))
-  const { accountId, publicKey, hashKey, until, older } = job
-  return syncMailbox(
-    host,
-    chatter,
-    { publicKey, hashKey: fromB64(hashKey) },
-    { accountId, incoming: access.incoming, login: access.login },
-    { until, older }
-  )
+  const vault = await openVault(job.vault)
+  await vault.sync()
+  const sent: Attempt[] = []
+  for (const name of dueFrom(vault, job.mailbox)) {
+    sent.push(await attempt(vault, name, () => ready(host, access, vault, job.mailbox)))
+  }
+  const { mailbox: name, until, older, onlySend } = job
+  const synced = onlySend
+    ? { fetched: 0, more: false, problem: null }
+    : await syncMailbox(
+        host,
+        vault,
+        { name, incoming: access.incoming, login: access.login },
+        { until, older }
+      )
+  return { ...synced, sent, next: nextDue(vault) }
 }
 
 async function vacation(
@@ -235,38 +214,32 @@ async function check(host: Host, access: Open) {
   return { problem: null }
 }
 
-/** Signed in at the outgoing server, with the message written out. */
-async function ready(
-  host: Host,
-  access: Open,
-  { draft, sentFolder }: Extract<MailJob, { kind: 'send' }>
-) {
+/** Signed in at the outgoing server. */
+async function ready(host: Host, access: Open, vault: MailVault, mailbox: string) {
   const session = await openSmtp(host, access.outgoing, access.outgoingLogin ?? access.login)
   return {
     close: () => session.close(),
-    send: async (last: () => void) => {
+    send: async (message: MessageRecord, last: () => void) => {
+      const { bcc, ...draft } = await outgoingOf(vault, message)
       const date = new Date()
-      const raw = writeMessage(
-        {
-          ...draft,
-          replyTo: [],
-          date,
-          files: draft.files.map((file) => ({ ...file, content: fromBase64(ascii(file.content)) })),
-        },
-        () => toB64(randomBytes(18))
-      )
+      const raw = writeMessage({ ...draft, date }, () => toB64(randomBytes(18)))
       const to = new Map(
-        [...draft.to, ...draft.cc, ...draft.bcc].map(({ address }) => [
-          address.toLowerCase(),
-          address,
-        ])
+        [...draft.to, ...draft.cc, ...bcc].map(({ address }) => [address.toLowerCase(), address])
       )
       await session.send({ from: draft.from.address, to: [...to.values()] }, raw, last)
-      const files = sentFolder && !KEEPS_COPY.test(access.incoming.host)
-      const copy = async () => (files ? keepCopy(host, access, sentFolder, raw) : undefined)
+      const folder = KEEPS_COPY.test(access.incoming.host) ? null : sentFolder(vault, mailbox)
+      const copy = async () => (folder ? keepCopy(host, access, folder, raw) : undefined)
       return { date, keepCopy: copy }
     },
   }
+}
+
+/** Where the mailbox files what was sent, if a device has seen its folders. */
+function sentFolder(vault: MailVault, mailbox: string) {
+  for (const [, one] of vault.all<FolderRecord>('folder')) {
+    if (one.mailbox === mailbox && one.folder === 'sent') return one.path
+  }
+  return null
 }
 
 async function keepCopy(host: Host, access: Open, folder: string, raw: Uint8Array) {

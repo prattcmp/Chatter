@@ -29,6 +29,7 @@ type Handlers = {
 const STORING = new Set<Operation>([
   'vault/write',
   'vault/blob/put',
+  'vault/blobs/put',
   'blob/put',
   'blob/part',
   'mailbox/send',
@@ -56,6 +57,9 @@ const handlers: Handlers = {
   'vault/blob/put': (input) => VaultService.putBlob(input),
   'vault/blob/get': (input) => VaultService.getBlob(input),
   'vault/blob/remove': (input) => VaultService.removeBlobs(input),
+  'vault/blobs/put': (input) => VaultService.putBlobs(input),
+  'vault/blobs/get': (input) => VaultService.getBlobs(input),
+  'vault/forget': (input) => VaultService.forget(input),
   'blob/put': (input) => BlobService.put(input),
   'blob/part': (input) => BlobService.putPart(input),
   'blob/get': (input) => BlobService.get(input),

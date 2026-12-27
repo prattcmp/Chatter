@@ -1,8 +1,7 @@
 /**
  * Private mailboxes on the website: Gmail and Microsoft 365, fetched and sent
- * from by the page itself, through their own web services. A browser can't
- * open a connection to other providers' mail servers: for those, tunnel/ has
- * the Chatter server pass encrypted bytes along (if it offers that).
+ * from by the page itself, through their own web services (a browser can't
+ * speak IMAP, so other providers need the apps).
  *
  * It's the same as an app's engine to the rest of the Email tab
  * (lib/device_mail.ts), but only lasts as long as the tab: the token is good
@@ -14,7 +13,7 @@ import { fromB64, randomBytes, toB64 } from '@shared/e2ee/bytes'
 import type { MailPublicKey } from '@shared/e2ee/mail'
 import type { Chatter } from '@shared/mail/device/courier_api'
 import { fromBase64, ascii, type Host, mailProblem } from '@shared/mail/device/host'
-import type { JobResults, MailboxAccess, OutgoingDraft } from '@shared/mail/device/jobs'
+import type { JobResults, OutgoingDraft } from '@shared/mail/device/jobs'
 import { SignedOutError } from '@shared/mail/device/oauth'
 import { type Attempt, type Report, tell } from '@shared/mail/device/outbox'
 import { type Fetch, GmailApi, GraphApi, type ProviderApi } from '@shared/mail/device/provider_api'
@@ -33,33 +32,10 @@ import { api } from '~/mail/lib/http'
 import { openedParts } from '~/mail/lib/sealed'
 
 /** How the website is registered with each provider (GET /api/mail/state). */
-export type WebsiteApps = Partial<Record<OAuthProvider, string | null>> & {
-  /** Whether it reaches other providers (EMAIL_WEBSITE_TUNNEL). */
-  imap?: boolean
-}
+export type WebsiteApps = Partial<Record<OAuthProvider, string | null>>
 
 const apps = reactive<WebsiteApps>({})
-
-/** Mailboxes at other providers. Only on the website, if the server offers it. */
-let others: typeof import('~/mail/lib/tunnel/other_providers') | null = null
-const inApp = import.meta.env.MODE === 'native' || import.meta.env.MODE === 'desktop'
-
-export async function setWebsiteApps(now?: WebsiteApps) {
-  if (!now) return
-  Object.assign(apps, now)
-  if (inApp) return
-  if (now.imap) others ??= await import('~/mail/lib/tunnel/other_providers')
-  else {
-    forgetPasswords()
-    others = null
-  }
-}
-
-/** Also what an earlier page kept, whether or not it can be used now. */
-function forgetPasswords() {
-  others?.forget()
-  localStorage.removeItem('chatter:website-mail-passwords')
-}
+export const setWebsiteApps = (now: WebsiteApps = {}) => void Object.assign(apps, now)
 
 /** Registered with the providers as this website's return address. */
 const RETURN = '/mail-signed-in.html'
@@ -144,8 +120,6 @@ async function keyNow() {
   return deviceKey.key
 }
 
-const pageKey = { now: keyNow, drop: () => void (deviceKey = null) }
-
 async function chatter(): Promise<Chatter> {
   const headers = { Authorization: `Bearer ${await keyNow()}`, Accept: 'application/json' }
   const ask = async (path: string, init: RequestInit) => {
@@ -187,16 +161,9 @@ const decode: Host['decode'] = (bytes, charset) => {
 const oneAtATime = <T>(name: string, work: () => Promise<T>): Promise<T> =>
   navigator.locks ? (navigator.locks.request(name, work) as Promise<T>) : work()
 
-async function sync(mailbox: number, older: boolean): Promise<JobResults['sync']> {
+async function sync(mailbox: number): Promise<JobResults['sync']> {
   if (!keys) throw new Error('Unlock your messages to fetch mail here.')
   const sealing = keys
-  if (others?.hasPassword(mailbox)) {
-    const { sync: fetchThere } = others
-    // Two at most, in all tabs: each holds one of the few connections a browser has per server.
-    return oneAtATime(`chatter-mail-tunnel-${mailbox % 2}`, () =>
-      fetchThere(pageKey, sealing, mailbox, older)
-    )
-  }
   try {
     const { provider } = await serviceFor(mailbox)
     const server = await chatter()
@@ -222,7 +189,6 @@ type Held = {
   salt: string
   mailbox: number
   draft: OutgoingDraft
-  sentFolder: string | null
   at: number
   problem: string | null
   /** How it went, if the server couldn't be told yet. */
@@ -251,12 +217,6 @@ function sendDue() {
 async function attemptNow(id: number, message: Held): Promise<Attempt> {
   const server = await chatter()
   if (message.report) return tell(server, id, message.report)
-  if (others?.hasPassword(message.mailbox)) {
-    if (!keys) throw new Error('Unlock your messages to send mail here.')
-    const { salt, mailbox, draft: written, sentFolder } = message
-    const waiting = { id, salt }
-    return others.send(pageKey, keys, mailbox, { message: waiting, draft: written, sentFolder })
-  }
   const { provider } = await serviceFor(message.mailbox)
   const { files, ...draft } = message.draft
   const contents = files.map((file) => ({ ...file, content: fromBase64(ascii(file.content)) }))
@@ -296,7 +256,7 @@ globalThis.addEventListener?.('beforeunload', (event) => {
 
 /* -------------------------------- Signing in ------------------------------- */
 
-const tickets = new Map<string, WebsiteLogin | MailboxAccess>()
+const tickets = new Map<string, WebsiteLogin>()
 const WAIT_MS = 10 * 60_000
 
 /** What the provider's page came back with. Null: its window was closed. */
@@ -348,16 +308,6 @@ async function signIn(provider: OAuthProvider, address?: string, vacation = fals
   }
 }
 
-/** With servers and a password: tried now, and kept by `keep`. */
-async function signInWith(access: MailboxAccess) {
-  if (!keys) throw new Error('Unlock your messages first.')
-  const problem = await others!.check(pageKey, access)
-  if (problem) return { ticket: null, address: null, problem }
-  const ticket = toB64(randomBytes(18))
-  tickets.set(ticket, access)
-  return { ticket, address: null, problem: null }
-}
-
 /** Gmail's and Microsoft's vacation replies are set the same way as in the apps. */
 const host = {
   api: async (method: string, url: string, token: string, body: string | null) => {
@@ -378,15 +328,11 @@ const host = {
 
 export const websiteEngine: Engine = {
   async status() {
-    const signedIn = Object.entries(kept?.mailboxes ?? {})
-      .filter(([, login]) => usable(login))
-      .map(([id]) => Number(id))
-    const more = others?.kept()
+    const mailboxes = Object.entries(kept?.mailboxes ?? {})
     return {
-      account: kept?.account ?? more?.account ?? null,
-      mailboxes: [...signedIn, ...(more?.mailboxes ?? [])],
+      account: kept?.account ?? null,
+      mailboxes: mailboxes.filter(([, login]) => usable(login)).map(([id]) => Number(id)),
       providers: (['google', 'microsoft'] as const).filter((provider) => apps[provider]),
-      passwords: others !== null,
     }
   },
 
@@ -395,8 +341,7 @@ export const websiteEngine: Engine = {
     keys = { publicKey: JSON.parse(publicKey) as MailPublicKey, hashKey: fromB64(hashKey) }
   },
 
-  async signIn({ access, provider, address, vacation }) {
-    if (access && others) return signInWith(JSON.parse(access) as MailboxAccess)
+  async signIn({ provider, address, vacation }) {
     if (!provider) {
       const problem = 'The website can’t sign in there. Use Chatter’s iPhone or computer app.'
       return { ticket: null, address: null, problem }
@@ -408,27 +353,20 @@ export const websiteEngine: Engine = {
     const login = tickets.get(ticket)
     if (!login) throw new Error('Sign in again.')
     tickets.delete(ticket)
-    if ('incoming' in login) {
-      return others!.keep(keys!, account, mailbox, login)
-    }
     const before = kept?.account === account ? kept.mailboxes : {}
     keep({ account, mailboxes: { ...before, [mailbox]: login } })
   },
 
   async forget({ mailbox }) {
-    if (mailbox !== undefined) {
-      others?.forget(mailbox)
-      return drop(mailbox)
-    }
-    forgetPasswords()
+    if (mailbox !== undefined) return drop(mailbox)
     keep(null)
     held.clear()
     keys = null
     deviceKey = null
   },
 
-  async sync({ mailbox, older }) {
-    return { result: JSON.stringify(await sync(mailbox, older)) }
+  async sync({ mailbox }) {
+    return { result: JSON.stringify(await sync(mailbox)) }
   },
 
   async vacation({ mailbox, set }) {
@@ -448,7 +386,7 @@ export const websiteEngine: Engine = {
     return { result: JSON.stringify(await result()) }
   },
 
-  async hold({ message, salt, mailbox, in: after, draft, sentFolder }) {
+  async hold({ message, salt, mailbox, in: after, draft }) {
     const now = held.get(message)
     // The same again, or one that's just going: nothing new.
     if (now && (now.salt === salt || now.going || now.report)) return
@@ -456,7 +394,6 @@ export const websiteEngine: Engine = {
       salt,
       mailbox,
       draft: JSON.parse(draft) as OutgoingDraft,
-      sentFolder,
       at: Date.now() + Math.max(0, after),
       problem: null,
       report: null,

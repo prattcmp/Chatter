@@ -159,7 +159,7 @@ const textPart = (kind: 'plain' | 'html', text: string) =>
   )
 
 function filePart(file: OutgoingFile, disposition: 'inline' | 'attachment') {
-  const type = /^[\w.+-]+\/[\w.+-]+$/.test(file.contentType)
+  const type = /^[\w.+-]+\/[\w.+-]+(; ?[\w-]+=[\w.-]+)*$/.test(file.contentType)
     ? file.contentType
     : 'application/octet-stream'
   const id = clean(file.contentId ?? '').replace(/^<|>$/g, '')

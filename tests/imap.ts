@@ -14,19 +14,11 @@ export async function startImapServer(
   messages: Seed[],
   folders: Record<string, { specialUse?: string; messages?: Seed[] }> = {},
   /** Can be made secure (STARTTLS), with a certificate for localhost: devices insist. */
-  options: { tls?: boolean; secure?: boolean; certificate?: { key: Buffer; cert: Buffer } } = {}
+  options: { tls?: boolean } = {}
 ) {
   const server = hoodiecrow({
-    plugins: [
-      'IDLE',
-      'SPECIAL-USE',
-      'MOVE',
-      'UIDPLUS',
-      ...(options.tls && !options.secure ? ['STARTTLS'] : []),
-    ],
-    ...(options.tls ? { credentials: options.certificate ?? testCertificate } : {}),
-    // Encrypted from the first byte.
-    secureConnection: Boolean(options.secure),
+    plugins: ['IDLE', 'SPECIAL-USE', 'MOVE', 'UIDPLUS', ...(options.tls ? ['STARTTLS'] : [])],
+    ...(options.tls ? { credentials: testCertificate } : {}),
     storage: {
       'INBOX': { messages },
       '': {

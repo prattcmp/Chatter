@@ -113,6 +113,28 @@ export const anonymousValidators = {
     token: token(),
     keys: vine.array(token()).minLength(1).maxLength(100),
   }),
+  // Several blobs in one request, so one new email isn't one request of its own size.
+  'vault/blobs/put': vine.create({
+    id: id(),
+    token: token(),
+    blobs: vine
+      .array(vine.object({ key: token(), body: blobBody() }))
+      .minLength(1)
+      .maxLength(50),
+  }),
+  'vault/blobs/get': vine.create({
+    id: id(),
+    token: token(),
+    keys: vine.array(token()).minLength(1).maxLength(50),
+  }),
+  'vault/forget': vine.create({
+    id: id(),
+    token: token(),
+    items: vine
+      .array(vine.object({ key: token(), base: counter() }))
+      .minLength(1)
+      .maxLength(100),
+  }),
   'blob/put': vine.create({
     pass: pass(),
     id: id(),

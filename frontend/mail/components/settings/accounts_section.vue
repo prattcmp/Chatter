@@ -548,9 +548,7 @@ const check = 'size-4 accent-[var(--btn)]'
                 : current.canFetch
                   ? fetchesMail
                     ? `This ${device} is signed in.`
-                    : current.provider === 'imap'
-                      ? 'This website is signed in, and fetches its mail while it’s open.'
-                      : 'This website is signed in for about an hour, and fetches its mail while it’s open.'
+                    : 'This website is signed in for about an hour, and fetches its mail while it’s open.'
                   : `This ${device} isn't signed in, so it can't send from it or look for new mail.`
             }}
           </template>

@@ -6,7 +6,7 @@
  * Only what the website needs: the Inbox, finding a message, marking and moving
  * it, and sending. The rest is for the apps, over IMAP (sync.ts).
  */
-import type { Marks } from '../courier.js'
+import type { Marks } from '../private/records.js'
 import type { Folder } from '../folders.js'
 import type { OAuthProvider } from '../oauth_providers.js'
 import { MailServerError, base64, fromBase64, ascii } from './host.js'
