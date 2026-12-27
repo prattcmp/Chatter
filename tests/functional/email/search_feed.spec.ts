@@ -1,14 +1,12 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import { DateTime } from 'luxon'
 import Message from '#models/mail/message'
 import { freshMail, localUser, person } from '#tests/email_helpers'
 
 async function send(client: any, fields: Record<string, string | number>) {
-  const draft = await client.post('/api/mail/drafts').json({}).withCsrfToken()
-  return client
-    .post(`/api/mail/drafts/${draft.body().message.id}/send`)
-    .json(fields)
-    .withCsrfToken()
+  const draft = await api(client).post('/api/mail/drafts', {})
+  return api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, fields)
 }
 
 /** Reads the whole feed from a cursor, as the apps do. */
@@ -16,7 +14,7 @@ async function readFeed(client: any, cursor: string | null) {
   const messages: any[] = []
   let last: any
   do {
-    const response = await client.get('/api/mail/search/changes').qs(cursor ? { cursor } : {})
+    const response = await api(client).get('/api/mail/search/changes', cursor ? { cursor } : {})
     response.assertStatus(200)
     last = response.body()
     messages.push(...last.messages)
@@ -57,7 +55,7 @@ test.group('Search feed for the apps', (group) => {
       }))
     )
 
-    const first = await client.get('/api/mail/search/changes')
+    const first = await api(client).get('/api/mail/search/changes')
     assert.isTrue(first.body().more)
     assert.lengthOf(first.body().messages, 200)
 
@@ -94,9 +92,9 @@ test.group('Search feed for the apps', (group) => {
     const start = await readFeed(client, null)
     const cursor = start.cursor
 
-    const inbox = await client.get('/api/mail/messages').qs({ folder: 'inbox' })
+    const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     const target = inbox.body().messages.find((m: any) => m.subject === 'First')
-    await client.patch(`/api/mail/messages/${target.id}`).json({ isStarred: true }).withCsrfToken()
+    await api(client).patch(`/api/mail/messages/${target.id}`, { isStarred: true })
 
     const after = await readFeed(client, cursor)
     const changed = after.messages.find((m) => m.id === target.id)
@@ -110,11 +108,11 @@ test.group('Search feed for the apps', (group) => {
     )
 
     // Deleted for good: the count and the ids say so.
-    await client.delete(`/api/mail/messages/${target.id}`).withCsrfToken()
-    await client.delete(`/api/mail/messages/${target.id}`).withCsrfToken()
+    await api(client).delete(`/api/mail/messages/${target.id}`)
+    await api(client).delete(`/api/mail/messages/${target.id}`)
     const gone = await readFeed(client, after.cursor)
     assert.equal(gone.count, before.count - 1)
-    const idsResponse = await client.get('/api/mail/search/ids')
+    const idsResponse = await api(client).get('/api/mail/search/ids')
     const { ids } = idsResponse.body()
     assert.notInclude(ids, target.id)
     assert.lengthOf(ids, before.count - 1)

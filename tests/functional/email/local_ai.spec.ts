@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import config from '@adonisjs/core/services/config'
 import LocalAi, { MODELS } from '#services/mail/local_ai'
 import { freshMail, localUser } from '#tests/email_helpers'
@@ -92,7 +93,7 @@ test.group('Local AI models', (group) => {
 
   test('the app lists the Qwen models, and lets them be downloaded', async ({ client, assert }) => {
     await localUser()
-    const list = await client.get('/api/mail/ai/models')
+    const list = await api(client).get('/api/mail/ai/models')
     list.assertStatus(200)
     assert.isTrue(list.body().enabled)
     assert.isTrue(list.body().downloadsAllowed)
@@ -101,14 +102,14 @@ test.group('Local AI models', (group) => {
         .body()
         .models.every((m: any) => /^https:\/\/huggingface\.co\/(Qwen|unsloth)\/Qwen/.test(m.source))
     )
-    const unknown = await client.post('/api/mail/ai/models/not-a-model/download').withCsrfToken()
+    const unknown = await api(client).post('/api/mail/ai/models/not-a-model/download')
     unknown.assertStatus(404)
   })
 
   test('downloads from the app can be turned off', async ({ client }) => {
     await localUser()
     config.set('email.ai.downloads', false)
-    const response = await client.post('/api/mail/ai/models/qwen2.5-0.5b/download').withCsrfToken()
+    const response = await api(client).post('/api/mail/ai/models/qwen2.5-0.5b/download')
     response.assertStatus(403)
   })
 

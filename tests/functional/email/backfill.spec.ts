@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import Rule from '#models/mail/rule'
@@ -194,14 +195,14 @@ test.group('Older mail, newest first, in batches', (group) => {
     await MailSyncService.sync(mailbox)
     await drainBackground()
 
-    const listed = await client.get('/api/mail/accounts').accept('json')
+    const listed = await api(client).get('/api/mail/accounts')
     const shown = listed.body().accounts[0]
     assert.equal(shown.keepCount, 20)
     assert.equal(shown.kept, 20)
     assert.isFalse(shown.backfilling)
     assert.isString(shown.oldestKept)
 
-    const state = await client.get('/api/mail/state').accept('json')
+    const state = await api(client).get('/api/mail/state')
     assert.isAbove(state.body().mail.storage.used, 0)
     assert.isAbove(state.body().mail.storage.limit, state.body().mail.storage.used)
 
@@ -213,19 +214,19 @@ test.group('Older mail, newest first, in batches', (group) => {
       imapUsername: 'testuser',
     }
     // Fewer: the oldest go at once (from Chatter only).
-    const fewer = await client
-      .put(`/api/mail/accounts/${mailbox.id}`)
-      .json({ ...form, keepCount: 7 })
-      .withCsrfToken()
+    const fewer = await api(client).put(`/api/mail/accounts/${mailbox.id}`, {
+      ...form,
+      keepCount: 7,
+    })
     fewer.assertStatus(200)
     assert.equal(fewer.body().account.kept, 7)
     assert.deepEqual(await held('inbox'), range(34, 40).reverse())
 
     // All: older mail comes in, in the background.
-    const all = await client
-      .put(`/api/mail/accounts/${mailbox.id}`)
-      .json({ ...form, keepCount: null })
-      .withCsrfToken()
+    const all = await api(client).put(`/api/mail/accounts/${mailbox.id}`, {
+      ...form,
+      keepCount: null,
+    })
     assert.isNull(all.body().account.keepCount)
     assert.isTrue(all.body().account.backfilling)
     await drainBackground()

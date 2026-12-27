@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import { DateTime } from 'luxon'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
@@ -44,23 +45,22 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     const proton = await withProton(cleanup, { totp: '424242' })
     await proton.deliver({ subject: 'Welcome to Proton', body: 'Hi Ada', labels: ['0'] })
 
-    const wrong = await client
-      .post('/api/mail/proton/login')
-      .json({ username: 'ada', password: 'nope' })
-      .withCsrfToken()
+    const wrong = await api(client).post('/api/mail/proton/login', {
+      username: 'ada',
+      password: 'nope',
+    })
     wrong.assertStatus(422)
     assert.include(wrong.body().error, 'Wrong Proton username or password')
 
-    const first = await client
-      .post('/api/mail/proton/login')
-      .json({ username: 'ada', password: proton.password })
-      .withCsrfToken()
+    const first = await api(client).post('/api/mail/proton/login', {
+      username: 'ada',
+      password: proton.password,
+    })
     first.assertStatus(200)
     assert.equal(first.body().step, 'totp')
-    const second = await client
-      .post(`/api/mail/proton/login/${first.body().loginId}`)
-      .json({ totp: '424242' })
-      .withCsrfToken()
+    const second = await api(client).post(`/api/mail/proton/login/${first.body().loginId}`, {
+      totp: '424242',
+    })
     second.assertStatus(200)
     assert.equal(second.body().step, 'done')
     const account = second.body().account
@@ -73,7 +73,7 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     assert.notInclude(JSON.stringify(await ProtonAccountRow.query().pojo()), proton.password)
     await ProtonBridgeService.ready(row.id)
 
-    const synced = await client.post(`/api/mail/accounts/${account.id}/sync`).withCsrfToken()
+    const synced = await api(client).post(`/api/mail/accounts/${account.id}/sync`)
     synced.assertStatus(200)
     assert.equal(synced.body().fetched, 1)
     const inbox = await Message.query().where('userId', user.id).where('folder', 'inbox')
@@ -83,11 +83,12 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     )
 
     // Sending goes out through the bridge, and Proton keeps the Sent copy (no second one).
-    const draft = await client.post('/api/mail/drafts').json({}).withCsrfToken()
-    const sent = await client
-      .post(`/api/mail/drafts/${draft.body().message.id}/send`)
-      .json({ to: 'grace@proton.me', subject: 'Hello', body: 'From Chatter' })
-      .withCsrfToken()
+    const draft = await api(client).post('/api/mail/drafts', {})
+    const sent = await api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, {
+      to: 'grace@proton.me',
+      subject: 'Hello',
+      body: 'From Chatter',
+    })
     sent.assertStatus(200)
     await drainBackground()
     assert.lengthOf(proton.sent, 1)
@@ -100,17 +101,18 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     )
 
     // The server, editing: names yes, servers no.
-    const edited = await client
-      .put(`/api/mail/accounts/${account.id}`)
-      .json({ emailAddress: 'ada@proton.me', displayName: 'Ada L.', imapHost: 'evil.example' })
-      .withCsrfToken()
+    const edited = await api(client).put(`/api/mail/accounts/${account.id}`, {
+      emailAddress: 'ada@proton.me',
+      displayName: 'Ada L.',
+      imapHost: 'evil.example',
+    })
     edited.assertStatus(200)
     const saved = await MailAccount.findOrFail(account.id)
     assert.equal(saved.displayName, 'Ada L.')
     assert.equal(saved.imapHost, '127.0.0.1')
 
     // Removing the account signs out at Proton and forgets the bridge account.
-    const removed = await client.delete(`/api/mail/accounts/${account.id}`).withCsrfToken()
+    const removed = await api(client).delete(`/api/mail/accounts/${account.id}`)
     removed.assertStatus(200)
     assert.isNull(await ProtonAccountRow.find(row.id))
   }).timeout(60_000)
@@ -118,10 +120,10 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
   test('Proton turning the bridge away is said plainly', async ({ client, assert, cleanup }) => {
     await localUser({ account: false })
     await withProton(cleanup, { refuseAppVersion: 10004 })
-    const response = await client
-      .post('/api/mail/proton/login')
-      .json({ username: 'ada', password: 'correct horse' })
-      .withCsrfToken()
+    const response = await api(client).post('/api/mail/proton/login', {
+      username: 'ada',
+      password: 'correct horse',
+    })
     response.assertStatus(422)
     assert.include(response.body().error, 'paid plans')
   }).timeout(30_000)
@@ -133,10 +135,10 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
   }) => {
     await localUser({ account: false })
     const proton = await withProton(cleanup, { humanVerification: true })
-    const first = await client
-      .post('/api/mail/proton/login')
-      .json({ username: 'ada', password: proton.password })
-      .withCsrfToken()
+    const first = await api(client).post('/api/mail/proton/login', {
+      username: 'ada',
+      password: proton.password,
+    })
     first.assertStatus(200)
     assert.equal(first.body().step, 'human-verification')
     assert.equal(
@@ -145,10 +147,9 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     )
 
     proton.solveHumanVerification()
-    const second = await client
-      .post(`/api/mail/proton/login/${first.body().loginId}`)
-      .json({ humanVerified: true })
-      .withCsrfToken()
+    const second = await api(client).post(`/api/mail/proton/login/${first.body().loginId}`, {
+      humanVerified: true,
+    })
     second.assertStatus(200)
     assert.equal(second.body().step, 'done')
     assert.isNull(second.body().verifyUrl)
@@ -228,14 +229,11 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     const user = await localUser({ account: false })
     const { requests } = await fakeTokens(cleanup)
 
-    const state = await client.get('/api/mail/state')
+    const state = await api(client).get('/api/mail/state')
     assert.isTrue(state.body().mail.providers.google)
     assert.isFalse(state.body().mail.providers.microsoft)
 
-    const start = await client
-      .post('/api/mail/oauth/google/start')
-      .json({ client: 'web' })
-      .withCsrfToken()
+    const start = await api(client).post('/api/mail/oauth/google/start', { client: 'web' })
     start.assertStatus(200)
     const goUrl = new URL(start.body().url)
     const go = await client
@@ -320,10 +318,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
         tenant: 'common',
       })
     )
-    const start = await client
-      .post('/api/mail/oauth/microsoft/start')
-      .json({ client: 'desktop' })
-      .withCsrfToken()
+    const start = await api(client).post('/api/mail/oauth/microsoft/start', { client: 'desktop' })
     const opened = new URL(start.body().url)
     const go = await client
       .get(`${opened.pathname}${opened.search}`)
@@ -355,10 +350,10 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
 
     /** One connection from the desktop app, as far as the browser goes: its handed-back token. */
     async function signInInBrowser(challenge: string) {
-      const start = await client
-        .post('/api/mail/oauth/google/start')
-        .json({ client: 'desktop', challenge })
-        .withCsrfToken()
+      const start = await api(client).post('/api/mail/oauth/google/start', {
+        client: 'desktop',
+        challenge,
+      })
       start.assertStatus(200)
       const opened = new URL(start.body().url)
       const go = await client
@@ -386,7 +381,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
     }
     const claim = (token: string, verifier: string) =>
-      client.post('/api/mail/oauth/claim').json({ token, verifier }).withCsrfToken()
+      api(client).post('/api/mail/oauth/claim', { token, verifier })
 
     // Nothing is saved where the browser ended up.
     const first = pair()
@@ -423,11 +418,11 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       const verifier = randomBytes(32).toString('base64url')
       const challenge = createHash('sha256').update(verifier).digest('base64url')
 
-      const start = await client
-        .post(`/api/mail/oauth/${provider}/start`)
-        // The app listens on 127.0.0.1 for the token (desktop/src/handback.ts).
-        .json({ client: 'desktop', challenge, handback: 54_321 })
-        .withCsrfToken()
+      const start = await api(client).post(`/api/mail/oauth/${provider}/start`, {
+        client: 'desktop',
+        challenge,
+        handback: 54_321,
+      })
       const opened = new URL(start.body().url)
       const go = await client
         .get(`${opened.pathname}${opened.search}`)
@@ -455,10 +450,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       assert.include(page.text(), `href="${loopback}">Open Chatter`)
       assert.notInclude(page.text(), 'chatter://')
 
-      const claimed = await client
-        .post('/api/mail/oauth/claim')
-        .json({ token, verifier })
-        .withCsrfToken()
+      const claimed = await api(client).post('/api/mail/oauth/claim', { token, verifier })
       claimed.assertStatus(200)
       assert.equal(claimed.body().account.provider, provider)
 

@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import type { ApiClient } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import MailAccount from '#models/mail/mail_account'
@@ -43,23 +44,22 @@ test.group('Each mailbox’s switches', (group) => {
   }
 
   const change = (client: ApiClient, account: MailAccount, switches: object) =>
-    client
-      .put(`/api/mail/accounts/${account.id}`)
-      .json({ emailAddress: account.emailAddress, ...switches })
-      .withCsrfToken()
+    api(client).put(`/api/mail/accounts/${account.id}`, {
+      emailAddress: account.emailAddress,
+      ...switches,
+    })
 
   async function listed(client: ApiClient, query: Record<string, string | number | boolean>) {
-    const response = await client.get('/api/mail/messages').qs(query)
+    const response = await api(client).get('/api/mail/messages', query)
     response.assertStatus(200)
     return response.body().messages.map((m: { subject: string }) => m.subject)
   }
 
   test('both are on until changed, for new accounts too', async ({ client, assert }) => {
     const { main } = await twoMailboxes()
-    const added = await client
-      .post('/api/mail/accounts')
-      .json({ emailAddress: 'ada.new@example.com' })
-      .withCsrfToken()
+    const added = await api(client).post('/api/mail/accounts', {
+      emailAddress: 'ada.new@example.com',
+    })
     assert.deepInclude(added.body().account, { inUnifiedInbox: true, notify: true })
     assert.deepEqual(await listed(client, { folder: 'inbox' }), ['Old', 'Sale', 'Lunch'])
     assert.deepEqual(await listed(client, { folder: 'inbox', notify: true }), [
@@ -93,14 +93,14 @@ test.group('Each mailbox’s switches', (group) => {
     // The other folders still hold every mailbox's mail.
     assert.deepEqual(await listed(client, { folder: 'archive' }), ['Receipt'])
 
-    const counts = await client.get('/api/mail/folders')
+    const counts = await api(client).get('/api/mail/folders')
     assert.deepEqual(counts.body().folders.inbox, { total: 2, unread: 2 })
     assert.deepEqual(counts.body().folders.archive, { total: 1, unread: 1 })
     assert.deepEqual(counts.body().mailboxes, {
       [main.id]: { total: 1, unread: 1 },
       [junk.id]: { total: 1, unread: 1 },
     })
-    const state = await client.get('/api/mail/state')
+    const state = await api(client).get('/api/mail/state')
     assert.deepEqual(
       state.body().mail.accounts.map((a: any) => [a.id, a.inUnifiedInbox, a.notify]),
       [
@@ -125,7 +125,7 @@ test.group('Each mailbox’s switches', (group) => {
   test('marking all as read changes only what’s listed', async ({ client, assert }) => {
     const { junk } = await twoMailboxes()
     await change(client, junk, { inUnifiedInbox: false })
-    const inbox = await client.post('/api/mail/folders/inbox/read').withCsrfToken()
+    const inbox = await api(client).post('/api/mail/folders/inbox/read')
     assert.equal(inbox.body().changed, 2)
     const sale = await Message.findByOrFail('subject', 'Sale')
     assert.isFalse(sale.isRead)
@@ -145,11 +145,11 @@ test.group('Each mailbox’s switches', (group) => {
   }) => {
     const { main, junk } = await twoMailboxes()
     await change(client, junk, { inUnifiedInbox: false })
-    await client.delete(`/api/mail/accounts/${junk.id}`).withCsrfToken()
+    await api(client).delete(`/api/mail/accounts/${junk.id}`)
     assert.deepEqual(await listed(client, { folder: 'inbox' }), ['Old', 'Lunch'])
     assert.deepEqual(await listed(client, { folder: 'archive' }), ['Sale'])
     // One that was in the Inbox leaves its mail there, as before.
-    await client.delete(`/api/mail/accounts/${main.id}`).withCsrfToken()
+    await api(client).delete(`/api/mail/accounts/${main.id}`)
     assert.deepEqual(await listed(client, { folder: 'inbox' }), ['Old', 'Lunch'])
   })
 

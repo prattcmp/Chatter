@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import type { ApiClient, ApiResponse } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import MailAccount from '#models/mail/mail_account'
@@ -200,7 +201,7 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
     const phone = iphone(client)
     const { key } = await phone.open()
     for (const bad of ['', 'x'.repeat(43), `${key}x`]) await refused(phone, bad)
-    const keyless = await client.get('/api/mail/ready')
+    const keyless = await api(client).get('/api/mail/ready')
     keyless.assertStatus(401)
     // Opening the app again keeps the same key going.
     await MailDevice.query().update({ expiresAt: DateTime.now().plus({ days: 1 }).toSQL() })
@@ -428,7 +429,7 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     const account = await imapAccount(user, imap.port)
     await MailSyncService.sync(account)
     const message = await Message.firstOrFail()
-    await client.get(`/api/mail/messages/${message.id}`)
+    await api(client).get(`/api/mail/messages/${message.id}`)
     await drainBackground()
     await MailSyncService.sync(account)
     await message.refresh()

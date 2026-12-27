@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { api } from '#tests/api'
 import User from '#models/user'
 import Message from '#models/mail/message'
 import MailOAuthService from '#services/mail/mail_oauth_service'
@@ -38,7 +39,7 @@ test.group('Local mail mode (the desktop app’s mail engine)', (group) => {
 
   test('the Email tab’s data needs the token', async ({ client }) => {
     const accounts = (authorization?: string) => {
-      const request = client.get('/api/mail/accounts').accept('json')
+      const request = api(client).get('/api/mail/accounts')
       return authorization ? request.header('authorization', authorization) : request
     }
     for (const wrong of [undefined, 'Bearer wrong', TOKEN, `Basic ${TOKEN}`]) {
@@ -252,9 +253,9 @@ test.group('Local mail mode: settings copied from the server, Proton brought ove
   test('nothing is copied onto the Chatter server itself', async ({ client, cleanup }) => {
     cleanup(overrideConfig('local_mail', { enabled: false, token: '', origin: '', name: '' }))
     await localUser({ account: false })
-    const refused = await client.put('/api/mail/mirror').json(settings()).withCsrfToken()
+    const refused = await api(client).put('/api/mail/mirror', settings())
     refused.assertStatus(404)
-    const adopt = await client.post('/api/mail/proton/adopt').json({}).withCsrfToken()
+    const adopt = await api(client).post('/api/mail/proton/adopt', {})
     adopt.assertStatus(404)
   })
 
