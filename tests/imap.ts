@@ -1,6 +1,8 @@
 import type { AddressInfo, Socket } from 'node:net'
+import { setTimeout } from 'node:timers/promises'
 // @ts-expect-error: no types for this test server
 import hoodiecrow from 'hoodiecrow-imap'
+import { drainBackground } from '#services/mail/background'
 import { testCertificate } from '#tests/device_host'
 
 /**
@@ -71,7 +73,16 @@ export async function startImapServer(
         (m: any) => !String(m.raw).includes(`Subject: ${subject}`)
       )
     },
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    /**
+     * Closing cuts off whoever is still connected, which the app's IMAP client
+     * raises as an error nothing catches. So its work finishes first, and
+     * connections that are ending get a moment to.
+     */
+    async close() {
+      await drainBackground()
+      for (let i = 0; i < 10 && server.connections.size; i++) await setTimeout(5)
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
   }
 }
 
