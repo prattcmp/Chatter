@@ -1,4 +1,4 @@
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 // @ts-expect-error: no types for this test server
 import hoodiecrow from 'hoodiecrow-imap'
 
@@ -30,6 +30,9 @@ export async function startImapServer(
       },
     },
   })
+  // Hoodiecrow writes a reply line by line. Without this, each command waits
+  // about 40 ms for the client's delayed ACK before the rest goes out.
+  server.server.prependListener('connection', (socket: Socket) => socket.setNoDelay(true))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
 

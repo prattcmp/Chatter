@@ -32,22 +32,31 @@ export class MemoryStore implements LocalStore {
  * Passes signed directly with the server's key. Blinding them as a browser
  * does takes a few hundred milliseconds of pure-JS RSA per browser, so
  * test browsers start with a stock; tests/functional/mailboxes.spec.ts
- * covers the real, blinded way.
+ * covers the real, blinded way. The same ones go round, more than any test
+ * uses: what was spent is forgotten when the database is emptied.
  */
+const PASS_RING_SIZE = 600
+let passRing: Pass[] = []
+let nextPass = 0
+
 export async function signedPasses(count: number): Promise<Pass[]> {
   const key = await PassService['current']()
+  if (passRing[0]?.keyId !== key.id) passRing = []
   return Array.from({ length: count }, () => {
+    const slot = nextPass++ % PASS_RING_SIZE
+    if (passRing[slot]) return passRing[slot]
     const message = randomBytes(64)
     const signature = sign('sha384', message, {
       key: key.privateKey,
       padding: constants.RSA_PKCS1_PSS_PADDING,
       saltLength: 48,
     })
-    return {
+    passRing[slot] = {
       keyId: key.id,
       message: message.toString('base64url'),
       signature: signature.toString('base64url'),
     }
+    return passRing[slot]
   })
 }
 

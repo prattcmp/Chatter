@@ -5,6 +5,7 @@ import mail from '@adonisjs/mail/services/main'
 import MagicLinkNotification from '#mails/magic_link_notification'
 import TwoFactorService from '#services/two_factor_service'
 import DailyBudget from '#services/daily_budget'
+import PassService from '#services/pass_service'
 import StorageGuard from '#services/storage_guard'
 import AnonymousGatewayMiddleware from '#middleware/anonymous_gateway_middleware'
 import type User from '#models/user'
@@ -25,6 +26,7 @@ import {
 /* ------------------------------ Database reset ----------------------------- */
 
 let tables: string[] | null = null
+let passKey: Record<string, unknown> | null = null
 
 /**
  * Empties every table, for `group.each.setup`. The runner migrates once at
@@ -33,6 +35,7 @@ let tables: string[] | null = null
  *
  * Unclaimed decoys are kept: each one takes a key generation to make, and
  * the server refills the pool in the background whenever one is claimed.
+ * The key that signs passes is put back as it was made, for the same reason.
  */
 export async function resetDatabase() {
   if (!tables) {
@@ -43,6 +46,9 @@ export async function resetDatabase() {
       .whereNot('name', 'like', 'adonis_schema%')
       .select('name')
     tables = rows.map((row) => row.name)
+    await db.from('pass_keys').delete()
+    await PassService.publicKey()
+    passKey = await db.from('pass_keys').firstOrFail()
   }
 
   const [{ foreign_keys: foreignKeys }] = await db.rawQuery('PRAGMA foreign_keys')
@@ -55,6 +61,7 @@ export async function resetDatabase() {
         await query.delete()
       }
       await trx.rawQuery('DELETE FROM sqlite_sequence')
+      await trx.table('pass_keys').insert(passKey!)
     })
   } finally {
     if (foreignKeys) await db.rawQuery('PRAGMA foreign_keys = ON')

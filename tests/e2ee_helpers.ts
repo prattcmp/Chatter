@@ -19,23 +19,24 @@ import type User from '#models/user'
 type Method = 'get' | 'post' | 'put' | 'delete'
 
 /**
- * Key generation takes ~75 ms per account, so test accounts take theirs
- * from a ring of ready ones. 40 is more than any test creates, so keys are
- * unique within a test; reusing them across tests is fine because the
- * database is emptied in between. Copies, because the client wipes used
- * one-time keys in place.
+ * Key generation is slow, so test accounts take theirs by user id: ids
+ * start over when the database is emptied, so the next test's accounts reuse
+ * them, and keys stay unique within a test. Copies, because the client wipes
+ * used one-time keys in place.
  */
-const KEY_RING_SIZE = 40
-const keyRing: { identity: IdentityKeys; device: ReturnType<typeof generateDevice> }[] = []
-let nextKeys = 0
+const readyKeys = new Map<
+  number,
+  { identity: IdentityKeys; device: ReturnType<typeof generateDevice> }
+>()
 
-function accountKeys() {
-  const slot = nextKeys++ % KEY_RING_SIZE
-  if (!keyRing[slot]) {
+function accountKeys(userId: number) {
+  let keys = readyKeys.get(userId)
+  if (!keys) {
     const identity = generateIdentity()
-    keyRing[slot] = { identity, device: generateDevice(identity, EPOCHS) }
+    keys = { identity, device: generateDevice(identity, EPOCHS) }
+    readyKeys.set(userId, keys)
   }
-  return structuredClone(keyRing[slot])
+  return structuredClone(keys)
 }
 
 export class TestDevice {
@@ -50,7 +51,7 @@ export class TestDevice {
 
   /** Sets up an identity (with a recovery key) and registers one device. */
   static async create(client: ApiClient, user: User) {
-    const { identity, device } = accountKeys()
+    const { identity, device } = accountKeys(user.id)
     const amk = newAccountMasterKey()
     const salt = randomBytes(16)
     const identityResponse = await call(client, user, null, 'put', '/e2ee/identity', {

@@ -1,6 +1,9 @@
 /* eslint-disable @unicorn/no-await-expression-member -- reading replies inline keeps the tests short */
 import { test } from '@japa/runner'
+import { DateTime } from 'luxon'
+import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
+import { sqlTime } from '#services/database'
 import { resetDatabase } from '#tests/helpers'
 import { share, signUp } from '#tests/calendar_helpers'
 import { randomUUID } from 'node:crypto'
@@ -266,7 +269,10 @@ test.group('Sharing, feeds and import', (group) => {
     const first = (
       await client.get('/api/calendar/sync').loginAs(guest.user).withCsrfToken().accept('json')
     ).body().data
-    await new Promise((resolve) => setTimeout(resolve, 2100))
+    // Made well before the last sync, so only the sharing is new.
+    await db
+      .from('calendar_events')
+      .update({ updated_at: sqlTime(DateTime.utc().minus({ minutes: 1 })) })
     await share(client, owner, guest, calendar, 'view')
     const next = (
       await client
@@ -280,7 +286,7 @@ test.group('Sharing, feeds and import', (group) => {
       next.events.map((e: any) => e.id),
       old.id
     )
-  }).timeout(10000)
+  })
 
   test('the private address serves the calendar as .ics until reset', async ({
     client: api,
