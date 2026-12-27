@@ -75,11 +75,21 @@ const emailConfig = {
    * The website, for Private mailboxes: people sign in to Gmail or Microsoft
    * 365 in their browser, which fetches and sends their mail itself
    * (frontend/mail/lib/website_mail.ts). Only a client id each, no secret.
-   * The return address is APP_URL/mail-signed-in.html.
+   * The return address is APP_URL/mail-signed-in.html. Without ids of their
+   * own, the same apps as Always on mailboxes: a Google web client and a
+   * Microsoft app registration can take this return address too (README).
    */
   website: {
-    google: env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ?? null,
-    microsoft: env.get('MICROSOFT_WEBSITE_MAIL_CLIENT_ID') ?? null,
+    google:
+      env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ||
+      env.get('GOOGLE_MAIL_CLIENT_ID') ||
+      env.get('GOOGLE_CLIENT_ID') ||
+      null,
+    microsoft:
+      env.get('MICROSOFT_WEBSITE_MAIL_CLIENT_ID') ||
+      env.get('MICROSOFT_MAIL_CLIENT_ID') ||
+      env.get('MICROSOFT_CLIENT_ID') ||
+      null,
     /**
      * Any other provider: the page signs in to its mail server through this
      * one, which only passes encrypted bytes along
