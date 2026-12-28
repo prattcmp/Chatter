@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
 import Label from '#models/mail/label'
 import { labelValidator } from '#validators/mail/message'
+import ProtonFolders from '#services/mail/proton_mail/proton_folders'
 
 function labelJson(label: Label, counts?: Map<number, { total: number; unread: number }>) {
   return {
@@ -67,15 +68,20 @@ export default class LabelsController {
         errors: [{ field: 'name', message: 'You already have a label with that name.' }],
       })
     }
+    const was = label.name
     label.merge({ name, color })
     await label.save()
+    // A Proton label of the same name is renamed at Proton too.
+    ProtonFolders.queueRename(userId, was, name)
     return { label: labelJson(label) }
   }
 
-  /** The label goes; its messages stay where they are. */
+  /** The label goes; its messages stay where they are. At Proton too. */
   async destroy({ auth, params }: HttpContext) {
-    const label = await this.find(auth.getUserOrFail().id, params.id)
+    const userId = auth.getUserOrFail().id
+    const label = await this.find(userId, params.id)
     await label.delete()
+    ProtonFolders.queueDelete(userId, label.name)
     return { deleted: true }
   }
 

@@ -10,6 +10,8 @@ import CustomFolder from '#models/mail/custom_folder'
 import ImapWriter from '#services/mail/imap_writer'
 import { runInBackground } from '#services/mail/background'
 import MailSeal from '#services/mail/mail_seal'
+import { labelIdsOf } from '#services/mail/labels'
+import ProtonFolders from '#services/mail/proton_mail/proton_folders'
 
 type RuleLike = Pick<Rule, 'match' | 'conditions' | 'actions' | 'stopProcessing'> & {
   id?: number
@@ -63,7 +65,11 @@ export default class RulesService {
       label: (id) => has(labels, id),
       folder: (id) => has(folders, id),
     })
-    if (did.labels.length) await message.related('labels').sync(did.labels, false)
+    if (did.labels.length) {
+      const before = await labelIdsOf(message)
+      await message.related('labels').sync(did.labels, false)
+      ProtonFolders.queueLabels(message, before, [...new Set([...before, ...did.labels])])
+    }
     if (did.changed) {
       await message.save()
       ImapWriter.queueSync(message, { moved: did.moved })

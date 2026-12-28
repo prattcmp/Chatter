@@ -16,6 +16,11 @@ import CustomFolder from '#models/mail/custom_folder'
 import Message from '#models/mail/message'
 import { mailServerProblem } from '#services/mail/plain_errors'
 import ProtonMail from '#services/mail/proton_mail/proton_mail_service'
+import ProtonFolders, {
+  isProton,
+  isProtonContainer,
+  protonKind,
+} from '#services/mail/proton_mail/proton_folders'
 import { storeRawMessage } from '#services/mail/mail_store'
 import { imapClient } from '#services/mail/imap_connection'
 import PhoneMail from '#services/mail/phone_mail'
@@ -96,7 +101,8 @@ export default class MailSyncService {
     try {
       client = await imapClient(account)
       await client.connect()
-      const rows = await this.folderRows(client, account)
+      const listed = await client.list()
+      const rows = await this.rowsFor(account, listed)
       for (const row of rows) fetched += await this.catchUp(client, account, row, budget)
       // Bridge had all of it before this catch-up: from now on, all that comes is new.
       if (account.bridgeSince && ProtonMail.broughtIn(account)) account.bridgeSince = null
@@ -105,6 +111,8 @@ export default class MailSyncService {
       const round = await this.backfillRound(client, account, rows, budget)
       fetched += round.fetched
       more = round.more
+      // Proton's labels, on what's here now (ProtonFolders).
+      if (isProton(account)) await ProtonFolders.syncLabels(client, account, listed)
       if (account.bridgeUserId) {
         if ((await this.leftToKeep(account)) <= 0) atKeep.add(account.id)
         else atKeep.delete(account.id)
@@ -131,12 +139,13 @@ export default class MailSyncService {
     return mailServerProblem(error, 'incoming', account)
   }
 
-  /** The account's folders on its server, as rows here (made the first time), in back-fill order. */
-  private static async folderRows(client: ImapFlow, account: MailAccount) {
-    return this.rowsFor(account, await client.list())
-  }
-
+  /**
+   * The account's folders on its server, as rows here (made the first time),
+   * in back-fill order. Proton's labels aren't folders here (ProtonFolders).
+   */
   static async rowsFor(account: MailAccount, listed: Listed[]) {
+    const proton = isProton(account)
+    if (proton) await ProtonFolders.tidy(account)
     const mapped = mapFolders(listed)
     const rows: MailAccountFolder[] = []
     for (const [folder, path] of mapped) {
@@ -151,7 +160,9 @@ export default class MailSyncService {
     }
     // The server's other folders: folders of your own here.
     for (const entry of customFolders(listed, new Set(mapped.values()))) {
-      const row = await this.customRow(account, entry.path)
+      const kind = proton ? protonKind(entry.path) : null
+      if (kind?.kind === 'label' || (proton && isProtonContainer(entry.path))) continue
+      const row = await this.customRow(account, entry.path, kind?.name)
       if (!row.ignored) rows.push(row)
     }
     return rows.sort((a, b) => BACKFILL_ORDER.indexOf(a.folder) - BACKFILL_ORDER.indexOf(b.folder))
@@ -478,16 +489,19 @@ export default class MailSyncService {
     }
   }
 
-  /** The row for one of the server's own folders, making the Chatter folder for it the first time. */
-  private static async customRow(account: MailAccount, path: string) {
+  /**
+   * The row for one of the server's own folders, making the Chatter folder for
+   * it the first time: under `name`, or its path ("Folders/Work" is "Work").
+   */
+  private static async customRow(account: MailAccount, path: string, name = path) {
     const existing = await MailAccountFolder.query()
       .where('mailAccountId', account.id)
       .where('path', path)
       .first()
     if (existing && (existing.customFolderId || existing.ignored)) return existing
     const folder = await CustomFolder.firstOrCreate(
-      { userId: account.userId, name: path.slice(0, 200) },
-      { userId: account.userId, name: path.slice(0, 200) }
+      { userId: account.userId, name: name.slice(0, 200) },
+      { userId: account.userId, name: name.slice(0, 200) }
     )
     const row = existing ?? new MailAccountFolder()
     row.merge({ mailAccountId: account.id, path, folder: 'custom', customFolderId: folder.id })
