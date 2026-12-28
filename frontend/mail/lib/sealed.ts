@@ -7,7 +7,7 @@
  * server has to read one message to do something with it (send a draft, say),
  * the call gets that message's own keys to send along (`withItemKeys`).
  */
-import { watch } from 'vue'
+import { shallowRef, watch } from 'vue'
 import type { Address } from '@shared/mail/addresses'
 import type { SealedFile, SealedMessage, SealedSummary } from '@shared/mail/sealed'
 import { type Bytes, toB64 } from '@shared/e2ee/bytes'
@@ -133,11 +133,18 @@ function remember(id: number, item: Bytes, files: Record<string, string> | null)
 
 type Sealed<S> = { id: number; subject: string; sealed?: S }
 
+/**
+ * Something was shown as "Encrypted message" because this device's keys
+ * weren't here yet (locked, or before it was known that mail is encrypted).
+ * The list loads again once they are (mailbox_store.ts).
+ */
+export const shownLocked = shallowRef(false)
+
 /** What a message says when it can't be opened here. */
-const unreadable = () => ({
-  subject: keys.value ? 'This message can’t be opened' : 'Encrypted message',
-  snippet: '',
-})
+function unreadable() {
+  if (!keys.value) shownLocked.value = true
+  return { subject: keys.value ? 'This message can’t be opened' : 'Encrypted message', snippet: '' }
+}
 
 /** A message in a list. */
 async function openSummary<M extends Sealed<SealedSummary>>(raw: M): Promise<M> {
