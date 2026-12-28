@@ -251,6 +251,9 @@ export interface ApiDefinition {
     yahoo: {
       signIn: typeof routes['mail.yahoo.sign_in']
     }
+    gmail: {
+      signIn: typeof routes['mail.gmail.sign_in']
+    }
     protonMail: {
       begin: typeof routes['mail.proton_mail.begin']
       continue: typeof routes['mail.proton_mail.continue']
