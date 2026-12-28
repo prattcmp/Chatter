@@ -165,7 +165,7 @@ export class E2eeClient {
    * keys are saved over it (`registerDevice`).
    */
   async refresh() {
-    const server = (await this.loadIdentity()).identity
+    const { identity: server } = await this.loadIdentity()
     if (this.store.locked) return (this.status = server ? 'pin' : 'new')
     let local: LocalAccount | null = null
     try {

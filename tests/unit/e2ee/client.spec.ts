@@ -126,7 +126,14 @@ let server: FakeServer
 const open = (): Promise<any> => modules.E2eeClient.open(USER)
 const historyKey = (client: any) => Buffer.from(client.account.historyKey).toString('hex')
 /** Whether this browser still has what `setUp` saved. */
-const kept = async () => (await modules.Keystore.open(USER.id)).get('note').catch(() => null)
+async function kept() {
+  const store = await modules.Keystore.open(USER.id)
+  return store.get('note').catch(() => null)
+}
+/** What the app says when it's opened again. */
+const reopened = () => open().then(({ status }) => status)
+/** What a failed attempt says. */
+const complaint = (work: Promise<unknown>) => failure(work).then((failed) => failed?.says)
 
 /** An account with encryption on, unlocked by PASSWORD, with something saved here. */
 async function setUp() {
@@ -197,9 +204,9 @@ test.group('Account keys in the browser', (group) => {
 
     // Read as nothing, though it's there: a browser that can't unwrap it.
     const missing = (key: string) => (key === `u${USER.id}/storage-key` ? 'nothing here' : key)
-    assert.equal((await withReads(missing, open)).status, 'locked')
+    assert.equal(await withReads(missing, reopened), 'locked')
 
-    assert.equal((await open()).status, 'ready')
+    assert.equal(await reopened(), 'ready')
     assert.equal(await kept(), 'still here')
   })
 
@@ -210,13 +217,13 @@ test.group('Account keys in the browser', (group) => {
 
     const { identity } = server
     server.identity = null
-    assert.equal((await open()).status, 'new')
+    assert.equal(await reopened(), 'new')
     assert.equal(await kept(), 'still here')
     server.identity = identity
-    assert.equal((await open()).status, 'ready')
+    assert.equal(await reopened(), 'ready')
 
     server.devices[0].revoked = true
-    assert.equal((await open()).status, 'locked')
+    assert.equal(await reopened(), 'locked')
     assert.isNull(await kept())
   })
 
@@ -238,7 +245,7 @@ test.group('Account keys in the browser', (group) => {
       says: offline,
       wrong: false,
     })
-    assert.equal((await failure(client.unlockWithRecoveryKey(recoveryKey)))?.says, offline)
+    assert.equal(await complaint(client.unlockWithRecoveryKey(recoveryKey)), offline)
     server.fault = { path, reply: { status: 500, body: { message: 'Oops' } } }
     assert.deepEqual(await failure(client.unlockWithPassword(PASSWORD)), {
       says: 'Chatter is having trouble right now. Try again in a moment.',
@@ -298,15 +305,19 @@ test.group('Account keys in the browser', (group) => {
     const client = await open()
 
     // Forgotten and set anew: the server drops the old password's copy of the keys.
-    server.loginKey = (await keysFor(OTHER)).publicKey
+    const { publicKey } = await keysFor(OTHER)
+    server.loginKey = publicKey
     server.unlockMethods = server.unlockMethods.filter(({ kind }) => kind !== 'password')
 
     const says =
       "That's your password, but it wasn't linked to your encryption keys when it was set, so it can't unlock your messages. Use your recovery key instead."
     assert.deepEqual(await failure(client.unlockWithPassword(OTHER)), { says, wrong: false })
     const proof = { kind: 'password', password: OTHER }
-    assert.equal((await failure(client.prepareNewRecoveryKey(proof)))?.says, says)
-    assert.isTrue((await failure(client.unlockWithPassword(PASSWORD)))?.wrong)
+    assert.equal(await complaint(client.prepareNewRecoveryKey(proof)), says)
+    assert.equal(
+      await complaint(client.unlockWithPassword(PASSWORD)),
+      "That password doesn't match"
+    )
 
     await client.unlockWithRecoveryKey(recoveryKey)
     assert.equal(historyKey(client), history)
