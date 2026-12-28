@@ -1598,13 +1598,39 @@ export interface Registry {
     methods: ["PUT"]
     pattern: '/api/mail/vacation'
     types: {
-      body: ExtractBody<InferInput<(typeof import('#validators/mail/message').vacationValidator)>>
+      body: {}
       paramsTuple: []
       params: {}
-      query: ExtractQuery<InferInput<(typeof import('#validators/mail/message').vacationValidator)>>
+      query: {}
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>>
-      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
-      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['update']>>>
+    }
+  }
+  'mail.vacation.show_mailbox': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/accounts/:id/vacation'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['showMailbox']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['showMailbox']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['showMailbox']>>>
+    }
+  }
+  'mail.vacation.update_mailbox': {
+    methods: ["PUT"]
+    pattern: '/api/mail/accounts/:id/vacation'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['updateMailbox']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['updateMailbox']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/vacation_controller').default['updateMailbox']>>>
     }
   }
   'mail.responders.index': {

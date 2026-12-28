@@ -186,6 +186,8 @@ export interface ApiDefinition {
     vacation: {
       show: typeof routes['mail.vacation.show']
       update: typeof routes['mail.vacation.update']
+      showMailbox: typeof routes['mail.vacation.show_mailbox']
+      updateMailbox: typeof routes['mail.vacation.update_mailbox']
     }
     responders: {
       index: typeof routes['mail.responders.index']
