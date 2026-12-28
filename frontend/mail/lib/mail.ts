@@ -1081,10 +1081,15 @@ export const customFolders = {
 
 /* --------------------------------- Vacation -------------------------------- */
 
+/** The one for all Always on mailboxes, or with `mailbox` that one's own, which takes its place while on. */
+const vacationUrl = (mailbox?: number) =>
+  mailbox ? `/api/mail/accounts/${mailbox}/vacation` : '/api/mail/vacation'
+
 export const vacation = {
-  show: () => api.get<{ vacation: Vacation }>('/api/mail/vacation').then((r) => r.vacation),
-  save: (form: Vacation) =>
-    settled(api.put<{ vacation: Vacation }>('/api/mail/vacation', form)).then((r) => r.vacation),
+  show: (mailbox?: number) =>
+    api.get<{ vacation: Vacation }>(vacationUrl(mailbox)).then((r) => r.vacation),
+  save: (form: Vacation, mailbox?: number) =>
+    settled(api.put<{ vacation: Vacation }>(vacationUrl(mailbox), form)).then((r) => r.vacation),
 }
 
 /** A vacation reply that the server sends for a Private mailbox, for its dates alone. */

@@ -7,6 +7,7 @@ import Message from '#models/mail/message'
 import User from '#models/user'
 import MailSettings from '#models/mail/mail_settings'
 import MailAccount from '#models/mail/mail_account'
+import MailAccountVacation from '#models/mail/mail_account_vacation'
 import MailDeliveryService from '#services/mail/mail_delivery_service'
 import { runInBackground } from '#services/mail/background'
 import ContactsService from '#services/mail/contacts_service'
@@ -63,18 +64,18 @@ export default class VacationService {
   static async consider(of: Message | number, headers: IncomingHeaders, now = DateTime.now()) {
     const message = typeof of === 'number' ? await Message.find(of) : of
     if (!message || message.folder !== 'inbox' || message.isMuted) return false
-    const settings = await MailSettings.for(message.userId)
-    if (!settings.vacationEnabled) return false
-    if (settings.vacationStartsAt && now < settings.vacationStartsAt) return false
-    if (settings.vacationEndsAt && now > settings.vacationEndsAt) return false
+    const settings = await this.settingsFor(message)
+    if (!settings.enabled) return false
+    if (settings.startsAt && now < settings.startsAt) return false
+    if (settings.endsAt && now > settings.endsAt) return false
 
     const accounts = await MailAccount.query().where('userId', message.userId)
     const mine = accounts.flatMap((a) => a.emailAddress ?? [])
     const letter: Incoming = { ...lettersPart(message), ...headers }
-    const sender = answerable(letter, mine, settings.vacationStartsAt, now)
+    const sender = answerable(letter, mine, settings.startsAt, now)
     if (!sender) return false
 
-    if (settings.vacationContactsOnly) {
+    if (settings.contactsOnly) {
       const like = `%${sender.address.toLowerCase().replace(/[!%_]/g, (c) => `!${c}`)}%`
       const known = message.sealKey
         ? await ContactsService.wroteTo(message.userId, sender.address)
@@ -87,7 +88,7 @@ export default class VacationService {
       if (!known) return false
     }
 
-    const reply = { subject: settings.vacationSubject, body: settings.vacationBody }
+    const reply = { subject: settings.subject, body: settings.body }
     const account = accounts.find((a) => a.id === message.mailAccountId && a.canSend) ?? null
     try {
       // Came to an account that can't send (or has since been removed): there's no right address to answer from.
@@ -98,6 +99,26 @@ export default class VacationService {
     } catch (error) {
       logger.warn({ err: error, messageId: message.id }, 'Vacation reply failed')
       return false
+    }
+  }
+
+  /**
+   * Which reply a message gets: its mailbox's own while that's on (dates and
+   * all, even before its first day), else the one for all of them.
+   */
+  static async settingsFor(message: Message) {
+    const own = message.mailAccountId
+      ? await MailAccountVacation.findBy('mailAccountId', message.mailAccountId)
+      : null
+    if (own?.enabled) return own
+    const all = await MailSettings.for(message.userId)
+    return {
+      enabled: all.vacationEnabled,
+      startsAt: all.vacationStartsAt,
+      endsAt: all.vacationEndsAt,
+      subject: all.vacationSubject,
+      body: all.vacationBody,
+      contactsOnly: all.vacationContactsOnly,
     }
   }
 

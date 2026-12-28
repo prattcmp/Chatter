@@ -52,11 +52,18 @@ const iso = (value: string) => (value ? new Date(value).toISOString() : null)
 const mailboxes = computed(() => appState.mail?.accounts ?? [])
 const alwaysOn = computed(() => mailboxes.value.filter((one) => !one.private))
 
-/** 'server': one reply for every mailbox that's Always on. Or a Private mailbox's id. */
+/**
+ * 'server': one reply for every mailbox that's Always on. Or a mailbox's id:
+ * an Always on one's own (in place of that one while it's on), or a Private one's.
+ * Those kept on this computer have the one for all of them.
+ */
 const targets = computed(() => [
   ...(alwaysOn.value.length || !mailboxes.value.length
     ? [{ id: 'server' as const, label: 'All mailboxes that are Always on' }]
     : []),
+  ...alwaysOn.value
+    .filter((one) => !one.local)
+    .map(({ id, label }) => ({ id, label: `${label} only` })),
   ...mailboxes.value.filter((one) => one.private).map(({ id, label }) => ({ id, label })),
 ])
 const target = ref<'server' | number>('server')
@@ -69,15 +76,18 @@ watch(
 )
 
 const mailbox = computed(() => mailboxes.value.find((one) => one.id === target.value) ?? null)
+/** An Always on mailbox's own reply: the server sends it, in place of the one for all. */
+const ownAlwaysOn = computed(() => mailbox.value !== null && !mailbox.value.private)
 /** Gmail or Microsoft 365, for a Private mailbox there: they send it themselves. */
 const provider = computed(() => {
-  const its = mailbox.value?.provider
+  if (!mailbox.value?.private) return null
+  const its = mailbox.value.provider
   return its === 'google' || its === 'microsoft' ? its : null
 })
 const providerName = computed(() => (provider.value === 'google' ? 'Gmail' : 'Microsoft'))
 const here = computed(() => mailbox.value !== null && signedInHere(mailbox.value.id))
 /** A Private mailbox whose provider has none: the server has to send it. */
-const byServer = computed(() => !provider.value && mailbox.value !== null)
+const byServer = computed(() => !provider.value && Boolean(mailbox.value?.private))
 /** What it has now for that. */
 const responder = ref<Responder | null>(null)
 /** The provider wants to hear once more that Chatter may change it. */
@@ -113,7 +123,7 @@ async function load() {
       return
     }
     if (!provider.value) {
-      const saved = await vacationApi.show()
+      const saved = await vacationApi.show(ownAlwaysOn.value ? mailbox.value!.id : undefined)
       if (target.value === asked) show(saved)
       return
     }
@@ -212,7 +222,10 @@ async function save() {
       return
     }
     if (byServer.value) return await saveResponder(vacation)
-    const saved = await vacationApi.save(vacation)
+    const saved = await vacationApi.save(
+      vacation,
+      ownAlwaysOn.value ? mailbox.value!.id : undefined
+    )
     form.startsAt = local(saved.startsAt)
     saidSo(saved.enabled)
   } catch (error) {
@@ -254,6 +267,21 @@ const check = 'size-4 accent-[var(--btn)]'
         <option v-for="one in targets" :key="one.id" :value="one.id">{{ one.label }}</option>
       </select>
     </div>
+
+    <p
+      v-if="ownAlwaysOn && loaded"
+      class="mt-3 text-px-13 text-muted"
+      data-testid="vacation-own-note"
+    >
+      While this is on, {{ mailbox?.label }} sends this reply instead of the one for all mailboxes.
+      Turned off, it sends that one again.
+    </p>
+    <p
+      v-else-if="target === 'server' && targets.length > 1 && loaded"
+      class="mt-3 text-px-13 text-muted"
+    >
+      A mailbox with a reply of its own turned on sends that one instead.
+    </p>
 
     <p
       v-if="provider && !here"

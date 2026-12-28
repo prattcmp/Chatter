@@ -126,6 +126,13 @@ router
         // The vacation auto-reply.
         router.get('vacation', [controllers.mail.Vacation, 'show']).as('mail.vacation.show')
         router.put('vacation', [controllers.mail.Vacation, 'update']).as('mail.vacation.update')
+        // An Always on mailbox's own, in place of the one for all of them while it's on.
+        router
+          .get('accounts/:id/vacation', [controllers.mail.Vacation, 'showMailbox'])
+          .as('mail.vacation.show_mailbox')
+        router
+          .put('accounts/:id/vacation', [controllers.mail.Vacation, 'updateMailbox'])
+          .as('mail.vacation.update_mailbox')
         // For a Private mailbox whose provider has none of its own.
         router.get('responders', [controllers.mail.Responders, 'index']).as('mail.responders.index')
         router

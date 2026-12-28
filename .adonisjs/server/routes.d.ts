@@ -127,6 +127,8 @@ export type ScannedRoutes = {
     'mail.invites.rsvp': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.vacation.show': { paramsTuple?: []; params?: {} }
     'mail.vacation.update': { paramsTuple?: []; params?: {} }
+    'mail.vacation.show_mailbox': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'mail.vacation.update_mailbox': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.responders.index': { paramsTuple?: []; params?: {} }
     'mail.responders.store': { paramsTuple?: []; params?: {} }
     'mail.responders.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -275,6 +277,7 @@ export type ScannedRoutes = {
     'mail.messages.eml': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.invites.ics': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.vacation.show': { paramsTuple?: []; params?: {} }
+    'mail.vacation.show_mailbox': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.responders.index': { paramsTuple?: []; params?: {} }
     'mail.settings_home.show': { paramsTuple?: []; params?: {} }
     'mail.custom_folders.index': { paramsTuple?: []; params?: {} }
@@ -355,6 +358,7 @@ export type ScannedRoutes = {
     'mail.messages.eml': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.invites.ics': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.vacation.show': { paramsTuple?: []; params?: {} }
+    'mail.vacation.show_mailbox': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.responders.index': { paramsTuple?: []; params?: {} }
     'mail.settings_home.show': { paramsTuple?: []; params?: {} }
     'mail.custom_folders.index': { paramsTuple?: []; params?: {} }
@@ -486,6 +490,7 @@ export type ScannedRoutes = {
     'mail.encryption.update': { paramsTuple?: []; params?: {} }
     'mail.messages.labels': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.vacation.update': { paramsTuple?: []; params?: {} }
+    'mail.vacation.update_mailbox': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.mirror.update': { paramsTuple?: []; params?: {} }
     'mail.custom_folders.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.labels.update': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }

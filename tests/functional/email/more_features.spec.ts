@@ -746,6 +746,60 @@ test.group('Vacation reply', (group) => {
     const refused = await api(client).put('/api/mail/vacation', { enabled: true, body: '' })
     refused.assertStatus(422)
   })
+
+  test('a mailbox’s own reply takes the place of the one for all while it’s on', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const user = await localUser()
+    const smtp = await startSmtpServer()
+    cleanup(() => smtp.close())
+    await sendThrough(smtp.port)
+    const mailbox = await accountOf(user)
+    const own = `/api/mail/accounts/${mailbox}/vacation`
+
+    // Never set: off, so the one for all of them goes out.
+    const none = await api(client).get(own)
+    none.assertStatus(200)
+    assert.isFalse(none.body().vacation.enabled)
+    await turnOn(client, { body: 'Everyone: away.' })
+    await incoming(user, { From: 'Al <al@else.example>' })
+    assert.include(smtp.received.at(-1)!.raw, 'Everyone: away.')
+
+    // Its own, on: that one instead, subject and all.
+    const set = await api(client).put(own, {
+      enabled: true,
+      subject: 'Work is closed',
+      body: 'This mailbox: away.',
+    })
+    set.assertStatus(200)
+    assert.deepInclude(set.body().vacation, { enabled: true, subject: 'Work is closed' })
+    await incoming(user, { From: 'Bea <bea@else.example>' })
+    assert.include(smtp.received.at(-1)!.raw, 'This mailbox: away.')
+    assert.include(smtp.received.at(-1)!.raw, 'Subject: Work is closed')
+
+    // Its own with later dates still stands in for the other: nothing until then.
+    await api(client).put(own, {
+      enabled: true,
+      body: 'Later.',
+      startsAt: DateTime.now().plus({ days: 3 }).toISO(),
+    })
+    const sent = smtp.received.length
+    await incoming(user, { From: 'Cal <cal@else.example>' })
+    assert.lengthOf(smtp.received, sent)
+
+    // Off again: back to the one for all.
+    await api(client).put(own, { enabled: false, body: '' })
+    await incoming(user, { From: 'Dee <dee@else.example>' })
+    assert.include(smtp.received.at(-1)!.raw, 'Everyone: away.')
+
+    // Checked like the other, and only for one's own mailboxes.
+    const empty = await api(client).put(own, { enabled: true, body: ' ' })
+    empty.assertStatus(422)
+    const other = await api(client).get(`/api/mail/accounts/${mailbox + 1000}/vacation`)
+    other.assertStatus(404)
+  })
 })
 
 test.group('Calendar invites', (group) => {

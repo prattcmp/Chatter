@@ -746,6 +746,18 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"vacation"]],
     types: placeholder as Registry['mail.vacation.update']['types'],
   },
+  'mail.vacation.show_mailbox': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/accounts/:id/vacation',
+    tokens: [[0,"api"],[0,"mail"],[0,"accounts"],[1,"id"],[0,"vacation"]],
+    types: placeholder as Registry['mail.vacation.show_mailbox']['types'],
+  },
+  'mail.vacation.update_mailbox': {
+    methods: ["PUT"],
+    pattern: '/api/mail/accounts/:id/vacation',
+    tokens: [[0,"api"],[0,"mail"],[0,"accounts"],[1,"id"],[0,"vacation"]],
+    types: placeholder as Registry['mail.vacation.update_mailbox']['types'],
+  },
   'mail.responders.index': {
     methods: ["GET","HEAD"],
     pattern: '/api/mail/responders',
