@@ -12,7 +12,8 @@ import { formatAddress } from '#shared/mail/addresses'
 import { parseListUnsubscribe } from '#shared/mail/unsubscribe'
 import Label from '#models/mail/label'
 import CustomFolder from '#models/mail/custom_folder'
-import { withLabelIds } from '#services/mail/labels'
+import { labelIdsOf, withLabelIds } from '#services/mail/labels'
+import ProtonFolders from '#services/mail/proton_mail/proton_folders'
 import {
   folderCounts,
   inboxOnly,
@@ -149,10 +150,13 @@ export default class MessagesController {
     if (mine.length !== new Set(labelIds).size) {
       return response.unprocessableEntity({ error: 'That label doesn’t exist.' })
     }
-    await message.related('labels').sync(mine.map((l) => l.id))
+    const before = await labelIdsOf(message)
+    const after = mine.map((l) => l.id)
+    await message.related('labels').sync(after)
     // Stamped as changed, so on-device search copies pick it up.
     message.updatedAt = DateTime.now()
     await message.save()
+    ProtonFolders.queueLabels(message, before, after)
     await withLabelIds([message])
     return { message: listItem(message) }
   }
@@ -213,10 +217,16 @@ export default class MessagesController {
         continue
       }
       if (label) {
+        const before = await labelIdsOf(message)
         if (action === 'label') await message.related('labels').sync([label.id], false)
         else await message.related('labels').detach([label.id])
         message.updatedAt = DateTime.now()
         await message.save()
+        const after =
+          action === 'label'
+            ? [...new Set([...before, label.id])]
+            : before.filter((id) => id !== label.id)
+        ProtonFolders.queueLabels(message, before, after)
         continue
       }
       if (action === 'read') message.isRead = true

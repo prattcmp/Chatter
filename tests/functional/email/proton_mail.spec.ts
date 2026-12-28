@@ -6,8 +6,14 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { ApiClient } from '@japa/api-client'
 import { test } from '@japa/runner'
 import app from '@adonisjs/core/services/app'
+import { DateTime } from 'luxon'
+import CustomFolder from '#models/mail/custom_folder'
+import Label from '#models/mail/label'
 import MailAccount from '#models/mail/mail_account'
+import MailAccountFolder from '#models/mail/mail_account_folder'
 import Message from '#models/mail/message'
+import { sqlTime } from '#services/database'
+import { labelIdsOf } from '#services/mail/labels'
 import Rule from '#models/mail/rule'
 import type User from '#models/user'
 import AccountService from '#services/account_service'
@@ -314,6 +320,121 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     assert.lengthOf(moved, 1)
     // History goes through no rules; this went through them.
     assert.equal(moved[0].filteredByRuleId, rule.id)
+  })
+
+  test('Proton’s folders are folders of your own, and its labels are labels, both ways', async ({
+    client,
+    assert,
+  }) => {
+    const { ada } = await people()
+    const account = await connected(client, ada)
+    const sync = async () => {
+      await MailSyncService.sync(account)
+      await MailSyncService.settled(account.id)
+      await drainBackground()
+    }
+    // What an earlier Chatter made of them: folders named "Folders/…" and "Labels/…".
+    const old = await CustomFolder.create({ userId: ada.id, name: 'Folders/Old' })
+    await MailAccountFolder.create({
+      ...{ mailAccountId: account.id, folder: 'custom', path: 'Folders/Old' },
+      customFolderId: old.id,
+    })
+    const oldLabel = await CustomFolder.create({ userId: ada.id, name: 'Labels/Receipts' })
+    await MailAccountFolder.create({
+      ...{ mailAccountId: account.id, folder: 'custom', path: 'Labels/Receipts' },
+      customFolderId: oldLabel.id,
+    })
+    await Message.create({
+      ...{ userId: ada.id, folder: 'custom', customFolderId: oldLabel.id, source: 'imap' },
+      ...{ mailAccountId: account.id, imapPath: 'Labels/Receipts', imapUid: 1, subject: 'Copy' },
+      ...{ textBody: '', snippet: '', to: [], cc: [], bcc: [], replyTo: [], isRead: false },
+      date: DateTime.now(),
+    })
+
+    // As Bridge shows them: a folder, and a label on the welcome message, which is in the Inbox.
+    const welcome = [
+      ...['From: Proton <hello@proton.example>', 'To: you@proton.me', 'Subject: Welcome'],
+      ...['Message-ID: <welcome@proton.example>', '', 'Hello'],
+    ].join('\r\n')
+    await withImap(account, async (imap) => {
+      await imap.mailboxCreate('Folders/Work')
+      await imap.append(
+        'Folders/Work',
+        ['Subject: Work note', 'Message-ID: <work@example.org>', '', 'Hi'].join('\r\n')
+      )
+      await imap.mailboxCreate('Labels/Receipts')
+      await imap.append('Labels/Receipts', welcome)
+    })
+    await sync()
+
+    const folders = await CustomFolder.query().where('userId', ada.id).orderBy('name')
+    assert.deepEqual(
+      folders.map(({ name }) => name),
+      ['Old', 'Work']
+    )
+    const work = await Message.findByOrFail('subject', 'Work note')
+    assert.equal(work.customFolderId, folders[1].id)
+    // The label's copies aren't messages of their own: the Inbox's has the label.
+    assert.isNull(await Message.findBy('imapPath', 'Labels/Receipts'))
+    const hello = await Message.query().where('userId', ada.id).where('subject', 'Welcome')
+    assert.lengthOf(hello, 1)
+    const receipts = await Label.findByOrFail('name', 'Receipts')
+    assert.deepEqual(await labelIdsOf(hello[0]), [receipts.id])
+
+    // Taken off at Proton: off here (once nothing changed it here just now).
+    await withImap(account, async (imap) => {
+      const lock = await imap.getMailboxLock('Labels/Receipts')
+      await imap.messageDelete('1:*').finally(() => lock.release())
+    })
+    await Message.query()
+      .where('id', hello[0].id)
+      .update({ updatedAt: sqlTime(DateTime.now().minus({ hours: 1 })) })
+    await sync()
+    assert.deepEqual(await labelIdsOf(hello[0]), [])
+
+    // Put on in Chatter: on at Proton; taken off, renamed and deleted the same.
+    const inLabel = (path: string) =>
+      withImap(account, async (imap) => {
+        const boxes = await imap.list()
+        if (!boxes.some((box) => box.path === path)) return null
+        const ids: string[] = []
+        const lock = await imap.getMailboxLock(path)
+        try {
+          if (imap.mailbox && imap.mailbox.exists) {
+            for await (const item of imap.fetch('1:*', { envelope: true })) {
+              ids.push(item.envelope!.messageId!)
+            }
+          }
+        } finally {
+          lock.release()
+        }
+        return ids
+      })
+    const urgent = await call(client, ada, null, 'post', '/api/mail/labels', {
+      name: 'Urgent',
+      color: 'red',
+    })
+    const urgentId = urgent.body().label.id
+    const labelled = `/api/mail/messages/${hello[0].id}/labels`
+    const put = await call(client, ada, null, 'put', labelled, { labelIds: [urgentId] })
+    put.assertStatus(200)
+    await drainBackground()
+    assert.deepEqual(await inLabel('Labels/Urgent'), ['<welcome@proton.example>'])
+    const off = await call(client, ada, null, 'put', labelled, { labelIds: [] })
+    off.assertStatus(200)
+    await drainBackground()
+    assert.deepEqual(await inLabel('Labels/Urgent'), [])
+
+    await call(client, ada, null, 'put', `/api/mail/labels/${urgentId}`, {
+      name: 'Soon',
+      color: 'red',
+    })
+    await drainBackground()
+    assert.isNull(await inLabel('Labels/Urgent'))
+    assert.deepEqual(await inLabel('Labels/Soon'), [])
+    await call(client, ada, null, 'delete', `/api/mail/labels/${urgentId}`)
+    await drainBackground()
+    assert.isNull(await inLabel('Labels/Soon'))
   })
 
   test('says how far Bridge is with the mailbox, and being slow then is no error', async ({

@@ -9,6 +9,7 @@ import CustomFolder from '#models/mail/custom_folder'
 import { mailServerProblem } from '#services/mail/plain_errors'
 import { withImap } from '#services/mail/imap_connection'
 import { runInBackground } from '#services/mail/background'
+import { folderPath, isProton } from '#services/mail/proton_mail/proton_folders'
 
 /**
  * Changes made in Chatter to a message from an IMAP account, made on its
@@ -107,7 +108,10 @@ export default class ImapWriter {
     if (row) return row.path
     const folder = await CustomFolder.find(message.customFolderId)
     if (!folder) return null
-    const created = await client.mailboxCreate(folder.name)
+    // Proton's folders are all under "Folders/" (its labels under "Labels/").
+    const created = await client.mailboxCreate(
+      isProton(account) ? folderPath(folder.name) : folder.name
+    )
     await MailAccountFolder.updateOrCreate(
       { mailAccountId: account.id, path: created.path },
       { folder: 'custom', customFolderId: folder.id, ignored: false }
