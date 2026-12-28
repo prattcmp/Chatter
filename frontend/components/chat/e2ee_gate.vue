@@ -20,6 +20,7 @@ import { safeNext } from '~/components/navigation'
 import { useE2ee } from '~/composables/use_e2ee'
 import { useSavedPassword } from '~/composables/use_saved_password'
 import { ApiError } from '~/lib/http'
+import { WrongSecretError } from '~/lib/e2ee/client'
 import { PrfUnsupportedError, passkeysAvailable } from '~/lib/e2ee/passkey'
 import { api } from '~/lib/http'
 import { isPin } from '~/lib/secure_store'
@@ -41,10 +42,13 @@ const { client, status, error: loadError, sync, offerPasskey } = useE2ee()
 
 const busy = ref(false)
 const failure = ref<string | null>(null)
+/** The last failure was what was typed, not the connection, the server or this device. */
+let wrongSecret = false
 
 async function attempt(work: () => Promise<unknown>) {
   busy.value = true
   failure.value = null
+  wrongSecret = false
   try {
     await work()
     sync()
@@ -54,6 +58,7 @@ async function attempt(work: () => Promise<unknown>) {
       window.location.href = safeNext(String(error.body.confirmUrl))
       return
     }
+    wrongSecret = error instanceof WrongSecretError
     failure.value =
       error instanceof DOMException && error.name === 'NotAllowedError'
         ? 'The passkey prompt was closed. Try again.'
@@ -234,6 +239,8 @@ const hasPasswordMethod = computed(() => methods.value.some((m) => m.kind === 'p
 const hasAnyPassword = computed(() =>
   methods.value.some((m) => m.kind === 'password' || m.kind === 'passphrase')
 )
+/** The password only signs in: it was set without the old one, so it never got the keys. */
+const passwordOnlySignsIn = computed(() => hasAccountPassword.value && !hasAnyPassword.value)
 const unlockMode = ref<'choose' | 'recovery' | 'password'>('choose')
 const recoveryInput = ref('')
 const passwordInput = ref('')
@@ -249,8 +256,9 @@ watch(
       try {
         await client.value!.unlockWithPasswordUnlock(unlock)
         client.value!.forgetUnlockSecret()
-      } catch {
-        // E.g. the password changed elsewhere: fall back to the usual choices.
+      } catch (error) {
+        // It only signs in (see passwordOnlySignsIn): fall back to the usual choices.
+        if (!(error instanceof WrongSecretError)) throw error
       } finally {
         forgetUnlock()
       }
@@ -270,7 +278,7 @@ function unlockPassword() {
 const { offered, saved, wanted, check, read, saveIfWanted } = useSavedPassword(
   () => client.value?.user.passwordId
 )
-watch(client, check)
+watch(() => client.value?.user.passwordId, check)
 
 async function unlockSavedPassword() {
   const password = await read()
@@ -279,6 +287,8 @@ async function unlockSavedPassword() {
   await unlockPassword()
   if (!failure.value) return
   passwordInput.value = ''
+  // Any other failure says what to do, and the saved password may be fine.
+  if (!wrongSecret) return
   saved.value = false
   unlockMode.value = 'password'
   failure.value = "Your saved password didn't work. Type it instead."
@@ -570,6 +580,15 @@ function skipPasskey() {
         <h2 class="text-lg font-semibold">Unlock your messages</h2>
         <p class="mt-2 text-sm text-pretty text-muted">
           Your messages are end-to-end encrypted. Unlock your keys to use this browser.
+        </p>
+        <p
+          v-if="passwordOnlySignsIn"
+          class="mt-2 text-sm text-pretty text-muted"
+          data-testid="e2ee-password-only-signs-in"
+        >
+          Your password signs you in, but it can't unlock them: it wasn't linked to your encryption
+          keys when it was set. Use your
+          {{ hasPasskey ? 'passkey or recovery key' : 'recovery key' }} instead.
         </p>
 
         <div v-if="unlockMode === 'choose'" class="mt-6 flex flex-col gap-2">

@@ -259,6 +259,11 @@ once at setup. Locally, keys and messages live in IndexedDB, sealed with a
 non-extractable WebCrypto key, and logging out wipes them. An account can have
 10 browsers; another one retires the least recently used.
 
+Apart from that, a browser deletes what it has only when the server says that it
+was revoked or that encryption was reset, or once new keys are saved in its
+place. Storage that fails to answer is an error to try again, never a reason to
+start over, and only a secret that opens nothing is called wrong.
+
 ### Offline
 
 The app is a single page that routes on its own and fetches each page's data as JSON from the same URL. On the website a service worker keeps a copy of it, and the iOS app carries its own copy, so both open without a connection: your chats show from what's saved on the device, and sending waits for the connection. Settings and sign-in need the server. The iOS app runs from its own origin, so its session travels in a header kept in the Keychain instead of cookies.
@@ -317,7 +322,8 @@ itself signed out, so signing in again always takes your usual sign-in.
 - **The iPhone PIN** stops someone holding the phone, not someone who can break
   into its Keychain. With a saved password, the passcode gets past the PIN.
 - **Forgetting the password** means signing in by email link and unlocking with
-  a passkey or the recovery key.
+  a passkey or the recovery key. A new password set without the old one signs
+  in, but can't unlock keys from before it.
 - **Audit needed:** the hybrid KEM ratchet, the decoys and the anonymous
   mailboxes are custom designs. Have `shared/e2ee/`, `shared/chat/` and the
   `/m/*` gateway audited before relying on them in production.

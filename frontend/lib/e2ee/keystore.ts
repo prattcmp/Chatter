@@ -29,9 +29,26 @@ const TIMEOUT_MS = 15_000
 /** For the few that go through every record (re-sealing for a PIN). */
 const BULK_TIMEOUT_MS = 120_000
 
-export class StorageTimeoutError extends Error {
+/**
+ * This device's storage failed, which says nothing about what's in it: worth
+ * another try, never a reason to delete anything or to doubt a password.
+ */
+export class StorageError extends Error {
+  constructor(cause?: unknown, message?: string) {
+    const full = (cause as { name?: string } | null)?.name === 'QuotaExceededError'
+    super(
+      message ??
+        (full
+          ? 'This device is out of storage. Free up some space, then try again.'
+          : "This device's storage isn't working right now. Try again."),
+      { cause }
+    )
+  }
+}
+
+export class StorageTimeoutError extends StorageError {
   constructor() {
-    super("This device's storage isn't responding. Try again.")
+    super(undefined, "This device's storage isn't responding. Try again.")
   }
 }
 
@@ -61,7 +78,7 @@ function openDb() {
     request.onerror = () => {
       clearTimeout(timer)
       if (dbPromise === opening) dbPromise = null
-      reject(request.error)
+      reject(new StorageError(request.error))
     }
   })
   dbPromise = opening
@@ -93,7 +110,7 @@ function run<T>(
         } catch (error) {
           // The connection is closing or gone: the next call reconnects.
           reconnectKeystore()
-          throw error
+          throw new StorageError(error)
         }
         const timer = setTimeout(() => {
           // Aborted, so it can't land later behind the next caller's back.
@@ -105,18 +122,30 @@ function run<T>(
           reconnectKeystore()
           reject(new StorageTimeoutError())
         }, timeoutMs)
-        const request = work(tx.objectStore(STORE))
+        let request: IDBRequest<T>
+        try {
+          request = work(tx.objectStore(STORE))
+        } catch (error) {
+          // Refused at once, e.g. a key this device can't store right now.
+          clearTimeout(timer)
+          try {
+            tx.abort()
+          } catch {
+            // Already over.
+          }
+          throw new StorageError(error)
+        }
         tx.oncomplete = () => {
           clearTimeout(timer)
           resolve(request.result)
         }
-        tx.onerror = () => {
+        tx.onerror = (event) => {
           clearTimeout(timer)
-          reject(tx.error)
+          reject(new StorageError(tx.error ?? (event.target as IDBRequest).error))
         }
         tx.onabort = () => {
           clearTimeout(timer)
-          reject(tx.error ?? new StorageTimeoutError())
+          reject(tx.error ? new StorageError(tx.error) : new StorageTimeoutError())
         }
       })
   )
@@ -175,7 +204,10 @@ export class Keystore {
     }
     if (!key) {
       key = await newKey()
-      await rawPut(keyName, key)
+      // There, but not readable: it may be again later. This one replaces it
+      // only with new records (`startOver`), as the old ones need the old key.
+      const there = await run('readonly', (s) => s.getAllKeys(everythingOf(userId)))
+      if (!there.includes(keyName)) await rawPut(keyName, key)
     }
     return new Keystore(userId, key, false)
   }
@@ -313,6 +345,24 @@ export class Keystore {
 
   async put(key: string, value: unknown) {
     await rawPut(this.name(key), await seal(this.requireKey(), utf8(toStorable(value))))
+  }
+
+  /**
+   * Replaces every record for this user with one new one, in one step: if it
+   * fails, what was here is still here.
+   */
+  async startOver(key: string, value: unknown) {
+    const storageKey = this.requireKey()
+    const sealed = await seal(storageKey, utf8(toStorable(value)))
+    await run(
+      'readwrite',
+      (s) => {
+        s.delete(everythingOf(this.userId))
+        s.put(this.pin ? PIN_MARKER : storageKey, this.name('storage-key'))
+        return s.put(sealed, this.name(key))
+      },
+      BULK_TIMEOUT_MS
+    )
   }
 
   async delete(key: string) {
