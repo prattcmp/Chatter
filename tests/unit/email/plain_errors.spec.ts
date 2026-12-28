@@ -51,6 +51,16 @@ test.group('Plain errors', () => {
     )
   })
 
+  test('Gmail turning an app password down says to make a new one', ({ assert }) => {
+    const refused = failure('Command failed', { authenticationFailed: true })
+    const gmail = { isYahoo: false, isOAuth: false, imapHost: 'imap.gmail.com' }
+    assert.match(mailServerProblem(refused, 'incoming', gmail), /make a new one at Google/)
+    assert.notMatch(
+      mailServerProblem(refused, 'incoming', { ...gmail, imapHost: 'mail.example.org' }),
+      /Google/
+    )
+  })
+
   test('a model download that stops says why', ({ assert }) => {
     assert.match(downloadProblem(failure('write ENOSPC', { code: 'ENOSPC' })), /free space/)
     assert.match(downloadProblem(new TypeError('fetch failed')), /Check the connection/)

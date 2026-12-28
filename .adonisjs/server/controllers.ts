@@ -33,6 +33,7 @@ export const controllers = {
     CustomFolders: () => import('#controllers/mail/custom_folders_controller'),
     Drafts: () => import('#controllers/mail/drafts_controller'),
     Encryption: () => import('#controllers/mail/encryption_controller'),
+    Gmail: () => import('#controllers/mail/gmail_controller'),
     Invites: () => import('#controllers/mail/invites_controller'),
     Labels: () => import('#controllers/mail/labels_controller'),
     MailOauth: () => import('#controllers/mail/mail_oauth_controller'),

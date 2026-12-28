@@ -2,7 +2,8 @@
 /**
  * Adding a mail account: Gmail and Microsoft 365 sign in with their own
  * page (OAuth), and so does Yahoo where the server's app may, else with an
- * app password (yahoo_sign_in.vue). Proton Mail goes through the server's
+ * app password (yahoo_sign_in.vue). Gmail takes an app password too
+ * (gmail_sign_in.vue) where Google's page isn't set up or didn't work. Proton Mail goes through the server's
  * Bridge (proton_sign_in.vue), Always on only; anything else is set up by hand
  * (the form in accounts_section.vue).
  *
@@ -19,6 +20,8 @@ import MailboxMode from '~/mail/components/settings/mailbox_mode.vue'
 import ProtonSignIn from '~/mail/components/settings/proton_sign_in.vue'
 import EncryptFirst from '~/mail/components/settings/encrypt_first.vue'
 import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
+import GmailSignIn from '~/mail/components/settings/gmail_sign_in.vue'
+import { ApiError } from '~/mail/lib/http'
 import {
   PROVIDER_LABELS,
   accounts,
@@ -53,8 +56,12 @@ const mode = computed<Mode>({
   set: (now) => (picked.value = now),
 })
 const home = computed<AccountHome>(() => (mode.value === 'private' ? 'device' : 'server'))
-const choosing = ref<'pick' | 'proton' | 'yahoo'>('pick')
-/** Where a Yahoo sign-in goes: fixed once it starts, whatever the box says after. */
+const props = defineProps<{
+  /** Straight to Gmail's app password form (back from Google's sign-in failing on the website). */
+  startWithGmail?: boolean
+}>()
+const choosing = ref<'pick' | 'proton' | 'yahoo' | 'gmail'>(props.startWithGmail ? 'gmail' : 'pick')
+/** Where a Yahoo or Gmail app password sign-in goes: fixed once it starts, whatever the box says after. */
 const signingInAt = ref<AccountHome>('server')
 const busy = ref(false)
 
@@ -103,6 +110,33 @@ function chooseYahoo() {
   choosing.value = 'yahoo'
 }
 
+/** Whether Gmail can be added with an app password where the box says (not on older servers). */
+const gmailByPassword = computed(() =>
+  home.value === 'server' ? Boolean(providers.value?.gmail) : canSignInHere('imap')
+)
+/** How Gmail is signed in to: on Google's page where that's set up, else with an app password. */
+const gmailWay = computed<'oauth' | 'app-password' | null>(() => {
+  const google = home.value === 'server' ? providers.value?.google : canSignInHere('google')
+  if (google) return 'oauth'
+  return gmailByPassword.value ? 'app-password' : null
+})
+/** Why Google's own sign-in didn't work, shown above the app password form. */
+const gmailReason = ref<string | null>(null)
+
+function gmailAppPassword(reason: string | null = null) {
+  gmailReason.value = reason
+  signingInAt.value = home.value
+  choosing.value = 'gmail'
+}
+
+function chooseGmail() {
+  if (gmailWay.value === 'oauth') return void connect('google')
+  gmailAppPassword()
+}
+
+/** Google's sign-in went wrong (not a choice still to make, which the server asks for with 409). */
+const googleFailed = (err: unknown) => !(err instanceof ApiError) || err.status === 404
+
 /** Straight to the provider's own sign-in (accounts.connect). */
 async function connect(provider: OAuthProvider) {
   busy.value = true
@@ -125,6 +159,10 @@ async function connect(provider: OAuthProvider) {
     if (result) emit('added', result)
   } catch (err) {
     waitingFor.value = null
+    // Gmail has another way in: its app password form, saying why.
+    if (provider === 'google' && gmailByPassword.value && googleFailed(err)) {
+      return gmailAppPassword((err as Error).message)
+    }
     toast.error((err as Error).message)
   } finally {
     busy.value = false
@@ -183,23 +221,34 @@ const option =
       </p>
 
       <button
-        v-if="providers?.google || deviceProviders.includes('google')"
+        v-if="providers?.google || providers?.gmail || deviceProviders.includes('google')"
         type="button"
         :class="option"
-        :disabled="busy || unavailable('google')"
+        :disabled="busy || !gmailWay"
         data-testid="connect-google"
-        @click="encryptedFirst(() => connect('google'))"
+        @click="encryptedFirst(chooseGmail)"
       >
         <ProviderIcon provider="google" />
         <span class="flex-1">
           <span class="block text-sm font-medium">Gmail</span>
           <span class="block text-px-12.5 text-muted">
-            <template v-if="home === 'device' && unavailable('google')">{{
-              why('google')
-            }}</template>
-            <template v-else>Sign in with Google. No app password needed.</template>
+            <template v-if="home === 'device' && !gmailWay">{{ why('google') }}</template>
+            <template v-else-if="gmailWay === 'oauth'">
+              Sign in with Google. No app password needed.
+            </template>
+            <template v-else>With an app password you make at Google.</template>
           </span>
         </span>
+      </button>
+      <button
+        v-if="gmailWay === 'oauth' && gmailByPassword"
+        type="button"
+        class="-mt-1 self-start px-1 text-px-12.5 text-muted underline hover:text-ink disabled:opacity-50"
+        :disabled="busy"
+        data-testid="gmail-app-password"
+        @click="encryptedFirst(() => gmailAppPassword())"
+      >
+        Google sign-in not working? Use a Gmail app password instead
       </button>
       <button
         v-if="providers?.microsoft || deviceProviders.includes('microsoft')"
@@ -295,6 +344,14 @@ const option =
     <YahooSignIn
       v-else-if="choosing === 'yahoo'"
       :home="signingInAt"
+      @signed-in="emit('added', $event)"
+      @back="choosing = 'pick'"
+    />
+
+    <GmailSignIn
+      v-else-if="choosing === 'gmail'"
+      :home="signingInAt"
+      :reason="gmailReason"
       @signed-in="emit('added', $event)"
       @back="choosing = 'pick'"
     />

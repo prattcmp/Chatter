@@ -77,6 +77,7 @@ import type { Copied } from '@shared/mail/private/settings'
 import { ownFolderCalled } from '@shared/mail/private/courier'
 import { isVaultNumber } from '@shared/mail/vault/seal'
 import { NOT_ACCEPTED, isYahooServer, notYahoo, yahooAccess } from '@shared/mail/yahoo'
+import { NOT_ACCEPTED as GMAIL_NOT_ACCEPTED, gmailAccess, notGmail } from '@shared/mail/gmail'
 import type { MailProviders } from '~/mail/lib/app_state'
 
 export type MessageSummary = {
@@ -1661,6 +1662,43 @@ export const accounts = {
       // Said of any mail server (mailProblem). Yahoo's needs saying more plainly.
       if (/accept the user name or password/.test((error as Error).message)) {
         throw new Error(NOT_ACCEPTED)
+      }
+      throw error
+    }
+  },
+
+  /**
+   * Gmail with an app password made there (gmail_sign_in.vue), when Google's
+   * own sign-in doesn't work: checked at Google, then added (or updated) as
+   * an IMAP mailbox at Gmail's servers. `again`: a Gmail one already here.
+   */
+  gmailSignIn: async (
+    emailAddress: string,
+    password: string,
+    home: AccountHome = 'server',
+    again: MailAccount | null = null
+  ): Promise<MailAccount | number | null> => {
+    if (again && !sameAddress(emailAddress, again.emailAddress)) {
+      throw new Error(`That’s ${emailAddress}. Sign in as ${again.emailAddress}.`)
+    }
+    if (home !== 'device') {
+      if (home === 'server') serverMail.keeps = true
+      const reply = await at(home).post<{ account: MailAccount }>('/api/mail/gmail/sign-in', {
+        ...{ emailAddress, password },
+        ...(!again && promised(home)),
+      })
+      return reply.account
+    }
+    const wrong = notGmail(emailAddress)
+    if (wrong) throw new Error(wrong)
+    const how = { access: gmailAccess(emailAddress, password) }
+    try {
+      if (!again) return await accounts.addHere(how, { emailAddress })
+      return (await accounts.signInHere(again, how)) ? again.id : null
+    } catch (error) {
+      // Said of any mail server (mailProblem). Google's needs saying more plainly.
+      if (/accept the user name or password/.test((error as Error).message)) {
+        throw new Error(GMAIL_NOT_ACCEPTED)
       }
       throw error
     }

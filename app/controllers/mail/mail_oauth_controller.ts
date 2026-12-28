@@ -167,13 +167,8 @@ export default class MailOAuthController {
     response.type('html')
 
     if (request.input('error')) {
-      return response.send(
-        page(
-          ctx,
-          `${label} wasn’t connected`,
-          `<p>${escape(String(request.input('error_description') ?? 'The sign-in was cancelled.'))}</p>`
-        )
-      )
+      const why = String(request.input('error_description') ?? 'The sign-in was cancelled.')
+      return this.notConnected(ctx, provider, client, why)
     }
     const state = MailOAuthService.readState(
       String(request.input('state') ?? ''),
@@ -197,9 +192,7 @@ export default class MailOAuthController {
         return response.redirect().withQs(false).toPath(handbackPath(token, state.h))
       } catch (error) {
         logger.warn({ err: error, provider }, 'Connecting a mail account failed')
-        return response.send(
-          page(ctx, `${label} wasn’t connected`, `<p>${escape((error as Error).message)}</p>`)
-        )
+        return this.notConnected(ctx, provider, client, (error as Error).message)
       }
     }
     let account
@@ -207,9 +200,7 @@ export default class MailOAuthController {
       account = await MailOAuthService.connect(state, String(request.input('code')))
     } catch (error) {
       logger.warn({ err: error, provider }, 'Connecting a mail account failed')
-      return response.send(
-        page(ctx, `${label} wasn’t connected`, `<p>${escape((error as Error).message)}</p>`)
-      )
+      return this.notConnected(ctx, provider, client, (error as Error).message)
     }
     runInBackground(`first sync of mail account ${account.id}`, () => MailSyncService.sync(account))
 
@@ -229,6 +220,31 @@ export default class MailOAuthController {
         `<p>${escape(account.emailAddress ?? '')} now syncs with Chatter. You can close this tab and go back to the app.</p>`
       )
     )
+  }
+
+  /**
+   * Signing in at the provider didn't work, and why. For Gmail there's
+   * another way in, with an app password (GmailMailService): on the
+   * website, a button straight to it; in the apps, where to find it.
+   */
+  private notConnected(ctx: HttpContext, provider: OAuthProvider, client: Client, why: string) {
+    const label = OAUTH_PROVIDERS[provider].label
+    let body = `<p>${escape(why)}</p>`
+    const actions: { label: string; href: string }[] = []
+    if (provider === 'google') {
+      body +=
+        '<p>You can still connect Gmail with an app password: one Google makes just for Chatter, ' +
+        'once 2-Step Verification is on for your Google Account.</p>'
+      if (client === 'web') {
+        actions.push({
+          label: 'Use an app password',
+          href: '/settings/email/accounts?gmail=app-password',
+        })
+      } else {
+        body += '<p>Go back to Chatter, choose Gmail again, then Use an app password.</p>'
+      }
+    }
+    return ctx.response.send(page(ctx, `${label} wasn’t connected`, body, actions))
   }
 
   /**
