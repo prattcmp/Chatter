@@ -9,7 +9,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { Monitor, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { Monitor, Plus, RefreshCw, Settings, Trash2 } from '@lucide/vue'
 import TextField from '~/mail/components/text_field.vue'
 import ProviderIcon from '~/mail/components/provider_icon.vue'
 import ConnectAccount from '~/mail/components/settings/connect_account.vue'
@@ -583,6 +583,17 @@ const check = 'size-4 accent-[var(--btn)]'
           @click="sync(account)"
         >
           <RefreshCw :size="15" :class="busy === `sync-${account.id}` && 'animate-spin'" />
+        </button>
+        <!-- The row opens them too; this says that it can. -->
+        <button
+          type="button"
+          :class="button({ variant: 'ghost', size: 'sm' })"
+          :aria-label="`Settings for ${account.label}`"
+          title="Mailbox settings"
+          data-testid="account-settings"
+          @click="edit(account)"
+        >
+          <Settings :size="15" />
         </button>
       </li>
     </ul>

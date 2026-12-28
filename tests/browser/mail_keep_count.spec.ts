@@ -53,8 +53,8 @@ test.group('Browser: how many messages to keep', (group) => {
     await account.refresh()
     assert.equal(account.keepCount, 269)
 
-    // All: the number and slider step aside.
-    await page.getByTestId('account-row').getByRole('button').first().click()
+    // All: the number and slider step aside. Its settings open from the gear too.
+    await page.getByTestId('account-settings').click()
     await page.getByTestId('keep-all').check()
     assert.isTrue(await page.getByTestId('keep-count-number').isDisabled())
   })
