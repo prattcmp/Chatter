@@ -26,7 +26,9 @@ test.group('Browser: auth enabled', (group) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
 
+    // Signed out, / is the homepage, and Get started goes to sign-in.
     const page = await visit('/')
+    await page.getByTestId('home-start').click()
     await page.waitForURL('**/login')
     // Everything the browser sends, to check the password itself never leaves it.
     const sent: string[] = []
@@ -71,6 +73,9 @@ test.group('Browser: auth enabled', (group) => {
     await submit(page, '/login/password')
     await page.waitForURL('**/chats')
     await page.locator('[name="message"]').waitFor()
+    // Signed in, / opens the chats rather than the homepage.
+    await page.goto('/')
+    await page.waitForURL('**/chats')
 
     // Setup sent a public key and sign-in a signature; never the password.
     assert.isTrue(
