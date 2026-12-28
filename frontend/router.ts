@@ -14,7 +14,8 @@ import {
   type RouteRecordRaw,
 } from 'vue-router'
 import { STARTUP_WAIT_MS, retryDelay, timeBudget } from '@shared/startup'
-import { ApiError, OfflineError, REQUEST_TIMEOUT_MS, request } from '~/lib/http'
+import { Capacitor } from '@capacitor/core'
+import { ApiError, OfflineError, REQUEST_TIMEOUT_MS, bundled, request } from '~/lib/http'
 import {
   PAGE_CACHE_PREFIX,
   appState,
@@ -83,7 +84,19 @@ const SERVER_PAGES: [path: string, name: string][] = [
 const OFFLINE_PAGES = ['/settings/security', '/settings/messages', '/settings/appearance']
 
 const routes: RouteRecordRaw[] = [
-  { path: '/', redirect: '/chats' },
+  // The homepage, for visitors to the website. The signed in, the apps, and
+  // a server with sign-in off (one person's own) open on the chats. A local
+  // route, so the server never sees `/` and never saves it as the page to
+  // come back to after signing in.
+  {
+    path: '/',
+    component: page('home'),
+    meta: { local: true },
+    beforeEnter: () =>
+      appState.user || !appState.authEnabled || bundled || Capacitor.isNativePlatform()
+        ? '/chats'
+        : true,
+  },
   // Old bookmarks: the app opens on chat.
   { path: '/dashboard', redirect: '/chats' },
   {

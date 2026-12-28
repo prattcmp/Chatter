@@ -214,6 +214,12 @@ these protections beside Signal's and WhatsApp's, weak spots included. Its facts
 and sources are in `shared/comparison.ts`; when you check them again, update
 them there along with `CHECKED_ON`.
 
+**`/`** is the public homepage (`frontend/pages/home.vue`): the features with
+screenshots, and the key rows of the same comparison. It shows only on the
+website, with sign-in on, to someone signed out; everyone else (the apps, a
+server with sign-in off) opens on the chats. Its screenshots are resized
+copies of `docs/screenshots/` in `frontend/img/home/`.
+
 ### Protocol
 
 Signal's design, hardened against quantum attackers. The code is in
