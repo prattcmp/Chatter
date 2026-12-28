@@ -29,7 +29,8 @@ import { localMail, serverMail } from '~/mail/lib/sources'
 import { appState, leftOutOfInbox } from '~/mail/lib/app_state'
 import { OfflineError } from '~/mail/lib/http'
 import { patchReady, readReadyMail } from '~/mail/lib/ready_mail'
-import { mailLock } from '~/mail/lib/encryption_state'
+import { mailKeys, mailLock } from '~/mail/lib/encryption_state'
+import { shownLocked } from '~/mail/lib/sealed'
 import {
   forgetLocalResults,
   onLocalSearchChanged,
@@ -134,6 +135,13 @@ async function listPage(
 // This device's keys were unlocked (or reset): the list can be read now.
 watch(mailLock, (now, before) => {
   if (before !== 'off' && now === 'ready') void refresh()
+})
+// Shown as "Encrypted message" for want of keys, then they came: shown again.
+// Also when they came before it was known that mail is encrypted ("off" to "ready").
+watch([mailKeys, shownLocked], ([now, missed]) => {
+  if (!now || !missed || mailLock.value === 'locked') return
+  shownLocked.value = false
+  void refresh()
 })
 
 // The copy on the device changed: a search on screen runs again.
