@@ -116,6 +116,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   MICROSOFT_MAIL_CLIENT_ID: Env.schema.string.optional(),
   MICROSOFT_MAIL_CLIENT_SECRET: Env.schema.secret.optional(),
   GOOGLE_WEBSITE_MAIL_CLIENT_ID: Env.schema.string.optional(),
+  /** False: Gmail only by app password (config/email.ts), e.g. until Google verifies the app. */
+  GOOGLE_MAIL_OAUTH: Env.schema.boolean.optional(),
   MICROSOFT_WEBSITE_MAIL_CLIENT_ID: Env.schema.string.optional(),
   // Whether the website reaches other providers for Private mailboxes (TunnelController).
   EMAIL_WEBSITE_TUNNEL: Env.schema.boolean.optional(),

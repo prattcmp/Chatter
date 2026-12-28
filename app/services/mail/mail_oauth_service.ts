@@ -81,20 +81,25 @@ const usedTickets = new Map<string, number>()
 
 export default class MailOAuthService {
   static credentials(provider: OAuthProvider) {
-    return config.get<{ clientId: string; clientSecret: string; tenant?: string }>(
-      `email.oauth.${provider}`
-    )
+    return config.get<{
+      clientId: string
+      clientSecret: string
+      tenant?: string
+      /** False: not offered for connecting (GOOGLE_MAIL_OAUTH); existing ones still refresh. */
+      offered?: boolean
+    }>(`email.oauth.${provider}`)
   }
 
   /**
-   * The providers this server can connect: an id and secret configured. The
-   * desktop app's local engine signs in as a public app (PKCE, which every
-   * flow here uses, in place of a secret), so there an id is enough.
+   * The providers this server can connect: an id and secret configured, and
+   * not turned off. The desktop app's local engine signs in as a public app
+   * (PKCE, which every flow here uses, in place of a secret), so there an id
+   * is enough.
    */
   static enabled(): OAuthProvider[] {
     return (Object.keys(OAUTH_PROVIDERS) as OAuthProvider[]).filter((p) => {
-      const { clientId, clientSecret } = this.credentials(p)
-      return Boolean(clientId && (clientSecret || LocalMailMode.enabled))
+      const { clientId, clientSecret, offered } = this.credentials(p)
+      return offered !== false && Boolean(clientId && (clientSecret || LocalMailMode.enabled))
     })
   }
 
