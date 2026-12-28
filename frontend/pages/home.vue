@@ -32,7 +32,7 @@ type Shot = { src: string; alt: string; phone?: boolean }
 const FEATURES: { tag: string; title: string; body: string; points: string[]; shot: Shot }[] = [
   {
     tag: 'Post-quantum encryption',
-    title: 'Encrypted today, and against tomorrow’s computers',
+    title: 'Encrypted for today and tomorrow',
     body: 'Every chat, groups included, is end-to-end encrypted from the first message. The keys are built to resist quantum computers, so messages recorded now can’t be opened later.',
     points: [
       'PQXDH first contact with ML-KEM-1024',
@@ -46,7 +46,7 @@ const FEATURES: { tag: string; title: string; body: string; points: string[]; sh
   },
   {
     tag: 'Metadata privacy',
-    title: 'The server doesn’t know who you talk to',
+    title: 'We don’t know who you talk to',
     body: 'Each chat gets its own anonymous mailbox. Messages are dropped off with blind-signed passes that aren’t tied to your account, and your chat list and contacts live in an encrypted vault only your devices can open.',
     points: [
       'Anonymous per-chat mailboxes',
@@ -75,7 +75,7 @@ const FEATURES: { tag: string; title: string; body: string; points: string[]; sh
   },
   {
     tag: 'No phone number needed',
-    title: 'Sign up your way, and never lose your history',
+    title: 'Sign up your way and protect your history',
     body: 'Use an email, a phone number, or Google, Microsoft or Facebook. Encrypted backups are always on, unlocked with a passkey, your password or a recovery key.',
     points: [
       'Email, phone or social sign-in',
@@ -154,7 +154,7 @@ const wrap = 'mx-auto w-full max-w-[1100px] px-[30px] max-[640px]:px-5'
             id="hero"
             class="mt-3 text-px-52 leading-[1.04] font-normal tracking-[0.1px] text-balance max-[640px]:text-px-38"
           >
-            Private messaging, built for what comes next
+            Ultra-private messaging and email
           </h1>
           <p class="mt-5 max-w-[520px] text-px-17 leading-[1.6] text-pretty text-ink-2">
             Chatter encrypts every chat with keys made to withstand quantum computers, hides who you
