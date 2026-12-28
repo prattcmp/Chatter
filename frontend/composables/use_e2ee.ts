@@ -3,7 +3,7 @@
  * alive across Inertia page visits (layouts stay mounted, and this module
  * state does too).
  */
-import { shallowRef } from 'vue'
+import { shallowRef, triggerRef } from 'vue'
 import { E2eeClient, type E2eeStatus } from '~/lib/e2ee/client'
 import { reconnectKeystore } from '~/lib/e2ee/keystore'
 import { hasSecureStore, savedPassword } from '~/lib/secure_store'
@@ -65,9 +65,12 @@ async function open(user: User) {
   }
 }
 
-/** Re-reads `client.status` after a setup/unlock/sign-out step. */
+/** Re-reads the client after a setup/unlock/sign-out step: its status, and the ways to unlock. */
 function sync() {
-  if (client.value) status.value = client.value.status
+  if (!client.value) return
+  status.value = client.value.status
+  // The client isn't reactive, and may have read new ones from the server.
+  triggerRef(client)
 }
 
 export function useE2ee() {

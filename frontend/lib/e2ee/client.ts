@@ -24,6 +24,7 @@ import {
   sameIdentity,
 } from '@shared/e2ee/keys'
 import {
+  type AccountSecrets,
   type UnlockKind,
   type WrappedBlob,
   formatRecoveryKey,
@@ -38,6 +39,7 @@ import {
   wrapSecrets,
 } from '@shared/e2ee/backup'
 import type { HybridSig } from '@shared/e2ee/hybrid_sig'
+import { DecryptError } from '@shared/e2ee/primitives'
 import { deriveMailKeys, signMailKey } from '@shared/e2ee/mail'
 import { mailVaultKeys } from '@shared/mail/vault/seal'
 import {
@@ -79,6 +81,13 @@ export type UnlockMethod = {
   label: string | null
 }
 
+/** The master key, and what it opens. */
+type Opened = {
+  amk: Bytes
+  secrets: AccountSecrets
+  identity: { public: PublicIdentity; wrappedSecrets: WrappedBlob; version: number }
+}
+
 type IdentityState = { loginKey?: LoginPublicKey | null } & (
   | { identity: null }
   | {
@@ -92,6 +101,12 @@ export type RecoveryProof =
   | { kind: 'passkey' }
   | { kind: 'password'; password?: string; unlock?: Bytes }
   | { kind: 'recovery'; key: string }
+
+/** What was typed opens nothing. Anything else that goes wrong is some other error. */
+export class WrongSecretError extends Error {}
+
+const wrongPassword = () => new WrongSecretError("That password doesn't match")
+const wrongRecoveryKey = () => new WrongSecretError("That recovery key doesn't match")
 
 export class E2eeClient {
   status: E2eeStatus = 'loading'
@@ -133,21 +148,33 @@ export class E2eeClient {
 
   /* -------------------------------- Status -------------------------------- */
 
-  async refresh() {
+  /**
+   * The server's side as it is now. The client lives as long as the app is
+   * open, and the password or recovery key can change meanwhile, in Settings
+   * or on another device.
+   */
+  private async loadIdentity() {
     this.identityState = await api<IdentityState>('GET', '/e2ee/identity')
-    if (this.store.locked) {
-      // Nothing can be read yet, which doesn't mean it's broken: never wipe here.
-      if (this.identityState.identity) return (this.status = 'pin')
-      await this.store.reset()
-    }
+    return this.identityState
+  }
+
+  /**
+   * Local data goes only when the server says it's over for this device: it
+   * was revoked, or encryption was reset. Whatever else is wrong may pass
+   * (storage that fails, a server without its data), so it stays until new
+   * keys are saved over it (`registerDevice`).
+   */
+  async refresh() {
+    const { identity: server } = await this.loadIdentity()
+    if (this.store.locked) return (this.status = server ? 'pin' : 'new')
     let local: LocalAccount | null = null
     try {
       local = await this.store.get<LocalAccount>('account')
-    } catch {
-      // Unreadable local data (e.g. its storage key is gone): start clean.
-      await this.store.wipe()
+    } catch (error) {
+      // Storage that failed may work the next time.
+      if (!(error instanceof DecryptError)) throw error
+      // Sealed with a key that's gone: unlock again.
     }
-    const server = this.identityState.identity
 
     if (local && server && sameIdentity(local.identity, server.public)) {
       setDeviceId(local.deviceId)
@@ -162,7 +189,7 @@ export class E2eeClient {
         // This browser's device was revoked (e.g. from another device).
       }
     }
-    if (local) await this.store.wipe()
+    if (local && server) await this.store.wipe()
     setDeviceId(null)
     this.account = null
     this.status = server ? 'locked' : 'new'
@@ -222,6 +249,9 @@ export class E2eeClient {
     const amk = newAccountMasterKey()
     const recovery = newRecoveryKey()
     const userId = String(this.user.id)
+    // What this replaces, as the person saw it when they started. If another
+    // tab or device sets up keys meanwhile, the server refuses this.
+    let expectedVersion = this.identityState?.identity?.version ?? 0
 
     const commit = async (options: {
       passkey?: boolean
@@ -249,8 +279,6 @@ export class E2eeClient {
         methods.push(await passwordUnlockMethod(this.user.id, amk, options.passwordUnlock))
       }
 
-      const state = this.identityState
-      const expectedVersion = state && state.identity ? state.identity.version : 0
       this.identityState = await api<IdentityState>('PUT', '/e2ee/identity', {
         identity: identity.public,
         wrappedSecrets: await wrapSecrets(amk, userId, { ...identity.secrets, historyKey }),
@@ -258,7 +286,10 @@ export class E2eeClient {
         expectedVersion,
         login: options.login,
       })
-      await this.store.wipe()
+      // If the rest fails, trying again replaces these same keys.
+      expectedVersion = this.identityState.identity!.version
+      // Behind a PIN whose keys the server knows nothing of any more.
+      if (this.store.locked) await this.store.reset()
       await this.registerDevice(identity.secrets, identity.public, historyKey)
     }
 
@@ -285,18 +316,24 @@ export class E2eeClient {
   /* -------------------------------- Unlock -------------------------------- */
 
   async unlockWithPasskey() {
+    await this.unlockWithOpened(await this.openWithPasskey())
+  }
+
+  private async openWithPasskey() {
     const passkeys = this.unlockMethods().filter((m) => m.kind === 'passkey' && m.credentialId)
     const { credentialId, output } = await evaluatePasskeys(
       passkeys.map((m) => ({ credentialId: m.credentialId!, salt: m.salt }))
     )
     const method = passkeys.find((m) => m.credentialId === credentialId)
-    if (!method) throw new Error("That passkey isn't set up for encryption")
-    return this.unlockWith(method, output)
+    const opened = method && (await this.openAmk(method, output))
+    if (!opened) throw new Error("That passkey isn't set up for encryption")
+    return opened
   }
 
   async unlockWithRecoveryKey(text: string) {
     const bytes = parseRecoveryKey(text)
-    return this.tryMethods('recovery', async () => bytes, "That recovery key doesn't match")
+    await this.loadIdentity()
+    await this.unlockWithOpened(await this.openWithRecoveryKey(bytes))
   }
 
   /**
@@ -304,25 +341,14 @@ export class E2eeClient {
    * passphrase method from before passwords were unified (PBKDF2).
    */
   async unlockWithPassword(password: string) {
-    const methods = this.unlockMethods()
-    if (methods.some((m) => m.kind === 'password')) {
-      const { unlock } = await derivePasswordKeys(password, this.user.passwordId)
-      try {
-        return await this.unlockWithPasswordUnlock(unlock)
-      } catch {
-        // Maybe an older passphrase method; tried below.
-      }
-    }
-    return this.tryMethods(
-      'passphrase',
-      (m) => unlockMaterial('passphrase', password, fromB64(m.salt), m.kdfParams),
-      "That password doesn't match"
-    )
+    await this.loadIdentity()
+    await this.unlockWithOpened(await this.openWithPassword(password))
   }
 
   /** With an unlock value derived at sign-in (no second prompt). */
   async unlockWithPasswordUnlock(unlock: Bytes) {
-    return this.tryMethods('password', async () => unlock, "That password doesn't match")
+    await this.loadIdentity()
+    await this.unlockWithOpened(await this.openWithUnlock(unlock))
   }
 
   /** Whether the account has a password (its login key is on the server). */
@@ -336,30 +362,67 @@ export class E2eeClient {
    * end up wrapping the keys.
    */
   async passwordUnlockFor(password: string) {
+    const { loginKey } = await this.loadIdentity()
     const keys = await derivePasswordKeys(password, this.user.passwordId)
-    if (!sameLoginKey(keys.publicKey, this.identityState?.loginKey)) {
-      throw new Error("That isn't your account password")
+    if (!sameLoginKey(keys.publicKey, loginKey)) {
+      throw new WrongSecretError("That isn't your account password")
     }
     return keys.unlock
   }
 
-  private async tryMethods(
-    kind: UnlockKind,
-    material: (m: UnlockMethod) => Promise<Bytes>,
-    message: string
-  ) {
-    for (const method of this.unlockMethods().filter((m) => m.kind === kind)) {
-      try {
-        return await this.unlockWith(method, await material(method))
-      } catch {
-        // Try the next method of this kind.
-      }
-    }
-    throw new Error(message)
+  /* What opens the master key, for unlocking and for a new recovery key. */
+
+  private async openWithRecoveryKey(bytes: Bytes) {
+    const opened = await this.tryMethods('recovery', async () => bytes)
+    if (!opened) throw wrongRecoveryKey()
+    return opened
   }
 
-  /** The master key from one unlock method, checked against the account's identity. */
-  private async openAmk(method: UnlockMethod, material: Bytes) {
+  private async openWithUnlock(unlock: Bytes) {
+    const opened = await this.tryMethods('password', async () => unlock)
+    if (!opened) throw wrongPassword()
+    return opened
+  }
+
+  private async openWithPassword(password: string) {
+    const { unlock, publicKey } = await derivePasswordKeys(password, this.user.passwordId)
+    const opened =
+      (await this.tryMethods('password', async () => unlock)) ??
+      (await this.tryMethods('passphrase', (m) =>
+        unlockMaterial('passphrase', password, fromB64(m.salt), m.kdfParams)
+      ))
+    if (opened) return opened
+    if (!sameLoginKey(publicKey, this.identityState?.loginKey)) throw wrongPassword()
+    // Right, but set without the old one (it was forgotten, say), so it never got the keys.
+    const left = this.recoveryProofs().passkey ? 'passkey or recovery key' : 'recovery key'
+    throw new Error(
+      `That's your password, but it wasn't linked to your encryption keys when it was set, so it can't unlock your messages. Use your ${left} instead.`
+    )
+  }
+
+  /**
+   * The master key from the first method of this kind that `material` opens,
+   * or null if it opens none. Throws if one failed for another reason.
+   */
+  private async tryMethods(kind: UnlockKind, material: (m: UnlockMethod) => Promise<Bytes>) {
+    let problem: unknown = null
+    for (const method of this.unlockMethods().filter((m) => m.kind === kind)) {
+      try {
+        const opened = await this.openAmk(method, await material(method))
+        if (opened) return opened
+      } catch (error) {
+        problem ??= error
+      }
+    }
+    if (problem) throw problem
+    return null
+  }
+
+  /**
+   * The master key from one unlock method, checked against the account's
+   * identity. Null if `material` isn't what the method was made with.
+   */
+  private async openAmk(method: UnlockMethod, material: Bytes): Promise<Opened | null> {
     const state = this.identityState
     if (!state?.identity) throw new Error('Encryption is not set up yet')
     const userId = String(this.user.id)
@@ -369,7 +432,11 @@ export class E2eeClient {
       material,
       fromB64(method.salt),
       method.wrappedAmk
-    )
+    ).catch((error) => {
+      if (error instanceof DecryptError) return null
+      throw error
+    })
+    if (!amk) return null
     const secrets = await unwrapSecrets(amk, userId, state.identity.wrappedSecrets)
     const identity = identityFromSecrets(secrets)
     if (!sameIdentity(identity.public, state.identity.public)) {
@@ -379,9 +446,7 @@ export class E2eeClient {
     return { amk, secrets, identity: state.identity }
   }
 
-  private async unlockWith(method: UnlockMethod, material: Bytes) {
-    const { amk, secrets, identity } = await this.openAmk(method, material)
-    await this.store.wipe()
+  private async unlockWithOpened({ amk, secrets, identity }: Opened) {
     await this.registerDevice(secrets, identity.public, secrets.historyKey)
     // Remember the AMK only long enough to offer adding a passkey here.
     this.lastAmk = amk
@@ -398,8 +463,8 @@ export class E2eeClient {
    * the master key's recovery wrapper is replaced.
    */
   async prepareNewRecoveryKey(proof: RecoveryProof) {
-    this.identityState = await api<IdentityState>('GET', '/e2ee/identity')
-    const amk = await this.amkFrom(proof)
+    await this.loadIdentity()
+    const { amk } = await this.openWith(proof)
     const recovery = newRecoveryKey()
     const salt = randomBytes(16)
     let method: Omit<UnlockMethod, 'id'>
@@ -432,53 +497,11 @@ export class E2eeClient {
     }
   }
 
-  private async amkFrom(proof: RecoveryProof): Promise<Bytes> {
-    const first = async (
-      kind: UnlockKind,
-      material: (m: UnlockMethod) => Promise<Bytes>,
-      message: string
-    ) => {
-      for (const method of this.unlockMethods().filter((m) => m.kind === kind)) {
-        try {
-          const { amk } = await this.openAmk(method, await material(method))
-          return amk
-        } catch {
-          // Try the next method of this kind.
-        }
-      }
-      throw new Error(message)
-    }
-
-    if (proof.kind === 'passkey') {
-      const passkeys = this.unlockMethods().filter((m) => m.kind === 'passkey' && m.credentialId)
-      const { credentialId, output } = await evaluatePasskeys(
-        passkeys.map((m) => ({ credentialId: m.credentialId!, salt: m.salt }))
-      )
-      const method = passkeys.find((m) => m.credentialId === credentialId)
-      if (!method) throw new Error("That passkey isn't set up for encryption")
-      const { amk } = await this.openAmk(method, output)
-      return amk
-    }
-    if (proof.kind === 'recovery') {
-      const bytes = parseRecoveryKey(proof.key)
-      return first('recovery', async () => bytes, "That recovery key doesn't match")
-    }
-    if (proof.unlock) {
-      const unlock = proof.unlock
-      return first('password', async () => unlock, "That password doesn't match")
-    }
-    const password = proof.password ?? ''
-    const { unlock } = await derivePasswordKeys(password, this.user.passwordId)
-    try {
-      return await first('password', async () => unlock, "That password doesn't match")
-    } catch {
-      // An older passphrase method (PBKDF2), from before passwords were unified.
-      return first(
-        'passphrase',
-        (m) => unlockMaterial('passphrase', password, fromB64(m.salt), m.kdfParams),
-        "That password doesn't match"
-      )
-    }
+  private openWith(proof: RecoveryProof): Promise<Opened> {
+    if (proof.kind === 'passkey') return this.openWithPasskey()
+    if (proof.kind === 'recovery') return this.openWithRecoveryKey(parseRecoveryKey(proof.key))
+    if (proof.unlock) return this.openWithUnlock(proof.unlock)
+    return this.openWithPassword(proof.password ?? '')
   }
 
   /** After unlocking with a recovery key or password: add a passkey too. */
@@ -487,7 +510,7 @@ export class E2eeClient {
     const method = await this.passkeyMethod(this.lastAmk)
     await api('POST', '/e2ee/unlock-methods', { method })
     this.lastAmk = null
-    this.identityState = await api<IdentityState>('GET', '/e2ee/identity')
+    await this.loadIdentity()
   }
 
   forgetUnlockSecret() {
@@ -516,9 +539,16 @@ export class E2eeClient {
       deviceSecrets: secrets,
       epochs: epochSchedule(registration.oneTime!, epoch),
     }
-    await lastDeviceId.set(this.user.id, account.deviceId)
-    if (revokeToken) await lastDeviceToken.set(this.user.id, revokeToken)
-    await this.store.put('account', account)
+    try {
+      await lastDeviceId.set(this.user.id, account.deviceId)
+      if (revokeToken) await lastDeviceToken.set(this.user.id, revokeToken)
+      await this.store.startOver('account', account)
+    } catch (error) {
+      // Its keys are lost, so nobody should write to it, and enough of them
+      // would push the person's other devices out.
+      await revokeDevice(account.deviceId, revokeToken ?? null)
+      throw error
+    }
     setDeviceId(account.deviceId)
     this.account = account
     this.status = 'ready'
@@ -627,15 +657,27 @@ async function revokeLastDevice(userId: number) {
   try {
     const id = await lastDeviceId.get(userId)
     if (!id) return
-    // A browser may always revoke itself, which the secret it got when it
-    // registered proves (the id alone doesn't: any session can list the ids).
-    setDeviceId(id)
-    setDeviceToken((await lastDeviceToken.get(userId)) ?? null)
-    await api('DELETE', `/e2ee/devices/${encodeURIComponent(id)}`)
+    if (!(await revokeDevice(id, (await lastDeviceToken.get(userId)) ?? null))) return
     await lastDeviceId.forget(userId)
     await lastDeviceToken.forget(userId)
   } catch {
-    // Already revoked, or offline: the server retires old devices by itself.
+    // Storage failed: the server retires old devices by itself.
+  }
+}
+
+/**
+ * Whether it worked: not if it was already revoked, or we're offline. A
+ * browser may always revoke itself, which the secret it got when it
+ * registered proves (the id alone doesn't: any session can list the ids).
+ */
+async function revokeDevice(id: string, token: string | null) {
+  setDeviceId(id)
+  setDeviceToken(token)
+  try {
+    await api('DELETE', `/e2ee/devices/${encodeURIComponent(id)}`)
+    return true
+  } catch {
+    return false
   } finally {
     setDeviceId(null)
     setDeviceToken(null)
