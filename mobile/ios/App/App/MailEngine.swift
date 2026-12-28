@@ -6,6 +6,9 @@ import JavaScriptCore
 import Security
 import UIKit
 
+/// Capacitor has a JSValue too: here it's always JavaScriptCore's.
+private typealias JSValue = JavaScriptCore.JSValue
+
 /// Private mailboxes: this iPhone fetches and sends from them itself, and
 /// shares what it has with the person's other devices through a vault that the
 /// Chatter server can't read.
