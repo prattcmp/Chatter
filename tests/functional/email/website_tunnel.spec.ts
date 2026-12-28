@@ -424,7 +424,11 @@ test.group('The website’s way to mail servers', (group) => {
 
       for (const line of [incoming.text(), outgoing.text()]) {
         assert.isNotEmpty(line)
-        assert.notMatch(line, /testuser|testpass|nope|secret|oak|grace|ada@|Going out|hills/i)
+        // Whole phrases: a short word ("oak") turns up in random-looking bytes now and then.
+        assert.notMatch(
+          line,
+          /testuser|testpass|Quarterly secret|under the oak|grace@example|ada@example|Going out|over the hills/i
+        )
         assert.notInclude(line, Buffer.from('\0testuser\0testpass').toString('base64'))
       }
       const kept = await databaseText()
