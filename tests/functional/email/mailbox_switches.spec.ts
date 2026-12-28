@@ -8,7 +8,7 @@ import type { Folder } from '#shared/mail/folders'
 import { freshMail, localUser, person } from '#tests/email_helpers'
 
 /**
- * Settings → Email → Accounts: "Show in the Inbox" and "Notify me about its
+ * Settings → Email → Accounts: "Show in the Unified Inbox" and "Notify me about its
  * new mail", each on its own for every mailbox.
  */
 test.group('Each mailbox’s switches', (group) => {

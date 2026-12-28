@@ -557,7 +557,7 @@ const check = 'size-4 accent-[var(--btn)]'
             <template v-if="account.canFetch && account.oldestKept">
               · back to {{ day(account.oldestKept) }}</template
             >
-            <template v-if="account.inUnifiedInbox === false"> · Not in the Inbox</template>
+            <template v-if="account.inUnifiedInbox === false"> · Not in the Unified Inbox</template>
             <template v-if="account.notify === false"> · No notifications</template>
             <span v-if="account.lastSyncError" class="text-danger">
               · {{ account.lastSyncError }}</span
@@ -783,11 +783,12 @@ const check = 'size-4 accent-[var(--btn)]'
               aria-describedby="in-inbox-hint"
               data-testid="account-in-inbox"
             />
-            Show in the Inbox
+            Show in the Unified Inbox
           </label>
           <p id="in-inbox-hint" :class="[field.hint, 'mt-1 pl-6']">
-            When off, its mail stays out of the Inbox and its unread count. Open it under Mailboxes,
-            beside your folders.
+            The Unified Inbox shows new mail from all your mailboxes together. When off, this
+            mailbox's mail stays out of it and its unread count. Open it under Mailboxes, beside
+            your folders.
           </p>
         </div>
         <div>
