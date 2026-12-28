@@ -582,7 +582,7 @@ function skipPasskey() {
           Your messages are end-to-end encrypted. Unlock your keys to use this browser.
         </p>
         <p
-          v-if="passwordOnlySignsIn"
+          v-if="passwordOnlySignsIn && !failure"
           class="mt-2 text-sm text-pretty text-muted"
           data-testid="e2ee-password-only-signs-in"
         >
