@@ -62,6 +62,35 @@ test.group('Email tab: Gmail with an app password', (group) => {
     assert.equal(after.body().mail.providers.gmail, 'oauth')
   })
 
+  test('with Google’s sign-in turned off, only the app password is offered', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    await localUser({ account: false })
+    await fakeGmail(cleanup)
+    // GOOGLE_MAIL_OAUTH=false: the app is there (for "Sign in with Google"), but not for Gmail.
+    cleanup(
+      overrideConfig('email.oauth.google', {
+        clientId: 'client-id',
+        clientSecret: 'secret',
+        offered: false,
+      })
+    )
+    const state = await client.get('/api/mail/state')
+    assert.isFalse(state.body().mail.providers.google)
+    assert.equal(state.body().mail.providers.gmail, 'password')
+
+    const start = await client
+      .post('/api/mail/oauth/google/start')
+      .json({ client: 'web' })
+      .withCsrfToken()
+    start.assertStatus(404)
+
+    const byPassword = await signIn(client)
+    byPassword.assertStatus(200)
+  }).timeout(30_000)
+
   test('connects as IMAP at Gmail’s servers, syncs, sends, and never shows the password', async ({
     client,
     assert,

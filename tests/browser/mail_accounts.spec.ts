@@ -83,4 +83,31 @@ test.group('Browser: adding a mail account', (group) => {
     await back.getByTestId('gmail-sign-in').waitFor()
     assert.notInclude(back.url(), 'gmail=')
   })
+
+  test('removing one shows it’s on its way while the server takes its time', async ({
+    visit,
+    assert,
+  }) => {
+    await localUser()
+    const page = await visit('/settings/email/accounts')
+    await page.getByTestId('account-settings').first().click()
+
+    // The server answers only once let go, as it does behind a mailbox's own sync.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/mail/accounts/*', async (route) => {
+      if (route.request().method() === 'DELETE') await held
+      await route.continue()
+    })
+    page.once('dialog', (dialog) => void dialog.accept())
+
+    const remove = page.getByTestId('remove-account')
+    await remove.click()
+    await page.getByRole('button', { name: 'Removing…' }).waitFor()
+    assert.isTrue(await remove.isDisabled())
+
+    release()
+    await page.getByTestId('account-row').first().waitFor({ state: 'detached' })
+    assert.equal(await page.getByTestId('account-row').count(), 0)
+  })
 })

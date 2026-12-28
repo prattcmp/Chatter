@@ -2,6 +2,14 @@ import app from '@adonisjs/core/services/app'
 import env from '#start/env'
 
 /**
+ * Whether Gmail is offered by Google's sign-in (Always on, and Private on the
+ * website). False until Google verifies the app for the restricted Gmail
+ * scope: Gmail is then added with an app password only (GmailMailService).
+ * Mailboxes already signed in with Google go on refreshing their tokens.
+ */
+const gmailOAuth = env.get('GOOGLE_MAIL_OAUTH', true)
+
+/**
  * The Email tab: people's own mail accounts, read over IMAP and sent through
  * SMTP. (config/mail.ts is for the mail Chatter itself sends.)
  */
@@ -52,6 +60,8 @@ const emailConfig = {
         env.get('GOOGLE_MAIL_CLIENT_SECRET')?.release() ??
         env.get('GOOGLE_CLIENT_SECRET')?.release() ??
         '',
+      /** Shown as a way to connect (GOOGLE_MAIL_OAUTH). The id and secret stay for existing ones. */
+      offered: gmailOAuth,
     },
     microsoft: {
       clientId: env.get('MICROSOFT_MAIL_CLIENT_ID') ?? env.get('MICROSOFT_CLIENT_ID', ''),
@@ -81,11 +91,12 @@ const emailConfig = {
    * Microsoft app registration can take this return address too (README).
    */
   website: {
-    google:
-      env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ||
-      env.get('GOOGLE_MAIL_CLIENT_ID') ||
-      env.get('GOOGLE_CLIENT_ID') ||
-      null,
+    google: gmailOAuth
+      ? env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ||
+        env.get('GOOGLE_MAIL_CLIENT_ID') ||
+        env.get('GOOGLE_CLIENT_ID') ||
+        null
+      : null,
     microsoft:
       env.get('MICROSOFT_WEBSITE_MAIL_CLIENT_ID') ||
       env.get('MICROSOFT_MAIL_CLIENT_ID') ||

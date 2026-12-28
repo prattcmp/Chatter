@@ -493,13 +493,26 @@ async function remove(account: MailAccount) {
     )
   )
     return
+  busy.value = 'remove'
+  // It can wait a while behind the mailbox's own sync: say so, rather than seem stuck.
+  let waiting: string | number | null = null
+  const slow = setTimeout(() => {
+    waiting = toast.loading(
+      `Removing ${account.label}… This can take a moment while its mail is syncing.`
+    )
+  }, 4000)
   try {
     await accounts.remove(account.id)
     editing.value = null
+    toast.success(`${account.label} is removed.`)
     await reloadAll()
     void refresh()
   } catch (error) {
     toast.error((error as Error).message)
+  } finally {
+    clearTimeout(slow)
+    if (waiting !== null) toast.dismiss(waiting)
+    busy.value = ''
   }
 }
 
@@ -993,9 +1006,11 @@ const check = 'size-4 accent-[var(--btn)]'
           v-if="editing !== 'new'"
           type="button"
           :class="['ml-auto text-danger', button({ variant: 'ghost', size: 'sm' })]"
+          :disabled="busy !== ''"
+          data-testid="remove-account"
           @click="remove(list.find((a) => a.id === editing)!)"
         >
-          <Trash2 :size="15" /> Remove
+          <Trash2 :size="15" /> {{ busy === 'remove' ? 'Removing…' : 'Remove' }}
         </button>
       </div>
     </form>
