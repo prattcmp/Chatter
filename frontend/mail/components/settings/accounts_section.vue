@@ -16,6 +16,7 @@ import ConnectAccount from '~/mail/components/settings/connect_account.vue'
 import ProtonSignIn from '~/mail/components/settings/proton_sign_in.vue'
 import SwitchMode from '~/mail/components/settings/switch_mode.vue'
 import YahooSignIn from '~/mail/components/settings/yahoo_sign_in.vue'
+import GmailSignIn from '~/mail/components/settings/gmail_sign_in.vue'
 import KeepCountField from '~/mail/components/settings/keep_count_field.vue'
 import { ApiError } from '~/mail/lib/http'
 import {
@@ -46,8 +47,13 @@ const loaded = ref(false)
  * (choosing a provider), 'yahoo' (a new app password for `yahooAgain`), or
  * null when nothing is open.
  */
-const editing = ref<number | 'new' | 'connect' | 'yahoo' | null>(null)
+const editing = ref<number | 'new' | 'connect' | 'yahoo' | 'gmail' | null>(null)
 const yahooAgain = ref<MailAccount | null>(null)
+/** A Gmail one Google's sign-in stopped working for, getting an app password instead ('gmail'). */
+const gmailAgain = ref<MailAccount | null>(null)
+const gmailReason = ref<string | null>(null)
+/** Back from Google's sign-in failing on the website: the choice opens on Gmail's app password form. */
+const gmailFromUrl = ref(false)
 const current = computed(() =>
   typeof editing.value === 'number' ? list.value.find((a) => a.id === editing.value) : undefined
 )
@@ -183,7 +189,16 @@ onMounted(() => {
     history.replaceState(history.state, '', location.pathname)
     void refreshAppState()
   }
+  // Google's sign-in didn't work there (MailOAuthController.notConnected).
+  if (new URL(location.href).searchParams.get('gmail') === 'app-password') {
+    history.replaceState(history.state, '', location.pathname)
+    gmailFromUrl.value = true
+    editing.value = 'connect'
+  }
 })
+
+// Only the first time it opens after coming back.
+watch(editing, (now) => now !== 'connect' && (gmailFromUrl.value = false))
 
 function add() {
   // The choice also turns on encryption first, where mail would be stored without it.
@@ -218,12 +233,35 @@ async function reconnect(account: MailAccount) {
       const offered = account.local ? await accounts.localProviders() : appState.mail?.providers
       if (offered?.yahoo !== 'oauth') return yahooSignIn(account)
     }
+    if (account.provider === 'google') {
+      const offered = account.local ? await accounts.localProviders() : appState.mail?.providers
+      if (!offered?.google && offered?.gmail) return gmailSignIn(account)
+    }
     const result = await accounts.connect(account.provider, home, true)
     if (result && result !== 'opened') toast.success(`${result.label} is connected again.`)
     if (result !== 'opened' || clientKind() === 'ios') await reloadAll()
   } catch (error) {
+    // Google's sign-in didn't work: Gmail also takes an app password.
+    if (account.provider === 'google' && !(error instanceof ApiError && error.status === 409)) {
+      return gmailSignIn(account, (error as Error).message)
+    }
     toast.error((error as Error).message)
   }
+}
+
+/** With a Gmail app password instead of Google's sign-in (gmail_sign_in.vue). */
+function gmailSignIn(account: MailAccount, reason: string | null = null) {
+  gmailAgain.value = account
+  gmailReason.value = reason
+  editing.value = 'gmail'
+}
+
+async function gmailSignedIn() {
+  const account = gmailAgain.value!
+  gmailAgain.value = null
+  editing.value = null
+  toast.success(`${account.label} is connected again, with an app password.`)
+  await reloadAll()
 }
 
 async function protonAgain(account: MailAccount) {
@@ -611,9 +649,20 @@ const check = 'size-4 accent-[var(--btn)]'
 
     <ConnectAccount
       v-else-if="editing === 'connect'"
+      :start-with-gmail="gmailFromUrl"
       @manual="manual"
       @added="added"
       @cancel="editing = null"
+    />
+
+    <GmailSignIn
+      v-else-if="editing === 'gmail' && gmailAgain"
+      class="mt-5"
+      :again="gmailAgain"
+      :reason="gmailReason"
+      :home="gmailAgain.local ? 'local' : 'server'"
+      @signed-in="gmailSignedIn"
+      @back="editing = gmailAgain.id"
     />
 
     <YahooSignIn
@@ -700,6 +749,19 @@ const check = 'size-4 accent-[var(--btn)]'
             @click="reconnect(current)"
           >
             Sign in again
+          </button>
+          <button
+            v-if="
+              !byDevices(current) &&
+              current.provider === 'google' &&
+              (current.local || appState.mail?.providers?.gmail)
+            "
+            type="button"
+            :class="button({ variant: 'secondary', size: 'sm' })"
+            data-testid="gmail-app-password-again"
+            @click="gmailSignIn(current)"
+          >
+            Use an app password
           </button>
           <button
             v-if="

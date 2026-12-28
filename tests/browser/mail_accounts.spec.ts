@@ -52,4 +52,35 @@ test.group('Browser: adding a mail account', (group) => {
     assert.include(await page.getByTestId('proton-error').innerText(), 'isn’t running')
     assert.equal(await page.getByLabel('Proton password').inputValue(), '')
   })
+
+  test('Gmail takes an app password when Google’s sign-in isn’t there or didn’t work', async ({
+    visit,
+    assert,
+    cleanup,
+  }) => {
+    await localUser({ account: false })
+
+    // No Google app on this server: the Gmail choice goes straight to the form.
+    const page = await visit('/settings/email/accounts')
+    await page.getByTestId('add-account').click()
+    const gmail = page.getByTestId('connect-google')
+    assert.include(await gmail.innerText(), 'app password you make at Google')
+    await gmail.click()
+    await page.getByTestId('gmail-sign-in').waitFor()
+    await page.getByRole('button', { name: 'Back' }).click()
+    assert.equal(await page.getByTestId('gmail-app-password').count(), 0)
+
+    // With one, it's offered beside Google's sign-in.
+    cleanup(overrideConfig('email.oauth.google', { clientId: 'client-id', clientSecret: 'secret' }))
+    const again = await visit('/settings/email/accounts')
+    await again.getByTestId('add-account').click()
+    assert.include(await again.getByTestId('connect-google').innerText(), 'Sign in with Google')
+    await again.getByTestId('gmail-app-password').click()
+    await again.getByTestId('gmail-sign-in').waitFor()
+
+    // Back from Google's sign-in failing: the form, at once.
+    const back = await visit('/settings/email/accounts?gmail=app-password')
+    await back.getByTestId('gmail-sign-in').waitFor()
+    assert.notInclude(back.url(), 'gmail=')
+  })
 })

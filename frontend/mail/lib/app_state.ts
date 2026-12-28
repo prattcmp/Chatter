@@ -45,6 +45,8 @@ export type MailStorage = { used: number; limit: number | null }
 /** The kinds of account this server can add. */
 export type MailProviders = {
   google: boolean
+  /** Gmail on Google's own page, else only with an app password made there (missing from older servers). */
+  gmail?: 'oauth' | 'password'
   microsoft: boolean
   /** On Yahoo's own page, or with an app password made there (missing from older servers). */
   yahoo?: 'oauth' | 'password'

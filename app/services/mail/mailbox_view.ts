@@ -51,6 +51,8 @@ export async function mailState(userId: number) {
       })),
       providers: {
         google: oauth.includes('google'),
+        /** Always: by Google's sign-in where this server has an app, and an app password either way (`google` stays a boolean for older apps). */
+        gmail: oauth.includes('google') ? 'oauth' : 'password',
         microsoft: oauth.includes('microsoft'),
         /** Always: by Yahoo's sign-in where this server has an approved app, else an app password. */
         yahoo: oauth.includes('yahoo') ? 'oauth' : 'password',

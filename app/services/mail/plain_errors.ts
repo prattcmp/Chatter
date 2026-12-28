@@ -6,6 +6,7 @@
 
 import { BridgeNotRunning } from '#services/mail/proton_mail/bridge_process'
 import { BlockedAddressError } from '#services/public_net'
+import { isGmailServer } from '#shared/mail/gmail'
 
 type MailError = Error & {
   code?: string
@@ -47,7 +48,12 @@ function bridgeProblem(e: MailError) {
 export function mailServerProblem(
   error: unknown,
   kind: 'incoming' | 'outgoing',
-  account?: { isYahoo: boolean; isOAuth: boolean; bridgeUserId?: string | null }
+  account?: {
+    isYahoo: boolean
+    isOAuth: boolean
+    bridgeUserId?: string | null
+    imapHost?: string | null
+  }
 ): string {
   const e = (error instanceof Error ? error : new Error(String(error))) as MailError
   if (account?.bridgeUserId) return bridgeProblem(e)
@@ -62,6 +68,9 @@ export function mailServerProblem(
   if (e.authenticationFailed || code === 'EAUTH') {
     if (account?.isYahoo && !account.isOAuth) {
       return "Yahoo didn't accept the app password. Make a new app password at Yahoo, then sign in again in Settings → Email → Accounts."
+    }
+    if (!account?.isOAuth && isGmailServer(account?.imapHost)) {
+      return "Google didn't accept the app password. Google deletes them when you change your Google password: make a new one at Google, then sign in again in Settings → Email → Accounts."
     }
     return `the ${kind} server didn't accept the user name or password. Some providers need an app password.`
   }

@@ -278,23 +278,27 @@ export default class MailOAuthService {
   }
 
   /**
-   * The account someone already has for an address at a provider. For Yahoo,
-   * also one added by hand with Yahoo's servers: it's the same mailbox, so
-   * it becomes a Yahoo account instead of syncing a second time.
+   * The account someone already has for an address at a provider. For Yahoo
+   * and Gmail, also one added with their servers and a password (by hand,
+   * or Gmail's app password, GmailMailService): it's the same mailbox, so
+   * it becomes the provider's account instead of syncing a second time.
    */
   static existing(userId: number, provider: OAuthProvider, email: string) {
-    return MailAccount.query()
-      .where('userId', userId)
-      .where('emailAddress', email)
-      .where((query) => {
-        query.where('provider', provider)
-        if (provider !== 'yahoo') return
-        query.orWhere((byHand) => {
-          byHand.where('provider', 'imap').where('imapHost', OAUTH_PROVIDERS.yahoo.imap.host)
+    return (
+      MailAccount.query()
+        .where('userId', userId)
+        .where('emailAddress', email)
+        .where((query) => {
+          query.where('provider', provider)
+          if (provider === 'microsoft') return
+          query.orWhere((byHand) => {
+            byHand.where('provider', 'imap').where('imapHost', OAUTH_PROVIDERS[provider].imap.host)
+          })
         })
-      })
-      .orderBy('provider', 'desc')
-      .first()
+        // The provider's own first.
+        .orderByRaw(`case when provider = 'imap' then 1 else 0 end`)
+        .first()
+    )
   }
 
   /** The mail account for an address at a provider, made or updated with how it signs in now. */

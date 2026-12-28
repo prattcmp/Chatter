@@ -263,6 +263,11 @@ router
           .post('yahoo/sign-in', [controllers.mail.Yahoo, 'signIn'])
           .as('mail.yahoo.sign_in')
           .use(mailAccountThrottle)
+        // Gmail with an app password, when signing in with Google doesn't work.
+        router
+          .post('gmail/sign-in', [controllers.mail.Gmail, 'signIn'])
+          .as('mail.gmail.sign_in')
+          .use(mailAccountThrottle)
 
         // Proton Mail through Proton Mail Bridge on this server, signed in to a step at a time.
         router
