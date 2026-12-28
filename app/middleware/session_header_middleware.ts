@@ -36,6 +36,10 @@ export default class SessionHeaderMiddleware {
 
     await next()
 
+    // A stream (the realtime connection's server-sent events) sent its headers
+    // when it opened, so there's no jar to hand back: the app keeps its own.
+    if (ctx.response.response.headersSent) return
+
     const setCookie = ctx.response.getHeader('set-cookie')
     const lines = setCookie === undefined ? [] : Array.isArray(setCookie) ? setCookie : [setCookie]
     for (const line of lines.map(String)) {
