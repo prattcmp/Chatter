@@ -2192,6 +2192,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/yahoo_controller').default['signIn']>>>
     }
   }
+  'mail.gmail.sign_in': {
+    methods: ["POST"]
+    pattern: '/api/mail/gmail/sign-in'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/gmail_controller').default['signIn']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/gmail_controller').default['signIn']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/gmail_controller').default['signIn']>>>
+    }
+  }
   'mail.proton_mail.begin': {
     methods: ["POST"]
     pattern: '/api/mail/proton-mail/sign-in'

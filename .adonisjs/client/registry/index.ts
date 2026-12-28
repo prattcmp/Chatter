@@ -1016,6 +1016,12 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"yahoo"],[0,"sign-in"]],
     types: placeholder as Registry['mail.yahoo.sign_in']['types'],
   },
+  'mail.gmail.sign_in': {
+    methods: ["POST"],
+    pattern: '/api/mail/gmail/sign-in',
+    tokens: [[0,"api"],[0,"mail"],[0,"gmail"],[0,"sign-in"]],
+    types: placeholder as Registry['mail.gmail.sign_in']['types'],
+  },
   'mail.proton_mail.begin': {
     methods: ["POST"],
     pattern: '/api/mail/proton-mail/sign-in',
