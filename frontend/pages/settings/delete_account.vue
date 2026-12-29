@@ -14,7 +14,7 @@ import { forgetAreaData } from '~/lib/area_data'
 import { useChat } from '~/composables/use_chat'
 import { forgetThisDevice, useE2ee } from '~/composables/use_e2ee'
 import { forgetUnlock } from '~/lib/password'
-import { ApiError, api } from '~/lib/http'
+import { ApiError, OfflineError, api, request } from '~/lib/http'
 import { button, link } from '~/styles'
 
 defineOptions({ layout: [AppLayout, SettingsLayout] })
@@ -41,19 +41,45 @@ const understood = ref(false)
 const step = ref<'idle' | 'checking' | 'leaving' | 'deleting'>('idle')
 const progress = ref({ done: 0, total: 1 })
 const failure = ref<string | null>(null)
+/** The last step got no answer, and whether the account went can't be told yet. */
+const unsure = ref(false)
 const percent = computed(() => Math.round((progress.value.done / progress.value.total) * 100))
+
+/**
+ * Deleting takes the server a while for an account with a lot of mail: up
+ * to about what Cloudflare allows a request (100 s), not the usual 30 s.
+ */
+const DELETE_TIMEOUT_MS = 95_000
 
 /** Asks the server to go ahead, or `check` whether it would; false if it sent us to confirm. */
 async function askServer(check: boolean) {
   try {
-    await api('DELETE', '/settings/account', check ? { check: true } : undefined)
+    if (check) await api('DELETE', '/settings/account', { check: true })
+    else await request('DELETE', '/settings/account', undefined, { timeoutMs: DELETE_TIMEOUT_MS })
     return true
   } catch (error) {
     if (error instanceof ApiError && error.status === 403 && error.body?.confirmUrl) {
       void goTo(String(error.body.confirmUrl))
       return false
     }
+    // No answer (or a gateway's error page) isn't "nothing happened": the
+    // server may have finished after we stopped waiting. It signs out only
+    // once the account is gone, so a session with no user means it went.
+    if (!check && (error instanceof OfflineError || (error as ApiError).status >= 500)) {
+      if (await accountGone()) return true
+      unsure.value = true
+    }
     throw error
+  }
+}
+
+/** Whether this session's account no longer exists (false when that can't be told). */
+async function accountGone() {
+  try {
+    const { body } = await request<{ user: unknown }>('GET', '/app-state')
+    return !body.user
+  } catch {
+    return false
   }
 }
 
@@ -65,6 +91,7 @@ async function askServer(check: boolean) {
 async function deleteAccount(withoutChats = false) {
   if (step.value !== 'idle' || !understood.value) return
   failure.value = null
+  unsure.value = false
   try {
     step.value = 'checking'
     if (!(await askServer(true))) return
@@ -140,7 +167,13 @@ async function deleteAccount(withoutChats = false) {
       <p v-else-if="step === 'deleting'">Deleting your account…</p>
 
       <p v-if="failure" class="text-danger" role="alert" data-testid="delete-failure">
-        {{ failure }} Your account is still there, so you can try again.
+        <template v-if="unsure">
+          {{ failure }} Your account may already be deleted: reload this page, and if you're signed
+          out, it is. If not, try again.
+        </template>
+        <template v-else>
+          {{ failure }} Your account is still there, so you can try again.
+        </template>
       </p>
 
       <div class="flex flex-wrap gap-3">

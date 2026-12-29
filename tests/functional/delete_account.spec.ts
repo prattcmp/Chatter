@@ -34,6 +34,55 @@ test.group('Deleting an account', (g) => {
     assert.lengthOf(links, 0)
   }).timeout(30_000)
 
+  test('the mail kept for the account goes too, a batch at a time, and nobody else’s', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await person('Ada')
+    const grace = await person('Grace')
+    const now = new Date()
+    const message = (userId: number) => ({
+      user_id: userId,
+      folder: 'inbox',
+      to: '[]',
+      cc: '[]',
+      bcc: '[]',
+      reply_to: '[]',
+      text_body: 'Hello',
+      source: 'imap',
+      date: now,
+      created_at: now,
+    })
+    // More than two batches (of 200) of Ada's, each with an attachment.
+    const rows = [...Array.from({ length: 450 }, () => message(ada.id)), message(grace.id)]
+    for (let i = 0; i < rows.length; i += 100) {
+      await db.table('mail_messages').multiInsert(rows.slice(i, i + 100))
+    }
+    const ids: { id: number }[] = await db.from('mail_messages').select('id')
+    await db.table('mail_attachments').multiInsert(
+      ids.map(({ id }) => ({
+        message_id: id,
+        filename: 'a.txt',
+        content_type: 'text/plain',
+        size: 1,
+        content: Buffer.from('a'),
+        created_at: now,
+      }))
+    )
+
+    const deleted = await call(client, ada, null, 'delete', '/settings/account').withSession(
+      recentlyConfirmed()
+    )
+    deleted.assertStatus(200)
+    assert.isNull(await User.find(ada.id))
+    const left: { user_id: number }[] = await db.from('mail_messages').select('user_id')
+    assert.deepEqual(
+      left.map((row) => row.user_id),
+      [grace.id]
+    )
+    assert.lengthOf(await db.from('mail_attachments'), 1)
+  }).timeout(30_000)
+
   test('groups the owner had go to whoever was added first, then the vault goes', async ({
     client,
     assert,

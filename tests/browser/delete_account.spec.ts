@@ -35,4 +35,28 @@ test.group('Browser: deleting an account', (group) => {
     await again.waitForURL((url) => !url.pathname.startsWith('/settings'))
     assert.isNull(await User.find(user.id))
   }).timeout(60_000)
+
+  test('an answer that never comes back still counts when the account is gone', async ({
+    visit,
+    browserContext,
+    assert,
+  }) => {
+    const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
+    await browserContext.loginAs(user)
+    await browserContext.setSession(recentlyConfirmed())
+
+    const page = await visit('/settings/account/delete')
+    // The server deletes the account, but its answer is lost on the way back.
+    await page.route('**/settings/account', async (route) => {
+      if (route.request().method() !== 'DELETE' || route.request().postData()) {
+        return route.continue()
+      }
+      await route.fetch()
+      await route.abort('failed')
+    })
+    await page.getByTestId('delete-understood').check()
+    await page.getByTestId('delete-account').click()
+    await page.waitForURL((url) => !url.pathname.startsWith('/settings'))
+    assert.isNull(await User.find(user.id))
+  }).timeout(60_000)
 })
