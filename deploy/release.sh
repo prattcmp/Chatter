@@ -11,7 +11,14 @@ umask 077
 
 ROOT=/opt/chatter
 KEEP_RELEASES=5
-KEEP_BACKUPS=14
+# Backups to keep, by kind. Each is a full dump (about 700 MB by December
+# 2026), so they add up fast: 14 of each once took a quarter of the disk.
+keep_backups() {
+  case "$1" in
+    daily) echo 7 ;;
+    *) echo 3 ;; # deploy, before-restore
+  esac
+}
 export PATH="$ROOT/node/bin:$PATH" NODE_ENV=production CI=true
 
 say() { echo "[$(date +%H:%M:%S)] $*"; }
@@ -85,7 +92,7 @@ backup() {
   mv "$target.partial" "$target"
   backup_file=$target
   # Each kind is kept separately, so a busy day of deploys can't push out the daily ones.
-  find "$ROOT/backups" -name "$2-*.$extension" | sort -r | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f --
+  find "$ROOT/backups" -name "$2-*.$extension" | sort -r | tail -n +$(($(keep_backups "$2") + 1)) | xargs -r rm -f --
 }
 
 # Only with the app stopped. No file: leaves it empty.

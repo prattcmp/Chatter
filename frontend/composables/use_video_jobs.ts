@@ -119,6 +119,10 @@ function reason(error: unknown, what: 'send' | 'get') {
   const code = (error as { body?: { error?: string } })?.body?.error
   if (code === 'full') return 'Your encrypted storage is full. Delete some videos or chats.'
   if (code === 'too_many_passes') return "You've sent a lot today. Please try again tomorrow."
+  if (code === 'storage_full') return "Chatter's server is out of space right now. Try again later."
+  if (code === 'storage_quota') {
+    return "You've uploaded a lot from this network today. Please try again tomorrow."
+  }
   return what === 'send' ? "Couldn't send the video." : "Couldn't get the video."
 }
 

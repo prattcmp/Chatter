@@ -673,6 +673,12 @@ function sendFailure(error: unknown, image: boolean) {
       return "You've sent a lot today. Please try again tomorrow."
     case 'slow_down':
       return 'Too much at once. Wait a moment, then try again.'
+    // The server's disk, not yours: it stops storing anything new while
+    // it's nearly full (see StorageGuard).
+    case 'storage_full':
+      return `Chatter's server is out of space right now, so the ${what} wasn't sent. Please try again later.`
+    case 'storage_quota':
+      return "You've uploaded a lot from this network today. Please try again tomorrow."
   }
   if (status === 413) return 'That image is too large to send. Try a smaller one.'
   if (status >= 500 || body?.error === 'failed') {
