@@ -46,12 +46,13 @@ function perAccount(name: string, keyOf: (ctx: HttpContext) => unknown) {
  * endpoints can't be used to flood someone's inbox.
  */
 export const magicLinkThrottle = limiter.define('magic_link', (ctx) => {
-  // The email comes from the form on /login, the session on /login/link, or
-  // the signed-in user on the confirm-by-email link.
+  // The email comes from the form on /login, the session on /login/link
+  // (or the number entered), or the signed-in user on the confirm-by-email link.
   const email = String(
     ctx.request.input('email') ??
       ctx.session?.get('auth.email') ??
       ctx.auth?.user?.email ??
+      ctx.session?.get('auth.phone') ??
       `user:${ctx.auth?.user?.id ?? ''}`
   )
     .trim()

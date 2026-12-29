@@ -13,6 +13,7 @@ import {
   type RouteLocationNormalized,
   type RouteRecordRaw,
 } from 'vue-router'
+import { APP_PAGES } from '@shared/app_pages'
 import { STARTUP_WAIT_MS, retryDelay, timeBudget } from '@shared/startup'
 import { Capacitor } from '@capacitor/core'
 import { ApiError, OfflineError, REQUEST_TIMEOUT_MS, bundled, request } from '~/lib/http'
@@ -53,31 +54,6 @@ declare module 'vue-router' {
   }
 }
 
-/** Pages with data from the server at their own URL. */
-const SERVER_PAGES: [path: string, name: string][] = [
-  ['/start', 'auth/name'],
-  ['/login', 'auth/login'],
-  ['/login/password', 'auth/password'],
-  ['/login/code', 'auth/check_phone'],
-  ['/login/verify', 'auth/verify'],
-  ['/auth/check-email', 'auth/check_email'],
-  ['/auth/magic/:token', 'auth/magic'],
-  ['/invites/stop/:key', 'invites/stop'],
-  ['/account/setup', 'auth/setup'],
-  ['/settings/security', 'settings/security'],
-  ['/settings/messages', 'settings/messages'],
-  ['/settings/appearance', 'settings/appearance'],
-  ['/settings/phone', 'settings/phone'],
-  ['/settings/email', 'settings/sign-in-email'],
-  ['/settings/sign-in-email/confirm/:token', 'settings/sign_in_email_confirm'],
-  ['/settings/security/confirm', 'settings/confirm'],
-  ['/settings/security/confirm/link', 'settings/confirm_link_sent'],
-  ['/settings/security/two-factor', 'settings/two_factor'],
-  ['/settings/security/two-factor/sms', 'settings/two_factor_sms'],
-  ['/settings/security/recovery-key', 'settings/recovery_key'],
-  ['/settings/account/delete', 'settings/delete_account'],
-]
-
 /**
  * Pages besides the chats that open offline, as they last looked: much of
  * Settings lives on the device (PIN lock, saved password, the vault's
@@ -109,7 +85,7 @@ const routes: RouteRecordRaw[] = [
   },
   ...mailRoutes,
   ...calendarRoutes,
-  ...SERVER_PAGES.map(([path, name]): RouteRecordRaw => ({
+  ...APP_PAGES.map(([path, name]): RouteRecordRaw => ({
     path,
     component: page(name),
     meta: { offline: OFFLINE_PAGES.includes(path) },
