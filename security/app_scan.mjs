@@ -266,6 +266,10 @@ async function attack({ folder, zap, zapPort, url, openapi, session, must }) {
       String(zapPort),
       '-dir',
       home,
+      // Its client add-on runs `firefox -CreateProfile` at start, which can hang
+      // for good where Firefox is installed (a Mac). Nothing here needs a browser.
+      '-config',
+      'selenium.firefoxBinary=/usr/bin/false',
       '-autorun',
       join(folder, 'plan.yaml'),
     ],
