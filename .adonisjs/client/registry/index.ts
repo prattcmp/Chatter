@@ -404,6 +404,36 @@ const routes = {
     tokens: [[0,"settings"],[0,"security"],[0,"confirm"],[0,"text"]],
     types: placeholder as Registry['security.send_confirm_text']['types'],
   },
+  'sign_in_email.show_confirm': {
+    methods: ["GET","HEAD"],
+    pattern: '/settings/sign-in-email/confirm/:token',
+    tokens: [[0,"settings"],[0,"sign-in-email"],[0,"confirm"],[1,"token"]],
+    types: placeholder as Registry['sign_in_email.show_confirm']['types'],
+  },
+  'sign_in_email.confirm': {
+    methods: ["POST"],
+    pattern: '/settings/sign-in-email/confirm/:token',
+    tokens: [[0,"settings"],[0,"sign-in-email"],[0,"confirm"],[1,"token"]],
+    types: placeholder as Registry['sign_in_email.confirm']['types'],
+  },
+  'sign_in_email.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/settings/sign-in-email',
+    tokens: [[0,"settings"],[0,"sign-in-email"]],
+    types: placeholder as Registry['sign_in_email.show']['types'],
+  },
+  'sign_in_email.send_link': {
+    methods: ["POST"],
+    pattern: '/settings/sign-in-email',
+    tokens: [[0,"settings"],[0,"sign-in-email"]],
+    types: placeholder as Registry['sign_in_email.send_link']['types'],
+  },
+  'sign_in_email.cancel': {
+    methods: ["POST"],
+    pattern: '/settings/sign-in-email/cancel',
+    tokens: [[0,"settings"],[0,"sign-in-email"],[0,"cancel"]],
+    types: placeholder as Registry['sign_in_email.cancel']['types'],
+  },
   'phone.show': {
     methods: ["GET","HEAD"],
     pattern: '/settings/phone',

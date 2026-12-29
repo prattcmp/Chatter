@@ -111,6 +111,13 @@ export interface ApiDefinition {
     delete: typeof routes['account.delete']
     destroy: typeof routes['account.destroy']
   }
+  signInEmail: {
+    showConfirm: typeof routes['sign_in_email.show_confirm']
+    confirm: typeof routes['sign_in_email.confirm']
+    show: typeof routes['sign_in_email.show']
+    sendLink: typeof routes['sign_in_email.send_link']
+    cancel: typeof routes['sign_in_email.cancel']
+  }
   phone: {
     show: typeof routes['phone.show']
     sendCode: typeof routes['phone.send_code']

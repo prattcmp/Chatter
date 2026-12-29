@@ -70,6 +70,11 @@ export type ScannedRoutes = {
     'security.send_confirm_link': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
     'security.send_confirm_text': { paramsTuple?: []; params?: {} }
+    'sign_in_email.show_confirm': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'sign_in_email.confirm': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'sign_in_email.show': { paramsTuple?: []; params?: {} }
+    'sign_in_email.send_link': { paramsTuple?: []; params?: {} }
+    'sign_in_email.cancel': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'phone.send_code': { paramsTuple?: []; params?: {} }
     'phone.verify': { paramsTuple?: []; params?: {} }
@@ -258,6 +263,8 @@ export type ScannedRoutes = {
     'account.delete': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
+    'sign_in_email.show_confirm': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'sign_in_email.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'security.setup_two_factor': { paramsTuple?: []; params?: {} }
     'security.recovery_key': { paramsTuple?: []; params?: {} }
@@ -339,6 +346,8 @@ export type ScannedRoutes = {
     'account.delete': { paramsTuple?: []; params?: {} }
     'security.confirm': { paramsTuple?: []; params?: {} }
     'security.confirm_link_sent': { paramsTuple?: []; params?: {} }
+    'sign_in_email.show_confirm': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'sign_in_email.show': { paramsTuple?: []; params?: {} }
     'phone.show': { paramsTuple?: []; params?: {} }
     'security.setup_two_factor': { paramsTuple?: []; params?: {} }
     'security.recovery_key': { paramsTuple?: []; params?: {} }
@@ -418,6 +427,9 @@ export type ScannedRoutes = {
     'security.store_confirm': { paramsTuple?: []; params?: {} }
     'security.send_confirm_link': { paramsTuple?: []; params?: {} }
     'security.send_confirm_text': { paramsTuple?: []; params?: {} }
+    'sign_in_email.confirm': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
+    'sign_in_email.send_link': { paramsTuple?: []; params?: {} }
+    'sign_in_email.cancel': { paramsTuple?: []; params?: {} }
     'phone.send_code': { paramsTuple?: []; params?: {} }
     'phone.verify': { paramsTuple?: []; params?: {} }
     'phone.cancel': { paramsTuple?: []; params?: {} }

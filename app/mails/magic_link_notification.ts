@@ -12,7 +12,12 @@ export default class MagicLinkNotification extends ChatterMail {
     readonly expiresIn: string
   ) {
     super()
-    this.subject = purpose === 'signup' ? 'Confirm your email' : 'Your sign-in link'
+    this.subject =
+      purpose === 'signup'
+        ? 'Confirm your email'
+        : purpose === 'add_email'
+          ? 'Confirm your new email'
+          : 'Your sign-in link'
   }
 
   prepare() {
