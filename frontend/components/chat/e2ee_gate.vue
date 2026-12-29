@@ -136,36 +136,26 @@ function confirmFirst(resume: Resume, explicit = false) {
   })
 }
 
-function readResume(): Resume | null {
-  const value = router.currentRoute.value.query[RESUME_PARAM]
-  return value === 'reset' || value === 'forgot' || value === 'password' ? value : null
-}
-let resume = readResume()
+/**
+ * Whether a reset replaces the account password too. Reaching a reset means
+ * every way to unlock is lost, so a password that unlocked the keys is
+ * forgotten: no point asking for it. One that only signs in (it never
+ * unlocked them) may well be remembered, so that one is asked for as usual.
+ */
+const resetReplacesPassword = () => hasAccountPassword.value && !passwordOnlySignsIn.value
 
-/** Back from confirming: reopen the step that sent us there. */
-watch(
-  status,
-  (current) => {
-    if (!resume || current === 'loading') return
-    const reopen = resume
-    resume = null
-    const query = { ...router.currentRoute.value.query }
-    delete query[RESUME_PARAM]
-    void router.replace({ query })
-    if (current !== 'locked' && current !== 'new') return
-    if (current === 'locked') resetting.value = true
-    if (reopen === 'reset') return
-    startSetup()
-    usePassword.value = true
-    forgotPassword.value = reopen === 'forgot'
-  },
-  { immediate: true }
-)
+/** Straight to protecting the new keys: the "Lost all of them?" text was the intro. */
+function beginReset() {
+  resetting.value = true
+  startSetup()
+  forgotPassword.value = resetReplacesPassword()
+}
 
 function startReset() {
   return attempt(async () => {
-    await confirmFirst('reset')
-    resetting.value = true
+    const replace = resetReplacesPassword()
+    await confirmFirst(replace ? 'forgot' : 'reset', replace)
+    beginReset()
   })
 }
 
@@ -390,6 +380,34 @@ function skipPasskey() {
   client.value!.forgetUnlockSecret()
   offerPasskey.value = false
 }
+
+/* ------------------------- Back from confirming ------------------------- */
+
+function readResume(): Resume | null {
+  const value = router.currentRoute.value.query[RESUME_PARAM]
+  return value === 'reset' || value === 'forgot' || value === 'password' ? value : null
+}
+let resume = readResume()
+
+/** Reopen the step that sent us to "confirm it's you". Last: it uses everything above. */
+watch(
+  status,
+  (current) => {
+    if (!resume || current === 'loading') return
+    const reopen = resume
+    resume = null
+    const query = { ...router.currentRoute.value.query }
+    delete query[RESUME_PARAM]
+    void router.replace({ query })
+    if (current === 'locked') beginReset()
+    else if (current === 'new') startSetup()
+    else return
+    if (reopen === 'reset') return
+    usePassword.value = true
+    if (reopen === 'forgot') forgotPassword.value = true
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -415,7 +433,9 @@ function skipPasskey() {
         <div class="mb-4 grid size-10 place-items-center rounded-full bg-paper text-brand">
           <ShieldCheck :size="20" />
         </div>
-        <h2 class="text-lg font-semibold">Turn on end-to-end encryption</h2>
+        <h2 class="text-lg font-semibold">
+          {{ resetting ? 'Start over with new keys' : 'Turn on end-to-end encryption' }}
+        </h2>
 
         <template v-if="!setup">
           <p class="mt-2 text-sm text-pretty text-muted">
@@ -767,6 +787,9 @@ function skipPasskey() {
           <p class="mt-2 text-pretty">
             You can start over with new keys. Messages encrypted with your old keys can't be read
             again, and the people you chat with will see that your safety number changed.
+            <template v-if="resetReplacesPassword()">
+              You'll also make a new password for your Chatter account.
+            </template>
           </p>
           <button
             type="button"

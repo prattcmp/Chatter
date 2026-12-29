@@ -109,7 +109,7 @@ test.group('Browser: auth enabled', (group) => {
     await page.waitForURL('**/chats')
   })
 
-  test('a reset with a forgotten password confirms first and comes back to finish', async ({
+  test('a reset after a link sign-in goes straight to a new password', async ({
     visit,
     browser,
     cleanup,
@@ -148,27 +148,32 @@ test.group('Browser: auth enabled', (group) => {
     await there.waitForURL('**/auth/check-email')
     await confirmMagicLink(there, links.lastUrl())
     await there.waitForURL('**/chats')
+    const visited: string[] = []
+    there.on('framenavigated', (frame) => visited.push(frame.url()))
+
+    // Confirming for a forgotten password doesn't ask for that password.
+    await there.goto(new URL('/settings/security/confirm?forgot=1', page.url()).toString())
+    await there.getByTestId('confirm-forgot-note').waitFor()
+    assert.equal(await there.locator('input[name="password"]').count(), 0)
+    await there.getByTestId('confirm-email-link').waitFor()
+
+    // Coming back from it reopens the step it left, and drops the marker.
+    await there.goto(new URL('/chats?e2ee=forgot', page.url()).toString())
+    await there.locator('[name="e2eeNewPassword"]').waitFor()
+    await there.waitForURL((url) => url.pathname === '/chats' && !url.searchParams.has('e2ee'))
+    await there.getByRole('button', { name: 'Cancel' }).click()
+    visited.length = 0
+
+    // The reset itself: the sign-in link already proved the inbox, so there's
+    // no detour, no intro, and no asking for the password that was lost.
     await there.locator('summary').filter({ hasText: /lost/i }).click()
-    // Just signed in, which is enough to start a reset.
     await there.getByTestId('e2ee-reset').click()
-    await there.getByTestId('e2ee-start').click()
     if (await there.getByTestId('e2ee-use-password').isVisible()) {
       await there.getByTestId('e2ee-use-password').click()
     }
-
-    // Replacing the forgotten password needs the confirm step itself, which
-    // happens now, before anything is typed, and doesn't ask for that password.
-    await there.getByTestId('e2ee-forgot-password').click()
-    await there.waitForURL('**/settings/security/confirm?forgot=1')
-    await there.getByTestId('confirm-forgot-note').waitFor()
-    assert.equal(await there.locator('input[name="password"]').count(), 0)
-    await there.getByTestId('confirm-email-link').click()
-    await there.waitForURL('**/settings/security/confirm/link')
-    await confirmMagicLink(there, links.lastUrl())
-
-    // Back on the step it left, ready for the new password.
     await there.locator('[name="e2eeNewPassword"]').waitFor()
-    await there.waitForURL((url) => url.pathname === '/chats' && !url.searchParams.has('e2ee'))
+    assert.equal(await there.locator('[name="e2eeCurrentPassword"]').count(), 0)
+    assert.isFalse(visited.some((url) => url.includes('/settings/security/confirm')))
     await fill(there, 'e2eeNewPassword', 'new-password')
     await fill(there, 'e2eeNewPasswordAgain', 'new-password')
     await there.getByTestId('e2ee-choose-password-setup').click()
