@@ -1,7 +1,15 @@
 import { test } from '@japa/runner'
+import { DateTime } from 'luxon'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
-import { fakeMagicLinks, overrideConfig, passwordIs, withSignIn } from '#tests/helpers'
+import {
+  TEST_PASSWORD,
+  fakeMagicLinks,
+  givePassword,
+  overrideConfig,
+  passwordIs,
+  withSignIn,
+} from '#tests/helpers'
 import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
 
 /**
@@ -203,5 +211,50 @@ test.group('Browser: auth enabled', (group) => {
     await fill(page, 'phone', '123')
     await submit(page, '/login/phone')
     await page.locator('[name="phone"][aria-invalid="true"]').waitFor({ timeout: 5000 })
+  })
+  test('adds an email in Settings, and a password works with the first email after a change', async ({
+    visit,
+    cleanup,
+    assert,
+  }) => {
+    cleanup(fakeMagicLinks().restore)
+    const ada = await givePassword(
+      await User.create({
+        email: 'first@example.com',
+        fullName: 'Ada',
+        emailVerifiedAt: DateTime.now(),
+      })
+    )
+    ada.email = 'second@example.com'
+    await ada.save()
+
+    const page = await visit('/login')
+    await fill(page, 'email', 'second@example.com')
+    await submit(page, '/login')
+    await page.waitForURL('**/auth/check-email')
+    await follow(page, '/login/password')
+    await page.waitForURL('**/login/password')
+
+    // Refused with the new email. The page then has a new challenge, so the
+    // next try works without loading it again.
+    await fill(page, 'password', TEST_PASSWORD)
+    await submit(page, '/login/password')
+    await page.locator('[data-sonner-toast][data-type="error"]').waitFor()
+    await page.getByTestId('signed-up-elsewhere').click()
+
+    // Not an address yet: nothing is sent.
+    await fill(page, 'username', 'first')
+    await submit(page, '/login/password')
+    await page.locator('[name="username"][aria-invalid="true"]').waitFor()
+
+    await fill(page, 'username', 'First@example.com')
+    await submit(page, '/login/password')
+    await page.waitForURL('**/chats')
+
+    await page.goto(new URL('/settings/security', page.url()).toString())
+    await page.getByTestId('edit-email').click()
+    await page.waitForURL('**/settings/sign-in-email')
+    await page.locator('form[action$="/settings/sign-in-email"] [name="email"]').waitFor()
+    assert.equal(new URL(page.url()).pathname, '/settings/sign-in-email')
   })
 })

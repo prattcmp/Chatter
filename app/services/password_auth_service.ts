@@ -126,8 +126,9 @@ export default class PasswordAuthService {
 
   /**
    * Like `check`, but throws the same error as a wrong password.
-   * `passwordId` is what the browser salted with: what the person typed (an
-   * email, or `tel:` and a number), which matches only the account's own.
+   * `passwordId` is the account's own (for an unknown account, what was typed:
+   * the work is the same). The browser signs over the one it salted with, so
+   * only the email or number the account signed up with matches.
    */
   static async verify(
     session: HttpContext['session'],

@@ -116,6 +116,40 @@ test.group('Password login', (group) => {
     assert.notExists(sent.session('auth_web'))
   })
 
+  test('after changing the email, the password still goes with the one signed up with', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await adaWithPassword()
+    ada.email = 'new@example.com'
+    await ada.save()
+
+    // The page can't tell without revealing the account: it's the same as for anyone.
+    for (const email of ['new@example.com', 'nobody@example.com']) {
+      const page = await client.get('/login/password').withSession(fromEntry(email)).accept('json')
+      page.assertBodyContains({ passwordId: email, signedUpWith: null, canEmailLink: true })
+    }
+
+    const typed = await passwordProof('new@example.com', TEST_PASSWORD, 'login')
+    const refused = await postLogin(
+      client,
+      typed.session,
+      { signature: typed.signature },
+      'new@example.com'
+    )
+    assert.notExists(refused.session('auth_web'))
+
+    const first = await passwordProof(EMAIL, TEST_PASSWORD, 'login')
+    const done = await postLogin(
+      client,
+      first.session,
+      { signature: first.signature },
+      'new@example.com'
+    )
+    assertRedirect(done, '/chats')
+    assert.equal(done.session('auth_web'), ada.id)
+  })
+
   test('logout (even before naming the account) forgets the email and any challenge', async ({
     client,
   }) => {

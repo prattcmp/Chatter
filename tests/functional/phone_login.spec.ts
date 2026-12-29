@@ -4,6 +4,7 @@ import SmsService from '#services/sms_service'
 import { signChallenge } from '#shared/e2ee/password'
 import { DateTime } from 'luxon'
 import {
+  TEST_PASSWORD,
   assertRedirect,
   challenge,
   enableTwoFactor,
@@ -12,6 +13,7 @@ import {
   givePassword,
   overrideConfig,
   passwordKeys,
+  passwordProof,
   recentlyConfirmed,
   withSignIn,
 } from '#tests/helpers'
@@ -304,5 +306,164 @@ test.group('Phone sign-in / phone-only accounts', (group) => {
       .redirects(0)
     await user.refresh()
     assert.equal(user.phone, PHONE)
+  })
+})
+
+/**
+ * A password only works with the email or number its account signed up with
+ * (User.passwordId), so someone signing in with another one types that too.
+ */
+test.group('Phone sign-in / a password that goes with something else', (group) => {
+  withSignIn(group)
+  let sent: ReturnType<typeof SmsService.fake>['sent']
+  group.each.setup(() => {
+    const sms = SmsService.fake()
+    sent = sms.sent
+    return sms.restore
+  })
+
+  const passwordPage = async (client: any, session: Record<string, unknown>) => {
+    const page = await client.get('/login/password').withSession(session).accept('json')
+    return page.body()
+  }
+
+  const signIn = async (
+    client: any,
+    session: Record<string, unknown>,
+    signedUpAs: string,
+    password = TEST_PASSWORD
+  ) => {
+    const proof = await passwordProof(signedUpAs, password, 'login')
+    return client
+      .post('/login/password')
+      .withSession({ ...session, ...proof.session })
+      .header('referrer', '/login/password')
+      .json({ signature: proof.signature })
+      .withCsrfToken()
+      .redirects(0)
+  }
+
+  test('an account made with an email signs in by phone on a new device', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await givePassword(
+      await User.create({
+        email: 'ada@example.com',
+        fullName: 'Ada',
+        phone: ADA_PHONE,
+        emailVerifiedAt: DateTime.now(),
+      })
+    )
+
+    const coded = await signInWithPhone(client, sent, ADA_PHONE)
+    assertRedirect(coded, '/login/password')
+    const page = await passwordPage(client, coded.session())
+    // It says which kind to type, never the address: numbers change hands.
+    assert.equal(page.signedUpWith, 'email')
+    assert.isTrue(page.canEmailLink)
+    assert.notInclude(JSON.stringify(page), 'ada@example.com')
+    assert.notInclude(JSON.stringify(coded.session()), 'ada@example.com')
+
+    const wrong = await signIn(client, coded.session(), 'ada@example.com', 'wrong-password')
+    assert.notExists(wrong.session('auth_web'))
+    const stranger = await signIn(client, coded.session(), 'eve@example.com')
+    assert.notExists(stranger.session('auth_web'))
+
+    const done = await signIn(client, coded.session(), 'ada@example.com')
+    assertRedirect(done, '/chats')
+    assert.equal(done.session('auth_web'), ada.id)
+    done.assertSessionMissing('auth.phone_proven')
+  })
+
+  test('a phone-only account that changed its number still gets in with its password', async ({
+    client,
+    assert,
+  }) => {
+    const user = await givePassword(await User.create({ phone: PHONE, fullName: 'Grace' }))
+    user.phone = ADA_PHONE
+    await user.save()
+
+    const coded = await signInWithPhone(client, sent, ADA_PHONE)
+    assertRedirect(coded, '/login/password')
+    const page = await passwordPage(client, coded.session())
+    assert.equal(page.signedUpWith, 'phone')
+    // No email to send a link to.
+    assert.isFalse(page.canEmailLink)
+
+    const done = await signIn(client, coded.session(), `tel:${PHONE}`)
+    assertRedirect(done, '/chats')
+    assert.equal(done.session('auth_web'), user.id)
+  })
+
+  test('without the texted code, the page says the same for every number', async ({
+    client,
+    assert,
+  }) => {
+    await givePassword(
+      await User.create({
+        email: 'ada@example.com',
+        fullName: 'Ada',
+        phone: ADA_PHONE,
+        emailVerifiedAt: DateTime.now(),
+      })
+    )
+    const links = fakeMagicLinks()
+    try {
+      const sessions: Record<string, string>[] = [
+        { 'auth.phone': PHONE },
+        { 'auth.phone': ADA_PHONE },
+        // The code was for another number.
+        { 'auth.phone': ADA_PHONE, 'auth.phone_proven': PHONE },
+      ]
+      for (const session of sessions) {
+        const page = await passwordPage(client, session)
+        assert.isNull(page.signedUpWith)
+        assert.isFalse(page.canEmailLink)
+        assert.equal(page.passwordId, `tel:${session['auth.phone']}`)
+
+        const link = await client
+          .post('/login/link')
+          .withSession(session)
+          .withCsrfToken()
+          .redirects(0)
+        assertRedirect(link, '/login')
+      }
+      assert.lengthOf(links.sent(), 0)
+    } finally {
+      links.restore()
+    }
+  })
+
+  test('after the code, a link can go to the account’s email instead', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+    const ada = await givePassword(
+      await User.create({
+        email: 'ada@example.com',
+        fullName: 'Ada',
+        phone: ADA_PHONE,
+        emailVerifiedAt: DateTime.now(),
+      })
+    )
+    const coded = await signInWithPhone(client, sent, ADA_PHONE)
+    assert.lengthOf(links.sent(), 0)
+
+    const asked = await client
+      .post('/login/link')
+      .withSession(coded.session())
+      .withCsrfToken()
+      .redirects(0)
+    assertRedirect(asked, '/login/password')
+    asked.assertFlashMessage('success')
+    assert.notInclude(JSON.stringify(asked.session()), 'ada@example.com')
+    assert.lengthOf(links.sent(), 1)
+
+    const redeemed = await redeemMagicLink(client, links.lastPath())
+    assert.equal(redeemed.session('auth_web'), ada.id)
   })
 })

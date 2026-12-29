@@ -17,9 +17,11 @@
  * email): its email, or `tel:` and its number for a phone-only account. It's
  * whatever the person types to sign in, so logging in needs no salt lookup
  * that could reveal whether an account exists. It's fixed when the account
- * is made (users.password_id), so changing a number never breaks it. KDF parameters are a
- * constant for the same reason: per-user parameters would differ between
- * real and unknown accounts.
+ * is made (users.password_id), so changing the email or number leaves the
+ * password as it was: whoever signs in with another one also types the one
+ * they signed up with (shared/password_id.ts). KDF parameters are a constant
+ * for the same reason: per-user parameters would differ between real and
+ * unknown accounts.
  */
 import { argon2idAsync } from '@noble/hashes/argon2.js'
 import { type Bytes, fromB64Len, lp, toB64, utf8, wipe } from './bytes.js'
@@ -141,6 +143,11 @@ export function passwordIdFor(account: { email?: string | null; phone?: string |
 /** The password id for a phone number (E.164) typed to sign in. */
 export function phonePasswordId(e164: string) {
   return `${TEL}${e164}`
+}
+
+/** Which of the two a password id is. */
+export function passwordIdKind(id: string): 'email' | 'phone' {
+  return id.startsWith(TEL) ? 'phone' : 'email'
 }
 
 /** A password id as shown to people (password managers, passkeys). */

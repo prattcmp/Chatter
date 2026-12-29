@@ -14,6 +14,13 @@ import SmsCodeService, { type CheckOutcome, type SendCodeOutcome } from '#servic
  */
 export const AUTH_PHONE_KEY = 'auth.phone'
 
+/**
+ * Session key holding the number whose texted code was right, while its
+ * account still needs a password (see AuthEntryController.storeCode). Only
+ * counts while it's also the number at AUTH_PHONE_KEY.
+ */
+export const PROVEN_PHONE_KEY = 'auth.phone_proven'
+
 /** Session slot for the texted sign-in code. */
 const SLOT = 'auth.phone_code'
 
