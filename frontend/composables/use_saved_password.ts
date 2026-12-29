@@ -15,8 +15,13 @@ export function useSavedPassword(passwordId: () => string | undefined) {
 
   async function check() {
     const id = passwordId()
-    if (!id) return
+    if (!id) {
+      offered.value = saved.value = false
+      return
+    }
     const status = await savedPassword(id).status()
+    // Asked about another one meanwhile (the sign-in page, while typing it).
+    if (passwordId() !== id) return
     offered.value = status.available
     saved.value = status.saved
   }

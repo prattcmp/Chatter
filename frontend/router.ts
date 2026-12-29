@@ -13,6 +13,7 @@ import {
   type RouteLocationNormalized,
   type RouteRecordRaw,
 } from 'vue-router'
+import { APP_PAGES } from '@shared/app_pages'
 import { STARTUP_WAIT_MS, retryDelay, timeBudget } from '@shared/startup'
 import { Capacitor } from '@capacitor/core'
 import { ApiError, OfflineError, REQUEST_TIMEOUT_MS, bundled, request } from '~/lib/http'
@@ -53,31 +54,6 @@ declare module 'vue-router' {
   }
 }
 
-/** Pages with data from the server at their own URL. */
-const SERVER_PAGES: [path: string, name: string][] = [
-  ['/start', 'auth/name'],
-  ['/login', 'auth/login'],
-  ['/login/password', 'auth/password'],
-  ['/login/code', 'auth/check_phone'],
-  ['/login/verify', 'auth/verify'],
-  ['/auth/check-email', 'auth/check_email'],
-  ['/auth/magic/:token', 'auth/magic'],
-  ['/invites/stop/:key', 'invites/stop'],
-  ['/account/setup', 'auth/setup'],
-  ['/settings/security', 'settings/security'],
-  ['/settings/messages', 'settings/messages'],
-  ['/settings/appearance', 'settings/appearance'],
-  ['/settings/phone', 'settings/phone'],
-  ['/settings/email', 'settings/sign-in-email'],
-  ['/settings/sign-in-email/confirm/:token', 'settings/sign_in_email_confirm'],
-  ['/settings/security/confirm', 'settings/confirm'],
-  ['/settings/security/confirm/link', 'settings/confirm_link_sent'],
-  ['/settings/security/two-factor', 'settings/two_factor'],
-  ['/settings/security/two-factor/sms', 'settings/two_factor_sms'],
-  ['/settings/security/recovery-key', 'settings/recovery_key'],
-  ['/settings/account/delete', 'settings/delete_account'],
-]
-
 /**
  * Pages besides the chats that open offline, as they last looked: much of
  * Settings lives on the device (PIN lock, saved password, the vault's
@@ -109,7 +85,7 @@ const routes: RouteRecordRaw[] = [
   },
   ...mailRoutes,
   ...calendarRoutes,
-  ...SERVER_PAGES.map(([path, name]): RouteRecordRaw => ({
+  ...APP_PAGES.map(([path, name]): RouteRecordRaw => ({
     path,
     component: page(name),
     meta: { offline: OFFLINE_PAGES.includes(path) },
@@ -192,6 +168,23 @@ export function nextPageProps(props: Record<string, unknown>) {
 /** Loads the current page again ("Try again" on the offline and error pages). */
 export function retryPage() {
   void router.replace({ path: router.currentRoute.value.fullPath, force: true })
+}
+
+/**
+ * Fetches the current page's data again without starting its forms over,
+ * after the server refused one: a password challenge works once, so the next
+ * try needs a new one. If that fails, the page keeps what it had.
+ */
+export async function refreshPageProps() {
+  const route = router.currentRoute.value
+  try {
+    const reply = await request('GET', keyOf(route))
+    if (reply.next || keyOf(router.currentRoute.value) !== keyOf(route)) return
+    const props = withoutFlash(reply.body)
+    propsByPath.value = new Map(propsByPath.value).set(keyOf(route), props)
+  } catch {
+    // Offline, say: the next try says so.
+  }
 }
 
 const OFFLINE_KEY = (path: string) => `${PAGE_CACHE_PREFIX}${path}`

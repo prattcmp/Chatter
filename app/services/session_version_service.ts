@@ -48,6 +48,7 @@ const CONFIRMATION_MINUTES = 10
 /** Session keys that belong to a sign-in and are cleared with it. */
 export const SIGN_IN_KEYS = [
   'auth.email',
+  'auth.phone_proven',
   'auth.suggested_name',
   'auth.pending',
   VERSION_KEY,

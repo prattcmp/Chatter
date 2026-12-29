@@ -10,7 +10,7 @@ import SmsService from '#services/sms_service'
 import SignInService from '#services/sign_in_service'
 import TwoFactorService from '#services/two_factor_service'
 import { oauthFailure, PROVIDER_LABELS } from '#services/social_auth_service'
-import PhoneLoginService, { AUTH_PHONE_KEY } from '#services/phone_login_service'
+import PhoneLoginService, { AUTH_PHONE_KEY, PROVEN_PHONE_KEY } from '#services/phone_login_service'
 import { formatPhone, isUnsupportedPhone, normalizePhone } from '#shared/phone'
 import { formatWait } from '#shared/wait'
 import {
@@ -189,6 +189,7 @@ export default class AuthEntryController {
      */
     const { user } = result
     if (!known && user.hasPassword) {
+      session.put(PROVEN_PHONE_KEY, phone)
       return response.redirect().toPath('/login/password')
     }
     if (!known && user.email && user.emailVerifiedAt) {
