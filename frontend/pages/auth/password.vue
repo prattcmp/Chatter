@@ -72,9 +72,7 @@ function signIn() {
     },
     {
       check: () =>
-        id
-          ? null
-          : { signedUpAs: 'Enter a full email address, or a US or Canadian phone number.' },
+        id ? null : { signedUpAs: 'Enter a full email address, or a US or Canadian phone number.' },
       // Lets the encryption gate unlock without asking for the password again.
       onSuccess: () => {
         if (derived) rememberUnlock(id!, derived.keys)
@@ -178,7 +176,11 @@ function signIn() {
     </button>
   </p>
 
-  <Form v-if="canEmailLink || via === 'email'" v-slot="{ processing: sending }" route="session.send_link">
+  <Form
+    v-if="canEmailLink || via === 'email'"
+    v-slot="{ processing: sending }"
+    route="session.send_link"
+  >
     <input v-if="appChallenge" type="hidden" name="app_challenge" :value="appChallenge" />
     <input v-if="appHandback" type="hidden" name="app_handback" :value="appHandback" />
     <p :class="auth.footer">

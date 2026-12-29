@@ -410,7 +410,7 @@ test.group('Phone sign-in / a password that goes with something else', (group) =
     )
     const links = fakeMagicLinks()
     try {
-      const sessions: Record<string, unknown>[] = [
+      const sessions: Record<string, string>[] = [
         { 'auth.phone': PHONE },
         { 'auth.phone': ADA_PHONE },
         // The code was for another number.

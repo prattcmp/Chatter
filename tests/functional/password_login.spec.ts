@@ -126,10 +126,7 @@ test.group('Password login', (group) => {
 
     // The page can't tell without revealing the account: it's the same as for anyone.
     for (const email of ['new@example.com', 'nobody@example.com']) {
-      const page = await client
-        .get('/login/password')
-        .withSession(fromEntry(email))
-        .accept('json')
+      const page = await client.get('/login/password').withSession(fromEntry(email)).accept('json')
       page.assertBodyContains({ passwordId: email, signedUpWith: null, canEmailLink: true })
     }
 
