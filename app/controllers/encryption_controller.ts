@@ -3,6 +3,7 @@ import DefaultUserService from '#services/default_user_service'
 import E2eeService, { DEVICE_HEADER, DEVICE_TOKEN_HEADER, E2eeError } from '#services/e2ee_service'
 import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
 import PasswordAuthService from '#services/password_auth_service'
+import { safeAppPath } from '#shared/safe_url'
 import {
   deviceValidator,
   identityValidator,
@@ -23,15 +24,19 @@ export default class EncryptionController {
    * `explicit`: a recent sign-in doesn't count, only the "confirm it's you"
    * step itself (replacing a forgotten password; see isExplicitlyConfirmed).
    */
-  private needsConfirmation(ctx: HttpContext, returnTo = '/chats', { explicit = false } = {}) {
+  private needsConfirmation(ctx: HttpContext, fallback = '/chats', { explicit = false } = {}) {
     if (DefaultUserService.isActive()) return false
     const confirmed = explicit
       ? SessionVersionService.isExplicitlyConfirmed(ctx)
       : SessionVersionService.isRecentlyConfirmed(ctx)
     if (confirmed) return false
-    // Where to come back to after confirming.
-    ctx.session.put(INTENDED_KEY, returnTo)
-    ctx.response.forbidden({ error: 'confirm', confirmUrl: '/settings/security/confirm' })
+    // Where to come back to after confirming: the page that asked (a path on
+    // this site, e.g. Mail with a marker to resume a reset), else `fallback`.
+    const asked = safeAppPath(ctx.request.input('returnTo'))
+    ctx.session.put(INTENDED_KEY, asked && asked.length <= 2048 ? asked : fallback)
+    // Replacing a forgotten password: the confirm page leads with the other ways.
+    const confirmUrl = '/settings/security/confirm' + (explicit ? '?forgot=1' : '')
+    ctx.response.forbidden({ error: 'confirm', confirmUrl })
     return true
   }
 
@@ -71,6 +76,18 @@ export default class EncryptionController {
     // Replacing skips the old password, so only a fresh confirmation will do.
     if (this.needsConfirmation(ctx, '/chats', { explicit: replace })) return
     return PasswordAuthService.issue(ctx.session, 'set')
+  }
+
+  /**
+   * Asked before a reset starts, so the "confirm it's you" detour happens
+   * before anything is typed or a recovery key is shown: a full page load
+   * there would lose both. `explicit` for replacing a forgotten password,
+   * which a recent sign-in doesn't cover (see passwordChallenge).
+   */
+  async confirmCheck(ctx: HttpContext) {
+    const explicit = ctx.request.input('explicit') === true
+    if (this.needsConfirmation(ctx, '/chats', { explicit })) return
+    return { ok: true }
   }
 
   async setIdentity(ctx: HttpContext) {

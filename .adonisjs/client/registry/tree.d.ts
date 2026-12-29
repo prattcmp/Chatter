@@ -58,6 +58,7 @@ export interface ApiDefinition {
     identity: typeof routes['e2ee.identity']
     setIdentity: typeof routes['e2ee.set_identity']
     passwordChallenge: typeof routes['e2ee.password_challenge']
+    confirmCheck: typeof routes['e2ee.confirm_check']
     addUnlockMethod: typeof routes['e2ee.add_unlock_method']
     deleteUnlockMethod: typeof routes['e2ee.delete_unlock_method']
     replaceRecoveryKey: typeof routes['e2ee.replace_recovery_key']

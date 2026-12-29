@@ -24,6 +24,7 @@ import { WrongSecretError } from '~/lib/e2ee/client'
 import { PrfUnsupportedError, passkeysAvailable } from '~/lib/e2ee/passkey'
 import { api } from '~/lib/http'
 import { isPin } from '~/lib/secure_store'
+import { router } from '~/router'
 import { forgetUnlock, passwordProblem, pendingUnlock } from '~/lib/password'
 import { type Bytes, fromB64 } from '@shared/e2ee/bytes'
 import type { HybridSig } from '@shared/e2ee/hybrid_sig'
@@ -106,6 +107,68 @@ const passwordId = () => client.value!.user.passwordId
 /** Derived at a password sign-in moments ago, so there's nothing to retype. */
 const signedInWithPassword = () => hasAccountPassword.value && !!pendingUnlock(passwordId())
 
+/*
+ * "Confirm it's you" is a full page load, which loses everything on this
+ * screen. So it's asked before a step starts, never in the middle of one,
+ * and the confirm page comes back here with a marker saying which step to
+ * reopen (`?e2ee=`). Nothing secret goes in the marker: the new password
+ * is typed again, and a recovery key is only shown once confirmed.
+ */
+const RESUME_PARAM = 'e2ee'
+type Resume = 'reset' | 'forgot' | 'password'
+
+/** This page, marked to reopen `resume` after confirming. */
+function returnTo(resume: Resume) {
+  const url = new URL(router.currentRoute.value.fullPath, window.location.origin)
+  url.searchParams.set(RESUME_PARAM, resume)
+  return url.pathname + url.search
+}
+
+/**
+ * Resolves once confirmed recently; otherwise the server's "confirm" answer
+ * makes attempt() go to the confirm page. `explicit` for replacing a
+ * forgotten password, which a recent sign-in doesn't cover.
+ */
+function confirmFirst(resume: Resume, explicit = false) {
+  return api('POST', '/e2ee/confirm-check', {
+    returnTo: returnTo(resume),
+    ...(explicit ? { explicit } : {}),
+  })
+}
+
+function readResume(): Resume | null {
+  const value = router.currentRoute.value.query[RESUME_PARAM]
+  return value === 'reset' || value === 'forgot' || value === 'password' ? value : null
+}
+let resume = readResume()
+
+/** Back from confirming: reopen the step that sent us there. */
+watch(
+  status,
+  (current) => {
+    if (!resume || current === 'loading') return
+    const reopen = resume
+    resume = null
+    const query = { ...router.currentRoute.value.query }
+    delete query[RESUME_PARAM]
+    void router.replace({ query })
+    if (current !== 'locked' && current !== 'new') return
+    if (current === 'locked') resetting.value = true
+    if (reopen === 'reset') return
+    startSetup()
+    usePassword.value = true
+    forgotPassword.value = reopen === 'forgot'
+  },
+  { immediate: true }
+)
+
+function startReset() {
+  return attempt(async () => {
+    await confirmFirst('reset')
+    resetting.value = true
+  })
+}
+
 function cancelReset() {
   resetting.value = false
   setup.value = null
@@ -113,9 +176,11 @@ function cancelReset() {
 }
 
 function forgetAccountPassword() {
-  forgotPassword.value = true
-  currentPassword.value = ''
-  failure.value = null
+  return attempt(async () => {
+    await confirmFirst('forgot', true)
+    forgotPassword.value = true
+    currentPassword.value = ''
+  })
 }
 
 function startSetup() {
@@ -138,16 +203,22 @@ const newPasswordProblem = computed(() => {
 })
 
 /** Next: the recovery key, unless it was already saved (a retry). */
-function afterChoice() {
+async function afterChoice() {
   if (savedRecovery.value) return finishSetup()
+  // Saving a reset needs a recent confirmation. Ask now, while there's
+  // nothing to lose: after the recovery key is shown, the detour would
+  // throw away the key the user just saved.
+  if (resetting.value) await confirmFirst(choice.replace ? 'forgot' : 'reset', !!choice.replace)
   step.value = 'recovery'
 }
 
 function choosePasskey() {
-  // The account password unlocks too when we already have it.
-  const known = createsPassword.value ? null : pendingUnlock(passwordId())
-  choice = { passkey: true, passwordUnlock: known ?? undefined }
-  return afterChoice()
+  return attempt(async () => {
+    // The account password unlocks too when we already have it.
+    const known = createsPassword.value ? null : pendingUnlock(passwordId())
+    choice = { passkey: true, passwordUnlock: known ?? undefined }
+    await afterChoice()
+  })
 }
 
 function choosePassword() {
@@ -161,11 +232,14 @@ function choosePassword() {
       if (newPasswordProblem.value) throw new Error(newPasswordProblem.value)
       const replace = hasAccountPassword.value
       // Creating a password is a security change: may redirect to confirm first.
-      await api('POST', '/e2ee/password-challenge', replace ? { replace } : undefined)
+      await api('POST', '/e2ee/password-challenge', {
+        ...(replace ? { replace } : {}),
+        returnTo: returnTo(replace ? 'forgot' : 'password'),
+      })
       const keys = await derivePasswordKeys(newPassword.value, passwordId())
       choice = { passkey: false, passwordUnlock: keys.unlock, create: keys, replace }
     }
-    afterChoice()
+    await afterChoice()
   })
 }
 
@@ -180,11 +254,10 @@ function finishSetup() {
       let login: { newKey: LoginPublicKey; proof: HybridSig; replace?: boolean } | undefined
       if (choice.create) {
         // A fresh nonce: the user may have spent a while saving the recovery key.
-        const { nonce } = await api<{ nonce: string }>(
-          'POST',
-          '/e2ee/password-challenge',
-          choice.replace ? { replace: true } : undefined
-        )
+        const { nonce } = await api<{ nonce: string }>('POST', '/e2ee/password-challenge', {
+          ...(choice.replace ? { replace: true } : {}),
+          returnTo: returnTo(choice.replace ? 'forgot' : 'password'),
+        })
         login = {
           newKey: choice.create.publicKey,
           proof: signChallenge(choice.create.signer, 'set', passwordId(), fromB64(nonce)),
@@ -459,6 +532,7 @@ function skipPasskey() {
               <button
                 type="button"
                 :class="['self-start', link]"
+                :disabled="busy"
                 data-testid="e2ee-forgot-password"
                 @click="forgetAccountPassword"
               >
@@ -697,7 +771,9 @@ function skipPasskey() {
           <button
             type="button"
             :class="['mt-3', button({ variant: 'secondary', size: 'sm' })]"
-            @click="resetting = true"
+            :disabled="busy"
+            data-testid="e2ee-reset"
+            @click="startReset"
           >
             Reset encryption
           </button>

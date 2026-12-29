@@ -450,6 +450,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/encryption_controller').default['passwordChallenge']>>>
     }
   }
+  'e2ee.confirm_check': {
+    methods: ["POST"]
+    pattern: '/e2ee/confirm-check'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/encryption_controller').default['confirmCheck']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/encryption_controller').default['confirmCheck']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/encryption_controller').default['confirmCheck']>>>
+    }
+  }
   'e2ee.add_unlock_method': {
     methods: ["POST"]
     pattern: '/e2ee/unlock-methods'

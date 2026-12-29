@@ -1,7 +1,7 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import SmsService from '#services/sms_service'
-import { fakeMagicLinks, overrideConfig, withSignIn } from '#tests/helpers'
+import { fakeMagicLinks, overrideConfig, passwordIs, withSignIn } from '#tests/helpers'
 import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
 
 /**
@@ -107,6 +107,77 @@ test.group('Browser: auth enabled', (group) => {
     await page.waitForURL('**/auth/check-email')
     await confirmMagicLink(page, links.lastUrl())
     await page.waitForURL('**/chats')
+  })
+
+  test('a reset with a forgotten password confirms first and comes back to finish', async ({
+    visit,
+    browser,
+    cleanup,
+    assert,
+  }) => {
+    const links = fakeMagicLinks()
+    cleanup(links.restore)
+
+    // An account whose password came with its first encryption setup.
+    const page = await visit('/login')
+    await fill(page, 'email', 'ada@example.com')
+    await submit(page, '/login')
+    await page.waitForURL('**/auth/check-email')
+    await confirmMagicLink(page, links.lastUrl())
+    await page.waitForURL('**/start')
+    await fill(page, 'fullName', 'Ada Lovelace')
+    await submit(page, '/start')
+    await page.waitForURL('**/account/setup')
+    await page.goto('/chats')
+    await page.getByTestId('e2ee-start').click()
+    await page.getByTestId('e2ee-use-password').click()
+    await fill(page, 'e2eeNewPassword', 'old-password')
+    await fill(page, 'e2eeNewPasswordAgain', 'old-password')
+    await page.getByTestId('e2ee-choose-password-setup').click()
+    await page.getByTestId('e2ee-recovery-saved').click()
+    await page.locator('[name="message"]').waitFor()
+
+    // Another browser, signed in by link: the keys are locked there, and
+    // both the password and the recovery key are lost.
+    const other = await browser.newContext()
+    cleanup(() => other.close())
+    const there = await other.newPage()
+    await there.goto(new URL('/login', page.url()).toString())
+    await fill(there, 'email', 'ada@example.com')
+    await submit(there, '/login')
+    await there.waitForURL('**/auth/check-email')
+    await confirmMagicLink(there, links.lastUrl())
+    await there.waitForURL('**/chats')
+    await there.locator('summary').filter({ hasText: /lost/i }).click()
+    // Just signed in, which is enough to start a reset.
+    await there.getByTestId('e2ee-reset').click()
+    await there.getByTestId('e2ee-start').click()
+    if (await there.getByTestId('e2ee-use-password').isVisible()) {
+      await there.getByTestId('e2ee-use-password').click()
+    }
+
+    // Replacing the forgotten password needs the confirm step itself, which
+    // happens now, before anything is typed, and doesn't ask for that password.
+    await there.getByTestId('e2ee-forgot-password').click()
+    await there.waitForURL('**/settings/security/confirm?forgot=1')
+    await there.getByTestId('confirm-forgot-note').waitFor()
+    assert.equal(await there.locator('input[name="password"]').count(), 0)
+    await there.getByTestId('confirm-email-link').click()
+    await there.waitForURL('**/settings/security/confirm/link')
+    await confirmMagicLink(there, links.lastUrl())
+
+    // Back on the step it left, ready for the new password.
+    await there.locator('[name="e2eeNewPassword"]').waitFor()
+    await there.waitForURL((url) => url.pathname === '/chats' && !url.searchParams.has('e2ee'))
+    await fill(there, 'e2eeNewPassword', 'new-password')
+    await fill(there, 'e2eeNewPasswordAgain', 'new-password')
+    await there.getByTestId('e2ee-choose-password-setup').click()
+    await there.getByTestId('recovery-key').waitFor()
+    await there.getByTestId('e2ee-recovery-saved').click()
+    await there.locator('[name="message"]').waitFor()
+
+    const user = await User.findByOrFail('email', 'ada@example.com')
+    assert.isTrue(await passwordIs(user, 'new-password'))
   })
 
   test('when a text fails, the email form takes over and says why', async ({ visit, cleanup }) => {

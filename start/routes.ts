@@ -202,6 +202,10 @@ router
         router
           .post('password-challenge', [controllers.Encryption, 'passwordChallenge'])
           .as('e2ee.password_challenge')
+        // Before a reset: confirm it's you first, so the detour loses nothing.
+        router
+          .post('confirm-check', [controllers.Encryption, 'confirmCheck'])
+          .as('e2ee.confirm_check')
         router
           .post('unlock-methods', [controllers.Encryption, 'addUnlockMethod'])
           .as('e2ee.add_unlock_method')
