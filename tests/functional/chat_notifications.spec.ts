@@ -4,7 +4,7 @@ import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import PushRegistration from '#models/push_registration'
 import User from '#models/user'
-import PushService, { NEW_MESSAGE } from '#services/push_service'
+import PushService, { INVITATION, NEW_MESSAGE } from '#services/push_service'
 import { newRef, ringFor } from '#shared/chat/protocol'
 import { DEFAULT_FOLLOW_UPS } from '#shared/chat/follow_ups'
 import { TestBrowser } from '#tests/chat_helpers'
@@ -217,6 +217,29 @@ test.group('Chat notifications', (group) => {
     await phone.chat.setNotifications(id, null)
     assert.deepEqual(await phone.chat.staleNotifications([quiet]), ['g'])
   }).timeout(60_000)
+
+  test('a first message from someone new says only that, and can be counted on the icon', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const { user } = await conversation(client)
+    const push = PushService.fake()
+    cleanup(push.restore)
+    const alan = await TestBrowser.open(
+      client,
+      await User.create({
+        email: 'alan@example.com',
+        fullName: 'Alan',
+        emailVerifiedAt: DateTime.now(),
+      })
+    )
+    await alan.chat.start([to(user.email!)], null, 'Hello from Alan')
+    assert.isTrue(await settle(() => push.sent.length === 1))
+    // The same words as any message, no chat, and the extension wakes to count it (IconBadge.swift).
+    assert.deepEqual(push.sent, [{ token: PHONE, payload: INVITATION }])
+    assert.deepEqual(INVITATION, { aps: { ...NEW_MESSAGE.aps, 'mutable-content': 1 } })
+  })
 
   test('which reminders come is chosen on the phone and tells the server nothing', async ({
     client,

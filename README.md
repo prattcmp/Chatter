@@ -199,6 +199,24 @@ first three are on by default. Reading the chat, or the message being deleted
 or disappearing, takes its reminders back. A chat read on another browser stops
 reminding once the iPhone app next opens and catches up.
 
+**The number on the iPhone app's icon** is what the Messages and Email tabs show
+together: chats with something unread (one each, however many messages wait),
+plus unread mail in the Inbox. The phone works it out by itself, and the server
+only learns what it knew. While the app is closed:
+
+- A new message adds its chat at once, if the chat notifies this phone, and so
+  does a first message from someone new. One in a chat with notifications off
+  counts from when the app next opens.
+- Mail counts whenever the phone fetches it in the background (see
+  [Email](#email-and-calendar)), so it can be 20 minutes late or more, and it stands still
+  after the app is swiped away.
+- A chat read on another device comes off when the app next opens, since only
+  then does the phone hear of it. Mail read elsewhere comes off with the next
+  background fetch.
+
+It needs notifications allowed, with Badges on (iPhone Settings → Apps → Chatter →
+Notifications).
+
 Chat requests go to `/m/*`, handled by `AnonymousGatewayMiddleware` before
 sessions and logging, and refused if they carry a cookie. Blind-signed,
 single-use **passes** (RFC 9474) limit abuse without revealing whose they are.
@@ -667,7 +685,7 @@ begin with and the same on all your devices:
 
 - **Show in the Inbox:** off keeps its mail out of the unified Inbox, and so out
   of the Inbox's search, "Mark all as read" and unread count, the Email tab's
-  badge and what the iPhone fetches while closed. It's still synced, and opens
+  badge, the iPhone app's icon and what the iPhone fetches while closed. It's still synced, and opens
   under Mailboxes in the sidebar with a count of its own. Archive, Sent, Junk,
   labels and the other folders still hold every mailbox's mail. Removing such an
   account moves what's in its Inbox to Archive.

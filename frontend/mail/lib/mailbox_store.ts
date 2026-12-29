@@ -23,6 +23,7 @@ import {
   type MailboxCounts,
   type MessageSummary,
 } from '~/mail/lib/mail'
+import { countMailOnIcon } from '~/lib/native'
 import { announceChange } from '~/mail/lib/windows'
 import { privateMail } from '~/mail/lib/private_mail'
 import { localMail, serverMail } from '~/mail/lib/sources'
@@ -253,10 +254,13 @@ export async function loadMore() {
 }
 
 export async function loadCounts() {
+  const user = appState.user?.id
   try {
-    const { folders, mailboxes } = await mail.folders()
+    const { folders, mailboxes, unread } = await mail.folders()
+    if (appState.user?.id !== user) return
     Object.assign(store, { counts: folders, mailboxes })
     current.counts = Date.now()
+    countMailOnIcon(unread)
   } catch {
     // The sidebar keeps the counts it had.
   }

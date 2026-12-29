@@ -4,8 +4,10 @@ import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import User from '#models/user'
 import PushService from '#services/push_service'
+import { storeRawMessage } from '#services/mail/mail_store'
 import { settle } from '#tests/e2ee_helpers'
 import { givePassword, withSignIn } from '#tests/helpers'
+import { rawMessage } from '#tests/imap'
 import { fill, follow, submit } from './helpers.js'
 
 const PHONE = 'ab'.repeat(32)
@@ -56,13 +58,25 @@ function pretendToBeTheApp(token: string) {
             method('removeListener', 'callback'),
           ],
         },
+        // The number on the app's icon.
+        {
+          name: 'IconBadge',
+          methods: [method('chats'), method('mail'), method('clear')],
+        },
         // Offered like in the app; these tests choose a password instead.
         { name: 'Passkey', methods: [method('create')] },
       ],
       async nativePromise(
         plugin: string,
         name: string,
-        options: { jar?: string; chats?: string; on?: string[]; thread?: string | null }
+        options: {
+          jar?: string
+          chats?: string
+          on?: string[]
+          thread?: string | null
+          unread?: string[]
+          server?: number
+        }
       ) {
         if (plugin === 'SecureStore') {
           if (name === 'saveSession') sessionStorage.setItem('fake-session', options.jar ?? '')
@@ -75,6 +89,12 @@ function pretendToBeTheApp(token: string) {
           if (name === 'configure') sessionStorage.setItem('fake-follow-ups', options.on!.join(' '))
           if (name === 'showing') sessionStorage.setItem('fake-showing', options.thread ?? '')
           return { pending: [], series: [] }
+        }
+        if (plugin === 'IconBadge') {
+          if (name === 'chats') sessionStorage.setItem('fake-badge', options.unread!.join(' '))
+          if (name === 'mail') sessionStorage.setItem('fake-badge-mail', String(options.server))
+          if (name === 'clear') sessionStorage.setItem('fake-badge', 'cleared')
+          return {}
         }
         if (name === 'getDeliveredNotifications') return { notifications: [] }
         if (name === 'register') setTimeout(() => listeners.registration({ value: token }))
@@ -187,6 +207,20 @@ test.group('Browser: chat notifications', (group) => {
     // The open chat is on screen, so its new messages need no reminders.
     assert.isTrue(await stored('fake-showing', (thread) => Boolean(thread)))
 
+    // Read as it came, so the app's icon has nothing. With the app on another
+    // tab, a new message puts its chat there, until it's read.
+    const [notified] = JSON.parse(
+      (await ada.evaluate(() => sessionStorage.getItem('fake-chats')))!
+    ) as { thread: string }[]
+    assert.isTrue(await stored('fake-badge', (unread) => unread === ''))
+    await ada.goto('/settings/messages')
+    await write(grace, 'Are you there?')
+    await write(grace, 'Ada?')
+    assert.isTrue(await stored('fake-badge', (unread) => unread === notified.thread))
+    await ada.goto(url)
+    await ada.getByTestId('message').filter({ hasText: 'Ada?' }).waitFor()
+    assert.isTrue(await stored('fake-badge', (unread) => unread === ''))
+
     // Reminders: the first three by default, any of them on or off in Settings.
     assert.isTrue(await stored('fake-follow-ups', (on) => on === '10m 1h 24h'))
     await ada.goto('/settings/messages')
@@ -221,5 +255,31 @@ test.group('Browser: chat notifications', (group) => {
     await menu.click()
     await ada.getByRole('menuitem', { name: 'Verify encryption' }).click()
     assert.isFalse(await ada.getByRole('menu').isVisible())
+  })
+
+  test('unread mail counts on the icon, and signing out clears it', async ({ browser, assert }) => {
+    const ada = await person(browser, 'ada@example.com', 'Ada Lovelace', true)
+    const user = await User.findByOrFail('email', 'ada@example.com')
+    const badge = async (key: string, expected: string) => {
+      for (let i = 0; i < 200; i++) {
+        if ((await ada.evaluate((k) => sessionStorage.getItem(k), key)) === expected) return true
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      return false
+    }
+    for (const n of [1, 2]) {
+      await storeRawMessage(user.id, Buffer.from(rawMessage(n)), {
+        folder: 'inbox',
+        source: 'imap',
+      })
+    }
+    await ada.goto('/mail')
+    assert.isTrue(await badge('fake-badge-mail', '2'))
+    await ada.getByText('Outside message 2').first().click()
+    assert.isTrue(await badge('fake-badge-mail', '1'))
+
+    await ada.getByTestId('account-menu').click()
+    await submit(ada, '/logout')
+    assert.isTrue(await badge('fake-badge', 'cleared'))
   })
 })

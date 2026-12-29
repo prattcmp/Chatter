@@ -3,16 +3,18 @@
  * unlocked, keeps up with new messages, and tells the page when to redraw.
  */
 import { computed, ref, shallowRef, watch as watchRefs } from 'vue'
-import { ChatClient, type ShownNotification } from '@shared/chat/client'
+import { ChatClient, type ShownNotification, threadOf } from '@shared/chat/client'
 import { onForgetDevice } from '~/composables/use_e2ee'
 import { anonymous, watchMailboxes } from '~/lib/anonymous'
 import { api } from '~/lib/http'
 import type { E2eeClient } from '~/lib/e2ee/client'
 import { pendingDraft, shareDraft, showChat } from '~/lib/chat'
+import { appState } from '~/lib/app_state'
 import { setBadge } from '~/lib/areas'
 import {
   canNotify,
   clearNotifications,
+  countChatsOnIcon,
   forgetPushToken,
   pushToken,
   resetFollowUps,
@@ -36,6 +38,8 @@ const unsent = shallowRef(new Set<string>())
 let keys: E2eeClient | null = null
 let stopWatching: AbortController | null = null
 let timer: ReturnType<typeof setInterval> | undefined
+/** Whether it has looked for what came while the app was closed. */
+let caughtUp = false
 
 declare global {
   interface Window {
@@ -83,6 +87,10 @@ async function start(e2ee: E2eeClient, accountName: string) {
   version.value++
   timer = setInterval(catchUp, CATCH_UP_MS)
   await catchUp()
+  if (keys === e2ee) {
+    caughtUp = true
+    version.value++
+  }
   quietly(watch())
   quietly(setUpRest(e2ee))
 }
@@ -195,8 +203,8 @@ watchRefs([chat, pushToken, version], async ([client, token]) => {
  * What the notification extension needs to tell which chat a notification
  * is about, kept up to date in the Keychain; the reminders about unread
  * messages this phone gets; and notifications and reminders about messages
- * that have been read, deleted or have expired taken back. Doesn't wait
- * for the push token: none of it depends on it, and a change made right
+ * that have been read, deleted or have expired taken back, off the app's
+ * icon too. Doesn't wait for the push token: none of it depends on it, and a change made right
  * after launch should apply to the next notification.
  */
 let savedChats: string | null = null
@@ -221,6 +229,12 @@ watchRefs([chat, version], async ([client]) => {
       const stale = (shown: ShownNotification[]) => client.staleNotifications(shown)
       await syncFollowUps(enabledFollowUps(await client.followUpSettings()), stale)
       await clearNotifications(stale)
+      // Not before it knows what came meanwhile: the icon would lose that for a moment.
+      // After syncFollowUps, since the phone also counts the chats it still has reminders for.
+      if (caughtUp && appState.user && chat.value === client) {
+        const unread = client.list().filter((item) => item.unread)
+        countChatsOnIcon(unread.map(({ record }) => threadOf(record.chatId)))
+      }
     } while (notificationsAgain && chat.value === client)
   } catch (error) {
     console.warn('Notifications not updated', error)
@@ -324,6 +338,7 @@ async function watch() {
 function stop() {
   clearInterval(timer)
   clearTimeout(retryTimer)
+  caughtUp = false
   keys = null
   chat.value = null
   stopWatching?.abort()

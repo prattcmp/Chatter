@@ -7,6 +7,7 @@ import { randomBytes, toB64 } from '../../e2ee/bytes.js'
 import { OAUTH_PROVIDERS, type DeviceOAuthProvider } from '../oauth_providers.js'
 import { type Attempt, attempt, dueFrom, nextDue, outgoingOf } from '../private/outbox.js'
 import type { FolderRecord, MessageRecord } from '../private/records.js'
+import { inboxUnread } from '../private/unread.js'
 import { isYahooServer } from '../yahoo.js'
 import type { MailVaultKeysText } from '../vault/seal.js'
 import type { MailVault } from '../vault/vault.js'
@@ -83,6 +84,8 @@ export type TurnOutcome = SyncOutcome & {
   sent: Attempt[]
   /** When its next message is due (ms since 1970). */
   next: number | null
+  /** Unread mail in the Inbox, all Private mailboxes together. Missing if the vault wasn't opened. */
+  unread?: number
 }
 
 export type JobResults = {
@@ -173,7 +176,7 @@ async function withAccess(
         { name, incoming: access.incoming, login: access.login },
         { until, older }
       )
-  return { ...synced, sent, next: nextDue(vault, job.mailbox) }
+  return { ...synced, sent, next: nextDue(vault, job.mailbox), unread: inboxUnread(vault) }
 }
 
 async function vacation(

@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, watch } from 'vue'
 import { useAppState } from '~/lib/app_state'
 import { areas } from '~/lib/areas'
 import { bundled } from '~/lib/http'
+import { clearIconBadge } from '~/lib/native'
 import Logo from '~/components/logo.vue'
 import AreaTabs from '~/components/area_tabs.vue'
 import FlashToasts from '~/components/flash_toasts.vue'
@@ -34,9 +35,11 @@ watch(
   () => appState.user?.id,
   (id) => {
     if (id) void import('~/mail/lib/watch_mail').then(({ watchMail }) => watchMail())
-    // Signed out from elsewhere: the phone drops the mail it kept ready.
-    else if (bundled && appState.loaded && !appState.offline)
+    // Signed out from elsewhere: the phone drops the mail it kept ready, and the number on its icon.
+    else if (bundled && appState.loaded && !appState.offline) {
+      clearIconBadge()
       void import('~/mail/lib/ready_mail').then(({ forgetReadyMail }) => forgetReadyMail())
+    }
   },
   { immediate: true }
 )

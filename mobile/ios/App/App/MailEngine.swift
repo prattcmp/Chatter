@@ -118,9 +118,10 @@ final class MailEngine {
         if let until = ask.until { job["until"] = until.timeIntervalSince1970 * 1000 }
         let before = due[mailbox]
         let done = await run(job, on: mailbox)
+        let outcome = done.result.flatMap(object)
+        if let unread = outcome?["unread"] as? Int { IconBadge.mailFetched(own: unread) }
         // The page had something new to send meanwhile: this turn may not have seen it.
         if let now = due[mailbox], now != before { return done }
-        let outcome = done.result.flatMap(object)
         let sent = outcome?["sent"] as? [[String: Any]] ?? []
         let troubled = done.problem != nil || sent.contains { $0["state"] as? String == "waiting" }
         let next =

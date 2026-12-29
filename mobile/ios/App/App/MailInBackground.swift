@@ -70,23 +70,35 @@ final class MailFetcher {
         switch reply.statusCode {
         case 200:
             // A Wi-Fi sign-in page also answers 200, but isn't this account's mail.
-            guard let owner = try? JSONDecoder().decode(Owner.self, from: data), owner.account == access.account
+            guard let mail = try? JSONDecoder().decode(Mail.self, from: data), mail.account == access.account
             else { return .failed }
-            do { try ReadyMail.save(data, etag: reply.value(forHTTPHeaderField: "ETag")) } catch { return .failed }
+            let etag = reply.value(forHTTPHeaderField: "ETag")
+            do { try ReadyMail.save(data, etag: etag, unread: mail.unread) } catch { return .failed }
+            IconBadge.mailFetched(server: mail.unread)
             return .changed
         case 304:
             ReadyMail.stillCurrent()
+            IconBadge.mailFetched(server: ReadyMail.unread)
             return .same
         case 401:
             // Signed out elsewhere, or not opened for 90 days: the mail goes too.
             ReadyMail.forget()
+            IconBadge.mailFetched(server: 0)
             return .failed
         default:
             return .failed
         }
     }
 
-    private struct Owner: Decodable { var account: Int }
+    /// What this needs to know of it. The page reads the rest.
+    private struct Mail: Decodable {
+        struct Folder: Decodable { var unread: Int }
+        var account: Int
+        var folders: [String: Folder]?
+
+        /// In the unified Inbox.
+        var unread: Int? { folders?["inbox"]?.unread }
+    }
 
     /// The key only ever goes to the server it's for.
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
@@ -116,6 +128,7 @@ enum ReadyMail {
     private static let service = "app.chatter.ready-mail"
     private static let etagKey = "chatterReadyMailETag"
     private static let checkedAtKey = "chatterReadyMailCheckedAt"
+    private static let unreadKey = "chatterReadyMailUnread"
 
     // MARK: - The key
 
@@ -148,6 +161,7 @@ enum ReadyMail {
         try? FileManager.default.removeItem(at: folder)
         UserDefaults.standard.removeObject(forKey: etagKey)
         UserDefaults.standard.removeObject(forKey: checkedAtKey)
+        UserDefaults.standard.removeObject(forKey: unreadKey)
     }
 
     // MARK: - The mail
@@ -157,9 +171,13 @@ enum ReadyMail {
     }
     private static var file: URL { folder.appending(path: "mail.json", directoryHint: .notDirectory) }
 
-    /// What the server called the mail kept here, if it's still here.
+    /// How many in the mail kept here are unread, for the app's icon: a locked phone can't read the mail.
+    static var unread: Int? { UserDefaults.standard.object(forKey: unreadKey) as? Int }
+
+    /// What the server called the mail kept here, if it's still here. Nil also when an
+    /// earlier version of the app fetched it, which didn't count what's unread.
     static var etag: String? {
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        guard FileManager.default.fileExists(atPath: file.path), unread != nil else { return nil }
         return UserDefaults.standard.string(forKey: etagKey)
     }
 
@@ -170,7 +188,7 @@ enum ReadyMail {
         UserDefaults.standard.set(Date().timeIntervalSince1970 * 1000, forKey: checkedAtKey)
     }
 
-    static func save(_ mail: Data, etag: String?) throws {
+    static func save(_ mail: Data, etag: String?, unread: Int?) throws {
         var directory = folder
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var values = URLResourceValues()
@@ -183,6 +201,7 @@ enum ReadyMail {
         try mail.write(to: new, options: .completeFileProtectionUnlessOpen)
         guard rename(new.path, file.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
         UserDefaults.standard.set(etag, forKey: etagKey)
+        UserDefaults.standard.set(unread, forKey: unreadKey)
         stillCurrent()
     }
 
