@@ -18,6 +18,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit --project frontend/tsconfig.json",
+    "security": "node security/gate.mjs",
+    "security:install": "node security/tools.mjs",
     "deploy:vm": "bash deploy/deploy.sh",
     "mobile:sync": "vite build --mode native && vite build --config mobile/engine/vite.config.ts && pnpm --filter chatter-mobile sync",
     "mobile:open": "pnpm --filter chatter-mobile open",
