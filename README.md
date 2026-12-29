@@ -753,9 +753,10 @@ recovery key. Installers aren't signed until you add your own certificates in
 
 ## Deploying
 
-`pnpm deploy:vm` ships the working folder to an Ubuntu VM over SSH. It tests,
-builds, uploads, backs up the database, migrates and restarts, and restores the
-previous version and data if anything fails. `--skip-tests` skips the tests.
+`pnpm deploy:vm` ships the working folder to an Ubuntu VM over SSH. It scans for
+security holes ([below](#security-scan)), tests, builds, uploads, backs up the
+database, migrates and restarts, and restores the previous version and data if
+anything fails. `--skip-tests` skips the tests, `--skip-security` the scan.
 
 One-time setup:
 
@@ -792,6 +793,42 @@ On the VM, run `release.sh` as the `chatter` user:
 
 Backups run daily and before each deploy, keeping 14 of each. Copy them and
 `APP_KEY` somewhere off the VM.
+
+### Security scan
+
+`pnpm security` runs before each deploy, and by itself whenever you like:
+
+1. [Opengrep](https://github.com/opengrep/opengrep) reads the code, following
+   what a client sends from file to file. The rules are ours: `security/rules/`.
+2. [ZAP](https://www.zaproxy.org) attacks a running copy: a production build on
+   127.0.0.1 with an empty database, and none of your `.env`. Never the live server.
+3. If either finds something new, Claude Code fixes it, `pnpm typecheck`, `lint` and
+   `test` run, and both scan again, up to 3 times. The fix is committed on its own.
+   If it isn't clean by then, or a scanner fails, the deploy stops and the fix is undone.
+
+One-time setup: Java 17 or newer (on a Mac, `brew install --cask temurin`), Claude Code
+signed in (`claude`), then `pnpm security:install`. That downloads both scanners at fixed
+versions, checked against their checksums, into `~/.cache/chatter-security`.
+
+| Command                                  | What it does                             |
+| ---------------------------------------- | ---------------------------------------- |
+| `pnpm security`                          | Scan, fix, test, scan again              |
+| `pnpm security --code-only`              | Only Opengrep, in seconds                |
+| `pnpm security --no-fix`                 | Only report                              |
+| `pnpm security --accept "why it's fine"` | Accept what's found now as a false alarm |
+
+- **Commit first.** With uncommitted changes it only reports, so yours and Claude's
+  never mix.
+- **What Claude Code may do:** edit `app/`, `frontend/`, `proton/` and `shared/` in a separate
+  checkout, and add tests. It has no shell, no web and no `.env`. A fix is refused if it
+  touches encryption (`shared/e2ee`, `shared/chat`), the rules or an existing test, silences
+  a check, or changes more than 400 lines. Each round stops at 40 turns or about $5 of usage.
+- **Nobody reviews the fixes.** A fix can pass every test and still change something they
+  don't cover, so look at its commit after the deploy. To review first, use `--no-fix`.
+- **What it can't see:** the encryption's soundness, pages in a browser, and the steps of
+  signing in. The copy is empty and has rate limits, so ZAP reaches only part of the server.
+- **Reports** are in `tmp/security/`. `opengrep.sarif` opens in an editor's SARIF viewer. In
+  `zap.html`, `/planted-bug` is ours: a scan that misses it doesn't count.
 
 ## Testing
 

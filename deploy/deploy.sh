@@ -2,17 +2,20 @@
 #
 # Deploys the working folder to the VM over SSH. Runs on your computer:
 #
-#   pnpm deploy:vm                 check, build, upload, release
-#   pnpm deploy:vm --skip-tests    the same without the test suite
+#   pnpm deploy:vm                    scan, check, build, upload, release
+#   pnpm deploy:vm --skip-tests       the same without the test suite
+#   pnpm deploy:vm --skip-security    the same without the security scan
 #
 # SSH details come from DEPLOY_SSH_* in .env (or the shell, which wins).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 skip_tests=false
+skip_security=false
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) skip_tests=true ;;
+    --skip-security) skip_security=true ;;
     --) ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
@@ -48,6 +51,12 @@ remote() { "${ssh_command[@]}" "$host" "$@"; }
 echo "==> Checking the VM"
 remote 'test -x /opt/chatter/node/bin/node || { echo "Run deploy/setup-vm.sh on the VM first." >&2; exit 1; }
         test -r /opt/chatter/.env || { echo "Create /opt/chatter/.env on the VM first." >&2; exit 1; }'
+
+# First, because it may fix and commit code: everything below then covers that too.
+if [ "$skip_security" = false ]; then
+  echo "==> Security"
+  pnpm security
+fi
 
 echo "==> Typecheck and lint"
 pnpm typecheck

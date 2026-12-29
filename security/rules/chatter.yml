@@ -1,0 +1,84 @@
+# What Opengrep looks for in Chatter. Ready-made rule sets don't know AdonisJS
+# (they found 1 of 5 planted bugs), and Semgrep's may not be passed on, so they
+# can't be in this public repository. These are our own.
+#
+# Only ERROR rules count. pnpm test covers them: tests/unit/security_gate.spec.ts.
+rules:
+  - id: input-in-dangerous-call
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Something the client sent reaches SQL, a command, a file, a network
+      address, a redirect or HTML. Check it with a validator or an allowlist,
+      pass it as a separate parameter, or escape it.
+    options: { taint_interfile: true, taint_intrafile: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $X.request.input(...)
+          - pattern: request.input(...)
+          - pattern: request.qs(...)
+          - pattern: request.all(...)
+          - pattern: request.body(...)
+          - pattern: request.header(...)
+          - pattern: request.param(...)
+          - pattern: request.cookie(...)
+          - pattern: params.$NAME
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: Number.parseInt(...)
+          - pattern: escapeHtml(...)
+          - pattern: encodeURIComponent(...)
+          - pattern: safeRedirect(...)
+          - pattern: $S.safeRedirect(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.rawQuery($BAD, ...)
+              - pattern: $DB.raw($BAD, ...)
+              - pattern: $DB.whereRaw($BAD, ...)
+              - pattern: $DB.orWhereRaw($BAD, ...)
+              - pattern: $DB.havingRaw($BAD, ...)
+              - pattern: $DB.orderByRaw($BAD, ...)
+              - pattern: exec($BAD, ...)
+              - pattern: execSync($BAD, ...)
+              - pattern: spawn($BAD, ...)
+              - pattern: spawnSync($BAD, ...)
+              - pattern: execFile($BAD, ...)
+              - pattern: fetch($BAD, ...)
+              - pattern: net.connect($BAD)
+              - pattern: readFile($BAD, ...)
+              - pattern: readFileSync($BAD, ...)
+              - pattern: writeFile($BAD, ...)
+              - pattern: createReadStream($BAD, ...)
+              - pattern: $R.download($BAD, ...)
+              - pattern: $R.redirect($BAD, ...)
+              - pattern: $R.redirect().toPath($BAD)
+              - pattern: response.send($BAD)
+          - focus-metavariable: $BAD
+  - id: html-written-to-page
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      HTML is put into the page as it is. Use textContent, or build the elements.
+      HTML that has to stay HTML goes through shared/mail/message_html.ts first.
+    pattern-either:
+      - pattern: $E.innerHTML = $HTML
+      - pattern: $E.outerHTML = $HTML
+      - pattern: $E.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+  - id: code-from-text
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Text is run as code.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+  - id: certificate-not-checked
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: The other side's certificate isn't checked, so anyone in between can read along.
+    pattern-either:
+      - pattern: '{..., rejectUnauthorized: false, ...}'
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = $VALUE
