@@ -3,7 +3,7 @@ import { yahooFilesIt } from '#shared/mail/device/jobs'
 import { OAUTH_PROVIDERS } from '#shared/mail/oauth_providers'
 import { isYahooServer, notYahoo, yahooAccess } from '#shared/mail/yahoo'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
-import { rawMessage, startYahooServer } from '#tests/imap'
+import { rawMessage, rawMessages, startYahooServer } from '#tests/imap'
 import { PrivateDevice, databaseText, smtpWithTrouble } from '#tests/private_mail'
 
 const ADDRESS = 'ada@yahoo.com'
@@ -14,15 +14,13 @@ const APP_PASSWORD = 'abcdefghijklmnop'
 test.group('Private mail at Yahoo', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.timeout(60_000)
 
   async function ada(
     cleanup: (work: () => void | Promise<void>) => void,
     count = 0,
     messageLimit = 1000
   ) {
-    const messages = Array.from({ length: count }, (_, n) => ({ raw: rawMessage(n + 1) }))
-    const imap = await startYahooServer(messages, { messageLimit, tls: true })
+    const imap = await startYahooServer(rawMessages(count), { messageLimit, tls: true })
     const smtp = await smtpWithTrouble()
     const { yahoo } = OAUTH_PROVIDERS
     const [before, wait] = [{ ...yahoo }, yahooFilesIt.after]

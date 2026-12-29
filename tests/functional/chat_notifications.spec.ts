@@ -156,7 +156,7 @@ test.group('Chat notifications', (group) => {
     })
     assert.isTrue(await settle(() => push.sent.length === 3))
     assert.deepEqual(Object.keys(push.sent[2].payload).sort(), ['aps', 'ref', 'ring'])
-  }).timeout(60_000)
+  })
 
   test('every message carries a unique ring; notifications and reminders go once read', async ({
     client,
@@ -216,7 +216,7 @@ test.group('Chat notifications', (group) => {
     assert.deepEqual(await phone.chat.staleNotifications([quiet]), [])
     await phone.chat.setNotifications(id, null)
     assert.deepEqual(await phone.chat.staleNotifications([quiet]), ['g'])
-  }).timeout(60_000)
+  })
 
   test('a first message from someone new says only that, and can be counted on the icon', async ({
     client,
@@ -266,7 +266,7 @@ test.group('Chat notifications', (group) => {
       /follow-ups|"(10m|7d)"/.test(JSON.stringify(r.body ?? ''))
     )
     assert.lengthOf(settingsSent, 0)
-  }).timeout(60_000)
+  })
 
   test('a link needs a read token and registered phone, and goes with either', async ({
     client,
@@ -319,5 +319,5 @@ test.group('Chat notifications', (group) => {
     await phone.chat.refreshNotifications(PHONE)
     await phone.chat.leaveBrowser()
     assert.lengthOf(await links(), 0)
-  }).timeout(60_000)
+  })
 })

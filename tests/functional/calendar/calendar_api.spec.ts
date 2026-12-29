@@ -1,6 +1,6 @@
 /* eslint-disable @unicorn/no-await-expression-member -- reading replies inline keeps the tests short */
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import { resetDatabase } from '#tests/helpers'
 import { signUp } from '#tests/calendar_helpers'
 import { randomUUID } from 'node:crypto'
@@ -96,15 +96,12 @@ test.group('Calendar API', (group) => {
       expand: 'true',
     })
     response.assertStatus(200)
-    assert.deepEqual(
-      response.body().occurrences.map((o: any) => o.startsAt),
-      [
-        '2027-03-01T14:00:00.000Z',
-        '2027-03-08T14:00:00.000Z',
-        '2027-03-15T13:00:00.000Z',
-        '2027-03-22T13:00:00.000Z',
-      ]
-    )
+    assert.deepEqual(pluck(response.body().occurrences, 'startsAt'), [
+      '2027-03-01T14:00:00.000Z',
+      '2027-03-08T14:00:00.000Z',
+      '2027-03-15T13:00:00.000Z',
+      '2027-03-22T13:00:00.000Z',
+    ])
   })
 
   test('editing one occurrence splits it off', async ({ client, assert }) => {
@@ -134,10 +131,10 @@ test.group('Calendar API', (group) => {
       to: '2027-03-15T00:00:00Z',
       expand: true,
     })
-    assert.deepEqual(
-      range.body().occurrences.map((o: any) => o.startsAt),
-      ['2027-03-01T14:00:00.000Z', '2027-03-08T15:00:00.000Z']
-    )
+    assert.deepEqual(pluck(range.body().occurrences, 'startsAt'), [
+      '2027-03-01T14:00:00.000Z',
+      '2027-03-08T15:00:00.000Z',
+    ])
   })
 
   test('changing this and following splits the series', async ({ client, assert }) => {
@@ -176,12 +173,8 @@ test.group('Calendar API', (group) => {
     const { user, calendars } = await signUp(client)
     const series = weekly(calendars[0].id)
     await api(client, user).post('/api/calendar/events', series)
-    await client
-      .put(`/api/calendar/events/${series.id}`)
-      .loginAs(user)
-      .withCsrfToken()
-      .accept('json')
-      .json({
+    await api(client, user)
+      .put(`/api/calendar/events/${series.id}`, {
         ...series,
         id: undefined,
         // The Mar 15 occurrence (9:00 EDT) moved to 9:30.
@@ -209,19 +202,13 @@ test.group('Calendar API', (group) => {
         .qs({ from: '2027-03-01T00:00:00Z', to: '2027-03-29T00:00:00Z', expand: true })
         .then((r: any) => r.body().occurrences.map((o: any) => o.startsAt.slice(0, 10)))
 
-    await client
+    await api(client, user)
       .delete(`/api/calendar/events/${series.id}`)
-      .loginAs(user)
-      .withCsrfToken()
-      .accept('json')
       .qs({ scope: 'this', occurrence: '2027-03-08T14:00:00.000Z' })
     assert.deepEqual(await range(), ['2027-03-01', '2027-03-15', '2027-03-22'])
 
-    await client
+    await api(client, user)
       .delete(`/api/calendar/events/${series.id}`)
-      .loginAs(user)
-      .withCsrfToken()
-      .accept('json')
       .qs({ scope: 'following', occurrence: '2027-03-22T13:00:00.000Z' })
     assert.deepEqual(await range(), ['2027-03-01', '2027-03-15'])
 
@@ -273,10 +260,7 @@ test.group('Calendar API', (group) => {
     })
     await api(client, user).post('/api/calendar/events', weekly(calendars[0].id))
     const hits = await api(client, user).get('/api/calendar/events/search', { q: 'main 100%' })
-    assert.deepEqual(
-      hits.body().data.map((e: any) => e.title),
-      ['Dentist']
-    )
+    assert.deepEqual(pluck(hits.body().data, 'title'), ['Dentist'])
 
     // Invalid events are refused.
     const base = weekly(calendars[0].id)

@@ -1,17 +1,24 @@
 import { test } from '@japa/runner'
-import type { BrowserContext, Page } from 'playwright'
+import type { Page } from 'playwright'
 import db from '@adonisjs/lucid/services/db'
-import env from '#start/env'
 import User from '#models/user'
 import PushService from '#services/push_service'
 import { storeRawMessage } from '#services/mail/mail_store'
 import { settle } from '#tests/e2ee_helpers'
 import { givePassword, withSignIn } from '#tests/helpers'
 import { rawMessage } from '#tests/imap'
-import { fill, follow, submit } from './helpers.js'
+import {
+  addRecipient,
+  closeBrowsers,
+  message,
+  newBrowser,
+  sendMessage,
+  setUpEncryption,
+  signIn,
+  submit,
+} from './helpers.js'
 
 const PHONE = 'ab'.repeat(32)
-const contexts: BrowserContext[] = []
 
 /** Makes the page believe it's in the iOS app, with notifications allowed. */
 function pretendToBeTheApp(token: string) {
@@ -115,28 +122,11 @@ function pretendToBeTheApp(token: string) {
 
 async function person(browser: any, email: string, fullName: string, app = false) {
   await givePassword(await User.create({ email, fullName }))
-  const context: BrowserContext = await browser.newContext({
-    baseURL: env.get('APP_URL'),
-    ...(app && { viewport: { width: 393, height: 852 } }),
-  })
-  contexts.push(context)
-  context.setDefaultTimeout(20_000)
+  const context = await newBrowser(browser, app ? { viewport: { width: 393, height: 852 } } : {})
   if (app) await context.addInitScript(pretendToBeTheApp, PHONE)
   const page = await context.newPage()
-  await page.goto('/login')
-  await fill(page, 'email', email)
-  await submit(page, '/login')
-  await page.waitForURL('**/auth/check-email')
-  await follow(page, '/login/password')
-  await page.waitForURL('**/login/password')
-  await fill(page, 'password', 'secret-password')
-  await submit(page, '/login/password')
-  await page.waitForURL('**/chats')
-  await page.getByTestId('e2ee-start').click()
-  await page.getByTestId('e2ee-use-password').click()
-  await page.getByTestId('e2ee-choose-password-setup').click()
-  await page.getByTestId('e2ee-recovery-saved').click()
-  await page.locator('[name="message"]').waitFor()
+  await signIn(page, email)
+  await setUpEncryption(page)
   return page
 }
 
@@ -151,15 +141,12 @@ async function linked(expected: boolean) {
 }
 
 async function write(page: Page, text: string) {
-  await page.locator('[name="message"]').fill(text)
-  await page.locator('[name="message"]').press('Enter')
-  await page.getByTestId('message').filter({ hasText: text }).waitFor()
+  await sendMessage(page, text)
+  await message(page, text).waitFor()
 }
 
 test.group('Browser: chat notifications', (group) => {
-  group.each.teardown(async () => {
-    for (const context of contexts.splice(0)) await context.close()
-  })
+  closeBrowsers(group)
   withSignIn(group)
 
   test('the app notifies by default, reminders can be chosen, the chat menu turns it off and on', async ({
@@ -172,8 +159,7 @@ test.group('Browser: chat notifications', (group) => {
     const grace = await person(browser, 'grace@example.com', 'Grace Hopper')
     const ada = await person(browser, 'ada@example.com', 'Ada Lovelace', true)
 
-    await ada.locator('[name="recipient"]').fill('grace@example.com')
-    await ada.locator('[name="recipient"]').press('Enter')
+    await addRecipient(ada, 'grace@example.com')
     await write(ada, 'Hello Grace')
     // Nothing to answer first: the new chat is linked to the phone by itself.
     assert.isTrue(await linked(true))
@@ -244,6 +230,7 @@ test.group('Browser: chat notifications', (group) => {
 
     // It stays off, and comes back on from the same menu.
     await ada.reload()
+    await message(ada, 'Ada?').waitFor()
     await menu.click()
     await ada.getByRole('menuitem', { name: 'Turn on notifications' }).click()
     assert.isTrue(await linked(true))

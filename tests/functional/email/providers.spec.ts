@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import { DateTime } from 'luxon'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
@@ -11,12 +11,9 @@ import { drainBackground } from '#services/mail/background'
 import { imapTarget, smtpTarget } from '#services/mail/mail_connection'
 import MailOAuthService, { OAUTH_PROVIDERS } from '#services/mail/mail_oauth_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
-import { freshMail, localUser } from '#tests/email_helpers'
+import { freshMail, localUser, atProvider, open, send } from '#tests/email_helpers'
 import { overrideConfig } from '#tests/helpers'
 import { FakeProton } from '#tests/proton_fake'
-
-/** What a browser asks for when it opens a page: the app would answer, were these not the server's. */
-const BROWSER = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
 
 test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
   freshMail(group)
@@ -77,18 +74,11 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     synced.assertStatus(200)
     assert.equal(synced.body().fetched, 1)
     const inbox = await Message.query().where('userId', user.id).where('folder', 'inbox')
-    assert.deepEqual(
-      inbox.map((m) => m.subject),
-      ['Welcome to Proton']
-    )
+    assert.deepEqual(pluck(inbox, 'subject'), ['Welcome to Proton'])
 
     // Sending goes out through the bridge, and Proton keeps the Sent copy (no second one).
-    const draft = await api(client).post('/api/mail/drafts', {})
-    const sent = await api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, {
-      to: 'grace@proton.me',
-      subject: 'Hello',
-      body: 'From Chatter',
-    })
+    const mail = { to: 'grace@proton.me', subject: 'Hello', body: 'From Chatter' }
+    const sent = await send(client, mail)
     sent.assertStatus(200)
     await drainBackground()
     assert.lengthOf(proton.sent, 1)
@@ -115,7 +105,7 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     const removed = await api(client).delete(`/api/mail/accounts/${account.id}`)
     removed.assertStatus(200)
     assert.isNull(await ProtonAccountRow.find(row.id))
-  }).timeout(60_000)
+  })
 
   test('Proton turning the bridge away is said plainly', async ({ client, assert, cleanup }) => {
     await localUser({ account: false })
@@ -126,7 +116,7 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     })
     response.assertStatus(422)
     assert.include(response.body().error, 'paid plans')
-  }).timeout(30_000)
+  })
 
   test('Proton’s human check is a step: open its page, then continue', async ({
     client,
@@ -154,8 +144,14 @@ test.group('Email tab: Proton Mail through the built-in bridge', (group) => {
     assert.equal(second.body().step, 'done')
     assert.isNull(second.body().verifyUrl)
     assert.equal(second.body().account.emailAddress, 'ada@proton.me')
-  }).timeout(60_000)
+  })
 })
+
+/** What an app keeps to itself, and what it says of it at the start. */
+function pair() {
+  const verifier = randomBytes(32).toString('base64url')
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
+}
 
 test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
   freshMail(group)
@@ -233,45 +229,21 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     assert.isTrue(state.body().mail.providers.google)
     assert.isFalse(state.body().mail.providers.microsoft)
 
-    const start = await api(client).post('/api/mail/oauth/google/start', { client: 'web' })
-    start.assertStatus(200)
-    const goUrl = new URL(start.body().url)
-    const go = await client
-      .get(`${goUrl.pathname}${goUrl.search}`)
-      .header('accept', BROWSER)
-      .redirects(0)
-    go.assertStatus(302)
-    const authorize = new URL(go.header('location')!)
+    const { ticket, authorize, back } = await atProvider(client, 'google', { client: 'web' })
     assert.equal(authorize.origin + authorize.pathname, 'https://accounts.example/auth')
     assert.equal(authorize.searchParams.get('client_id'), 'client-id')
     assert.include(authorize.searchParams.get('scope')!, 'https://mail.google.com/')
     assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256')
-    const cookies = go.cookies()
 
     // The ticket starts one flow only.
-    const again = await client
-      .get(`${goUrl.pathname}${goUrl.search}`)
-      .header('accept', BROWSER)
-      .redirects(0)
+    const again = await open(client, ticket)
     again.assertStatus(400)
 
     // Without the starting browser's cookie, the callback refuses.
-    const stolen = await client
-      .get(
-        `/mail/oauth/google/callback?code=abc&state=${encodeURIComponent(authorize.searchParams.get('state')!)}`
-      )
-      .header('accept', BROWSER)
-      .redirects(0)
+    const stolen = await back({ sameBrowser: false })
     stolen.assertStatus(400)
 
-    const callback = await client
-      .get(
-        `/mail/oauth/google/callback?code=abc&state=${encodeURIComponent(authorize.searchParams.get('state')!)}`
-      )
-      .header('accept', BROWSER)
-      .cookie('mail_oauth_nonce', cookies.mail_oauth_nonce.value)
-      .encryptedCookie('mail_oauth_nonce_client', 'web')
-      .redirects(0)
+    const callback = await back()
     callback.assertStatus(302)
     assert.equal(callback.header('location'), '/settings/email/accounts?connected=google')
     const exchange = requests.find((r) => r.get('grant_type') === 'authorization_code')!
@@ -303,7 +275,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     await assert.rejects(() => imapTarget(account), /connect the account again/i)
     const revoked = await MailAccount.findOrFail(account.id)
     assert.isFalse(revoked.canFetch)
-  }).timeout(30_000)
+  })
 
   test('Connect Microsoft 365 opens Microsoft in the browser, not the app', async ({
     client,
@@ -318,14 +290,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
         tenant: 'common',
       })
     )
-    const start = await api(client).post('/api/mail/oauth/microsoft/start', { client: 'desktop' })
-    const opened = new URL(start.body().url)
-    const go = await client
-      .get(`${opened.pathname}${opened.search}`)
-      .header('accept', BROWSER)
-      .redirects(0)
-    go.assertStatus(302)
-    const microsoft = new URL(go.header('location')!)
+    const { authorize: microsoft } = await atProvider(client, 'microsoft', { client: 'desktop' })
     assert.equal(
       microsoft.origin + microsoft.pathname,
       'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
@@ -333,10 +298,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     // Where Microsoft sends the browser back to is the server's page too.
     const back = new URL(microsoft.searchParams.get('redirect_uri')!)
     assert.equal(back.pathname, '/mail/oauth/microsoft/callback')
-    const declined = await client
-      .get(`${back.pathname}?error=access_denied`)
-      .header('accept', BROWSER)
-      .redirects(0)
+    const declined = await open(client, `${back.pathname}?error=access_denied`)
     assert.include(declined.text(), 'Microsoft 365 wasn’t connected')
   })
 
@@ -350,35 +312,13 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
 
     /** One connection from the desktop app, as far as the browser goes: its handed-back token. */
     async function signInInBrowser(challenge: string) {
-      const start = await api(client).post('/api/mail/oauth/google/start', {
-        client: 'desktop',
-        challenge,
-      })
-      start.assertStatus(200)
-      const opened = new URL(start.body().url)
-      const go = await client
-        .get(`${opened.pathname}${opened.search}`)
-        .header('accept', BROWSER)
-        .redirects(0)
-      go.assertStatus(302)
-      const authorize = new URL(go.header('location')!)
-      assert.equal(authorize.origin, 'https://accounts.example')
-      const back = await client
-        .get(
-          `/mail/oauth/google/callback?code=abc&state=${encodeURIComponent(authorize.searchParams.get('state')!)}`
-        )
-        .header('accept', BROWSER)
-        .cookie('mail_oauth_nonce', go.cookies().mail_oauth_nonce.value)
-        .encryptedCookie('mail_oauth_nonce_client', 'desktop')
-        .redirects(0)
+      const google = await atProvider(client, 'google', { client: 'desktop', challenge })
+      assert.equal(google.authorize.origin, 'https://accounts.example')
+      const back = await google.back()
       back.assertStatus(302)
       const handed = new URL(back.header('location')!, 'http://localhost')
       assert.equal(handed.pathname, '/auth/app-callback')
       return handed.searchParams.get('token')!
-    }
-    const pair = () => {
-      const verifier = randomBytes(32).toString('base64url')
-      return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') }
     }
     const claim = (token: string, verifier: string) =>
       api(client).post('/api/mail/oauth/claim', { token, verifier })
@@ -415,34 +355,17 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
     .run(async ({ client, assert, cleanup }, provider) => {
       await localUser({ account: false })
       await fakeTokens(cleanup, provider)
-      const verifier = randomBytes(32).toString('base64url')
-      const challenge = createHash('sha256').update(verifier).digest('base64url')
-
-      const start = await api(client).post(`/api/mail/oauth/${provider}/start`, {
-        client: 'desktop',
-        challenge,
-        handback: 54_321,
-      })
-      const opened = new URL(start.body().url)
-      const go = await client
-        .get(`${opened.pathname}${opened.search}`)
-        .header('accept', BROWSER)
-        .redirects(0)
-      go.assertStatus(302)
-      const state = new URL(go.header('location')!).searchParams.get('state')!
-      const back = await client
-        .get(`/mail/oauth/${provider}/callback?code=abc&state=${encodeURIComponent(state)}`)
-        .header('accept', BROWSER)
-        .cookie('mail_oauth_nonce', go.cookies().mail_oauth_nonce.value)
-        .encryptedCookie('mail_oauth_nonce_client', 'desktop')
-        .redirects(0)
+      const { verifier, challenge } = pair()
+      const start = { client: 'desktop' as const, challenge, handback: 54_321 }
+      const at = await atProvider(client, provider, start)
+      const back = await at.back()
       const handed = new URL(back.header('location')!, 'http://localhost')
       assert.equal(handed.pathname, '/auth/app-callback')
       assert.equal(handed.searchParams.get('port'), '54321')
       const token = handed.searchParams.get('token')!
 
       // The page the browser lands on: the app's look, and straight on to the app's listener.
-      const page = await client.get(`${handed.pathname}${handed.search}`).header('accept', BROWSER)
+      const page = await open(client, handed.pathname + handed.search)
       const loopback = `http://127.0.0.1:54321/handback?token=${token}`
       assert.include(page.text(), '--paper:light-dark(')
       assert.match(page.text(), /<style nonce="[^"]+">/)
@@ -455,10 +378,7 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
       assert.equal(claimed.body().account.provider, provider)
 
       // Declining at the provider: the same look, saying so.
-      const declined = await client
-        .get(`/mail/oauth/${provider}/callback?error=access_denied`)
-        .header('accept', BROWSER)
-        .redirects(0)
+      const declined = await open(client, `/mail/oauth/${provider}/callback?error=access_denied`)
       assert.include(declined.text(), 'wasn’t connected')
       assert.match(declined.text(), /<style nonce="[^"]+">[^<]*--paper/)
     })
@@ -470,23 +390,18 @@ test.group('Email tab: Gmail and Microsoft 365 by OAuth', (group) => {
   }) => {
     const user = await localUser({ account: false })
     await fakeTokens(cleanup)
-    const challenge = createHash('sha256').update('verifier').digest('base64url')
+    const { challenge } = pair()
     // Someone else's account: on the web this would ask first (see below).
     const ticket = MailOAuthService.ticket(user.id + 1000, 'google', challenge)
-    const go = await client
-      .get(`/mail/oauth/google/go?ticket=${encodeURIComponent(ticket)}&client=desktop`)
-      .header('accept', BROWSER)
-      .redirects(0)
+    const at = (given: string) => `/mail/oauth/google/go?ticket=${encodeURIComponent(given)}`
+    const go = await open(client, `${at(ticket)}&client=desktop`)
     go.assertStatus(302)
     assert.equal(new URL(go.header('location')!).origin, 'https://accounts.example')
 
     // A ticket opened in another browser asks whose account it is.
     const secondTicket = MailOAuthService.ticket(user.id + 1000, 'google')
-    const page = await client
-      .get(`/mail/oauth/google/go?ticket=${encodeURIComponent(secondTicket)}&client=ios`)
-      .header('accept', BROWSER)
-      .redirects(0)
+    const page = await open(client, `${at(secondTicket)}&client=ios`)
     page.assertStatus(200)
     assert.include(page.text(), 'Only continue if that')
-  }).timeout(30_000)
+  })
 })

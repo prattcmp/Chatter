@@ -10,7 +10,6 @@ type Note = { text: string; at?: string }
 test.group('The vault for Private mail', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.timeout(60_000)
 
   const two = async () => {
     const laptop = await PrivateDevice.open()

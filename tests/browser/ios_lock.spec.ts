@@ -1,10 +1,22 @@
 import { test } from '@japa/runner'
-import type { BrowserContext, Page } from 'playwright'
-import env from '#start/env'
+import type { Page } from 'playwright'
 import E2eeDevice from '#models/e2ee_device'
 import User from '#models/user'
+import { pluck } from '#tests/api'
 import { givePassword, withSignIn } from '#tests/helpers'
-import { fill, follow, logOut, submit } from './helpers.js'
+import {
+  addRecipient,
+  closeBrowsers,
+  fill,
+  logOut,
+  message,
+  newBrowser,
+  sendMessage,
+  setUpEncryption,
+  submit,
+  toPasswordStep,
+  unlocked,
+} from './helpers.js'
 
 /**
  * The iOS app's PIN lock and saved password, with a stand-in for its
@@ -91,12 +103,8 @@ function fakeIosApp() {
   }
 }
 
-const contexts: BrowserContext[] = []
-
-async function openApp(browser: { newContext: (options?: object) => Promise<BrowserContext> }) {
-  const context = await browser.newContext({ baseURL: env.get('APP_URL') })
-  contexts.push(context)
-  context.setDefaultTimeout(20_000)
+async function openApp(browser: Parameters<typeof newBrowser>[0]) {
+  const context = await newBrowser(browser)
   await context.addInitScript(fakeIosApp)
   return context.newPage()
 }
@@ -112,15 +120,6 @@ async function relaunch(page: Page, change: Record<string, unknown> = {}) {
   await page.goto('/chats')
 }
 
-async function toPasswordStep(page: Page) {
-  await page.goto('/login?method=email')
-  await fill(page, 'email', 'ada@example.com')
-  await submit(page, '/login')
-  await page.waitForURL('**/auth/check-email')
-  await follow(page, '/login/password')
-  await page.waitForURL('**/login/password')
-}
-
 /** Signs in, optionally saving the password, and turns on encryption. */
 async function setUp(page: Page, { save = false } = {}) {
   await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
@@ -129,14 +128,8 @@ async function setUp(page: Page, { save = false } = {}) {
   if (save) await page.locator('[name="savePassword"]').check()
   await submit(page, '/login/password')
   await page.waitForURL('**/chats')
-  await page.getByTestId('e2ee-start').click()
-  await page.getByTestId('e2ee-use-password').click()
-  await page.getByTestId('e2ee-choose-password-setup').click()
-  await page.getByTestId('e2ee-recovery-saved').click()
-  await unlocked(page)
+  await setUpEncryption(page)
 }
-
-const unlocked = (page: Page) => page.locator('[name="message"]').waitFor()
 
 async function setPin(page: Page, pin: string, current?: string) {
   await page.goto('/settings/security')
@@ -155,12 +148,21 @@ async function enterPin(page: Page, pin: string) {
   await page.locator('[name="e2eePin"]').press('Enter')
 }
 
+/** What the share extension leaves for the app. */
+const share = (page: Page, shared: { text: string; image?: string }) =>
+  page.evaluate((value) => localStorage.setItem('fake-share', JSON.stringify(value)), shared)
+
+/** Waits until the message box holds `text`. */
+const inTheBox = (page: Page, text: string) =>
+  page.waitForFunction(
+    (value) => (globalThis as any).document.querySelector('[name="message"]')?.value === value,
+    text
+  )
+
 const activeDevices = () => E2eeDevice.query().whereNull('revokedAt')
 
 test.group('Browser: iOS app lock', (group) => {
-  group.each.teardown(async () => {
-    for (const context of contexts.splice(0)) await context.close()
-  })
+  closeBrowsers(group)
   withSignIn(group)
 
   test('the PIN is asked on launch only, survives a Keychain error, changes and turns off', async ({
@@ -203,12 +205,9 @@ test.group('Browser: iOS app lock', (group) => {
 
     // The same device all along: its keys were moved, never lost.
     const devices = await activeDevices()
-    assert.deepEqual(
-      devices.map((d) => d.publicId),
-      [device.publicId]
-    )
+    assert.deepEqual(pluck(devices, 'publicId'), [device.publicId])
     assert.notProperty(await keychain(page), `pin/u${device.userId}`)
-  }).timeout(120_000)
+  })
 
   test('without the PIN, the saved password unlocks a new device; logging out clears all', async ({
     browser,
@@ -257,7 +256,7 @@ test.group('Browser: iOS app lock', (group) => {
     assert.deepEqual(rest, { unlocked: false })
     const jar = JSON.parse(session ?? '{}')
     assert.notProperty(jar, 'remember_web')
-  }).timeout(120_000)
+  })
 
   test('the saved password signs in, and follows a password change', async ({
     browser,
@@ -296,7 +295,7 @@ test.group('Browser: iOS app lock', (group) => {
     await page.locator('[name="passwordToSave"]').press('Enter')
     await page.getByRole('alert').waitFor()
     assert.notProperty(await keychain(page), 'password/ada@example.com')
-  }).timeout(90_000)
+  })
 
   test('shares from other apps wait in the chat picked for them, also when locked', async ({
     browser,
@@ -306,18 +305,14 @@ test.group('Browser: iOS app lock', (group) => {
     const page = await openApp(browser)
     await setUp(page)
     // A chat to pick: Ada writes to Grace.
-    await page.locator('[name="recipient"]').fill('grace@example.com')
-    await page.locator('[name="recipient"]').press('Enter')
-    await fill(page, 'message', 'Hello Grace')
-    await page.locator('[name="message"]').press('Enter')
+    await addRecipient(page, 'grace@example.com')
+    await sendMessage(page, 'Hello Grace')
     await page.waitForURL(/\/chats#/)
-    await page.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
+    await message(page, 'Hello Grace').waitFor()
     await setPin(page, '1234')
 
     // Shared from Safari while the app was closed: it opens locked, on a new chat.
-    await page.evaluate(() =>
-      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/a' }))
-    )
+    await share(page, { text: 'https://example.com/a' })
     await relaunch(page)
     await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
     await enterPin(page, '1234')
@@ -326,50 +321,30 @@ test.group('Browser: iOS app lock', (group) => {
     // Picking Grace's chat leaves the new chat's box, which mustn't take the link with it.
     await page.getByTestId('chat-link').click()
     await page.waitForURL(/\/chats#/)
-    await page.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
-    await page.waitForFunction(
-      () =>
-        (globalThis as any).document.querySelector('[name="message"]').value ===
-        'https://example.com/a'
-    )
+    await message(page, 'Hello Grace').waitFor()
+    await inTheBox(page, 'https://example.com/a')
     assert.equal(await page.getByTestId('share-banner').count(), 0)
 
     // Or picked by typing them into a new chat: that opens their chat, and
     // what's in the box goes along.
     await fill(page, 'message', '')
-    await page.evaluate(() =>
-      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/b' }))
-    )
+    await share(page, { text: 'https://example.com/b' })
     await page.goto('/chats')
     await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
     await page.getByRole('button', { name: 'New chat' }).click()
-    await page.waitForFunction(
-      () =>
-        (globalThis as any).document.querySelector('[name="message"]').value ===
-        'https://example.com/b'
-    )
-    await page.locator('[name="recipient"]').fill('grace@example.com')
-    await page.locator('[name="recipient"]').press('Enter')
+    await inTheBox(page, 'https://example.com/b')
+    await addRecipient(page, 'grace@example.com')
     await page.waitForURL(/\/chats#/)
-    await page.getByTestId('message').filter({ hasText: 'Hello Grace' }).waitFor()
-    await page.waitForFunction(
-      () =>
-        (globalThis as any).document.querySelector('[name="message"]').value ===
-        'https://example.com/b'
-    )
+    await message(page, 'Hello Grace').waitFor()
+    await inTheBox(page, 'https://example.com/b')
     // Emptied, so no draft of Grace's chat is left to show in the steps below.
     await fill(page, 'message', '')
 
-    // Shared from Photos with a caption while the app was open elsewhere.
+    // Shared from Photos with a caption, and the app opens elsewhere.
     const png =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    await share(page, { text: 'Look at this', image: png })
     await page.goto('/settings/security')
-    await page.evaluate(
-      (image) =>
-        localStorage.setItem('fake-share', JSON.stringify({ text: 'Look at this', image })),
-      png
-    )
-    await page.reload()
     await page.waitForURL((url) => url.pathname === '/chats')
     await page.getByTestId('share-banner').filter({ hasText: 'a photo' }).waitFor()
 
@@ -380,13 +355,11 @@ test.group('Browser: iOS app lock', (group) => {
     assert.equal(await page.getByTestId('share-banner').count(), 0)
 
     // A share can also be dropped.
-    await page.evaluate(() =>
-      localStorage.setItem('fake-share', JSON.stringify({ text: 'https://example.com/a' }))
-    )
+    await share(page, { text: 'https://example.com/a' })
     await page.reload()
     await page.getByTestId('share-banner').filter({ hasText: 'a link' }).waitFor()
     await page.getByRole('button', { name: "Don't send it" }).click()
     await page.getByTestId('share-banner').waitFor({ state: 'detached' })
     assert.equal(await page.locator('[name="message"]').inputValue(), '')
-  }).timeout(120_000)
+  })
 })

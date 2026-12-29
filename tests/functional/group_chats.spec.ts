@@ -99,7 +99,7 @@ test.group('Group chats', (g) => {
     assert.isNull(ada.chat.group(pair))
     assert.equal(await ada.chat.notifications(pair), 'on')
     assert.isFalse(await ada.chat.asksAboutNotifications(pair))
-  }).timeout(120_000)
+  })
 
   test('admins remove members but not the owner or admins; the removed get nothing more', async ({
     client,
@@ -131,7 +131,7 @@ test.group('Group chats', (g) => {
     await ada.chat.removeMember(id, idOf(grace))
     await grace.chat.catchUp()
     assert.equal(grace.chat.group(id)!.over, 'removed')
-  }).timeout(90_000)
+  })
 
   test("anyone but the owner leaves, keeping what's there until they delete it", async ({
     client,
@@ -157,7 +157,7 @@ test.group('Group chats', (g) => {
       linus.chat.list().map((c) => c.record.chatId),
       id
     )
-  }).timeout(90_000)
+  })
 
   test('a picture goes out under the account name only; a new owner deletes the group', async ({
     client,
@@ -196,7 +196,7 @@ test.group('Group chats', (g) => {
       )
       assert.deepEqual(browser.transcript(id), [])
     }
-  }).timeout(90_000)
+  })
 })
 
 /** A browser's own mailbox in a chat: its id and current send token. */
@@ -245,7 +245,7 @@ test.group('Group chats: new keys when someone goes', (g) => {
     assert.notEqual(graceAfter.send, graceBefore.send)
     await assert.rejects(() => linus.anonymous('mailbox/bundle', graceBefore))
     await ada.anonymous('mailbox/bundle', graceAfter)
-  }).timeout(90_000)
+  })
 
   test('when someone leaves, the owner moves the group', async ({ client, assert }) => {
     const { ada, grace, linus, id } = await group(client)
@@ -260,7 +260,7 @@ test.group('Group chats: new keys when someone goes', (g) => {
     assert.include(ada.transcript(id), 'Grace Full: Bye Linus')
     await linus.chat.catchUp()
     assert.isUndefined(linus.chat.record(id).boards)
-  }).timeout(90_000)
+  })
 
   test("another of a member's browsers follows the group to its new board", async ({
     client,
@@ -282,7 +282,7 @@ test.group('Group chats: new keys when someone goes', (g) => {
     await tablet.chat.send(id, 'From the tablet')
     await ada.chat.catchUp()
     assert.include(ada.transcript(id), 'Grace Full: From the tablet')
-  }).timeout(120_000)
+  })
 
   test('someone removed before joining is invited no more', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -300,5 +300,5 @@ test.group('Group chats: new keys when someone goes', (g) => {
     assert.isFalse(ada.requests.slice(before).some((r) => r.operation === 'door/invite'))
     await grace.chat.catchUp()
     assert.include(grace.transcript(id), 'Ada Full: Only Grace')
-  }).timeout(90_000)
+  })
 })

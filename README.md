@@ -854,12 +854,28 @@ versions, checked against their checksums, into `~/.cache/chatter-security`.
 pnpm test                # unit and functional tests
 pnpm test:all            # unit, functional and browser tests (deploys run this)
 pnpm test:browser        # browser tests only
+pnpm test:desktop        # the desktop app's own tests
 ```
 
-`pnpm test` splits the files over several processes, up to 6 or the number of
-CPU cores (`TEST_PROCESSES` changes that), each with its own database. A process
-that fails shows all its output. With arguments (`pnpm test --files users`) it
-runs in one process instead, showing every test.
+`pnpm test` and `pnpm test:browser` split the files over several processes, up to
+8 (4 with a browser) depending on the CPU cores (`TEST_PROCESSES` changes that),
+each with its own database. A process that fails shows all its output. With
+arguments (`pnpm test --files users`) it's one process instead, showing every test.
+
+Nothing can hang; what takes too long fails and says what it was:
+
+| What                                    | Limit                                    | Set in                     |
+| --------------------------------------- | ---------------------------------------- | -------------------------- |
+| A test                                  | unit 10 s, functional 20 s, browser 90 s | `adonisrc.ts`              |
+| A setup, teardown or cleanup            | 10 s                                     | `tests/time_limits.ts`     |
+| A step in a browser (opening, clicking) | 15 s                                     | `tests/time_limits.ts`     |
+| Loading the tests                       | 60 s                                     | `tests/time_limits.ts`     |
+| Exiting once they're done               | 10 s                                     | `tests/time_limits.ts`     |
+| A whole process                         | 5 min, browser 15 min                    | `tests/time_limits.ts`     |
+| A desktop test, and all of them         | 10 s, 30 s                               | `desktop/scripts/test.mjs` |
+
+A test that needs longer says so with `.timeout()`. An endless loop, which no
+timer in its own process can stop, is ended from a thread beside it.
 
 Functional tests sign with Node's own crypto, which is several times faster than
 the JavaScript the app needs in browsers (`tests/native_crypto.ts`). Unit and

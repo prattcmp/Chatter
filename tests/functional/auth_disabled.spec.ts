@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
+import { submit } from '#tests/api'
 import { assertRedirect, overrideConfig, resetDatabase } from '#tests/helpers'
 
 /**
@@ -20,14 +21,10 @@ test.group('Auth disabled', (group) => {
     page.assertBodyContains({ fullName: '' })
 
     // A blank name is rejected.
-    await client.post('/start').form({ fullName: '  ' }).withCsrfToken().redirects(0)
+    await submit(client, '/start', { form: { fullName: '  ' } })
     assert.lengthOf(await User.all(), 0)
 
-    const response = await client
-      .post('/start')
-      .form({ fullName: 'Ada Lovelace' })
-      .withCsrfToken()
-      .redirects(0)
+    const response = await submit(client, '/start', { form: { fullName: 'Ada Lovelace' } })
     assertRedirect(response, '/chats')
     const user = await DefaultUserService.find()
     assert.equal(user?.fullName, 'Ada Lovelace')
@@ -53,7 +50,7 @@ test.group('Auth disabled', (group) => {
     }
 
     const user = await DefaultUserService.create('Ada')
-    const logout = await client.post('/logout').loginAs(user).withCsrfToken().redirects(0)
+    const logout = await submit(client, '/logout', { as: user })
     logout.assertStatus(404)
 
     // Appearance settings sit behind sign-in like the rest of Settings, so they're gone too.

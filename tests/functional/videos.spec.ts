@@ -102,7 +102,7 @@ test.group('Videos', (group) => {
     await grace.chat.catchUp()
     assert.isTrue(!videoOf(grace, chatId)?.payload.video)
     assert.lengthOf(await db.from('vault_blobs'), 0)
-  }).timeout(60_000)
+  })
 
   test('a retried upload sends only the missing parts; a tampered part leaves it lost', async ({
     client,
@@ -135,7 +135,7 @@ test.group('Videos', (group) => {
     const received = videoOf(grace, chatId)
     assert.equal(received.imageState, 'lost')
     assert.isNull(await grace.chat.loadVideo(chatId, received.memberId, received.payload.ref))
-  }).timeout(60_000)
+  })
 
   test('block erases videos unfetched; ask fetches nothing until asked, and declining erases', async ({
     client,
@@ -164,7 +164,7 @@ test.group('Videos', (group) => {
     assert.equal(received.imageState, 'declined')
     assert.isNull(received.payload.video ?? null)
     assert.equal(count(grace, 'blob/get'), 0)
-  }).timeout(60_000)
+  })
 
   test('a chat can start with a video; nobody hears of it until it is sent', async ({
     client,

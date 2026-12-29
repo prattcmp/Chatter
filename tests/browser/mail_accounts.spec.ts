@@ -125,7 +125,8 @@ test.group('Browser: adding a mail account', (group) => {
     assert.isTrue(await remove.isDisabled())
 
     release()
-    await page.getByTestId('account-row').first().waitFor({ state: 'detached' })
+    // The last one, so there's only adding one left.
+    await page.getByTestId('connect-account').waitFor()
     assert.equal(await page.getByTestId('account-row').count(), 0)
   })
 })

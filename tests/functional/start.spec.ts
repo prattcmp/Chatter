@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
+import { submit, api } from '#tests/api'
 import { assertRedirect, withSignIn } from '#tests/helpers'
 
 /**
@@ -22,12 +23,7 @@ test.group('Name step (auth enabled)', (group) => {
     allowed.assertStatus(200)
 
     // The name cannot be changed here once it is set.
-    const rename = await client
-      .post('/start')
-      .loginAs(user)
-      .form({ fullName: 'Someone else' })
-      .withCsrfToken()
-      .redirects(0)
+    const rename = await submit(client, '/start', { as: user, form: { fullName: 'Someone else' } })
     assertRedirect(rename, '/chats')
     await user.refresh()
     assert.equal(user.fullName, 'Ada')
@@ -42,25 +38,21 @@ test.group('Name step (auth enabled)', (group) => {
     // The app is off-limits until the name is confirmed.
     assertRedirect(await client.get('/chats').loginAs(user).redirects(0), '/start')
 
-    const blank = await client.get('/start').loginAs(user).accept('json')
+    const blank = await api(client, user).get('/start')
     blank.assertBodyContains({ fullName: '' })
 
     // A social provider's name prefills the field.
-    const prefilled = await client
+    const prefilled = await api(client, user)
       .get('/start')
-      .loginAs(user)
       .withSession({ 'auth.suggested_name': 'Ada Lovelace' })
-      .accept('json')
     prefilled.assertBodyContains({ fullName: 'Ada Lovelace' })
 
     // Saving the name continues to the optional setup step.
-    const saved = await client
-      .post('/start')
-      .loginAs(user)
-      .withSession({ 'auth.suggested_name': 'Ada' })
-      .form({ fullName: 'Ada Lovelace' })
-      .withCsrfToken()
-      .redirects(0)
+    const saved = await submit(client, '/start', {
+      as: user,
+      session: { 'auth.suggested_name': 'Ada' },
+      form: { fullName: 'Ada Lovelace' },
+    })
     assertRedirect(saved, '/account/setup')
     saved.assertSessionMissing('auth.suggested_name')
     await user.refresh()

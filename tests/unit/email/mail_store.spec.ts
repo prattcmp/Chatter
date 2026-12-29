@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import Message from '#models/mail/message'
 import { storeRawMessage } from '#services/mail/mail_store'
+import { pluck } from '#tests/api'
 import { freshMail, person } from '#tests/email_helpers'
 
 const RAW = [
@@ -45,10 +46,11 @@ test.group('Filing received mail', (group) => {
     assert.equal(stored.subject, 'Café plans')
     assert.equal(stored.fromAddress, 'bob@example.com')
     assert.equal(stored.fromName, 'Bob Example')
-    assert.deepEqual(
-      stored.to.map((a) => a.address),
-      ['ada@example.com', 'carol@example.com', 'dave@example.com']
-    )
+    assert.deepEqual(pluck(stored.to, 'address'), [
+      'ada@example.com',
+      'carol@example.com',
+      'dave@example.com',
+    ])
     assert.deepEqual(stored.replyTo, [{ name: '', address: 'list@example.com' }])
     assert.equal(stored.messageId, '<abc123@example.com>')
     assert.equal(stored.inReplyTo, '<earlier@example.com>')

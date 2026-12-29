@@ -83,7 +83,7 @@ test.group('Chat protocol', () => {
     )
     assert.deepEqual(vaultKeys(ada.secrets), vaultKeys(ada.secrets))
     assert.notEqual(vaultKeys(ada.secrets).id, vaultKeys(grace.secrets).id)
-  }).timeout(10_000)
+  })
 
   test('only the invitee takes their place; mailboxes need their owner and stay removed', ({
     assert,
@@ -118,7 +118,7 @@ test.group('Chat protocol', () => {
     assert.lengthOf(members[0].boxes, 0)
     assert.isFalse(apply({ type: 'box', memberId } as never))
     assert.isFalse(apply(null as never))
-  }).timeout(10_000)
+  })
 
   test('a charter and an invitation only fit their chat, creator and member list', ({ assert }) => {
     const { chatId, secret, charter, self, invitees } = newChat()
@@ -157,7 +157,7 @@ test.group('Chat protocol', () => {
     assert.throws(bad({ joinKey: invitees[1].joinKey }))
     assert.throws(bad({ messages: [{ ...message, chatId: newRef() }] }))
     assert.throws(() => checkInvitation(invitation, generateIdentity().public))
-  }).timeout(10_000)
+  })
 
   test('texts say how long they last, deletes name one message, items are sealed', async ({
     assert,
@@ -468,7 +468,7 @@ test.group('Group chats', () => {
     assert.isTrue(act('grace', 'leave'))
     assert.equal(group.gone[all.grace.memberId], 'left')
     assert.deepEqual(group.admins, [])
-  }).timeout(20_000)
+  })
 
   test('an owner who goes leaves the group to whoever was added first and is still in', ({
     assert,
@@ -488,7 +488,7 @@ test.group('Group chats', () => {
     act('ada', 'leave')
     act('linus', 'leave')
     assert.isNull(successorOf(charter, group, joined))
-  }).timeout(10_000)
+  })
 
   test('the owner hands over the group, stays on as an admin, and only the owner deletes it', ({
     assert,
@@ -506,7 +506,7 @@ test.group('Group chats', () => {
     assert.isTrue(act('grace', 'end'))
     assert.isTrue(group.ended)
     assert.isFalse(act('grace', 'admin', 'linus'))
-  }).timeout(10_000)
+  })
 
   test('changes count once, in order, signed by whoever makes them, about joined people', ({
     assert,
@@ -558,7 +558,7 @@ test.group('Group chats', () => {
     assert.isFalse(toInvitee('owner'))
     assert.isFalse(toInvitee('admin'))
     assert.isTrue(toInvitee('remove'))
-  }).timeout(20_000)
+  })
 
   test('group changes, avatars and moderated deletes are well-formed', ({ assert }) => {
     const chatId = newRef()
@@ -647,7 +647,7 @@ test.group('Group chats: moving boards', () => {
     assert.equal(other.rotateBy, otherId('ada'))
     assert.isFalse(otherAct('grace', 'moved', boardId()))
     assert.isTrue(otherAct('ada', 'moved', boardId()))
-  }).timeout(10_000)
+  })
 
   test("the owner can move it when whoever should can't", ({ assert }) => {
     const { group, act, id, boardId } = newGroup()
@@ -663,7 +663,7 @@ test.group('Group chats: moving boards', () => {
     second.act('grace', 'remove', second.id('linus'))
     second.act('ada', 'remove', second.id('grace'))
     assert.equal(rotatorOf(second.group), second.id('ada'))
-  }).timeout(10_000)
+  })
 
   test('each member makes the same next board, where only its own mailbox entries count', ({
     assert,
@@ -691,5 +691,5 @@ test.group('Group chats: moving boards', () => {
     // An entry claiming a different board than the one it's signed for fails.
     const forged = { ...entry(1, newRef()), epoch: 2 }
     assert.isFalse(applyEntry(chatId, charter, members, forged, 2))
-  }).timeout(10_000)
+  })
 })

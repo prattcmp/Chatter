@@ -7,7 +7,7 @@ import { drainBackground } from '#services/mail/background'
 import MailSyncService from '#services/mail/mail_sync_service'
 import { backfillBatch } from '#shared/mail/server_folders'
 import { freshMail, localUser } from '#tests/email_helpers'
-import { startImapServer } from '#tests/imap'
+import { imapAccount, startImapServer } from '#tests/imap'
 
 /** A message in `box`, numbered `n`; later numbers are newer (a minute apart per number). */
 function raw(box: string, n: number) {
@@ -38,13 +38,8 @@ async function account(port: number, keepCount: number | null) {
   const user = await localUser({ account: false })
   const made = await MailAccount.create({
     userId: user.id,
-    emailAddress: 'ada@example.com',
     isDefault: true,
-    imapHost: '127.0.0.1',
-    imapPort: port,
-    imapSecure: false,
-    imapUsername: 'testuser',
-    imapPassword: 'testpass',
+    ...imapAccount(port),
     keepCount,
   })
   return MailAccount.findOrFail(made.id)
@@ -115,6 +110,21 @@ test.group('Older mail, newest first, in batches', (group) => {
     assert.equal(await MailSyncService.kept(mailbox.id), 30)
   })
 
+  test('stops and says why when it can’t go on', async ({ assert, cleanup }) => {
+    const imap = await startImapServer(seed('Inbox', range(1, 100)))
+    cleanup(() => imap.close())
+    const mailbox = await account(imap.port, 1000)
+    await MailSyncService.sync(mailbox)
+    await mailbox.merge({ imapPassword: 'an old one' }).save()
+
+    await drainBackground()
+    assert.isFalse(MailSyncService.backfilling(mailbox.id))
+    const inbox = await held('inbox')
+    assert.isBelow(inbox.length, 100)
+    await mailbox.refresh()
+    assert.include(mailbox.lastSyncError!, "didn't accept")
+  })
+
   test('gaps in the numbering don’t shrink a batch', async ({ assert, cleanup }) => {
     // UIDs 1–49 and 281–300 are left; 50–280 were deleted long ago.
     const imap = await startImapServer(seed('Inbox', range(1, 300)))
@@ -176,13 +186,7 @@ test.group('Older mail, newest first, in batches', (group) => {
     assert.isAbove(state.body().mail.storage.used, 0)
     assert.isAbove(state.body().mail.storage.limit, state.body().mail.storage.used)
 
-    const form = {
-      emailAddress: 'ada@example.com',
-      imapHost: '127.0.0.1',
-      imapPort: imap.port,
-      imapSecure: false,
-      imapUsername: 'testuser',
-    }
+    const { imapPassword, ...form } = imapAccount(imap.port)
     // Fewer: the oldest go at once (from Chatter only).
     const fewer = await api(client).put(`/api/mail/accounts/${mailbox.id}`, {
       ...form,
@@ -203,11 +207,10 @@ test.group('Older mail, newest first, in batches', (group) => {
     await drainBackground()
     assert.lengthOf(await held('inbox'), 40)
 
-    const silly = await client
-      .put(`/api/mail/accounts/${mailbox.id}`)
-      .json({ ...form, keepCount: 0 })
-      .accept('json')
-      .withCsrfToken()
+    const silly = await api(client).put(`/api/mail/accounts/${mailbox.id}`, {
+      ...form,
+      keepCount: 0,
+    })
     silly.assertStatus(422)
   })
 })

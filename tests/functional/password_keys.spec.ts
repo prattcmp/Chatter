@@ -12,7 +12,7 @@ import {
   wrapAmk,
   wrapSecrets,
 } from '#shared/e2ee/backup'
-import { call } from '#tests/e2ee_helpers'
+import { submit, api, pluck } from '#tests/api'
 import {
   TEST_PASSWORD,
   assertRedirect,
@@ -44,7 +44,7 @@ async function setUp(client: any) {
   const recoverySalt = randomBytes(16)
   const passwordSalt = randomBytes(16)
 
-  const response = await call(client, user, null, 'put', '/e2ee/identity', {
+  const response = await api(client, user).put('/e2ee/identity', {
     identity: identity.public,
     wrappedSecrets: await wrapSecrets(amk, id, {
       ...identity.secrets,
@@ -81,20 +81,15 @@ function postChange(
   body: object,
   confirmed = recentlyConfirmed
 ) {
-  return client
-    .post('/settings/security/password')
-    .loginAs(user)
-    .withSession(confirmed(session as Record<string, unknown>))
-    .header('referrer', '/settings/security')
-    .json(body)
-    .withCsrfToken()
-    .redirects(0)
+  return submit(client, '/settings/security/password', {
+    as: user,
+    session: confirmed(session as Record<string, unknown>),
+    json: body,
+  }).header('referrer', '/settings/security')
 }
 
 test.group('Password-wrapped encryption keys', (group) => {
   withSignIn(group)
-  // Each new password is an Argon2id derivation at the real parameters.
-  group.each.timeout(20_000)
 
   test('the key state shows only the login public key; a change carries the master key', async ({
     client,
@@ -102,12 +97,9 @@ test.group('Password-wrapped encryption keys', (group) => {
   }) => {
     const { user, amk } = await setUp(client)
     const old = await passwordKeys(user.email!, OLD)
-    const state = await call(client, user, null, 'get', '/e2ee/identity')
+    const state = await api(client, user).get('/e2ee/identity')
     assert.deepEqual(state.body().loginKey, old.publicKey)
-    assert.includeMembers(
-      state.body().unlockMethods.map((m: any) => m.kind),
-      ['recovery', 'password']
-    )
+    assert.includeMembers(pluck(state.body().unlockMethods, 'kind'), ['recovery', 'password'])
     // Only the public key: the password-derived unlock value never left the "browser".
     assert.notInclude(JSON.stringify(state.body()), toB64(old.unlock))
 
@@ -215,13 +207,9 @@ async function identityBody(user: User, passwordUnlock: Uint8Array | null) {
 }
 
 function putIdentity(client: any, user: User, session: object, body: object) {
-  return client
-    .put('/e2ee/identity')
-    .loginAs(user)
+  return api(client, user)
+    .put('/e2ee/identity', body)
     .withSession(session as Record<string, unknown>)
-    .header('accept', 'application/json')
-    .json(body)
-    .withCsrfToken()
 }
 
 /**
@@ -230,7 +218,6 @@ function putIdentity(client: any, user: User, session: object, body: object) {
  */
 test.group('Creating the password with encryption', (group) => {
   withSignIn(group)
-  group.each.timeout(20_000)
 
   const passwordless = () => User.create({ email: 'grace@example.com', fullName: 'Grace' })
 
@@ -239,20 +226,13 @@ test.group('Creating the password with encryption', (group) => {
     assert,
   }) => {
     const user = await passwordless()
-    const stale = await client
-      .post('/e2ee/password-challenge')
-      .loginAs(user)
-      .header('accept', 'application/json')
-      .withCsrfToken()
+    const stale = await api(client, user).post('/e2ee/password-challenge')
     stale.assertStatus(403)
     assert.equal(stale.body().error, 'confirm')
 
-    const fresh = await client
+    const fresh = await api(client, user)
       .post('/e2ee/password-challenge')
-      .loginAs(user)
       .withSession(recentlyConfirmed())
-      .header('accept', 'application/json')
-      .withCsrfToken()
     fresh.assertStatus(200)
     assert.match(fresh.body().nonce, /^[A-Za-z0-9_-]{43}$/)
 
@@ -271,12 +251,10 @@ test.group('Creating the password with encryption', (group) => {
 
     // And it signs in.
     const login = await passwordProof(user.email!, TEST_PASSWORD, 'login')
-    const signIn = await client
-      .post('/login/password')
-      .withSession({ 'auth.email': user.email!, ...login.session })
-      .json({ signature: login.signature })
-      .withCsrfToken()
-      .redirects(0)
+    const signIn = await submit(client, '/login/password', {
+      session: { 'auth.email': user.email!, ...login.session },
+      json: { signature: login.signature },
+    })
     assert.exists(signIn.session('auth_web'))
   })
 
@@ -349,7 +327,6 @@ test.group('Creating the password with encryption', (group) => {
  */
 test.group('Replacing a forgotten password', (group) => {
   withSignIn(group)
-  group.each.timeout(20_000)
 
   /** A phone-only account whose first encryption setup created its password. */
   async function phoneUserWithKeys(client: any) {
@@ -374,38 +351,22 @@ test.group('Replacing a forgotten password', (group) => {
     const user = await phoneUserWithKeys(client)
 
     // The challenge refuses an account with a password unless it's replacing it.
-    const plain = await client
+    const plain = await api(client, user)
       .post('/e2ee/password-challenge')
-      .loginAs(user)
       .withSession(recentlyConfirmed())
-      .header('accept', 'application/json')
-      .withCsrfToken()
     plain.assertStatus(409)
-    const unconfirmed = await client
-      .post('/e2ee/password-challenge')
-      .loginAs(user)
-      .header('accept', 'application/json')
-      .json({ replace: true })
-      .withCsrfToken()
+    const unconfirmed = await api(client, user).post('/e2ee/password-challenge', { replace: true })
     unconfirmed.assertStatus(403)
     assert.equal(unconfirmed.body().error, 'confirm')
     // A recent sign-in isn't enough to replace a password, only the confirm step.
-    const signedIn = await client
-      .post('/e2ee/password-challenge')
-      .loginAs(user)
+    const signedIn = await api(client, user)
+      .post('/e2ee/password-challenge', { replace: true })
       .withSession(justSignedIn())
-      .header('accept', 'application/json')
-      .json({ replace: true })
-      .withCsrfToken()
     signedIn.assertStatus(403)
     assert.equal(signedIn.body().error, 'confirm')
-    const replacing = await client
-      .post('/e2ee/password-challenge')
-      .loginAs(user)
+    const replacing = await api(client, user)
+      .post('/e2ee/password-challenge', { replace: true })
       .withSession(explicitlyConfirmed())
-      .header('accept', 'application/json')
-      .json({ replace: true })
-      .withCsrfToken()
     replacing.assertStatus(200)
 
     // Without a recent confirmation, nothing changes; nor after only signing in.
@@ -482,13 +443,9 @@ test.group('Replacing a forgotten password', (group) => {
   }) => {
     const user = await phoneUserWithKeys(client)
     const check = (session: ReturnType<typeof justSignedIn> | null, body: object) =>
-      client
-        .post('/e2ee/confirm-check')
-        .loginAs(user)
+      api(client, user)
+        .post('/e2ee/confirm-check', body)
         .withSession(session ?? {})
-        .header('accept', 'application/json')
-        .json(body)
-        .withCsrfToken()
 
     // Not confirmed: back to the page that asked, marked to reopen the reset.
     const stale = await check(null, { returnTo: '/mail?e2ee=reset' })
@@ -516,20 +473,15 @@ test.group('Replacing a forgotten password', (group) => {
     confirmed.assertStatus(200)
 
     // The password challenge comes back to the page that asked too.
-    const challenge = await client
-      .post('/e2ee/password-challenge')
-      .loginAs(user)
-      .header('accept', 'application/json')
-      .json({ replace: true, returnTo: '/chats?e2ee=forgot' })
-      .withCsrfToken()
+    const challenge = await api(client, user).post('/e2ee/password-challenge', {
+      replace: true,
+      returnTo: '/chats?e2ee=forgot',
+    })
     challenge.assertStatus(403)
     challenge.assertSession('auth.intended', '/chats?e2ee=forgot')
 
     // The confirm page knows when the password was forgotten.
-    const page = await client
-      .get('/settings/security/confirm?forgot=1')
-      .loginAs(user)
-      .header('accept', 'application/json')
+    const page = await api(client, user).get('/settings/security/confirm?forgot=1')
     page.assertStatus(200)
     assert.isTrue(JSON.stringify(page.body()).includes('"forgot":true'))
   })
@@ -542,14 +494,11 @@ test.group('Replacing a forgotten password', (group) => {
 
     // The route itself asks to confirm it's you first.
     const unconfirmed = await newPasswordProof(user.passwordId, NEW)
-    const redirected = await client
-      .post('/settings/security/password')
-      .loginAs(user)
-      .withSession(unconfirmed.session)
-      .header('referrer', '/settings/security')
-      .json({ newKey: unconfirmed.newKey, proof: unconfirmed.proof, forgot: true })
-      .withCsrfToken()
-      .redirects(0)
+    const redirected = await submit(client, '/settings/security/password', {
+      as: user,
+      session: unconfirmed.session,
+      json: { newKey: unconfirmed.newKey, proof: unconfirmed.proof, forgot: true },
+    }).header('referrer', '/settings/security')
     redirected.assertStatus(302)
     assert.include(redirected.header('location'), '/settings/security/confirm')
     assert.isTrue(await passwordIs(user, OLD))

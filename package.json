@@ -14,7 +14,7 @@
     "dev": "node ace serve --hmr",
     "test": "node scripts/test.mjs",
     "test:all": "pnpm test && pnpm test:browser",
-    "test:browser": "node ace test browser",
+    "test:browser": "node scripts/test.mjs browser",
     "lint": "eslint .",
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit && vue-tsc --noEmit --project frontend/tsconfig.json",

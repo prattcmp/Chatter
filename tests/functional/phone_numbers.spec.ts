@@ -1,5 +1,4 @@
 import { test } from '@japa/runner'
-import { Secret } from '@adonisjs/core/helpers'
 import { DateTime } from 'luxon'
 import { sqlTime } from '#services/database'
 import User from '#models/user'
@@ -7,6 +6,7 @@ import PhoneService from '#services/phone_service'
 import SmsService, { type SmsPurpose } from '#services/sms_service'
 import { defaultPhoneCountry, isUnsupportedPhone, normalizePhone } from '#shared/phone'
 import db from '@adonisjs/lucid/services/db'
+import { submit, api, pluck } from '#tests/api'
 import {
   assertRedirect,
   overrideConfig,
@@ -14,6 +14,7 @@ import {
   resetDatabase,
   withSignIn,
 } from '#tests/helpers'
+import { fakeBird, fakeTexts, texts } from '#tests/sms'
 import mail from '@adonisjs/mail/services/main'
 import PhoneMovedNotification from '#mails/phone_moved_notification'
 import { TestBrowser } from '#tests/chat_helpers'
@@ -31,39 +32,20 @@ async function person(email: string, fullName: string, phone: string | null = nu
   return User.create({ email, fullName, phone, emailVerifiedAt: DateTime.now() })
 }
 
-function fakeSms(cleanup: (fn: () => void) => void) {
-  const sms = SmsService.fake()
-  cleanup(sms.restore)
-  return sms.sent
-}
-
-/** The 6-digit code in the newest text, and one that isn't it. */
-function codeIn(sent: { body: string }[]) {
-  return /\b(\d{6})\b/.exec(sent.at(-1)!.body)![1]
-}
-const wrongCode = (sent: { body: string }[]) => (codeIn(sent) === '000000' ? '111111' : '000000')
-
 /** Starts verifying `typed` as `user`; returns the session holding the pending code. */
 async function requestCode(client: any, user: User, typed: string) {
-  const response = await client
-    .post('/settings/phone')
-    .loginAs(user)
-    .withSession(recentlyConfirmed())
-    .withCsrfToken()
-    .form({ phone: typed })
-    .redirects(0)
+  const response = await submit(client, '/settings/phone', {
+    as: user,
+    session: recentlyConfirmed(),
+    form: { phone: typed },
+  })
   response.assertStatus(302)
   return response
 }
 
 test.group('Phone numbers / adding one', (group) => {
   withSignIn(group)
-  let sent: ReturnType<typeof SmsService.fake>['sent']
-  group.each.setup(() => {
-    const sms = SmsService.fake()
-    sent = sms.sent
-    return sms.restore
-  })
+  group.each.setup(fakeTexts)
 
   test("normalizes numbers, assuming the visitor's country or the US", async ({
     client,
@@ -107,11 +89,7 @@ test.group('Phone numbers / adding one', (group) => {
       ['XX', 'US'],
       ['T1', 'US'],
     ]) {
-      const page = await client
-        .get('/chats')
-        .header('cf-ipcountry', header)
-        .loginAs(bob)
-        .accept('json')
+      const page = await api(client, bob).get('/chats').header('cf-ipcountry', header)
       page.assertStatus(200)
       assert.equal((page.body() as any).phoneCountry, country, header)
     }
@@ -124,38 +102,32 @@ test.group('Phone numbers / adding one', (group) => {
     const bob = await person('bob@example.com', 'Bob Babbage')
     const before = bob.sessionVersion ?? 0
     const verify = (session: Record<string, any>, code: string) =>
-      client
-        .post('/settings/phone/verify')
-        .loginAs(bob)
-        .withSession(session)
-        .withCsrfToken()
-        .form({ code })
-        .redirects(0)
+      submit(client, '/settings/phone/verify', { as: bob, session, form: { code } })
 
     // Five wrong codes and a new one is needed.
     const requested = await requestCode(client, bob, BOB_PHONE)
     let session = requested.session()
     for (let i = 0; i < 5; i++) {
-      const wrong = await verify(session, wrongCode(sent))
+      const wrong = await verify(session, texts.wrongCode)
       session = wrong.session()
     }
-    await verify(session, codeIn(sent))
+    await verify(session, texts.code)
     await bob.refresh()
     assert.isNull(bob.phone)
 
     const asked = await requestCode(client, bob, '+1 415 555 0123')
     assert.equal(asked.header('location'), '/settings/phone')
-    assert.lengthOf(sent, 2)
-    assert.equal(sent[1].to, BOB_PHONE)
+    assert.lengthOf(texts.sent, 2)
+    assert.equal(texts.sent[1].to, BOB_PHONE)
     await bob.refresh()
     assert.isNull(bob.phone)
 
-    const wrong = await verify(asked.session(), wrongCode(sent))
+    const wrong = await verify(asked.session(), texts.wrongCode)
     wrong.assertStatus(302)
     await bob.refresh()
     assert.isNull(bob.phone)
 
-    const right = await verify(wrong.session(), codeIn(sent))
+    const right = await verify(wrong.session(), texts.code)
     right.assertStatus(302)
     assert.equal(right.header('location'), '/settings/security')
     await bob.refresh()
@@ -165,12 +137,10 @@ test.group('Phone numbers / adding one', (group) => {
     assert.equal(right.session('auth.session_version'), before + 1)
 
     const remove = (version: number) =>
-      client
-        .post('/settings/phone/remove')
-        .loginAs(bob)
-        .withSession(recentlyConfirmed({ 'auth.session_version': version }))
-        .withCsrfToken()
-        .redirects(0)
+      submit(client, '/settings/phone/remove', {
+        as: bob,
+        session: recentlyConfirmed({ 'auth.session_version': version }),
+      })
 
     // A session from before the change was signed out.
     const stale = await remove(before)
@@ -192,30 +162,24 @@ test.group('Phone numbers / adding one', (group) => {
     const ada = await person('ada@example.com', 'Ada Lovelace')
     const bob = await person('bob@example.com', 'Bob Babbage')
 
-    const short = await client
-      .post('/settings/phone')
-      .loginAs(bob)
-      .withSession(recentlyConfirmed())
-      .withCsrfToken()
-      .header('referer', '/settings/phone')
-      .form({ phone: '555 0123' })
-      .redirects(0)
+    const short = await submit(client, '/settings/phone', {
+      as: bob,
+      session: recentlyConfirmed(),
+      form: { phone: '555 0123' },
+    }).header('referer', '/settings/phone')
     short.assertStatus(302)
     short.assertFlashMessage('inputErrorsBag', {
       phone: ['Enter a 10-digit number, like (555) 123-4567.'],
     })
-    assert.lengthOf(sent, 0)
+    assert.lengthOf(texts.sent, 0)
 
     for (const typed of ['4155550123', '415-555-0123', '(415) 555 - 0123']) {
       await requestCode(client, bob, typed)
     }
-    assert.deepEqual(
-      sent.map((text) => text.to),
-      [BOB_PHONE, BOB_PHONE, BOB_PHONE]
-    )
+    assert.deepEqual(pluck(texts.sent, 'to'), [BOB_PHONE, BOB_PHONE, BOB_PHONE])
     // Whichever account asks.
     await requestCode(client, ada, BOB_PHONE)
-    assert.lengthOf(sent, 3)
+    assert.lengthOf(texts.sent, 3)
   })
 
   test("a verified number moves from another account unless it's its only way in (M-C)", async ({
@@ -231,13 +195,11 @@ test.group('Phone numbers / adding one', (group) => {
     assert.isFalse(await PhoneService.assign(bob, BOB_PHONE))
 
     const asked = await requestCode(client, bob, BOB_PHONE)
-    const verified = await client
-      .post('/settings/phone/verify')
-      .loginAs(bob)
-      .withSession(asked.session())
-      .form({ code: codeIn(sent) })
-      .withCsrfToken()
-      .redirects(0)
+    const verified = await submit(client, '/settings/phone/verify', {
+      as: bob,
+      session: asked.session(),
+      form: { code: texts.code },
+    })
     assertRedirect(verified, '/settings/phone')
     await phoneOnly.refresh()
     await bob.refresh()
@@ -267,16 +229,14 @@ test.group('Phone numbers / adding one', (group) => {
       ['/settings/phone/verify', { code: '123456' }],
       ['/settings/phone/remove', {}],
     ] as const) {
-      const response = await client
-        .post(path)
-        .loginAs(bob)
-        .withSession({ 'auth.confirmed_at': Date.now() - 11 * 60_000 })
-        .withCsrfToken()
-        .form(form)
-        .redirects(0)
+      const response = await submit(client, path, {
+        as: bob,
+        session: { 'auth.confirmed_at': Date.now() - 11 * 60_000 },
+        form,
+      })
       assert.equal(response.header('location'), '/settings/security/confirm', path)
     }
-    assert.lengthOf(sent, 0)
+    assert.lengthOf(texts.sent, 0)
     await bob.refresh()
     assert.equal(bob.phone, BOB_PHONE)
   })
@@ -284,12 +244,7 @@ test.group('Phone numbers / adding one', (group) => {
 
 test.group('Phone numbers / chatting by number', (group) => {
   withSignIn(group)
-  let sent: ReturnType<typeof SmsService.fake>['sent']
-  group.each.setup(() => {
-    const sms = SmsService.fake()
-    sent = sms.sent
-    return sms.restore
-  })
+  group.each.setup(fakeTexts)
 
   test('a chat started with a verified number reaches its owner', async ({ client, assert }) => {
     const ada = await TestBrowser.open(client, await person('ada@example.com', 'Ada Lovelace'))
@@ -312,7 +267,7 @@ test.group('Phone numbers / chatting by number', (group) => {
     const id = await ada.chat.start([{ address: BOB_PHONE, label: BOB_PHONE }], null, 'Join me!')
     assert.lengthOf(await db.from('chat_invitations'), 1)
     assert.lengthOf(await db.from('invite_emails'), 0)
-    assert.lengthOf(sent, 0)
+    assert.lengthOf(texts.sent, 0)
 
     const user = await person('bob@example.com', 'Bob Babbage')
     const bob = await TestBrowser.open(client, user)
@@ -328,6 +283,7 @@ const text = (to: string, purpose: SmsPurpose) => SmsService.sendCode(to, '12345
 
 test.group('Phone numbers / monthly budget', (group) => {
   group.each.setup(resetDatabase)
+  group.each.setup(fakeTexts)
 
   const spend = (units: number, sentAt = DateTime.utc()) =>
     db
@@ -336,9 +292,7 @@ test.group('Phone numbers / monthly budget', (group) => {
 
   test('stops at $5 a month, not counting last month; Canadian texts count for more', async ({
     assert,
-    cleanup,
   }) => {
-    const sent = fakeSms(cleanup)
     await spend(5000, DateTime.utc().startOf('month').minus({ minutes: 1 }))
     await spend(4940)
     // Nothing is texted to other countries.
@@ -347,73 +301,42 @@ test.group('Phone numbers / monthly budget', (group) => {
     assert.isFalse(await text('+16045550123', 'signin'))
     assert.isTrue(await text(BOB_PHONE, 'signin'))
     assert.isFalse(await text(BOB_PHONE, 'signin'))
-    assert.lengthOf(sent, 2)
+    assert.lengthOf(texts.sent, 2)
   })
 
-  test('the end of the budget is kept for two-factor codes', async ({ assert, cleanup }) => {
-    fakeSms(cleanup)
+  test('the end of the budget is kept for two-factor codes', async ({ assert }) => {
     await spend(3750)
     assert.isFalse(await text(BOB_PHONE, 'code'))
     assert.isFalse(await text(BOB_PHONE, 'login'))
     assert.isTrue(await text(BOB_PHONE, 'signin'))
   })
-
-  test('a failed send gives its units back', async ({ assert, cleanup }) => {
-    // No fake, and no provider (as in production without a key): it fails.
-    cleanup(overrideConfig('chatter.sms.driver', 'none'))
-    assert.isFalse(await text(BOB_PHONE, 'code'))
-    assert.equal(await SmsService.usedThisMonth(), 0)
-  })
 })
 
 test.group('Phone numbers / Bird', (group) => {
   withSignIn(group)
-  group.each.setup(() => overrideConfig('chatter.sms.driver', 'bird'))
-  group.each.setup(() => overrideConfig('chatter.sms.birdApiKey', new Secret('bk_us1_test')))
-
-  /** Stands in for Bird: each request gets the next answer. */
-  function fakeBird(
-    cleanup: (fn: () => void) => void,
-    answers: { status?: number; body: object }[]
-  ) {
-    const real = globalThis.fetch
-    const requests: { url: string; authorization: string; body: any }[] = []
-    globalThis.fetch = async (input, init) => {
-      const request = new Request(input, init)
-      const { hostname } = new URL(request.url)
-      // Our own server may be called; nothing else, ever.
-      if (hostname === 'localhost') return real(request)
-      if (!hostname.endsWith('.bird.com')) throw new Error(`Unexpected request to ${hostname}`)
-      const authorization = request.headers.get('authorization')!
-      requests.push({ url: request.url, authorization, body: await request.json() })
-      const { status = 200, body } = answers.shift()!
-      return Response.json(body, { status })
-    }
-    cleanup(() => {
-      globalThis.fetch = real
-    })
-    return requests
-  }
 
   /** Sends `code` back; returns the next response, whose session continues. */
   const answer = (client: any, user: User, previous: any, code: string) =>
-    client
-      .post('/settings/phone/verify')
-      .loginAs(user)
-      .withSession(previous.session())
-      .withCsrfToken()
-      .form({ code })
-      .redirects(0)
+    submit(client, '/settings/phone/verify', {
+      as: user,
+      session: previous.session(),
+      form: { code },
+    })
 
   test('Bird texts the code and checks it', async ({ client, assert, cleanup }) => {
-    const requests = fakeBird(cleanup, [
+    const requests: Parameters<Parameters<typeof fakeBird>[1]>[0][] = []
+    const answers = [
       { body: { id: 'vrf_1', status: 'pending' } },
       { body: { success: false, reason: 'incorrect_code' } },
       // Tried twice.
       { status: 503, body: { error: { name: 'ServiceUnavailable' } } },
       { status: 503, body: { error: { name: 'ServiceUnavailable' } } },
       { body: { success: true, reason: null } },
-    ])
+    ]
+    fakeBird(cleanup, (request) => {
+      requests.push(request)
+      return answers.shift()!
+    })
     const bob = await person('bob@example.com', 'Bob Babbage')
     let response = await requestCode(client, bob, '+1 415 555 0123')
     assert.equal(await SmsService.usedThisMonth(), 10)
@@ -442,18 +365,25 @@ test.group('Phone numbers / Bird', (group) => {
     assert.deepEqual(requests[4].body, { to, code: '333333' })
   })
 
-  test('a refused text is not counted, and an ended code has to be sent again', async ({
+  test('a text that isn’t sent is not counted, and an ended code has to be sent again', async ({
     client,
     assert,
     cleanup,
   }) => {
-    fakeBird(cleanup, [
+    const answers = [
       { status: 402, body: { error: { name: 'WalletInsufficientBalance' } } },
       { body: { id: 'vrf_1', status: 'pending' } },
       { status: 404, body: { error: { name: 'NotFound' } } },
-    ])
+    ]
+    fakeBird(cleanup, () => answers.shift()!)
     assert.isFalse(await text(BOB_PHONE, 'code'))
     assert.equal(await SmsService.usedThisMonth(), 0)
+
+    // Nor without a provider (as in production without a key).
+    const restore = overrideConfig('chatter.sms.driver', 'none')
+    assert.isFalse(await text(BOB_PHONE, 'code'))
+    assert.equal(await SmsService.usedThisMonth(), 0)
+    restore()
 
     const bob = await person('bob@example.com', 'Bob Babbage')
     const asked = await requestCode(client, bob, '+1 415 555 0123')

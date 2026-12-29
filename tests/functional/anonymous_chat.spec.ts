@@ -4,6 +4,7 @@ import { chatKeys, newRef } from '#shared/chat/protocol'
 import { fromB64 } from '#shared/e2ee/bytes'
 import { PREKEY_ROTATION_MS } from '#shared/e2ee/keys'
 import { FREE_BOARD_ENTRIES } from '#services/mailbox_service'
+import { pluck } from '#tests/api'
 import { TestBrowser, browserOf, to } from '#tests/chat_helpers'
 import { withSignIn, fakeMail } from '#tests/helpers'
 
@@ -108,10 +109,7 @@ test.group('Anonymous chat', (group) => {
     )
 
     // Only Ada is suggested, and her address finds neither chat.
-    assert.deepEqual(
-      grace.chat.contacts().map((c) => c.label),
-      ['Ada Full']
-    )
+    assert.deepEqual(pluck(grace.chat.contacts(), 'label'), ['Ada Full'])
     assert.isNull(grace.chat.find([to('Ada')]))
     assert.equal(ada.chat.find([to('Grace')]), open)
     const card = grace.chat.contacts()[0]
@@ -126,7 +124,7 @@ test.group('Anonymous chat', (group) => {
       /From Ada|From Ace|Hi there|Once again|"Ace"|Ada Full|Grace Full/
     )
     assert.notMatch(JSON.stringify(bodies), /example\.com/)
-  }).timeout(60_000)
+  })
 
   test('a new name arrives with the next message, and leaves no record', async ({
     client,
@@ -269,7 +267,7 @@ test.group('Anonymous chat', (group) => {
     // Tried again at the next slot, not at once.
     const later = await ada.chat.nextRetry()
     assert.isAbove(later!, Date.now() + 31_000)
-  }).timeout(60_000)
+  })
 
   test('a busy board takes passes (L-E), and mailboxes get new signed prekeys every month', async ({
     client,
@@ -323,7 +321,7 @@ test.group('Anonymous chat', (group) => {
     await phone.chat.send(id, 'From my phone')
     await grace.chat.catchUp()
     assert.include(grace.transcript(id), 'Ada Full: From my phone')
-  }).timeout(60_000)
+  })
 
   test('group members reach each other without sharing addresses', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -348,7 +346,7 @@ test.group('Anonymous chat', (group) => {
     assert.include(grace.transcript(id), 'Linus Full: Linus here')
     const known = [...linus.store.data.values()].join('')
     assert.notInclude(known, 'grace@example.com')
-  }).timeout(60_000)
+  })
 
   test('a second browser gets the chats and keeps up, also after cards are turned off (L-G)', async ({
     client,
@@ -387,7 +385,7 @@ test.group('Anonymous chat', (group) => {
     await grace.chat.send(id, 'Four')
     await phone.chat.catchUp()
     assert.include(phone.transcript(id), 'Grace Full: Four')
-  }).timeout(60_000)
+  })
 
   test('a message written offline goes out once, later, and nonsense never blocks a mailbox', async ({
     client,
@@ -437,7 +435,7 @@ test.group('Anonymous chat', (group) => {
     await ada.chat.catchUp()
     assert.include(ada.transcript(id), 'Grace Full: Still here')
     assert.lengthOf(await db.from('mailbox_messages').where('mailbox_id', box.id), 0)
-  }).timeout(60_000)
+  })
 
   test('two tabs of one browser take turns safely', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -457,5 +455,5 @@ test.group('Anonymous chat', (group) => {
     const texts = ada.chat.messages(id).map((m) => m.payload.body)
     assert.deepEqual(texts, ['0', 'g0', 'a0', 'g1', 'a1', 'g2', 'a2', 'g3', 'a3'])
     assert.lengthOf(second.messages(id), 9)
-  }).timeout(60_000)
+  })
 })

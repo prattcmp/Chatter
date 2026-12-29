@@ -54,7 +54,6 @@ test.group('Disappearing messages', (group) => {
   group.each.teardown(() => {
     Date.now = realNow
   })
-  group.each.timeout(30_000)
 
   test('the message, then the chat, then the default decides', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -132,7 +131,7 @@ test.group('Disappearing messages', (group) => {
     )
     const fresh = await TestBrowser.open(client, ada.device.user, ada)
     assert.isFalse(stored(fresh, 'secret '))
-  }).timeout(90_000)
+  })
 
   test('a message opened too late is never shown, nor sent once expired', async ({
     client,
@@ -161,7 +160,7 @@ test.group('Disappearing messages', (group) => {
     assert.notInclude(grace.transcript(id), 'Ada: too late')
     assert.isFalse(stored(grace, 'too late'))
     assert.isFalse(grace.chat.list()[0].unread)
-  }).timeout(60_000)
+  })
 
   test('only the sender deletes a message for everyone, and nobody changes its lifetime', async ({
     client,
@@ -203,7 +202,7 @@ test.group('Disappearing messages', (group) => {
       assert.notInclude(b.transcript(id).join(), 'oops, wrong chat')
       assert.include(b.transcript(id).join(), 'Alan here')
     }
-  }).timeout(60_000)
+  })
 
   test("deleting someone else's message deletes only your copies; a delete may overtake", async ({
     client,
@@ -240,7 +239,7 @@ test.group('Disappearing messages', (group) => {
     await grace.chat.catchUp()
     assert.isFalse(stored(grace, 'overtaken by its delete'))
     assert.deepEqual(grace.transcript(id), ['me: Grace here'])
-  }).timeout(60_000)
+  })
 
   test('someone who has not replied also loses a deleted message', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')

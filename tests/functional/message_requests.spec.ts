@@ -5,6 +5,7 @@ import AddressProofService from '#services/address_proof_service'
 import PushService from '#services/push_service'
 import { claimedHashes, makeClaim, proofKeyOf } from '#shared/chat/address_proof'
 import { generateIdentity } from '#shared/e2ee/keys'
+import { submit } from '#tests/api'
 import { type TestBrowser, person, caughtUp as browserOf, to } from '#tests/chat_helpers'
 import { TestDevice } from '#tests/e2ee_helpers'
 import { withSignIn, fakeMail } from '#tests/helpers'
@@ -61,7 +62,7 @@ test.group('Message requests', (group) => {
     await grace.chat.send(id, 'Hi Ada')
     await ada.chat.catchUp()
     assert.include(ada.transcript(id), 'Grace Full: Hi Ada')
-  }).timeout(60_000)
+  })
 
   test('block turns requests away without notifying, except from the allowlist', async ({
     client,
@@ -99,7 +100,7 @@ test.group('Message requests', (group) => {
     await ada.chat.start([to('Grace')], 'Secret admirer', 'Guess who')
     await grace.chat.catchUp()
     assert.lengthOf(grace.chat.list(), 1)
-  }).timeout(60_000)
+  })
 
   test('an address claim counts only for its chat and place; the proof endpoint stores nothing', async ({
     client,
@@ -139,12 +140,10 @@ test.group('Message requests', (group) => {
 
   test('the setting is saved from Settings → Messages', async ({ client, assert }) => {
     const user = await person('Ada')
-    const response = await client
-      .post('/settings/messages/requests')
-      .loginAs(user)
-      .withCsrfToken()
-      .form({ messageRequests: 'ask' })
-      .redirects(0)
+    const response = await submit(client, '/settings/messages/requests', {
+      as: user,
+      form: { messageRequests: 'ask' },
+    })
     response.assertStatus(302)
     await user.refresh()
     assert.equal(user.messageRequests, 'ask')

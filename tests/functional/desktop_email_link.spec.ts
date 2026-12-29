@@ -3,6 +3,7 @@ import { test } from '@japa/runner'
 import User from '#models/user'
 import AppSignIn from '#models/app_sign_in'
 import AuthToken from '#models/auth_token'
+import { submit } from '#tests/api'
 import { fakeMagicLinks, redeemMagicLink, withSignIn } from '#tests/helpers'
 
 const VERIFIER = 'desktop-verifier-that-never-leaves-the-app-0123456789'
@@ -22,16 +23,14 @@ test.group('Desktop app: emailed sign-in links', (group) => {
 
   /** The app asks for a link, then the browser uses it: the token the app is handed. */
   async function openInBrowser(client: any, assert: any, handback?: string) {
-    const asked = await client
-      .post('/login')
-      .form({
+    const asked = await submit(client, '/login', {
+      form: {
         email: 'ada@example.com',
         remember: '1',
         app_challenge: CHALLENGE,
         ...(handback ? { app_handback: handback } : {}),
-      })
-      .withCsrfToken()
-      .redirects(0)
+      },
+    })
     asked.assertStatus(302)
     const browser = await redeemMagicLink(client, links.lastPath())
     browser.assertStatus(302)
@@ -55,11 +54,7 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert.include(page.text(), 'class="button secondary" href="/chats">Continue in this browser')
 
     // The app, with the verifier it kept.
-    const app = await client
-      .post('/auth/app-handoff')
-      .json({ token, verifier: VERIFIER })
-      .withCsrfToken()
-      .redirects(0)
+    const app = await submit(client, '/auth/app-handoff', { json: { token, verifier: VERIFIER } })
     app.assertStatus(302)
     assert.equal(app.header('location'), '/chats')
     assert.equal(app.session('auth_web'), ada.id)
@@ -67,29 +62,21 @@ test.group('Desktop app: emailed sign-in links', (group) => {
 
     // Someone else’s app gets nothing: the token is useless without the verifier.
     const { token: leaked } = await openInBrowser(client, assert)
-    const theirs = await client
-      .post('/auth/app-handoff')
-      .json({ token: leaked, verifier: 'someone-elses-verifier-that-does-not-match-0000' })
-      .withCsrfToken()
-      .redirects(0)
+    const theirs = await submit(client, '/auth/app-handoff', {
+      json: { token: leaked, verifier: 'someone-elses-verifier-that-does-not-match-0000' },
+    })
     assert.isUndefined(theirs.session('auth_web'))
     // Used up even so.
-    const again = await client
-      .post('/auth/app-handoff')
-      .json({ token: leaked, verifier: VERIFIER })
-      .withCsrfToken()
-      .redirects(0)
+    const again = await submit(client, '/auth/app-handoff', {
+      json: { token: leaked, verifier: VERIFIER },
+    })
     assert.isUndefined(again.session('auth_web'))
   })
 
   test('a new account goes to the name step in both places', async ({ client, assert }) => {
     const { location, token } = await openInBrowser(client, assert)
     assert.equal(location.searchParams.get('next'), '/start')
-    const app = await client
-      .post('/auth/app-handoff')
-      .json({ token, verifier: VERIFIER })
-      .withCsrfToken()
-      .redirects(0)
+    const app = await submit(client, '/auth/app-handoff', { json: { token, verifier: VERIFIER } })
     assert.equal(app.header('location'), '/start')
   })
 
@@ -118,11 +105,7 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert,
   }) => {
     await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    await client
-      .post('/login')
-      .form({ email: 'ada@example.com', app_challenge: CHALLENGE })
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/login', { form: { email: 'ada@example.com', app_challenge: CHALLENGE } })
     // The app's session travels in X-Chatter-Session, with its own CSRF token.
     const first = await client
       .get('/app-state')
@@ -146,11 +129,9 @@ test.group('Desktop app: emailed sign-in links', (group) => {
     assert,
   }) => {
     await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    await client
-      .post('/login')
-      .form({ email: 'ada@example.com', app_challenge: 'not a challenge' })
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/login', {
+      form: { email: 'ada@example.com', app_challenge: 'not a challenge' },
+    })
     const token = await AuthToken.findByOrFail('email', 'ada@example.com')
     assert.isNull(token.appChallenge)
     const browser = await redeemMagicLink(client, links.lastPath())

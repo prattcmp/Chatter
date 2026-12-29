@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { pluck } from '#tests/api'
 import {
   DEFAULT_FOLLOW_UPS,
   FOLLOW_UPS,
@@ -10,12 +11,12 @@ test.group('Reminders about unread messages', () => {
   test('six reminders, three on until changed; any can be, and nothing else is kept', ({
     assert,
   }) => {
+    assert.deepEqual(pluck(FOLLOW_UPS, 'id'), ['10m', '1h', '24h', '3d', '7d', '1mo'])
     assert.deepEqual(
-      FOLLOW_UPS.map((f) => f.id),
-      ['10m', '1h', '24h', '3d', '7d', '1mo']
-    )
-    assert.deepEqual(
-      FOLLOW_UPS.filter((f) => f.each).map((f) => f.id),
+      pluck(
+        FOLLOW_UPS.filter((f) => f.each),
+        'id'
+      ),
       ['10m']
     )
 

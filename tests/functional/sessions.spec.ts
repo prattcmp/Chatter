@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
+import { submit } from '#tests/api'
 import {
   assertRedirect,
   changePasswordRequest,
@@ -32,13 +33,11 @@ test.group('Signing out other sessions', (group) => {
       'old-password',
       'new-password'
     )
-    const change = await client
-      .post('/settings/security/password')
-      .loginAs(user)
-      .withSession(recentlyConfirmed({ ...atVersion(0), ...session }))
-      .json(body)
-      .withCsrfToken()
-      .redirects(0)
+    const change = await submit(client, '/settings/security/password', {
+      as: user,
+      session: recentlyConfirmed({ ...atVersion(0), ...session }),
+      json: body,
+    })
 
     // This session was moved to the new version, so it stays signed in.
     const newVersion = change.session('auth.session_version')
@@ -68,13 +67,11 @@ test.group('Signing out other sessions', (group) => {
 
     // The next authenticator code isn't valid yet, so use a new recovery code.
     const [recoveryCode] = regenerated.body().recoveryCodes as string[]
-    await client
-      .post('/settings/security/two-factor/disable')
-      .loginAs(user)
-      .withSession(recentlyConfirmed(atVersion(2)))
-      .form({ code: recoveryCode })
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/settings/security/two-factor/disable', {
+      as: user,
+      session: recentlyConfirmed(atVersion(2)),
+      form: { code: recoveryCode },
+    })
     await user.refresh()
     assert.equal(user.sessionVersion, 3)
 

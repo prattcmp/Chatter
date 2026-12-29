@@ -4,6 +4,7 @@ import db from '@adonisjs/lucid/services/db'
 import AuthToken from '#models/auth_token'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
+import { pluck } from '#tests/api'
 import { fakeMagicLinks, overrideConfig, resetDatabase } from '#tests/helpers'
 
 // Pulls the raw token out of a link like https://host/auth/magic/<token>.
@@ -79,10 +80,7 @@ test.group('MagicLinkService', (group) => {
     assert.isNull(await MagicLinkService.consume(token))
     assert.equal(await MagicLinkService.pruneExpired(), 1)
     const remaining = await AuthToken.all()
-    assert.deepEqual(
-      remaining.map((t) => t.email),
-      ['grace@example.com']
-    )
+    assert.deepEqual(pluck(remaining, 'email'), ['grace@example.com'])
   })
 
   test('one link per email per cooldown; the next one replaces it', async ({ assert, cleanup }) => {

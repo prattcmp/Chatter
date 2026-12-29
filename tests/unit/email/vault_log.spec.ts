@@ -70,5 +70,5 @@ test.group('An engine’s own copy of the vault, in a file', () => {
     const kept = (await open().load())!
     assert.lengthOf(kept.rows, 3)
     assert.equal(kept.seq, 1299)
-  }).timeout(20_000)
+  })
 })

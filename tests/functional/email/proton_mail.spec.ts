@@ -25,8 +25,8 @@ import { bridgeKeys } from '#services/mail/proton_mail/bridge_keys'
 import BridgeProcess from '#services/mail/proton_mail/bridge_process'
 import { readMessage } from '#services/mail/proton_mail/grpc'
 import ProtonMail, { sameProtonName } from '#services/mail/proton_mail/proton_mail_service'
-import { call } from '#tests/e2ee_helpers'
-import { freshMail, person } from '#tests/email_helpers'
+import { api, pluck } from '#tests/api'
+import { blankMessage, freshMail, person } from '#tests/email_helpers'
 import { overrideConfig } from '#tests/helpers'
 
 /**
@@ -48,6 +48,15 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
       .map((user) => user.name)
       .sort()
 
+  /**
+   * Once nobody is syncing: the app's IMAP client raises a cut connection as an
+   * error nothing catches (as in tests/imap.ts). So the same before a crash.
+   */
+  const stop = async () => {
+    await drainBackground()
+    await ProtonMail.stop()
+  }
+
   group.each.setup(async () => {
     folder = mkdtempSync(join(tmpdir(), 'bridge-'))
     const restore = overrideConfig('email.protonMail', {
@@ -58,7 +67,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     ProtonMail.start()
     await ProtonMail.untilUp(15_000)
     return async () => {
-      await ProtonMail.stop()
+      await stop()
       ProtonMail.keys = bridgeKeys
       restore()
       rmSync(folder, { recursive: true, force: true })
@@ -66,7 +75,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
   })
 
   const ask = (client: ApiClient, user: User, path = '', body: object = {}) =>
-    call(client, user, null, 'post', `/api/mail/proton-mail/sign-in${path}`, body)
+    api(client, user).post(`/api/mail/proton-mail/sign-in${path}`, body)
   const begin = (client: ApiClient, user: User, name: string, password = `${name} password`) =>
     ask(client, user, '', { username: name, password, alwaysOn: true })
 
@@ -94,7 +103,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     assert,
   }) => {
     const { ada } = await people()
-    const state = await call(client, ada, null, 'get', '/api/mail/state')
+    const state = await api(client, ada).get('/api/mail/state')
     assert.isTrue(state.body().mail.providers.protonMail)
     // Older apps would show their own form for it, which isn't served.
     assert.isFalse(state.body().mail.providers.proton)
@@ -126,7 +135,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     assert.notInclude(JSON.stringify(done.body()), row.imapPassword!)
     assert.notInclude(JSON.stringify(done.body()), row.bridgeUserId!)
 
-    const synced = await call(client, ada, null, 'post', `/api/mail/accounts/${row.id}/sync`)
+    const synced = await api(client, ada).post(`/api/mail/accounts/${row.id}/sync`)
     synced.assertStatus(200)
     const messages = await Message.query().where('userId', ada.id)
     // Once: "All Mail" is a view of the same mail.
@@ -269,10 +278,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
 
     // Only that one went through the rules.
     const starred = await Message.query().where('userId', ada.id).where('isStarred', true)
-    assert.deepEqual(
-      starred.map((message) => message.subject),
-      ['Fresh']
-    )
+    assert.deepEqual(pluck(starred, 'subject'), ['Fresh'])
 
     // Kept more: on from where it was, in order.
     await account.merge({ keepCount: 6 }).save()
@@ -284,10 +290,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     })
     await sync()
     const read = await Message.query().where('userId', ada.id).where('isRead', true)
-    assert.sameMembers(
-      read.map((message) => message.subject),
-      ['Welcome', 'Old 2']
-    )
+    assert.sameMembers(pluck(read, 'subject'), ['Welcome', 'Old 2'])
   })
 
   test('once Bridge has the whole mailbox, a message moved there comes in like new mail', async ({
@@ -345,9 +348,9 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
       customFolderId: oldLabel.id,
     })
     await Message.create({
+      ...blankMessage(),
       ...{ userId: ada.id, folder: 'custom', customFolderId: oldLabel.id, source: 'imap' },
       ...{ mailAccountId: account.id, imapPath: 'Labels/Receipts', imapUid: 1, subject: 'Copy' },
-      ...{ textBody: '', snippet: '', to: [], cc: [], bcc: [], replyTo: [], isRead: false },
       date: DateTime.now(),
     })
 
@@ -410,29 +413,29 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
         }
         return ids
       })
-    const urgent = await call(client, ada, null, 'post', '/api/mail/labels', {
+    const urgent = await api(client, ada).post('/api/mail/labels', {
       name: 'Urgent',
       color: 'red',
     })
     const urgentId = urgent.body().label.id
     const labelled = `/api/mail/messages/${hello[0].id}/labels`
-    const put = await call(client, ada, null, 'put', labelled, { labelIds: [urgentId] })
+    const put = await api(client, ada).put(labelled, { labelIds: [urgentId] })
     put.assertStatus(200)
     await drainBackground()
     assert.deepEqual(await inLabel('Labels/Urgent'), ['<welcome@proton.example>'])
-    const off = await call(client, ada, null, 'put', labelled, { labelIds: [] })
+    const off = await api(client, ada).put(labelled, { labelIds: [] })
     off.assertStatus(200)
     await drainBackground()
     assert.deepEqual(await inLabel('Labels/Urgent'), [])
 
-    await call(client, ada, null, 'put', `/api/mail/labels/${urgentId}`, {
+    await api(client, ada).put(`/api/mail/labels/${urgentId}`, {
       name: 'Soon',
       color: 'red',
     })
     await drainBackground()
     assert.isNull(await inLabel('Labels/Urgent'))
     assert.deepEqual(await inLabel('Labels/Soon'), [])
-    await call(client, ada, null, 'delete', `/api/mail/labels/${urgentId}`)
+    await api(client, ada).delete(`/api/mail/labels/${urgentId}`)
     await drainBackground()
     assert.isNull(await inLabel('Labels/Soon'))
   })
@@ -448,7 +451,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
       writeFileSync(data('bringing'), what)
       child.kill('SIGUSR1')
       await sleep(300)
-      const list = await call(client, ada, null, 'get', '/api/mail/accounts')
+      const list = await api(client, ada).get('/api/mail/accounts')
       return list.body().accounts[0]
     }
     const shown = await bringing('ada 0.254 4290200')
@@ -494,7 +497,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     assert.isNull(error)
 
     // The first goes, as in a deploy: accounts come back with no new sign-in.
-    await ProtonMail.stop()
+    await stop()
     await second.untilUp(15_000)
     const after = await MailSyncService.sync(account)
     assert.isNull(after.error)
@@ -526,12 +529,12 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     const path = `/${mine.body().loginId}`
     const theirs = await ask(client, grace, path, { totp: '424242' })
     theirs.assertStatus(422)
-    await call(client, grace, null, 'delete', `/api/mail/proton-mail/sign-in${path}`)
+    await api(client, grace).delete(`/api/mail/proton-mail/sign-in${path}`)
 
     // Still Ada's, until they leave it.
     const code = await ask(client, ada, path, { totp: '1' })
     assert.deepInclude(code.body(), { over: false })
-    await call(client, ada, null, 'delete', `/api/mail/proton-mail/sign-in${path}`)
+    await api(client, ada).delete(`/api/mail/proton-mail/sign-in${path}`)
     const now = await begin(client, grace, 'grace')
     assert.equal(now.body().account.emailAddress, 'grace@proton.me')
     // Starting over is no other person's turn.
@@ -548,7 +551,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     first.assertStatus(200)
     const waits = await begin(client, grace, 'grace')
     waits.assertStatus(422)
-    await call(client, ada, null, 'delete', `/api/mail/proton-mail/sign-in/${first.body().loginId}`)
+    await api(client, ada).delete(`/api/mail/proton-mail/sign-in/${first.body().loginId}`)
     // Free, but Grace was waiting.
     const again = await begin(client, ada, 'ada')
     again.assertStatus(422)
@@ -603,13 +606,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     await (ProtonMail as unknown as { tidying: Promise<void> }).tidying
     // Not while Grace signs in.
     assert.deepEqual(inBridge(), ['ada'])
-    await call(
-      client,
-      grace,
-      null,
-      'delete',
-      `/api/mail/proton-mail/sign-in/${started.body().loginId}`
-    )
+    await api(client, grace).delete(`/api/mail/proton-mail/sign-in/${started.body().loginId}`)
     await (ProtonMail as unknown as { tidying: Promise<void> }).tidying
     assert.deepEqual(inBridge(), [])
   })
@@ -675,9 +672,9 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     const theirs = await connected(client, grace, 'grace')
     assert.deepEqual(inBridge(), ['ada', 'grace'])
     // Not for someone else to do.
-    const no = await call(client, grace, null, 'delete', `/api/mail/accounts/${mine.id}`)
+    const no = await api(client, grace).delete(`/api/mail/accounts/${mine.id}`)
     no.assertStatus(404)
-    const gone = await call(client, ada, null, 'delete', `/api/mail/accounts/${mine.id}`)
+    const gone = await api(client, ada).delete(`/api/mail/accounts/${mine.id}`)
     gone.assertStatus(200)
     assert.deepEqual(inBridge(), ['grace'])
     const { error } = await MailSyncService.sync(theirs)
@@ -697,6 +694,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     ]
     const started = await begin(client, ada, 'linus')
     const { child } = (ProtonMail as unknown as { bridge: { child: any } }).bridge
+    await drainBackground()
     child.kill('SIGUSR2')
     await sleep(200)
     const down = await MailSyncService.sync(mine)
@@ -714,14 +712,14 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     lost.assertStatus(422)
 
     // Removed while it's off: it goes at the next start.
-    await ProtonMail.stop()
-    await call(client, ada, null, 'delete', `/api/mail/accounts/${mine.id}`)
+    await stop()
+    await api(client, ada).delete(`/api/mail/accounts/${mine.id}`)
     assert.deepEqual(inBridge(), ['ada', 'grace'])
     ProtonMail.start()
     await ProtonMail.untilUp(15_000)
     await ProtonMail.tidy()
     assert.deepEqual(inBridge(), ['grace'])
-  }).timeout(60_000)
+  })
 
   test('only a Bridge with the right certificate gets anyone’s password', async ({
     client,
@@ -773,7 +771,7 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
     cleanup(overrideConfig('email.protonMail', { bridge: null, folder }))
     const none = await ask(client, ada, '', { ...typed, alwaysOn: true })
     none.assertStatus(404)
-    const state = await call(client, ada, null, 'get', '/api/mail/state')
+    const state = await api(client, ada).get('/api/mail/state')
     assert.isFalse(state.body().mail.providers.protonMail)
   })
 })
@@ -809,9 +807,7 @@ test.group('Email tab: the keys of Proton Mail Bridge', () => {
     await keys.unlock()
     assert.equal(read().trim(), 'ok')
     await keys.lock()
-  })
-    .timeout(30_000)
-    .skip(!hasPass(), 'needs the packages "pass" and "gnupg"')
+  }).skip(!hasPass(), 'needs the packages "pass" and "gnupg"')
 
   test('a broken grpc-message from Bridge is read as it came, not thrown', ({ assert }) => {
     assert.equal(readMessage('Wrong%20password'), 'Wrong password')

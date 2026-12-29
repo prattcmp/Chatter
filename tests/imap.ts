@@ -12,6 +12,16 @@ import { testCertificate } from '#tests/device_host'
  */
 type Seed = { raw: string; flags?: string[] }
 
+/** What an account of it needs. */
+export const imapAccount = (port: number) => ({
+  emailAddress: 'ada@example.com',
+  imapHost: '127.0.0.1',
+  imapPort: port,
+  imapSecure: false,
+  imapUsername: 'testuser',
+  imapPassword: 'testpass',
+})
+
 export async function startImapServer(
   messages: Seed[],
   folders: Record<string, { specialUse?: string; messages?: Seed[] }> = {},
@@ -141,3 +151,7 @@ export function rawMessage(n: number) {
     `Body ${n}`,
   ].join('\r\n')
 }
+
+/** The first `count` of those, for a server to start with. */
+export const rawMessages = (count: number) =>
+  Array.from({ length: count }, (_, n) => ({ raw: rawMessage(n + 1) }))

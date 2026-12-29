@@ -10,6 +10,7 @@ import { sqlTime } from '#services/database'
 import DefaultUserService from '#services/default_user_service'
 import UsernameService, { MAX_HOLDS } from '#services/username_service'
 import { addressHash } from '#shared/chat/address_proof'
+import { submit, api, pluck } from '#tests/api'
 import { TestBrowser, signedPasses, person } from '#tests/chat_helpers'
 import { TestDevice } from '#tests/e2ee_helpers'
 import { fakeMagicLinks, overrideConfig, withSignIn, fakeMail } from '#tests/helpers'
@@ -46,13 +47,10 @@ async function holdsRunOut() {
 }
 
 function saveUsername(client: ApiClient, user: User, username: string) {
-  return client
-    .post('/settings/messages/username')
-    .loginAs(user)
-    .withCsrfToken()
-    .header('referer', '/settings/messages')
-    .form({ username })
-    .redirects(0)
+  return submit(client, '/settings/messages/username', { as: user, form: { username } }).header(
+    'referer',
+    '/settings/messages'
+  )
 }
 
 test.group('Usernames / choosing one', (group) => {
@@ -83,10 +81,10 @@ test.group('Usernames / choosing one', (group) => {
     saved.assertFlashMessage('success', 'Your username is @ada_l.')
     assert.equal(await usernameOf(ada), 'ada_l')
 
-    const page = await client.get('/settings/messages').loginAs(ada).accept('json')
+    const page = await api(client, ada).get('/settings/messages')
     page.assertStatus(200)
     assert.equal(page.body().username, 'ada_l')
-    const state = await client.get('/app-state').loginAs(ada).accept('json')
+    const state = await api(client, ada).get('/app-state')
     assert.equal(state.body().user.username, 'ada_l')
   })
 
@@ -133,16 +131,9 @@ test.group('Usernames / choosing one', (group) => {
     // Ada can take it back, which ends the hold on it (and holds the other).
     assert.isTrue(await claims(ada, 'ada'))
     const holds = await db.from('username_holds').select('username')
-    assert.deepEqual(
-      holds.map((h) => h.username),
-      ['ada_l']
-    )
+    assert.deepEqual(pluck(holds, 'username'), ['ada_l'])
 
-    const removed = await client
-      .post('/settings/messages/username/remove')
-      .loginAs(ada)
-      .withCsrfToken()
-      .redirects(0)
+    const removed = await submit(client, '/settings/messages/username/remove', { as: ada })
     removed.assertStatus(302)
     removed.assertFlashMessage('success', 'Username removed.')
     assert.isNull(await usernameOf(ada))
@@ -169,12 +160,10 @@ test.group('Usernames / choosing one', (group) => {
   test('only with sign-in on', async ({ client, cleanup }) => {
     cleanup(overrideConfig('chatter.auth.enabled', false))
     const user = await DefaultUserService.create('Ada')
-    const response = await client
-      .post('/settings/messages/username')
-      .loginAs(user)
-      .withCsrfToken()
-      .form({ username: 'ada' })
-      .redirects(0)
+    const response = await submit(client, '/settings/messages/username', {
+      as: user,
+      form: { username: 'ada' },
+    })
     response.assertStatus(404)
   })
 })
@@ -190,21 +179,17 @@ test.group('Usernames / never for signing in', (group) => {
   test('the sign-in forms take no username', async ({ client, assert }) => {
     await person('Ada', { username: 'ada', phone: '+12025550123' })
     for (const email of ['@ada', 'ada', 'Ada']) {
-      const response = await client
-        .post('/login')
-        .withCsrfToken()
-        .header('referer', '/login')
-        .form({ email })
-        .redirects(0)
+      const response = await submit(client, '/login', { form: { email } }).header(
+        'referer',
+        '/login'
+      )
       response.assertStatus(302)
       assert.notEqual(response.header('location'), '/auth/check-email')
     }
-    const phone = await client
-      .post('/login/phone')
-      .withCsrfToken()
-      .header('referer', '/login')
-      .form({ phone: '@ada' })
-      .redirects(0)
+    const phone = await submit(client, '/login/phone', { form: { phone: '@ada' } }).header(
+      'referer',
+      '/login'
+    )
     assert.notEqual(phone.header('location'), '/login/code')
     assert.lengthOf(links.sent(), 0)
   })
@@ -223,7 +208,7 @@ test.group('Usernames / starting a chat', (group) => {
     const id = await ada.chat.start([{ address: '@Grace', label: '@Grace' }], null, 'Hi Grace')
     await grace.chat.catchUp()
     assert.deepEqual(grace.transcript(id), ['Ada Full: Hi Grace'])
-  }).timeout(60_000)
+  })
 
   test('lookups look the same whether anyone has the name; nobody is emailed', async ({
     client,
@@ -274,7 +259,7 @@ test.group('Usernames / starting a chat', (group) => {
     await ada.chat.catchUp()
     await bob.chat.catchUp()
     assert.deepEqual(bob.transcript(id), ['Ada Full: Join me!'])
-  }).timeout(60_000)
+  })
 
   test('proofs vouch for the username, so it can be allowlisted', async ({ client, assert }) => {
     const ada = await person('Ada', { username: 'ada' })
@@ -296,5 +281,5 @@ test.group('Usernames / starting a chat', (group) => {
     await grace.chat.catchUp()
     assert.isUndefined(grace.chat.record(id).request)
     assert.deepEqual(grace.transcript(id), ['Ada Full: Hello'])
-  }).timeout(60_000)
+  })
 })

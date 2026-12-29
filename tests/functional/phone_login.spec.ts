@@ -1,8 +1,8 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
-import SmsService from '#services/sms_service'
 import { signChallenge } from '#shared/e2ee/password'
 import { DateTime } from 'luxon'
+import { submit, api } from '#tests/api'
 import {
   TEST_PASSWORD,
   assertRedirect,
@@ -17,6 +17,7 @@ import {
   recentlyConfirmed,
   withSignIn,
 } from '#tests/helpers'
+import { fakeTexts, texts } from '#tests/sms'
 
 /**
  * Signing in or up with a phone number (/login on phones): a texted code
@@ -29,27 +30,14 @@ const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
 const DESKTOP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Safari/605.1.15'
 
-const codeIn = (sent: { body: string }[]) => /\b(\d{6})\b/.exec(sent.at(-1)!.body)![1]
-
 /** Asks for a code for `typed` on /login, then sends `code` (the right one by default). */
-async function signInWithPhone(
-  client: any,
-  sent: { body: string }[],
-  typed: string,
-  code?: string
-) {
-  const asked = await client
-    .post('/login/phone')
-    .form({ phone: typed })
-    .withCsrfToken()
-    .redirects(0)
+async function signInWithPhone(client: any, typed: string, code?: string) {
+  const asked = await submit(client, '/login/phone', { form: { phone: typed } })
   assertRedirect(asked, '/login/code')
-  return client
-    .post('/login/code')
-    .withSession(asked.session())
-    .form({ code: code ?? codeIn(sent) })
-    .withCsrfToken()
-    .redirects(0)
+  return submit(client, '/login/code', {
+    session: asked.session(),
+    form: { code: code ?? texts.code },
+  })
 }
 
 test.group('Phone sign-in / choosing the form', (group) => {
@@ -92,30 +80,23 @@ test.group('Phone sign-in / choosing the form', (group) => {
  */
 test.group('Phone sign-in / codes', (group) => {
   withSignIn(group)
-  let sent: ReturnType<typeof SmsService.fake>['sent']
-  group.each.setup(() => {
-    const sms = SmsService.fake()
-    sent = sms.sent
-    return sms.restore
-  })
+  group.each.setup(fakeTexts)
 
   test('a wrong code signs nobody in; a right one makes a phone-only account or signs in', async ({
     client,
     assert,
   }) => {
     const asked = await client.post('/login/phone').form({ phone: '+14155550125' }).withCsrfToken()
-    const wrong = await client
-      .post('/login/code')
-      .withSession(asked.session())
-      .form({ code: codeIn(sent) === '000000' ? '111111' : '000000' })
-      .withCsrfToken()
-      .redirects(0)
+    const wrong = await submit(client, '/login/code', {
+      session: asked.session(),
+      form: { code: texts.wrongCode },
+    })
     assert.notExists(wrong.session('auth_web'))
     assert.lengthOf(await User.all(), 0)
 
     // Typed without the country code, as people do on /login.
-    const created = await signInWithPhone(client, sent, '(415) 555-0123')
-    assert.equal(sent.at(-1)!.to, PHONE)
+    const created = await signInWithPhone(client, '(415) 555-0123')
+    assert.equal(texts.sent.at(-1)!.to, PHONE)
     assertRedirect(created, '/start')
     const user = await User.findByOrFail('phone', PHONE)
     assert.isNull(user.email)
@@ -124,7 +105,7 @@ test.group('Phone sign-in / codes', (group) => {
     assert.notExists(created.session('auth.phone'))
 
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada', phone: ADA_PHONE })
-    const signedIn = await signInWithPhone(client, sent, ADA_PHONE)
+    const signedIn = await signInWithPhone(client, ADA_PHONE)
     assertRedirect(signedIn, '/chats')
     assert.equal(signedIn.session('auth_web'), ada.id)
     assert.lengthOf(await User.all(), 2)
@@ -145,12 +126,12 @@ test.group('Phone sign-in / codes', (group) => {
       emailVerifiedAt: DateTime.now(),
     })
 
-    const password = await signInWithPhone(client, sent, PHONE)
+    const password = await signInWithPhone(client, PHONE)
     assertRedirect(password, '/login/password')
     assert.notExists(password.session('auth_web'))
     assert.equal(password.session('auth.phone'), PHONE)
 
-    const emailed = await signInWithPhone(client, sent, ADA_PHONE)
+    const emailed = await signInWithPhone(client, ADA_PHONE)
     assertRedirect(emailed, '/login')
     assert.notExists(emailed.session('auth_web'))
     emailed.assertFlashMessage('success')
@@ -171,25 +152,19 @@ test.group('Phone sign-in / codes', (group) => {
     })
     await givePassword(ada)
 
-    const asked = await client
-      .post('/login/phone')
-      .withEncryptedCookie('known_phone', PHONE)
-      .form({ phone: PHONE })
-      .withCsrfToken()
-      .redirects(0)
-    const known = await client
-      .post('/login/code')
-      .withEncryptedCookie('known_phone', PHONE)
-      .withSession(asked.session())
-      .form({ code: codeIn(sent) })
-      .withCsrfToken()
-      .redirects(0)
+    const asked = await submit(client, '/login/phone', {
+      form: { phone: PHONE },
+    }).withEncryptedCookie('known_phone', PHONE)
+    const known = await submit(client, '/login/code', {
+      session: asked.session(),
+      form: { code: texts.code },
+    }).withEncryptedCookie('known_phone', PHONE)
     assertRedirect(known, '/chats')
     assert.equal(known.session('auth_web'), ada.id)
 
     const bob = await User.create({ email: 'bob@example.com', fullName: 'Bob', phone: ADA_PHONE })
     await enableTwoFactor(bob)
-    const twoFactor = await signInWithPhone(client, sent, ADA_PHONE)
+    const twoFactor = await signInWithPhone(client, ADA_PHONE)
     assertRedirect(twoFactor, '/login/verify')
     assert.notExists(twoFactor.session('auth_web'))
   })
@@ -200,20 +175,17 @@ test.group('Phone sign-in / codes', (group) => {
     cleanup,
   }) => {
     // Numbers we cannot text are turned away with a reason.
-    const unsupported = await client
-      .post('/login/phone')
-      .form({ phone: '+44 20 7946 0958' })
-      .withCsrfToken()
-      .redirects(0)
+    const unsupported = await submit(client, '/login/phone', {
+      form: { phone: '+44 20 7946 0958' },
+    })
     unsupported.assertFlashMessage('inputErrorsBag')
 
     // Asking again too soon goes back to the code already sent.
-    const ask = (phone: string) =>
-      client.post('/login/phone').form({ phone }).withCsrfToken().redirects(0)
+    const ask = (phone: string) => submit(client, '/login/phone', { form: { phone } })
     const first = await ask(PHONE)
     const again = await ask(PHONE).withSession(first.session())
     assertRedirect(again, '/login/code')
-    assert.lengthOf(sent, 1)
+    assert.lengthOf(texts.sent, 1)
     const page = await client.get('/login/code').withSession(again.session()).accept('json')
     assert.isTrue(page.body().codePending)
     assert.closeTo(page.body().resendIn as number, 60, 5)
@@ -231,18 +203,13 @@ test.group('Phone sign-in / codes', (group) => {
       )
       assert.notExists(response.session('auth.phone'))
     }
-    assert.lengthOf(sent, 1)
+    assert.lengthOf(texts.sent, 1)
   })
 })
 
 test.group('Phone sign-in / phone-only accounts', (group) => {
   withSignIn(group)
-  let sent: ReturnType<typeof SmsService.fake>['sent']
-  group.each.setup(() => {
-    const sms = SmsService.fake()
-    sent = sms.sent
-    return sms.restore
-  })
+  group.each.setup(fakeTexts)
 
   test('sign in with the number and a password, which is salted with the number', async ({
     client,
@@ -252,12 +219,10 @@ test.group('Phone sign-in / phone-only accounts', (group) => {
     const { nonce, session } = await challenge('login')
     const keys = await passwordKeys(`tel:${PHONE}`)
 
-    const done = await client
-      .post('/login/password')
-      .withSession({ 'auth.phone': PHONE, ...session })
-      .json({ signature: signChallenge(keys.signer, 'login', `tel:${PHONE}`, nonce) })
-      .withCsrfToken()
-      .redirects(0)
+    const done = await submit(client, '/login/password', {
+      session: { 'auth.phone': PHONE, ...session },
+      json: { signature: signChallenge(keys.signer, 'login', `tel:${PHONE}`, nonce) },
+    })
 
     assertRedirect(done, '/chats')
     assert.equal(done.session('auth_web'), user.id)
@@ -277,33 +242,22 @@ test.group('Phone sign-in / phone-only accounts', (group) => {
   }) => {
     const user = await User.create({ phone: PHONE, fullName: 'Ada' })
 
-    const page = await client.get('/settings/security/confirm').loginAs(user).accept('json')
+    const page = await api(client, user).get('/settings/security/confirm')
     assert.isTrue(page.body().canText)
 
-    const texted = await client
-      .post('/settings/security/confirm/text')
-      .loginAs(user)
-      .withCsrfToken()
-      .redirects(0)
+    const texted = await submit(client, '/settings/security/confirm/text', { as: user })
     assertRedirect(texted, '/settings/security/confirm')
-    assert.equal(sent[0].to, PHONE)
+    assert.equal(texts.sent[0].to, PHONE)
 
-    const confirmed = await client
-      .post('/settings/security/confirm')
-      .loginAs(user)
-      .withSession(texted.session())
-      .json({ code: codeIn(sent) })
-      .withCsrfToken()
-      .redirects(0)
+    const confirmed = await submit(client, '/settings/security/confirm', {
+      as: user,
+      session: texted.session(),
+      json: { code: texts.code },
+    })
     assertRedirect(confirmed, '/settings/security')
     assert.exists(confirmed.session('auth.confirmed_at'))
 
-    await client
-      .post('/settings/phone/remove')
-      .loginAs(user)
-      .withSession(recentlyConfirmed())
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/settings/phone/remove', { as: user, session: recentlyConfirmed() })
     await user.refresh()
     assert.equal(user.phone, PHONE)
   })
@@ -315,12 +269,7 @@ test.group('Phone sign-in / phone-only accounts', (group) => {
  */
 test.group('Phone sign-in / a password that goes with something else', (group) => {
   withSignIn(group)
-  let sent: ReturnType<typeof SmsService.fake>['sent']
-  group.each.setup(() => {
-    const sms = SmsService.fake()
-    sent = sms.sent
-    return sms.restore
-  })
+  group.each.setup(fakeTexts)
 
   const passwordPage = async (client: any, session: Record<string, unknown>) => {
     const page = await client.get('/login/password').withSession(session).accept('json')
@@ -334,13 +283,10 @@ test.group('Phone sign-in / a password that goes with something else', (group) =
     password = TEST_PASSWORD
   ) => {
     const proof = await passwordProof(signedUpAs, password, 'login')
-    return client
-      .post('/login/password')
-      .withSession({ ...session, ...proof.session })
-      .header('referrer', '/login/password')
-      .json({ signature: proof.signature })
-      .withCsrfToken()
-      .redirects(0)
+    return submit(client, '/login/password', {
+      session: { ...session, ...proof.session },
+      json: { signature: proof.signature },
+    }).header('referrer', '/login/password')
   }
 
   test('an account made with an email signs in by phone on a new device', async ({
@@ -356,7 +302,7 @@ test.group('Phone sign-in / a password that goes with something else', (group) =
       })
     )
 
-    const coded = await signInWithPhone(client, sent, ADA_PHONE)
+    const coded = await signInWithPhone(client, ADA_PHONE)
     assertRedirect(coded, '/login/password')
     const page = await passwordPage(client, coded.session())
     // It says which kind to type, never the address: numbers change hands.
@@ -384,7 +330,7 @@ test.group('Phone sign-in / a password that goes with something else', (group) =
     user.phone = ADA_PHONE
     await user.save()
 
-    const coded = await signInWithPhone(client, sent, ADA_PHONE)
+    const coded = await signInWithPhone(client, ADA_PHONE)
     assertRedirect(coded, '/login/password')
     const page = await passwordPage(client, coded.session())
     assert.equal(page.signedUpWith, 'phone')
@@ -422,11 +368,7 @@ test.group('Phone sign-in / a password that goes with something else', (group) =
         assert.isFalse(page.canEmailLink)
         assert.equal(page.passwordId, `tel:${session['auth.phone']}`)
 
-        const link = await client
-          .post('/login/link')
-          .withSession(session)
-          .withCsrfToken()
-          .redirects(0)
+        const link = await submit(client, '/login/link', { session })
         assertRedirect(link, '/login')
       }
       assert.lengthOf(links.sent(), 0)
@@ -450,14 +392,10 @@ test.group('Phone sign-in / a password that goes with something else', (group) =
         emailVerifiedAt: DateTime.now(),
       })
     )
-    const coded = await signInWithPhone(client, sent, ADA_PHONE)
+    const coded = await signInWithPhone(client, ADA_PHONE)
     assert.lengthOf(links.sent(), 0)
 
-    const asked = await client
-      .post('/login/link')
-      .withSession(coded.session())
-      .withCsrfToken()
-      .redirects(0)
+    const asked = await submit(client, '/login/link', { session: coded.session() })
     assertRedirect(asked, '/login/password')
     asked.assertFlashMessage('success')
     assert.notInclude(JSON.stringify(asked.session()), 'ada@example.com')

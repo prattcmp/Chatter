@@ -7,6 +7,7 @@ import {
   mailboxPassword,
   verifiedModulus,
 } from '#proton/srp'
+import { SIGNED_MODULUS } from '#tests/proton_fake'
 
 /** Made with github.com/ProtonMail/go-srp (see the fixture's generator in the PR). */
 const vectors = JSON.parse(
@@ -21,20 +22,6 @@ const vectors = JSON.parse(
   clientProof: string
   serverProof: string
 }
-
-export const SIGNED_MODULUS = `-----BEGIN PGP SIGNED MESSAGE-----
-Hash: SHA256
-
-W2z5HBi8RvsfYzZTS7qBaUxxPhsfHJFZpu3Kd6s1JafNrCCH9rfvPLrfuqocxWPgWDH2R8neK7PkNvjxto9TStuY5z7jAzWRvFWN9cQhAKkdWgy0JY6ywVn22+HFpF4cYesHrqFIKUPDMSSIlWjBVmEJZ/MusD44ZT29xcPrOqeZvwtCffKtGAIjLYPZIEbZKnDM1Dm3q2K/xS5h+xdhjnndhsrkwm9U9oyA2wxzSXFL+pdfj2fOdRwuR5nW0J2NFrq3kJjkRmpO/Genq1UW+TEknIWAb6VzJJJA244K/H8cnSx2+nSNZO3bbo6Ys228ruV9A8m6DhxmS+bihN3ttQ==
------BEGIN PGP SIGNATURE-----
-Version: ProtonMail
-Comment: https://protonmail.com
-
-wl4EARYIABAFAlwB1j0JEDUFhcTpUY8mAAD8CgEAnsFnF4cF0uSHKkXa1GIa
-GO86yMV4zDZEZcDSJo0fgr8A/AlupGN9EdHlsrZLmTA1vhIx+rOgxdEff28N
-kvNM7qIK
-=q6vu
------END PGP SIGNATURE-----`
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 const bytes = (text: string) => new Uint8Array(Buffer.from(text, 'base64'))
@@ -68,7 +55,7 @@ test.group('Proton SRP', () => {
     assert.equal(b64(proofs.clientEphemeral), vectors.clientEphemeral)
     assert.equal(b64(proofs.clientProof), vectors.clientProof)
     assert.equal(b64(proofs.expectedServerProof), vectors.serverProof)
-  }).timeout(10_000)
+  })
 
   test('the test server agrees with the client, and refuses a wrong password', async ({
     assert,
@@ -95,5 +82,5 @@ test.group('Proton SRP', () => {
       hashPassword(4, 'abc124 ä', 'x', SALT, modulus)
     )
     assert.isNull(other.verify(wrong.clientEphemeral, wrong.clientProof))
-  }).timeout(10_000)
+  })
 })

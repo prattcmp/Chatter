@@ -4,6 +4,7 @@ import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import { type Bytes, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { type JobResults, type MailboxAccess, runMailJob } from '#shared/mail/device/jobs'
+import { movedByThen } from '#shared/mail/device/sync'
 import { type Around, PrivateMail } from '#shared/mail/private/core'
 import { mergeRecords } from '#shared/mail/private/records'
 import { PrivateSettings } from '#shared/mail/private/settings'
@@ -107,6 +108,9 @@ class RequestError extends Error {
 }
 
 type Before = (operation: string, body: any) => void | Promise<void>
+
+// Nothing else moves mail in these tests, but where they say so.
+movedByThen.after = 0
 
 /** One of Ada's devices: her vault as it has it, and what she does in the Email tab there. */
 export class PrivateDevice {

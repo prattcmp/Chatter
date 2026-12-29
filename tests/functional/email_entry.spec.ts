@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
+import { submit, pluck } from '#tests/api'
 import {
   assertRedirect,
   fakeMagicLinks,
@@ -29,10 +30,7 @@ test.group('Email entry', (group) => {
     // Only the provider ids matter here; labels are display text.
     const entry = await client.get('/login').accept('json')
     const providers = entry.body().providers as { name: string }[]
-    assert.deepEqual(
-      providers.map((provider) => provider.name),
-      ['google']
-    )
+    assert.deepEqual(pluck(providers, 'name'), ['google'])
 
     // The check-email page needs an email from the entry step.
     assertRedirect(await client.get('/auth/check-email').redirects(0), '/login')
@@ -54,8 +52,7 @@ test.group('Email entry', (group) => {
   }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
-    const enter = (email: string) =>
-      client.post('/login').form({ email }).withCsrfToken().redirects(0)
+    const enter = (email: string) => submit(client, '/login', { form: { email } })
 
     // An unknown email gets a signup link; no account exists until it is clicked.
     const signup = await enter('New@Example.com')

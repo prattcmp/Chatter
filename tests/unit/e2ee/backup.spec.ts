@@ -84,7 +84,7 @@ test.group('E2EE / backup', () => {
       () => unlockMaterial('passphrase', 'x', salt, { iterations: 1_000_000_000 }),
       /too high/
     )
-  }).timeout(10_000)
+  })
 })
 
 test.group('E2EE / safety numbers', () => {

@@ -94,6 +94,9 @@ test.group('Security gate', (group) => {
       {
         cwd: root,
         encoding: 'utf8',
+        // Nothing else runs meanwhile, the test's own time limit included.
+        timeout: 8000,
+        killSignal: 'SIGKILL',
         env: {
           PATH: process.env.PATH,
           HOME: root,
@@ -125,35 +128,19 @@ test.group('Security gate', (group) => {
   })
 
   test('refused and undone: {name}')
-    .with([
-      {
-        name: 'an ignore comment',
-        fix: `writeFileSync('app/one.ts', 'export const one = 2 // nosemgrep\\n')`,
-      },
-      {
-        name: 'an edited test',
-        fix: `${GOOD}; writeFileSync('tests/one.spec.ts', '')`,
-      },
-      { name: 'a deleted test', fix: `${GOOD}; rmSync('tests/one.spec.ts')` },
-      {
-        name: 'a looser rule',
-        fix: `writeFileSync('security/rules/chatter.yml', 'rules: []')`,
-      },
-      {
-        name: 'an accepted finding',
-        fix: `writeFileSync('security/baseline.json', '[1]')`,
-      },
-      {
-        name: 'the encryption code',
-        fix: `${GOOD}; writeFileSync('shared/e2ee/keys.ts', 'export const key = 2')`,
-      },
-      { name: 'a new script', fix: `${GOOD}; writeFileSync('install.sh', 'true')` },
-      { name: 'a link out', fix: `${GOOD}; symlinkSync('/etc/hosts', 'app/hosts')` },
-      {
-        name: 'a rewrite',
-        fix: `writeFileSync('app/one.ts', 'export const one = 1\\n'.repeat(500))`,
-      },
-    ])
+    .with(
+      Object.entries({
+        'an ignore comment': `writeFileSync('app/one.ts', 'export const one = 2 // nosemgrep\\n')`,
+        'an edited test': `${GOOD}; writeFileSync('tests/one.spec.ts', '')`,
+        'a deleted test': `${GOOD}; rmSync('tests/one.spec.ts')`,
+        'a looser rule': `writeFileSync('security/rules/chatter.yml', 'rules: []')`,
+        'an accepted finding': `writeFileSync('security/baseline.json', '[1]')`,
+        'the encryption code': `${GOOD}; writeFileSync('shared/e2ee/keys.ts', 'export const key = 2')`,
+        'a new script': `${GOOD}; writeFileSync('install.sh', 'true')`,
+        'a link out': `${GOOD}; symlinkSync('/etc/hosts', 'app/hosts')`,
+        'a rewrite': `writeFileSync('app/one.ts', 'export const one = 1\\n'.repeat(500))`,
+      }).map(([name, fix]) => ({ name, fix }))
+    )
     .run(({ assert }, { fix }) => {
       const before = git('rev-parse', 'HEAD')
       const { status, output } = gate({ FIX: fix })
@@ -165,31 +152,23 @@ test.group('Security gate', (group) => {
     })
 
   test('it stops, with nothing changed: {name}')
-    .with([
-      { name: 'the finding stays', env: {} as Record<string, string>, says: 'after 3 rounds' },
+    .with<{ name: string; env: Record<string, string>; says: string }[]>([
+      { name: 'the finding stays', env: {}, says: 'after 3 rounds' },
       {
         name: 'the fix fails the tests',
-        env: { FIX: GOOD, SECURITY_CHECKS: 'false' } as Record<string, string>,
+        env: { FIX: GOOD, SECURITY_CHECKS: 'false' },
         says: 'after 3 rounds',
       },
-      {
-        name: 'Claude Code fails',
-        env: { CLAUDE_FAILS: 'yes' } as Record<string, string>,
-        says: 'Claude Code failed',
-      },
+      { name: 'Claude Code fails', env: { CLAUDE_FAILS: 'yes' }, says: 'Claude Code failed' },
       {
         name: 'Claude Code is missing',
-        env: { CLAUDE: '/nowhere/claude' } as Record<string, string>,
+        env: { CLAUDE: '/nowhere/claude' },
         says: 'gave no answer',
       },
-      {
-        name: 'the scanner breaks',
-        env: { SCANNER: 'broken' } as Record<string, string>,
-        says: 'Opengrep failed',
-      },
+      { name: 'the scanner breaks', env: { SCANNER: 'broken' }, says: 'Opengrep failed' },
       {
         name: 'the scanner misses the planted bug',
-        env: { SCANNER: 'blind' } as Record<string, string>,
+        env: { SCANNER: 'blind' },
         says: 'proves nothing',
       },
     ])

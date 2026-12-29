@@ -6,6 +6,7 @@ import { sqlTime } from '#services/database'
 import User from '#models/user'
 import ChatInviteNotification from '#mails/chat_invite_notification'
 import InviteMailService from '#services/invite_mail_service'
+import { submit } from '#tests/api'
 import { overrideConfig, withSignIn } from '#tests/helpers'
 import { TestBrowser } from '#tests/chat_helpers'
 import { settle } from '#tests/e2ee_helpers'
@@ -82,7 +83,7 @@ test.group('Invite emails / limits', (group) => {
       .update({ sent_at: sqlTime(DateTime.utc().minus({ minutes: 61 })) })
     await ada.chat.send(id, 'four')
     assert.isTrue(await settle(() => invites().length === 2))
-  }).timeout(60_000)
+  })
 
   test('one network can only make us email so many new addresses a day', async ({
     client,
@@ -121,7 +122,7 @@ test.group('Invite emails / opting out', (group) => {
     await client.post(`/invites/stop/${key}`).redirects(0)
     assert.isFalse(await InviteMailService.isStopped(key))
 
-    const stop = await client.post(`/invites/stop/${key}`).withCsrfToken().redirects(0)
+    const stop = await submit(client, `/invites/stop/${key}`)
     stop.assertStatus(302)
     assert.isTrue(await InviteMailService.isStopped(key))
     assert.equal(await InviteMailService.send('nobody@example.com', 'Ada'), 'opted_out')
@@ -129,7 +130,7 @@ test.group('Invite emails / opting out', (group) => {
     assert.equal(await InviteMailService.send(' Nobody@Example.com', 'Bob'), 'opted_out')
     assert.lengthOf(invites(), 0)
 
-    const resume = await client.post(`/invites/stop/${key}/resume`).withCsrfToken().redirects(0)
+    const resume = await submit(client, `/invites/stop/${key}/resume`)
     resume.assertStatus(302)
     assert.equal(await InviteMailService.send('nobody@example.com', 'Ada'), 'sent')
     assert.lengthOf(invites(), 1)

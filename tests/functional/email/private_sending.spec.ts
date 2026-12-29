@@ -7,7 +7,7 @@ import MailWakes from '#services/mail/mail_wakes'
 import PushService, { NEW_MAIL, READY_TO_SEND } from '#services/push_service'
 import type { MessageRecord } from '#shared/mail/private/records'
 import { SILENT_MS, settleSilent } from '#shared/mail/private/outbox'
-import { call } from '#tests/e2ee_helpers'
+import { api } from '#tests/api'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 import { startImapServer } from '#tests/imap'
 import { PrivateDevice, aRandomId, accessTo, smtpWithTrouble } from '#tests/private_mail'
@@ -15,7 +15,6 @@ import { PrivateDevice, aRandomId, accessTo, smtpWithTrouble } from '#tests/priv
 test.group('Sending Private mail', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.timeout(60_000)
 
   async function ada(cleanup: (work: () => void | Promise<void>) => void, devices = 2) {
     const imap = await startImapServer([], { Sent: { specialUse: '\\Sent' } }, { tls: true })
@@ -250,7 +249,7 @@ test.group('Sending Private mail', (group) => {
     cleanup(() => push.restore())
     const [first, second] = [aRandomId(), aRandomId()]
     for (const one of [first, second]) {
-      const set = await call(client, user, null, 'post', '/api/mail/wakes', { id: one, at })
+      const set = await api(client, user).post('/api/mail/wakes', { id: one, at })
       set.assertBodyContains({ set: true })
     }
     await MailWakes.run()

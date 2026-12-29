@@ -19,7 +19,6 @@ const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOSt
 test.group('Settings of someone with Private mail', (group) => {
   freshMail(group)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.timeout(60_000)
 
   async function ada(client: ApiClient) {
     const user = await person('ada@example.com', 'Ada Lovelace')

@@ -1,10 +1,11 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
 import User from '#models/user'
-import SmsService from '#services/sms_service'
 import TwoFactorService from '#services/two_factor_service'
 import { smsDriver } from '#config/chatter'
+import { api, submit } from '#tests/api'
 import { assertRedirect, overrideConfig, recentlyConfirmed, withSignIn } from '#tests/helpers'
+import { fakeTexts, texts } from '#tests/sms'
 
 /**
  * Texting turned off (SMS_ENABLED=false, or no provider in production):
@@ -33,13 +34,8 @@ const person = (extra: Partial<User> = {}) =>
 test.group('SMS disabled', (group) => {
   withSignIn(group)
   group.each.setup(() => overrideConfig('chatter.sms.driver', 'none'))
-  /** Captures anything that would be texted: nothing should be. */
-  let sent: { body: string }[] = []
-  group.each.setup(() => {
-    const fake = SmsService.fake()
-    sent = fake.sent
-    return fake.restore
-  })
+  // Anything that would be texted: nothing should be.
+  group.each.setup(fakeTexts)
 
   test('SMS_ENABLED=false wins over a Bird key', ({ assert }) => {
     assert.equal(smsDriver({ enabled: false, hasKey: true, nodeEnv: 'production' }), 'none')
@@ -76,16 +72,16 @@ test.group('SMS disabled', (group) => {
     const login = await client.get('/login').accept('json')
     assert.isFalse(login.body().canText)
 
-    const security = await client.get('/settings/security').loginAs(ada).accept('json')
+    const security = await api(client, ada).get('/settings/security')
     assert.isFalse(security.body().canText)
 
-    const setup = await client.get('/account/setup').loginAs(ada).accept('json')
+    const setup = await api(client, ada).get('/account/setup')
     assert.isFalse(setup.body().canText)
 
     const phoneOnly = await User.create({ phone: '+14155550199', fullName: 'Grace' })
-    const confirm = await client.get('/settings/security/confirm').loginAs(phoneOnly).accept('json')
+    const confirm = await api(client, phoneOnly).get('/settings/security/confirm')
     assert.isFalse(confirm.body().canText)
-    assert.lengthOf(sent, 0)
+    assert.lengthOf(texts.sent, 0)
   })
 
   test('text-only 2FA signs in and turns off with recovery codes, texting nothing', async ({
@@ -99,31 +95,23 @@ test.group('SMS disabled', (group) => {
     assert.isFalse(page.body().canText)
     assert.isFalse(page.body().textFailed)
 
-    const text = await client
-      .post('/login/verify/text')
-      .withSession(pendingFor(ada))
-      .withCsrfToken()
-      .redirects(0)
+    const text = await submit(client, '/login/verify/text', { session: pendingFor(ada) })
     assertRedirect(text, '/login/verify')
 
-    const done = await client
-      .post('/login/verify')
-      .withSession(pendingFor(ada))
-      .form({ code: recoveryCodes[0] })
-      .withCsrfToken()
-      .redirects(0)
+    const done = await submit(client, '/login/verify', {
+      session: pendingFor(ada),
+      form: { code: recoveryCodes[0] },
+    })
     assertRedirect(done, '/chats')
 
-    const off = await client
-      .post('/settings/security/two-factor/sms/disable')
-      .loginAs(ada)
-      .withSession(recentlyConfirmed())
-      .withCsrfToken()
-      .form({ smsCode: recoveryCodes[1] })
-      .redirects(0)
+    const off = await submit(client, '/settings/security/two-factor/sms/disable', {
+      as: ada,
+      session: recentlyConfirmed(),
+      form: { smsCode: recoveryCodes[1] },
+    })
     assertRedirect(off, '/settings/security')
     await ada.refresh()
     assert.isFalse(ada.hasSmsTwoFactor)
-    assert.lengthOf(sent, 0)
+    assert.lengthOf(texts.sent, 0)
   })
 })

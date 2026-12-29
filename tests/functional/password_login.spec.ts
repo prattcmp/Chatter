@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
+import { submit } from '#tests/api'
 import {
   TEST_PASSWORD,
   assertRedirect,
@@ -24,13 +25,10 @@ function postLogin(
   body: Record<string, unknown>,
   email = EMAIL
 ) {
-  return client
-    .post('/login/password')
-    .withSession({ ...fromEntry(email), ...session })
-    .header('referrer', '/login/password')
-    .json(body)
-    .withCsrfToken()
-    .redirects(0)
+  return submit(client, '/login/password', {
+    session: { ...fromEntry(email), ...session },
+    json: body,
+  }).header('referrer', '/login/password')
 }
 
 test.group('Password login', (group) => {
@@ -54,11 +52,7 @@ test.group('Password login', (group) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
     await adaWithPassword()
-    const response = await client
-      .post('/login/link')
-      .withSession(fromEntry())
-      .withCsrfToken()
-      .redirects(0)
+    const response = await submit(client, '/login/link', { session: fromEntry() })
     assertRedirect(response, '/auth/check-email')
     assert.equal(links.sent()[0].purpose, 'login')
   })
@@ -157,12 +151,10 @@ test.group('Password login', (group) => {
     const user = await User.create({ email: EMAIL })
     const { session } = await passwordProof(EMAIL, TEST_PASSWORD, 'confirm')
 
-    const response = await client
-      .post('/logout')
-      .loginAs(user)
-      .withSession({ ...fromEntry(), ...session })
-      .withCsrfToken()
-      .redirects(0)
+    const response = await submit(client, '/logout', {
+      as: user,
+      session: { ...fromEntry(), ...session },
+    })
 
     assertRedirect(response, '/login')
     response.assertSessionMissing('auth.email')

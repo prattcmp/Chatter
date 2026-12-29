@@ -30,7 +30,6 @@ const range = (from: number, to: number) =>
 test.group('Private mail', (group) => {
   group.each.setup(resetDatabase)
   group.each.setup(() => overrideConfig('chatter.auth.enabled', true))
-  group.each.timeout(60_000)
 
   async function ada(
     cleanup: (work: () => void | Promise<void>) => void,

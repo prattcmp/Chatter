@@ -16,7 +16,8 @@ import {
   signMailKey,
 } from '#shared/e2ee/mail'
 import type { SealedFile, SealedMessage } from '#shared/mail/sealed'
-import { TestDevice, call } from '#tests/e2ee_helpers'
+import { api } from '#tests/api'
+import { TestDevice } from '#tests/e2ee_helpers'
 import { SECRETS as WORDS, databaseText } from '#tests/private_mail'
 
 /** What's in the test mail, but for the mailbox's own address, which the server knows here. */
@@ -49,7 +50,7 @@ export class Phone {
   }
 
   turnOn(client: ApiClient, options: object = {}) {
-    return call(client, this.user, null, 'put', '/api/mail/encryption', {
+    return api(client, this.user).put('/api/mail/encryption', {
       publicKey: this.keys.public,
       signature: signMailKey(
         this.device.local.identity.secrets,
@@ -110,7 +111,7 @@ export class Phone {
   }
 
   async show(client: ApiClient, id: number) {
-    const response = await call(client, this.user, null, 'get', `/api/mail/messages/${id}`)
+    const response = await api(client, this.user).get(`/api/mail/messages/${id}`)
     response.assertStatus(200)
     return response.body().message
   }

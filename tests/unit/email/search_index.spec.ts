@@ -232,5 +232,5 @@ test.group('On-device search copy', () => {
     assert.lengthOf(ids, 2_100)
     const [first, second] = await index.summaries(ids.slice(0, 2))
     assert.isAtLeast(Date.parse(first.date), Date.parse(second.date))
-  }).timeout(60_000)
+  })
 })

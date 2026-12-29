@@ -2,7 +2,7 @@ import { test } from '@japa/runner'
 import MailAccount from '#models/mail/mail_account'
 import MailOAuthService, { NotConnectedError } from '#services/mail/mail_oauth_service'
 import ProtonBridgeService from '#services/mail/proton_bridge_service'
-import { call } from '#tests/e2ee_helpers'
+import { api } from '#tests/api'
 import { freshMail, person } from '#tests/email_helpers'
 import { overrideConfig } from '#tests/helpers'
 import { Phone } from '#tests/mail_phone'
@@ -32,8 +32,7 @@ test.group('Mailboxes are Private unless someone picks Always on', (group) => {
     cleanup(overrideConfig('email.proton', { ...ProtonBridgeService.config, enabled: true }))
     const user = await person('ada@example.com', 'Ada Lovelace')
     await MailAccount.query().where('userId', user.id).delete()
-    const ask = (path: string, body: object) =>
-      call(client, user, null, 'post', `/api/mail/${path}`, body)
+    const ask = (path: string, body: object) => api(client, user).post(`/api/mail/${path}`, body)
     const imap = {
       emailAddress: 'ada@example.com',
       imapHost: 'imap.example.com',
@@ -90,7 +89,7 @@ test.group('Mailboxes are Private unless someone picks Always on', (group) => {
     const phone = await Phone.create(client, user)
     await phone.turnOn(client)
     await MailOAuthService.save(user.id, google('on@gmail.com', true))
-    const start = await call(client, user, null, 'post', '/api/mail/oauth/google/start', {
+    const start = await api(client, user).post('/api/mail/oauth/google/start', {
       client: 'web',
     })
     start.assertStatus(200)

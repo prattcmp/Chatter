@@ -1,9 +1,12 @@
+import { DateTime } from 'luxon'
+import type { ApiClient } from '@japa/api-client'
 import type { Group } from '@japa/runner/core'
 import User from '#models/user'
 import MailAccount from '#models/mail/mail_account'
 import DefaultUserService from '#services/default_user_service'
 import { drainBackground } from '#services/mail/background'
 import { storeRawMessage } from '#services/mail/mail_store'
+import { api } from '#tests/api'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 import { startSmtpServer } from '#tests/smtp'
 
@@ -81,3 +84,56 @@ export async function accountOf(user: User) {
   const account = await MailAccount.findByOrFail('userId', user.id)
   return account.id
 }
+
+/** Writes a draft as the local account and sends it, with any of send's options. */
+export async function send(client: ApiClient, fields: object) {
+  const draft = await api(client).post('/api/mail/drafts', {})
+  return api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, fields)
+}
+
+/** What a browser asks for when it opens a page: the app would answer, were these not the server's. */
+const BROWSER = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+
+/** Opens a page of the server's the way a browser does, stopping at a redirect. */
+export const open = (client: ApiClient, path: string) =>
+  client.get(path).header('accept', BROWSER).redirects(0)
+
+/**
+ * Starts connecting a mailbox at a provider's own sign-in page, up to that
+ * page (`authorize`). `back` is the provider sending the browser back, with
+ * the cookies it started with unless it's another browser.
+ */
+export async function atProvider(
+  client: ApiClient,
+  provider: 'google' | 'microsoft' | 'yahoo',
+  start: { client: 'web' | 'desktop'; challenge?: string; handback?: number }
+) {
+  const started = await api(client).post(`/api/mail/oauth/${provider}/start`, start)
+  started.assertStatus(200)
+  const { pathname, search } = new URL(started.body().url)
+  const go = await open(client, pathname + search)
+  go.assertStatus(302)
+  const authorize = new URL(go.header('location')!)
+  const state = encodeURIComponent(authorize.searchParams.get('state')!)
+  const back = ({ sameBrowser = true } = {}) => {
+    const request = open(client, `/mail/oauth/${provider}/callback?code=abc&state=${state}`)
+    if (!sameBrowser) return request
+    return request
+      .cookie('mail_oauth_nonce', go.cookies().mail_oauth_nonce.value)
+      .encryptedCookie('mail_oauth_nonce_client', start.client)
+  }
+  return { ticket: pathname + search, authorize, back }
+}
+
+/** What a message has to have, for rows made without a mail server. */
+export const blankMessage = () => ({
+  folder: 'inbox' as const,
+  textBody: '',
+  snippet: '',
+  to: [],
+  cc: [],
+  bcc: [],
+  replyTo: [],
+  source: 'imap' as const,
+  date: DateTime.now(),
+})

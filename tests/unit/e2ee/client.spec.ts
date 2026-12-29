@@ -2,7 +2,7 @@ import { registerHooks } from 'node:module'
 import { test } from '@japa/runner'
 import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb'
 import { epochAt } from '#shared/e2ee/keys'
-import { derivePasswordKeys } from '#shared/e2ee/password'
+import { LOGIN_KDF, derivePasswordKeys } from '#shared/e2ee/password'
 
 /**
  * This browser's account keys (frontend/lib/e2ee), against an in-memory
@@ -85,13 +85,7 @@ class FakeServer {
   }
 }
 
-const passwords = new Map<string, ReturnType<typeof derivePasswordKeys>>()
-/** Slow, and the same every time. */
-function keysFor(password: string) {
-  if (!passwords.has(password))
-    passwords.set(password, derivePasswordKeys(password, USER.passwordId))
-  return passwords.get(password)!
-}
+const keysFor = (password: string) => derivePasswordKeys(password, USER.passwordId)
 
 /** What a failed attempt says, and its error's class name. */
 async function failure(work: Promise<unknown>) {
@@ -147,9 +141,10 @@ async function setUp() {
 }
 
 test.group('Account keys in the browser', (group) => {
-  group.tap((each) => each.timeout(60_000))
-
   group.setup(async () => {
+    // Half a second for each password otherwise; password_keys.spec.ts has the real one.
+    const kdf = { ...LOGIN_KDF }
+    Object.assign(LOGIN_KDF, { m: 256, t: 1 })
     const hooks = registerHooks({
       resolve(name, context, next) {
         const folder = FOLDERS.find(([prefix]) => name.startsWith(prefix))
@@ -172,6 +167,7 @@ test.group('Account keys in the browser', (group) => {
     }
     return () => {
       hooks.deregister()
+      Object.assign(LOGIN_KDF, kdf)
       Object.assign(globalThis, before)
     }
   })
