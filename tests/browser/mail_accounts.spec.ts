@@ -23,9 +23,13 @@ test.group('Browser: adding a mail account', (group) => {
     cleanup(overrideConfig('email.protonMail', { bridge: '/nowhere/bridge', folder: '/nowhere' }))
     await localUser({ account: false })
 
+    // No mailboxes yet: the choices show at once, with nothing to cancel back to
+    // and no form for another provider until that's chosen.
     const page = await visit('/settings/email/accounts')
-    await page.getByTestId('add-account').click()
     await page.getByTestId('connect-account').waitFor()
+    assert.equal(await page.getByTestId('add-account').count(), 0)
+    assert.equal(await page.getByTestId('connect-cancel').count(), 0)
+    assert.equal(await page.getByLabel('Email address').count(), 0)
 
     for (const option of ['google', 'microsoft', 'yahoo', 'proton', 'manual']) {
       const button = page.getByTestId(`connect-${option}`)
@@ -62,7 +66,6 @@ test.group('Browser: adding a mail account', (group) => {
 
     // No Google app on this server: the Gmail choice goes straight to the form.
     const page = await visit('/settings/email/accounts')
-    await page.getByTestId('add-account').click()
     const gmail = page.getByTestId('connect-google')
     assert.include(await gmail.innerText(), 'app password you make at Google')
     await gmail.click()
@@ -73,7 +76,6 @@ test.group('Browser: adding a mail account', (group) => {
     // With one, it's offered beside Google's sign-in.
     cleanup(overrideConfig('email.oauth.google', { clientId: 'client-id', clientSecret: 'secret' }))
     const again = await visit('/settings/email/accounts')
-    await again.getByTestId('add-account').click()
     assert.include(await again.getByTestId('connect-google').innerText(), 'Sign in with Google')
     await again.getByTestId('gmail-app-password').click()
     await again.getByTestId('gmail-sign-in').waitFor()
@@ -82,6 +84,22 @@ test.group('Browser: adding a mail account', (group) => {
     const back = await visit('/settings/email/accounts?gmail=app-password')
     await back.getByTestId('gmail-sign-in').waitFor()
     assert.notInclude(back.url(), 'gmail=')
+  })
+
+  test('with mailboxes, the choices wait behind Add, and the form behind Another provider', async ({
+    visit,
+    assert,
+  }) => {
+    await localUser()
+    const page = await visit('/settings/email/accounts')
+    await page.getByTestId('account-row').first().waitFor()
+    assert.equal(await page.getByTestId('connect-account').count(), 0)
+
+    await page.getByTestId('add-account').click()
+    await page.getByTestId('connect-account').waitFor()
+    assert.equal(await page.getByLabel('Email address').count(), 0)
+    await page.getByTestId('connect-manual').click()
+    await page.getByLabel('Email address').waitFor()
   })
 
   test('removing one shows it’s on its way while the server takes its time', async ({

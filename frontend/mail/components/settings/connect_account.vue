@@ -56,10 +56,15 @@ const mode = computed<Mode>({
   set: (now) => (picked.value = now),
 })
 const home = computed<AccountHome>(() => (mode.value === 'private' ? 'device' : 'server'))
-const props = defineProps<{
-  /** Straight to Gmail's app password form (back from Google's sign-in failing on the website). */
-  startWithGmail?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** Straight to Gmail's app password form (back from Google's sign-in failing on the website). */
+    startWithGmail?: boolean
+    /** Whether there's a list to go back to (with no mailboxes yet, this is the page). */
+    cancellable?: boolean
+  }>(),
+  { cancellable: true }
+)
 const choosing = ref<'pick' | 'proton' | 'yahoo' | 'gmail'>(props.startWithGmail ? 'gmail' : 'pick')
 /** Where a Yahoo or Gmail app password sign-in goes: fixed once it starts, whatever the box says after. */
 const signingInAt = ref<AccountHome>('server')
@@ -330,10 +335,11 @@ const option =
       <p v-if="waitingFor" class="text-px-13 text-muted">
         Finish signing in in your browser, then come back here.
       </p>
-      <div class="mt-2">
+      <div v-if="props.cancellable" class="mt-2">
         <button
           type="button"
           :class="button({ variant: 'secondary', size: 'sm' })"
+          data-testid="connect-cancel"
           @click="emit('cancel')"
         >
           Cancel

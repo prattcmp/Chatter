@@ -200,11 +200,22 @@ onMounted(() => {
 // Only the first time it opens after coming back.
 watch(editing, (now) => now !== 'connect' && (gmailFromUrl.value = false))
 
+/** Whether adding one starts with the choice of provider (else straight to the form). */
+const picksProvider = computed(() => offersProviders.value || encryption.available)
+
 function add() {
   // The choice also turns on encryption first, where mail would be stored without it.
-  if (offersProviders.value || encryption.available) editing.value = 'connect'
+  if (picksProvider.value) editing.value = 'connect'
   else edit(null)
 }
+
+/**
+ * No mailboxes yet: the choice of provider is the page, rather than behind
+ * "Add". The form for another provider still waits for "Another provider".
+ */
+const firstChoice = computed(
+  () => loaded.value && editing.value === null && !list.value.length && picksProvider.value
+)
 
 async function added(made: MailAccount | number | null) {
   editing.value = null
@@ -547,6 +558,9 @@ const check = 'size-4 accent-[var(--btn)]'
     </div>
 
     <p v-if="!loaded" class="mt-4 text-sm text-muted">Loading…</p>
+    <p v-else-if="firstChoice" class="mt-1 text-px-13.5 text-muted" data-testid="no-accounts">
+      Add one to read and send its mail here.
+    </p>
     <ul v-else-if="editing === null" class="mt-4 flex flex-col divide-y divide-line">
       <li v-if="!list.length" class="py-2 text-px-13.5 text-muted">
         <p>None yet. Add one to read and send its mail here.</p>
@@ -651,6 +665,7 @@ const check = 'size-4 accent-[var(--btn)]'
     <p
       v-if="
         editing === null &&
+        !firstChoice &&
         storage?.limit &&
         (storage.used || list.some((a) => modeOf(a) === 'always-on'))
       "
@@ -661,8 +676,9 @@ const check = 'size-4 accent-[var(--btn)]'
     </p>
 
     <ConnectAccount
-      v-else-if="editing === 'connect'"
+      v-else-if="editing === 'connect' || firstChoice"
       :start-with-gmail="gmailFromUrl"
+      :cancellable="list.length > 0"
       @manual="manual"
       @added="added"
       @cancel="editing = null"
