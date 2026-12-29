@@ -1,0 +1,86 @@
+[
+  {
+    "tool": "opengrep",
+    "rule": "input-in-dangerous-call",
+    "path": "app/controllers/app_sign_in_controller.ts",
+    "code": "plainPage(ctx, {\n        title: 'Back to Chatter',\n        body: '<p>You can go back to Chatter now; it finishes there.</p>',\n        actions: [\n          { label: 'Open Chatter', href: link },\n          ...(next ? [{ label: 'Continue in this browser', href: next, secondary: true }] : []),\n        ],\n        note: 'If nothing happens, open the Chatter app yourself.',\n        refreshTo: link,\n      })",
+    "why": "The token has to match a strict pattern, the port and next address go through their own checks, and plainPage escapes the rest."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "input-in-dangerous-call",
+    "path": "app/controllers/mail/mail_oauth_controller.ts",
+    "code": "page(\n          ctx,\n          `Connect ${OAUTH_PROVIDERS[provider].label} to Chatter?`,\n          `<p>The mailbox you choose next will be connected to the Chatter account <strong>${escape(who)}</strong>, ` +\n            `which can then read and send its mail.</p>` +\n            `<p>Only continue if that's your account and you started this from Chatter.</p>`,\n          [{ label: 'Continue', href: next.toString() }]\n        )",
+    "why": "The provider comes from a fixed list (provider()), and the page escapes the names and addresses it shows."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "input-in-dangerous-call",
+    "path": "app/controllers/mail/mail_oauth_controller.ts",
+    "code": "page(\n        ctx,\n        `${label} is connected`,\n        `<p>${escape(account.emailAddress ?? '')} now syncs with Chatter. You can close this tab and go back to the app.</p>`\n      )",
+    "why": "The provider comes from a fixed list (provider()), and the page escapes the names and addresses it shows."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "input-in-dangerous-call",
+    "path": "app/controllers/mail/ready_controller.ts",
+    "code": "return response.send(body)",
+    "why": "The header only looks up the phone's key. What is sent is that account's own mail, as JSON."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "input-in-dangerous-call",
+    "path": "app/services/mail/mail_oauth_service.ts",
+    "code": "const response = await fetch(this.url(OAUTH_PROVIDERS[provider].tokenUrl, provider), {",
+    "why": "The address comes from a fixed list per provider. The request only picks which one, in a state the server encrypted."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "input-in-dangerous-call",
+    "path": "app/services/mail/mail_oauth_service.ts",
+    "code": "const response = await fetch(url, {",
+    "why": "The address comes from a fixed list per provider. The request only picks which one, in a state the server encrypted."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "html-written-to-page",
+    "path": "frontend/mail/components/rich_editor.vue",
+    "code": "editor.value.innerHTML = html",
+    "why": "The person's own draft, or a quoted message already cleaned by shared/mail/message_html.ts. The CSP blocks scripts in it too."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "html-written-to-page",
+    "path": "frontend/mail/components/rich_editor.vue",
+    "code": "if (html) current.outerHTML = html",
+    "why": "The person's own draft, or a quoted message already cleaned by shared/mail/message_html.ts. The CSP blocks scripts in it too."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "html-written-to-page",
+    "path": "frontend/mail/components/rich_editor.vue",
+    "code": "block.innerHTML = html",
+    "why": "The person's own draft, or a quoted message already cleaned by shared/mail/message_html.ts. The CSP blocks scripts in it too."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "html-written-to-page",
+    "path": "frontend/mail/lib/mail_frame.ts",
+    "code": "doc.body.innerHTML = html",
+    "why": "Mail cleaned by shared/mail/message_html.ts, shown in a frame whose CSP allows no scripts."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "html-written-to-page",
+    "path": "frontend/mail/pages/compose.vue",
+    "code": "box.innerHTML = fields.html",
+    "why": "The person's own draft, read back as text in an element that is never on the page. The CSP blocks scripts in it too."
+  },
+  {
+    "tool": "opengrep",
+    "rule": "html-written-to-page",
+    "path": "frontend/mail/pages/compose.vue",
+    "code": "box.innerHTML = box.innerHTML.replace(/<br\\s*\\/?>/gi, '\\n').replace(/<\\/(div|p|li)>/gi, '\\n')",
+    "why": "The person's own draft, read back as text in an element that is never on the page. The CSP blocks scripts in it too."
+  }
+]
