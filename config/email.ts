@@ -1,5 +1,6 @@
 import app from '@adonisjs/core/services/app'
 import env from '#start/env'
+import { WEBSITE_CLIENT_IDS } from '#services/mail/website_origins'
 
 /**
  * Whether Gmail is offered by Google's sign-in (Always on, and Private on the
@@ -85,23 +86,12 @@ const emailConfig = {
   /**
    * The website, for Private mailboxes: people sign in to Gmail or Microsoft
    * 365 in their browser, which fetches and sends their mail itself
-   * (frontend/mail/lib/website_mail.ts). Only a client id each, no secret.
-   * The return address is APP_URL/mail-signed-in.html. Without ids of their
-   * own, the same apps as Always on mailboxes: a Google web client and a
-   * Microsoft app registration can take this return address too (README).
+   * (frontend/mail/lib/website_mail.ts). The client ids are kept with the
+   * content security policy that lets the page reach those providers
+   * (services/mail/website_origins.ts).
    */
   website: {
-    google: gmailOAuth
-      ? env.get('GOOGLE_WEBSITE_MAIL_CLIENT_ID') ||
-        env.get('GOOGLE_MAIL_CLIENT_ID') ||
-        env.get('GOOGLE_CLIENT_ID') ||
-        null
-      : null,
-    microsoft:
-      env.get('MICROSOFT_WEBSITE_MAIL_CLIENT_ID') ||
-      env.get('MICROSOFT_MAIL_CLIENT_ID') ||
-      env.get('MICROSOFT_CLIENT_ID') ||
-      null,
+    ...WEBSITE_CLIENT_IDS,
     /**
      * Any other provider: the page signs in to its mail server through this
      * one, which only passes encrypted bytes along
