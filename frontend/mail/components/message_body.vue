@@ -11,6 +11,7 @@
  * nothing to act with.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { FIT_STYLES, fitMail } from '~/mail/lib/mail_fit'
 import { MAIL_FRAME, fillMailFrame } from '~/mail/lib/mail_frame'
 
 const props = defineProps<{ html: string | null; text: string }>()
@@ -19,11 +20,11 @@ const frame = ref<HTMLIFrameElement | null>(null)
 const height = ref(48)
 let observer: ResizeObserver | null = null
 
-const STYLES = `
+const STYLES = `${FIT_STYLES}
   html,body{margin:0;padding:0;background:#fff;color:#15112b}
   body>:first-child{margin-top:0}
   body>:last-child{margin-bottom:0}
-  body{padding:16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
+  body{padding:16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}
   img{max-width:100%;height:auto}
   table{max-width:100%}
   blockquote{margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex;color:#555}
@@ -37,18 +38,21 @@ function draw() {
 watch(() => props.html, draw, { flush: 'post' })
 
 /**
- * The frame is as tall as the mail. Its body is measured, not the page: a
- * page is never shorter than the frame, so it could grow but never shrink.
+ * The frame is as tall as the mail, fitted to its width: the page scrolls,
+ * never the mail inside it. Fitted again when the frame's width changes (a
+ * phone turned, a pane resized) or the mail's height does (a picture came).
  */
 function fit() {
-  const doc = frame.value?.contentDocument
-  if (!doc?.body) return
   const measure = () => {
-    height.value = Math.max(48, Math.ceil(doc.body.getBoundingClientRect().height))
+    const doc = frame.value?.contentDocument
+    if (doc?.body) height.value = Math.max(48, fitMail(doc))
   }
   measure()
   observer?.disconnect()
+  const doc = frame.value?.contentDocument
+  if (!doc?.body) return
   observer = new ResizeObserver(measure)
+  observer.observe(doc.documentElement)
   observer.observe(doc.body)
 }
 
