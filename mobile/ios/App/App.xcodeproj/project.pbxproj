@@ -29,6 +29,9 @@
 		5A4E5E000000000000000105 /* NotificationChats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000103 /* NotificationChats.swift */; };
 		5A4E5E000000000000000204 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
 		5A4E5E000000000000000205 /* FollowUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000203 /* FollowUps.swift */; };
+		5A4E5E000000000000000602 /* IconBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000601 /* IconBadge.swift */; };
+		5A4E5E000000000000000603 /* IconBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000601 /* IconBadge.swift */; };
+		5A4E5E000000000000000612 /* IconBadgePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000611 /* IconBadgePlugin.swift */; };
 		5A4E5E000000000000000109 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000108 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A4E5E000000000000000402 /* MailInBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000401 /* MailInBackground.swift */; };
 		5A4E5E000000000000000502 /* MailEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4E5E000000000000000501 /* MailEngine.swift */; };
@@ -102,6 +105,8 @@
 		5A4E5E000000000000000101 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		5A4E5E000000000000000103 /* NotificationChats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationChats.swift; sourceTree = "<group>"; };
 		5A4E5E000000000000000203 /* FollowUps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowUps.swift; sourceTree = "<group>"; };
+		5A4E5E000000000000000601 /* IconBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconBadge.swift; sourceTree = "<group>"; };
+		5A4E5E000000000000000611 /* IconBadgePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconBadgePlugin.swift; sourceTree = "<group>"; };
 		5A4E5E000000000000000106 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5A4E5E000000000000000107 /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 		5A4E5E000000000000000108 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -246,6 +251,7 @@
 				5A4E5E000000000000000301 /* AlarmNotificationsPlugin.swift */,
 				8D6A4F255D99464C516E1189 /* AlarmKitPlugin.swift */,
 				5A4E5E000000000000000401 /* MailInBackground.swift */,
+				5A4E5E000000000000000611 /* IconBadgePlugin.swift */,
 				5A4E5E000000000000000501 /* MailEngine.swift */,
 				898AAC79E918DBB7A6692D12 /* AlarmKitScheduler.swift */,
 				34851F7C8A03B59562DF2686 /* Sounds */,
@@ -285,6 +291,7 @@
 				5A4E5E000000000000000003 /* ShareInbox.swift */,
 				5A4E5E000000000000000103 /* NotificationChats.swift */,
 				5A4E5E000000000000000203 /* FollowUps.swift */,
+				5A4E5E000000000000000601 /* IconBadge.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -531,6 +538,8 @@
 				5A4E5E000000000000000004 /* ShareInbox.swift in Sources */,
 				5A4E5E000000000000000104 /* NotificationChats.swift in Sources */,
 				5A4E5E000000000000000204 /* FollowUps.swift in Sources */,
+				5A4E5E000000000000000602 /* IconBadge.swift in Sources */,
+				5A4E5E000000000000000612 /* IconBadgePlugin.swift in Sources */,
 				5A4E5E000000000000000302 /* AlarmNotificationsPlugin.swift in Sources */,
 				386BA5277AEA92FE771F60C6 /* AlarmKitPlugin.swift in Sources */,
 				5A4E5E000000000000000402 /* MailInBackground.swift in Sources */,
@@ -555,6 +564,7 @@
 				5A4E5E000000000000000102 /* NotificationService.swift in Sources */,
 				5A4E5E000000000000000105 /* NotificationChats.swift in Sources */,
 				5A4E5E000000000000000205 /* FollowUps.swift in Sources */,
+				5A4E5E000000000000000603 /* IconBadge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

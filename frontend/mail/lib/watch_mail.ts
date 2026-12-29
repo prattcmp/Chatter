@@ -44,7 +44,8 @@ async function check() {
   if (!appState.mail) return
   // The phone has the server's mail ready. Private mail it looks for itself (lib/device_mail.ts).
   void keepMailReady({ server: appState.mail.accounts.some((one) => !one.private && one.canFetch) })
-  if (!appState.mail.accounts.length) return
+  // The last mailbox may have been removed on another device: its mail doesn't count any more.
+  if (!appState.mail.accounts.length) return void (fetchesMailWhileClosed && (await loadCounts()))
   // Quiet: only the button in the Email tab says when a check fails.
   if (appState.mail.canFetch) await checkMail({ quiet: true })
   else await Promise.all([loadCounts(), lookForNew()])
@@ -65,9 +66,13 @@ async function lookForNew() {
   )
 }
 
-/** Back in the iPhone app, which slept meanwhile: what came shows at once, on any tab. */
-function onReturn() {
-  if (document.visibilityState === 'hidden') return
+/**
+ * Leaving the iPhone app, or back in it. It slept meanwhile, so what came
+ * shows at once, on any tab.
+ */
+function onLeaveOrReturn() {
+  // Leaving right after reading something: the app's icon should know.
+  if (document.visibilityState === 'hidden') return void (app.user && loadCounts())
   if (Date.now() - checkedAt >= CHECK_EVERY_MS) void check()
   else void showReadyMail()
 }
@@ -81,7 +86,7 @@ export function watchMail() {
   onMailChecked(() => void lookForNew())
   onMailChecked(() => void askAboutMail())
   timer = setInterval(() => void check(), CHECK_EVERY_MS)
-  if (fetchesMailWhileClosed) document.addEventListener('visibilitychange', onReturn)
+  if (fetchesMailWhileClosed) document.addEventListener('visibilitychange', onLeaveOrReturn)
   setInterval(() => void askAboutMail(), AI_EVERY_MS)
   void check()
 }

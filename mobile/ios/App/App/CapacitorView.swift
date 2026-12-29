@@ -50,6 +50,7 @@ final class ChatterBridgeViewController: CAPBridgeViewController {
         let followUps = FollowUpsPlugin()
         followUps.alarms = alarms
         bridge?.registerPluginInstance(followUps)
+        bridge?.registerPluginInstance(IconBadgePlugin())
         bridge?.registerPluginInstance(alarms)
         bridge?.registerPluginInstance(AlarmKitPlugin())
         bridge?.registerPluginInstance(ReadyMailPlugin())
