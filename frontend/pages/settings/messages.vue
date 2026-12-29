@@ -225,8 +225,11 @@ const savingFollowUps = ref(false)
 watch(
   [chat, version],
   async () => {
-    if (remindable && !savingFollowUps.value)
-      followUps.value = (await chat.value?.followUpSettings()) ?? null
+    if (!remindable || savingFollowUps.value) return
+    const shown = followUps.value
+    const saved = (await chat.value?.followUpSettings()) ?? null
+    // A choice made while this was read is newer.
+    if (followUps.value === shown) followUps.value = saved
   },
   { immediate: true }
 )

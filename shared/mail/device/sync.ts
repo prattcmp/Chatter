@@ -38,8 +38,8 @@ export type SyncOutcome = {
 
 /** Bytes of a message that's too large, for its headers and the start of its text. */
 const START_OF_LARGE = 256 * 1024
-/** A message another device is just moving looks deleted, until that device has said so. */
-const MOVING_MS = 5000
+/** A message another device is just moving looks deleted, until that device has said so (ms). */
+export const movedByThen = { after: 5000 }
 
 export async function syncMailbox(
   host: Host,
@@ -129,7 +129,7 @@ class Turn {
   private async settleMissed() {
     if (!this.missed.size) return
     const last = Math.max(...[...this.missed.values()].map(({ at }) => at))
-    const wait = last + MOVING_MS - Date.now()
+    const wait = last + movedByThen.after - Date.now()
     // With no time left, the next turn misses it again.
     if (this.options.until !== undefined && Date.now() + wait >= this.options.until) return
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
