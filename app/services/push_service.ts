@@ -28,6 +28,12 @@ export const NEW_MESSAGE = {
 }
 
 /**
+ * A first message from someone new. No chat to name, so the notification
+ * extension only counts it on the app's icon (NotificationService.swift).
+ */
+export const INVITATION = { aps: { ...NEW_MESSAGE.aps, 'mutable-content': 1 } }
+
+/**
  * A new message in a chat the phone asked about. `ref` and `ring` let the app
  * open that chat when tapped: it finds the chat whose ring key turns `ref`
  * into `ring`. Both are new with every message, so neither Apple nor anyone
@@ -36,8 +42,8 @@ export const NEW_MESSAGE = {
  * Nothing about the message itself goes with it, not even sealed: no
  * sender, no text. `mutable-content` wakes the phone's notification
  * extension, which works out the chat the same way, groups its
- * notifications and sets up the reminders for unread messages
- * (NotificationService.swift).
+ * notifications, sets up the reminders for unread messages and counts the
+ * chat on the app's icon (NotificationService.swift).
  */
 export const mailboxMessage = (ref: string, ring: string) => ({
   aps: { ...NEW_MESSAGE.aps, 'mutable-content': 1 },
@@ -204,7 +210,7 @@ export default class PushService {
   static notifyInvitation(userId: number) {
     if (!this.enabled) return
     this.inBackground(async () =>
-      this.sendAll(await PushRegistration.query().where({ userId }), NEW_MESSAGE)
+      this.sendAll(await PushRegistration.query().where({ userId }), INVITATION)
     )
   }
 

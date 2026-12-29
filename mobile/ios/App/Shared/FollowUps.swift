@@ -22,6 +22,8 @@ import UserNotifications
 /// ring and when it started) and the chat on screen. No names and no
 /// content. Readable after the first unlock, like the chats' ring keys.
 ///
+/// The app's icon counts the chats with a running series (IconBadge).
+///
 /// Compiled into both the app and the notification extension.
 enum FollowUps {
     enum Interval: String, CaseIterable {

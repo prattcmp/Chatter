@@ -10,7 +10,13 @@ import { api, download, request } from '~/mail/lib/http'
 import { fetchFile } from '~/lib/download'
 import { saveFile } from '~/lib/images'
 import { handbackPort } from '~/lib/desktop'
-import { clientKind, connectAndWait, openConnectPage, verifierAndChallenge } from '~/lib/native'
+import {
+  clientKind,
+  connectAndWait,
+  openConnectPage,
+  verifierAndChallenge,
+  type UnreadMail,
+} from '~/lib/native'
 import {
   downloadLocal,
   engineId,
@@ -360,7 +366,11 @@ export const mail = {
       addCounts(server.folders, here?.folders ?? null),
       own?.folders ?? null
     )
-    return { folders, mailboxes }
+    // For the iPhone app's icon, which counts each while the app is closed.
+    const unread: UnreadMail = { server: server.folders.inbox.unread }
+    if (own) unread.own = own.folders.inbox.unread
+    else if (privateMail.status === 'none') unread.own = 0
+    return { folders, mailboxes, unread }
   },
 
   list: (

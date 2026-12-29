@@ -248,4 +248,43 @@ test.group('Private mail', (group) => {
     disk.log = disk.log!.slice(0, -10)
     assert.equal(await fetchedBy(await phoneEngine(post, disk)), 0)
   })
+
+  test('each turn says how much is unread in the Inbox, for the iPhone’s icon', async ({
+    assert,
+    cleanup,
+  }) => {
+    const { imap, laptop, phone, box, access, turn } = await ada(
+      cleanup,
+      range(1, 4).map(rawMessage)
+    )
+    const unreadAfter = async (...args: Parameters<typeof turn>) => {
+      const { unread } = await turn(...args)
+      return unread
+    }
+    const inInbox = (device: PrivateDevice) => device.mail.folders().folders.inbox.unread
+    assert.equal(await unreadAfter(phone, { older: true }), 4)
+
+    // Read and archived on another device, and one more came.
+    await laptop.sync()
+    await laptop.mail.update(laptop.find('Outside message 1').id, { isRead: true })
+    await laptop.mail.update(laptop.find('Outside message 2').id, { folder: 'archive' })
+    await laptop.sync()
+    imap.deliver(rawMessage(5))
+    const unread = await unreadAfter(phone)
+    assert.equal(unread, 3)
+    assert.equal(unread, inInbox(phone), 'the same as the Email tab')
+
+    // Mail in a mailbox left out of the Inbox isn't counted there either.
+    phone.settings.changeMailbox(box, { inUnifiedInbox: false })
+    assert.equal(await unreadAfter(phone), 0)
+    assert.equal(inInbox(phone), 0)
+    phone.settings.changeMailbox(box, { inUnifiedInbox: true })
+    assert.equal(await unreadAfter(phone, { onlySend: true }), 3)
+
+    // A mailbox that can't be reached doesn't change what's here.
+    const wrong = { ...access, login: { user: 'ada', password: 'wrong' } }
+    const failed = await phone.turn(box, wrong)
+    assert.isNotNull(failed.problem)
+    assert.equal(failed.unread, 3)
+  })
 })

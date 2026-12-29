@@ -381,6 +381,39 @@ export function showingChat(thread: string) {
   }
 }
 
+/* -------------------------------- Icon badge ------------------------------- */
+
+/**
+ * The app's own plugin (mobile/ios/App/App/IconBadgePlugin.swift): the number
+ * on the app's icon, which is what the Messages and Email tabs show together
+ * (lib/areas.ts). The phone keeps count while the app is closed.
+ */
+const IconBadge = registerPlugin<{
+  /** Every chat with something unread, by its notification `thread`. */
+  chats(options: { unread: string[] }): Promise<void>
+  mail(options: UnreadMail): Promise<void>
+  /** Back to nothing, on signing out (after FollowUps.reset: it counts those chats too). */
+  clear(): Promise<void>
+}>('IconBadge')
+
+/** Unread mail in the Inbox: the server's, and Private mail. Left out: not known just now. */
+export type UnreadMail = { server?: number; own?: number }
+
+const onIcon = (work: () => Promise<void>) => {
+  if (!available('IconBadge')) return
+  work().catch((error) => console.warn('Icon badge not updated', error))
+}
+
+export const countChatsOnIcon = (unread: string[]) => onIcon(() => IconBadge.chats({ unread }))
+export const countMailOnIcon = (unread: UnreadMail) => onIcon(() => IconBadge.mail(unread))
+
+/** Signed out, here or from elsewhere: nothing on the icon, and no reminders about its chats. */
+export const clearIconBadge = () =>
+  onIcon(async () => {
+    await resetFollowUps()
+    await IconBadge.clear()
+  })
+
 /* ---------------------------------- Sharing ------------------------------- */
 
 /** The app's own plugin (mobile/ios/App/App/ShareInboxPlugin.swift). */
