@@ -26,10 +26,15 @@ const EXPIRED_MESSAGE = 'That link has expired or was already used. Request a ne
  * site can't sign someone in, because it can't pass the CSRF check.
  */
 export default class MagicLinkController {
-  /** The token, unless it's unknown, expired, or for the default account. */
+  /**
+   * The token, unless it's unknown, expired, for the default account, or an
+   * add-email link (those add an email to the account that asked, on their
+   * own page, and must never sign in or create an account).
+   */
   private usable(token: AuthToken | null) {
     // The default account isn't usable while auth is enabled.
-    return token && token.email !== DefaultUserService.email() ? token : null
+    if (!token || token.purpose === 'add_email') return null
+    return token.email !== DefaultUserService.email() ? token : null
   }
 
   async show({ params, session, response, auth }: HttpContext) {

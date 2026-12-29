@@ -112,6 +112,8 @@ export function fakeMagicLinks() {
 
   return {
     sent,
+    /** Every captured mail, for other notices sent alongside. */
+    mails,
     lastUrl() {
       const last = sent().at(-1)
       if (!last) throw new Error('No magic link was sent')

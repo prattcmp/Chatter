@@ -106,22 +106,29 @@ function savePassword() {
   <Section
     title="Account"
     :description="
-      email
-        ? 'The email address you sign in with. People can also start a chat with you by your phone number.'
-        : 'You sign in with your phone number. People can start a chat with you by typing it.'
+      email && phone
+        ? 'You can sign in with your email or your phone number. People can start a chat with you by either one.'
+        : email
+          ? 'The email address you sign in with. Add a phone number to sign in with it too.'
+          : 'You sign in with your phone number. Add an email to sign in with it too.'
     "
   >
-    <div v-if="email" :class="[field.wrapper, 'max-w-sm']">
+    <div :class="[field.wrapper, 'max-w-sm']">
       <span id="account-email-label" :class="field.label">Email</span>
-      <p
-        class="text-px-14.5 break-all text-ink"
-        aria-labelledby="account-email-label"
-        data-testid="account-email"
-      >
-        {{ email }}
-      </p>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <p
+          :class="['text-px-14.5 break-all', email ? 'text-ink' : 'text-subtle']"
+          aria-labelledby="account-email-label"
+          data-testid="account-email"
+        >
+          {{ email ?? 'None' }}
+        </p>
+        <Link route="sign_in_email.show" :class="link" data-testid="edit-email">
+          {{ email ? 'Change' : 'Add an email' }}
+        </Link>
+      </div>
     </div>
-    <div :class="[field.wrapper, email ? 'mt-4 max-w-sm' : 'max-w-sm']">
+    <div :class="[field.wrapper, 'mt-4 max-w-sm']">
       <span id="account-phone-label" :class="field.label">Phone number</span>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p

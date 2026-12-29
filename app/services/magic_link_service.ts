@@ -137,8 +137,11 @@ export default class MagicLinkService {
       appHandback: appChallenge ? (appHandback ?? null) : null,
     })
 
-    // Emails need an absolute URL, so prefix with APP_URL.
-    const url = urlFor('magic_link.show', { token }, { prefixUrl: env.get('APP_URL') })
+    // Emails need an absolute URL, so prefix with APP_URL. An add-email link
+    // has its own page: it adds the email to the signed-in account, and
+    // never signs anyone in (see SignInEmailService).
+    const route = purpose === 'add_email' ? 'sign_in_email.show_confirm' : 'magic_link.show'
+    const url = urlFor(route, { token }, { prefixUrl: env.get('APP_URL') })
 
     // Local development without a mail server: print the link instead.
     // In production a missing SMTP config fails loudly in mail.send.

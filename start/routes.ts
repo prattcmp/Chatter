@@ -310,12 +310,36 @@ router
           .as('security.send_confirm_text')
           .use(phoneCodeThrottle)
 
+        // The link that adds an email (SignInEmailService). Asking for it is a
+        // security change below; opening it may come later than that window
+        // allows, and the link only works for the account that asked.
+        router
+          .get('settings/sign-in-email/confirm/:token', [controllers.SignInEmail, 'showConfirm'])
+          .as('sign_in_email.show_confirm')
+        router
+          .post('settings/sign-in-email/confirm/:token', [controllers.SignInEmail, 'confirm'])
+          .as('sign_in_email.confirm')
+
         /**
          * Security changes: only within a few minutes of signing in or
          * confirming, so a borrowed or stolen session alone can't make them.
          */
         router
           .group(() => {
+            // Settings → Email (verified by an emailed link). Like a phone
+            // number, an email signs in to the account, so a borrowed session
+            // mustn't be able to add its own.
+            router
+              .get('settings/sign-in-email', [controllers.SignInEmail, 'show'])
+              .as('sign_in_email.show')
+            router
+              .post('settings/sign-in-email', [controllers.SignInEmail, 'sendLink'])
+              .as('sign_in_email.send_link')
+              .use([magicLinkThrottle, magicLinkIpThrottle])
+            router
+              .post('settings/sign-in-email/cancel', [controllers.SignInEmail, 'cancel'])
+              .as('sign_in_email.cancel')
+
             // Settings → Phone number (verified by a texted code). A number
             // signs in to the account (PhoneLoginService), so it's a security
             // change like the password: otherwise a borrowed session could

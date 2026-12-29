@@ -27,6 +27,8 @@ export default class WellKnownController {
               // Handled by the sign-in sheet, never opened as a link.
               { '/': '/auth/app-callback', 'exclude': true },
               { '/': '/auth/magic/*' },
+              // Adds an email to the account signed in in the app.
+              { '/': '/settings/sign-in-email/confirm/*' },
               { '/': '/invites/stop/*' },
               { '/': '/chats' },
             ],

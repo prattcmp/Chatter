@@ -68,6 +68,8 @@ const SERVER_PAGES: [path: string, name: string][] = [
   ['/settings/messages', 'settings/messages'],
   ['/settings/appearance', 'settings/appearance'],
   ['/settings/phone', 'settings/phone'],
+  ['/settings/email', 'settings/sign-in-email'],
+  ['/settings/sign-in-email/confirm/:token', 'settings/sign_in_email_confirm'],
   ['/settings/security/confirm', 'settings/confirm'],
   ['/settings/security/confirm/link', 'settings/confirm_link_sent'],
   ['/settings/security/two-factor', 'settings/two_factor'],

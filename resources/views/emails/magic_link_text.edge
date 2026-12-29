@@ -1,9 +1,12 @@
 @let(signup = purpose === 'signup')
-{{ signup ? 'Confirm your email' : 'Sign in to ' + brandName }}
+@let(adding = purpose === 'add_email')
+{{ signup ? 'Confirm your email' : adding ? 'Confirm your new email' : 'Sign in to ' + brandName }}
 
 {{ signup
   ? 'Welcome! Open this link to confirm your email address and finish creating your account:'
-  : 'Open this link to sign in. No password needed:' }}
+  : adding
+    ? 'Open this link to add this address to your account. Open it where you asked for it, signed in to your account:'
+    : 'Open this link to sign in. No password needed:' }}
 
 {{{ url }}}
 

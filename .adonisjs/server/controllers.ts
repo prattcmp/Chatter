@@ -59,6 +59,7 @@ export const controllers = {
   PushRegistrations: () => import('#controllers/push_registrations_controller'),
   Security: () => import('#controllers/security_controller'),
   Session: () => import('#controllers/session_controller'),
+  SignInEmail: () => import('#controllers/sign_in_email_controller'),
   Social: () => import('#controllers/social_controller'),
   Start: () => import('#controllers/start_controller'),
   TwoFactorSms: () => import('#controllers/two_factor_sms_controller'),

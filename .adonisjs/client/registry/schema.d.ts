@@ -866,6 +866,71 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/security_controller').default['sendConfirmText']>>>
     }
   }
+  'sign_in_email.show_confirm': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/sign-in-email/confirm/:token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { token: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['showConfirm']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['showConfirm']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['showConfirm']>>>
+    }
+  }
+  'sign_in_email.confirm': {
+    methods: ["POST"]
+    pattern: '/settings/sign-in-email/confirm/:token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { token: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['confirm']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['confirm']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['confirm']>>>
+    }
+  }
+  'sign_in_email.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/settings/sign-in-email'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['show']>>>
+    }
+  }
+  'sign_in_email.send_link': {
+    methods: ["POST"]
+    pattern: '/settings/sign-in-email'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/user').emailValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/user').emailValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['sendLink']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['sendLink']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['sendLink']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
+  'sign_in_email.cancel': {
+    methods: ["POST"]
+    pattern: '/settings/sign-in-email/cancel'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['cancel']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['cancel']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/sign_in_email_controller').default['cancel']>>>
+    }
+  }
   'phone.show': {
     methods: ["GET","HEAD"]
     pattern: '/settings/phone'
