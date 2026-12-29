@@ -193,12 +193,20 @@ export default class SessionVersionService {
 
   /** Logs out and forgets everything the sign-in left in the session. */
   static async logout(ctx: HttpContext) {
-    // This device stops getting notifications and mail for the account it left.
-    await PushService.unregisterCurrent(ctx)
-    await MailDeviceService.forgetCurrent(ctx)
+    await this.forgetDevice(ctx)
     await ctx.auth.use('web').logout()
     for (const key of SIGN_IN_KEYS) {
       ctx.session.forget(key)
     }
+  }
+
+  /**
+   * This device stops getting notifications and mail for the account it's
+   * leaving. Before the account goes: chats find its phone by its push
+   * registration's token, which goes with the account.
+   */
+  static async forgetDevice(ctx: HttpContext) {
+    await PushService.unregisterCurrent(ctx)
+    await MailDeviceService.forgetCurrent(ctx)
   }
 }

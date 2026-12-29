@@ -15,8 +15,12 @@ import UsernameService from '#services/username_service'
  * browser leaves them, hands over the groups it owns and deletes its vault
  * first (ChatClient.leaveEverything).
  */
+/** Mail messages deleted per step (their attachments go with them). */
+const MAIL_BATCH = 200
+
 export default class AccountService {
   static async delete(user: User) {
+    await this.deleteMail(user.id)
     await db.transaction(async (trx) => {
       if (user.email) await trx.from('auth_tokens').where('email', user.email).delete()
       await UsernameService.holdForDeletedAccount(trx, user)
@@ -24,5 +28,24 @@ export default class AccountService {
     })
     // Their Proton accounts go from Proton Mail Bridge too. It takes its time.
     void ProtonMail.tidy()
+  }
+
+  /**
+   * The mail the server kept for them, a little at a time. Left to the
+   * user row's cascade, hundreds of MB of messages and attachments went in
+   * one transaction that outlasted the browser's wait (December 2026).
+   * Safe to stop partway: deleting again picks up where this left off.
+   */
+  private static async deleteMail(userId: number) {
+    for (;;) {
+      const rows = await db
+        .from('mail_messages')
+        .where('user_id', userId)
+        .limit(MAIL_BATCH)
+        .select('id')
+      if (!rows.length) return
+      const ids = rows.map((row: { id: number }) => row.id)
+      await db.from('mail_messages').whereIn('id', ids).delete()
+    }
   }
 }

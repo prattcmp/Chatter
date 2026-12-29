@@ -21,9 +21,12 @@ export default class AccountController {
     }
     if (ctx.request.input('check')) return { ok: true }
     const user = ctx.auth.getUserOrFail()
-    // Signed out first, so this phone stops getting notifications too.
-    await SessionVersionService.logout(ctx)
+    await SessionVersionService.forgetDevice(ctx)
     await AccountService.delete(user)
+    // Signed out only once the account is gone: if deleting fails, this
+    // session still works, so the browser can tell from /app-state whether
+    // an answer that never came back means it went through.
+    await SessionVersionService.logout(ctx)
     return { ok: true }
   }
 }
