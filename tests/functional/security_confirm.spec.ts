@@ -145,7 +145,10 @@ test.group("Confirm it's you", (group) => {
     )
   })
 
-  test('an ordinary sign-in link confirms only as a sign-in', async ({ client, cleanup }) => {
+  test('an ordinary sign-in link proves the inbox like a confirm link', async ({
+    client,
+    cleanup,
+  }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
     await User.create({ email: 'ada@example.com', fullName: 'Ada' })
@@ -153,7 +156,8 @@ test.group("Confirm it's you", (group) => {
     await client.post('/login').form({ email: 'ada@example.com' }).withCsrfToken().redirects(0)
     const redeemed = await redeemMagicLink(client, links.lastPath())
     assertRedirect(redeemed, '/chats')
-    // Enough for most security changes, not for replacing a forgotten password.
-    redeemed.assertSession('auth.confirmed_by', 'sign-in')
+    // Someone who forgot their password signs in this way: they aren't sent
+    // to their inbox a second time to replace it.
+    redeemed.assertSession('auth.confirmed_by', 'check')
   })
 })

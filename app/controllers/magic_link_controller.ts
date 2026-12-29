@@ -93,10 +93,9 @@ export default class MagicLinkController {
     if (token.redirectTo) {
       session.put(INTENDED_KEY, token.redirectTo)
     }
-    // Sent by "confirm it's you": the sign-in it finishes is that step.
-    if (token.purpose === 'confirm') {
-      session.put(CONFIRM_LINK_KEY, Date.now())
-    }
+    // Any link proves the inbox, just like the one "confirm it's you" sends:
+    // the sign-in it finishes counts as that step (see CONFIRM_LINK_KEY).
+    session.put(CONFIRM_LINK_KEY, Date.now())
 
     // Accounts without a confirmed name go to /start; returning users straight in.
     const signedIn = await SignInService.signIn(ctx, user)

@@ -2,7 +2,10 @@ import config from '@adonisjs/core/services/config'
 import KnownPhone from '#services/known_phone'
 import MagicLinkService from '#services/magic_link_service'
 import { appChallenge, handbackPort } from '#services/app_sign_in_service'
-import SessionVersionService, { INTENDED_KEY } from '#services/session_version_service'
+import SessionVersionService, {
+  CONFIRM_LINK_KEY,
+  INTENDED_KEY,
+} from '#services/session_version_service'
 import SmsService from '#services/sms_service'
 import SignInService from '#services/sign_in_service'
 import TwoFactorService from '#services/two_factor_service'
@@ -202,6 +205,8 @@ export default class AuthEntryController {
 
     session.forget(AUTH_PHONE_KEY)
     KnownPhone.remember(ctx, phone)
+    // The code proves the phone, like the one "confirm it's you" texts.
+    session.put(CONFIRM_LINK_KEY, Date.now())
     // Logs in, or holds the sign-in for the 2FA code step. New accounts
     // go on to /start to pick a name.
     return SignInService.signIn(ctx, user)

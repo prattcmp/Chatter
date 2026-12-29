@@ -38,6 +38,7 @@ export type ScannedRoutes = {
     'e2ee.identity': { paramsTuple?: []; params?: {} }
     'e2ee.set_identity': { paramsTuple?: []; params?: {} }
     'e2ee.password_challenge': { paramsTuple?: []; params?: {} }
+    'e2ee.confirm_check': { paramsTuple?: []; params?: {} }
     'e2ee.add_unlock_method': { paramsTuple?: []; params?: {} }
     'e2ee.delete_unlock_method': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'e2ee.replace_recovery_key': { paramsTuple?: []; params?: {} }
@@ -402,6 +403,7 @@ export type ScannedRoutes = {
     'invites.one_click': { paramsTuple: [ParamValue]; params: {'key': ParamValue} }
     'magic_link.store': { paramsTuple: [ParamValue]; params: {'token': ParamValue} }
     'e2ee.password_challenge': { paramsTuple?: []; params?: {} }
+    'e2ee.confirm_check': { paramsTuple?: []; params?: {} }
     'e2ee.add_unlock_method': { paramsTuple?: []; params?: {} }
     'e2ee.register_device': { paramsTuple?: []; params?: {} }
     'e2ee.renew_keys': { paramsTuple?: []; params?: {} }

@@ -212,6 +212,12 @@ const routes = {
     tokens: [[0,"e2ee"],[0,"password-challenge"]],
     types: placeholder as Registry['e2ee.password_challenge']['types'],
   },
+  'e2ee.confirm_check': {
+    methods: ["POST"],
+    pattern: '/e2ee/confirm-check',
+    tokens: [[0,"e2ee"],[0,"confirm-check"]],
+    types: placeholder as Registry['e2ee.confirm_check']['types'],
+  },
   'e2ee.add_unlock_method': {
     methods: ["POST"],
     pattern: '/e2ee/unlock-methods',

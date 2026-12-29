@@ -476,6 +476,64 @@ test.group('Replacing a forgotten password', (group) => {
     assert.isTrue(await passwordIs(user, OLD))
   })
 
+  test('a reset confirms first, and comes back to the page that asked', async ({
+    client,
+    assert,
+  }) => {
+    const user = await phoneUserWithKeys(client)
+    const check = (session: ReturnType<typeof justSignedIn> | null, body: object) =>
+      client
+        .post('/e2ee/confirm-check')
+        .loginAs(user)
+        .withSession(session ?? {})
+        .header('accept', 'application/json')
+        .json(body)
+        .withCsrfToken()
+
+    // Not confirmed: back to the page that asked, marked to reopen the reset.
+    const stale = await check(null, { returnTo: '/mail?e2ee=reset' })
+    stale.assertStatus(403)
+    assert.equal(stale.body().error, 'confirm')
+    assert.equal(stale.body().confirmUrl, '/settings/security/confirm')
+    stale.assertSession('auth.intended', '/mail?e2ee=reset')
+
+    // Somewhere that isn't a page on this site: the usual /chats.
+    for (const returnTo of ['//evil.example', '/\\evil.example', 'https://evil.example', '/\t/x']) {
+      const refused = await check(null, { returnTo })
+      refused.assertStatus(403)
+      refused.assertSession('auth.intended', '/chats')
+    }
+
+    // A recent sign-in starts a reset, but not replacing a forgotten password,
+    // whose confirm page then leads with the other ways to confirm.
+    const reset = await check(justSignedIn(), {})
+    reset.assertStatus(200)
+    const forgot = await check(justSignedIn(), { explicit: true, returnTo: '/chats?e2ee=forgot' })
+    forgot.assertStatus(403)
+    assert.equal(forgot.body().confirmUrl, '/settings/security/confirm?forgot=1')
+    forgot.assertSession('auth.intended', '/chats?e2ee=forgot')
+    const confirmed = await check(explicitlyConfirmed(), { explicit: true })
+    confirmed.assertStatus(200)
+
+    // The password challenge comes back to the page that asked too.
+    const challenge = await client
+      .post('/e2ee/password-challenge')
+      .loginAs(user)
+      .header('accept', 'application/json')
+      .json({ replace: true, returnTo: '/chats?e2ee=forgot' })
+      .withCsrfToken()
+    challenge.assertStatus(403)
+    challenge.assertSession('auth.intended', '/chats?e2ee=forgot')
+
+    // The confirm page knows when the password was forgotten.
+    const page = await client
+      .get('/settings/security/confirm?forgot=1')
+      .loginAs(user)
+      .header('accept', 'application/json')
+    page.assertStatus(200)
+    assert.isTrue(JSON.stringify(page.body()).includes('"forgot":true'))
+  })
+
   test('the Security page sets a new password without the forgotten one', async ({
     client,
     assert,
@@ -501,6 +559,7 @@ test.group('Replacing a forgotten password', (group) => {
     const signedIn = await changePasswordRequest(user.passwordId, null, NEW, { forgot: true })
     const bounced = await postChange(client, user, signedIn.session, signedIn.body, justSignedIn)
     assertRedirect(bounced, '/settings/security/confirm')
+    assert.include(bounced.header('location'), 'forgot=1')
     bounced.assertSession('auth.intended', '/settings/security')
     assert.isTrue(await passwordIs(user, OLD))
 

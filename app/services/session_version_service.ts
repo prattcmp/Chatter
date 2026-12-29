@@ -14,15 +14,19 @@ const VERSION_KEY = 'auth.session_version'
 const CONFIRMED_AT_KEY = 'auth.confirmed_at'
 
 /**
- * Session key: how they last proved it: 'sign-in' (just signing in) or
- * 'check' (the "confirm it's you" step: a password, an authenticator or
- * texted code, or an emailed confirm link). See isExplicitlyConfirmed.
+ * Session key: how they last proved it: 'sign-in' (signing in with a
+ * password or a social account) or 'check' (the "confirm it's you" step:
+ * a password, an authenticator or texted code, or an emailed link; or
+ * signing in with an emailed link or texted code, which prove the same).
+ * See isExplicitlyConfirmed.
  */
 const CONFIRMED_BY_KEY = 'auth.confirmed_by'
 
 /**
- * Session key: when this browser redeemed an emailed confirm link. The
- * sign-in that link finishes (after a 2FA step, if any) counts as a 'check'.
+ * Session key: when this browser redeemed an emailed link or a texted
+ * sign-in code. The sign-in it finishes (after a 2FA step, if any) counts
+ * as a 'check': it's the same proof "confirm it's you" would ask for, so
+ * someone who forgot their password isn't sent to their inbox twice.
  */
 export const CONFIRM_LINK_KEY = 'auth.confirm_link'
 
@@ -128,10 +132,10 @@ export default class SessionVersionService {
   }
 
   /**
-   * Like isRecentlyConfirmed, but signing in doesn't count: only the
-   * "confirm it's you" step itself. For changes that skip the current
-   * password (replacing a forgotten one), so someone at a computer the
-   * owner just signed in on can't make them without a fresh code or link.
+   * Like isRecentlyConfirmed, but a password or social sign-in doesn't
+   * count: only a code or emailed link, at sign-in or at "confirm it's you".
+   * For changes that skip the current password (replacing a forgotten one),
+   * so they always come with proof of the inbox or phone, within minutes.
    */
   static isExplicitlyConfirmed(ctx: HttpContext) {
     return this.isRecentlyConfirmed(ctx) && ctx.session.get(CONFIRMED_BY_KEY) === 'check'

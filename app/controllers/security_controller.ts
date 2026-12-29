@@ -77,7 +77,7 @@ export default class SecurityController {
     // computer they've walked away from. Checked first, so no nonce is spent.
     if (forgot && user.hasPassword && !SessionVersionService.isExplicitlyConfirmed(ctx)) {
       session.put(INTENDED_KEY, '/settings/security')
-      return response.redirect().toRoute('security.confirm')
+      return response.redirect().withQs({ forgot: '1' }).toRoute('security.confirm')
     }
 
     // Check both nonces (each is single use, whatever the outcome).
@@ -208,9 +208,11 @@ export default class SecurityController {
    * or confirmation is more than a few minutes old. Offers whatever the
    * account has: its password, an authenticator code, or an emailed link.
    */
-  async confirm({ auth, session }: HttpContext) {
+  async confirm({ auth, session, request }: HttpContext) {
     const user = auth.getUserOrFail()
     return {
+      // Reached to replace a forgotten password: don't lead with the password.
+      forgot: request.input('forgot') === '1',
       email: user.email,
       passwordId: user.passwordId,
       // No email to send a link to: a code texted to the account's number.
