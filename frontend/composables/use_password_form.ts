@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { send } from '~/components/navigation'
+import { refreshPageProps } from '~/router'
 
 type Errors = Record<string, string>
 
@@ -7,7 +8,8 @@ type Errors = Record<string, string>
  * Submits a form whose request body has to be computed first (Argon2id key
  * derivation and a signature take a moment), with the same error display as
  * `<Form>`: server field errors and checks done in the browser (length,
- * confirmation) show the same way.
+ * confirmation) show the same way. `build` has to read the page's challenge
+ * each time, since a refused try gets a new one.
  */
 export function usePasswordForm() {
   const processing = ref(false)
@@ -29,8 +31,13 @@ export function usePasswordForm() {
       if (!data) return
       server.value = {}
       const result = await send('POST', url, data)
-      if (result.ok) options.onSuccess?.()
-      else server.value = result.errors
+      if (result.ok) {
+        options.onSuccess?.()
+      } else {
+        server.value = result.errors
+        // Any try uses up the page's challenge, a wrong password's too.
+        await refreshPageProps()
+      }
     } catch (error) {
       local.value = { password: error instanceof Error ? error.message : 'Something went wrong' }
     } finally {

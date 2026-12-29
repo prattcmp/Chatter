@@ -170,6 +170,23 @@ export function retryPage() {
   void router.replace({ path: router.currentRoute.value.fullPath, force: true })
 }
 
+/**
+ * Fetches the current page's data again without starting its forms over,
+ * after the server refused one: a password challenge works once, so the next
+ * try needs a new one. If that fails, the page keeps what it had.
+ */
+export async function refreshPageProps() {
+  const route = router.currentRoute.value
+  try {
+    const reply = await request('GET', keyOf(route))
+    if (reply.next || keyOf(router.currentRoute.value) !== keyOf(route)) return
+    const props = withoutFlash(reply.body)
+    propsByPath.value = new Map(propsByPath.value).set(keyOf(route), props)
+  } catch {
+    // Offline, say: the next try says so.
+  }
+}
+
 const OFFLINE_KEY = (path: string) => `${PAGE_CACHE_PREFIX}${path}`
 
 /** The page shows what it had last time, because the server couldn't be reached. */

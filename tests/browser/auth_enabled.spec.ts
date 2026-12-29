@@ -234,10 +234,15 @@ test.group('Browser: auth enabled', (group) => {
     await page.waitForURL('**/auth/check-email')
     await follow(page, '/login/password')
     await page.waitForURL('**/login/password')
+
+    // Refused with the new email. The page then has a new challenge, so the
+    // next try works without loading it again.
+    await fill(page, 'password', TEST_PASSWORD)
+    await submit(page, '/login/password')
+    await page.locator('[data-sonner-toast][data-type="error"]').waitFor()
     await page.getByTestId('signed-up-elsewhere').click()
 
     // Not an address yet: nothing is sent.
-    await fill(page, 'password', TEST_PASSWORD)
     await fill(page, 'username', 'first')
     await submit(page, '/login/password')
     await page.locator('[name="username"][aria-invalid="true"]').waitFor()
