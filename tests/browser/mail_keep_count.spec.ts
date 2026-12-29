@@ -3,7 +3,7 @@ import MailAccount from '#models/mail/mail_account'
 import { drainBackground } from '#services/mail/background'
 import MailSyncService from '#services/mail/mail_sync_service'
 import { freshMail, localUser } from '#tests/email_helpers'
-import { rawMessage, startImapServer } from '#tests/imap'
+import { imapAccount, rawMessage, startImapServer } from '#tests/imap'
 
 /**
  * Settings → Email → Accounts: how much of each mailbox Chatter keeps. The
@@ -25,13 +25,8 @@ test.group('Browser: how many messages to keep', (group) => {
     const user = await localUser({ account: false })
     const account = await MailAccount.create({
       userId: user.id,
-      emailAddress: 'ada@example.com',
       isDefault: true,
-      imapHost: '127.0.0.1',
-      imapPort: imap.port,
-      imapSecure: false,
-      imapUsername: 'testuser',
-      imapPassword: 'testpass',
+      ...imapAccount(imap.port),
       keepCount: 20,
     })
     await MailSyncService.sync(await MailAccount.findOrFail(account.id))

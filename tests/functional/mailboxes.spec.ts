@@ -14,7 +14,8 @@ import { MAX_VIDEO_PARTS } from '#shared/chat/protocol'
 import { fromB64, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { verifyBundle } from '#shared/e2ee/keys'
 import E2eeService from '#services/e2ee_service'
-import { TestDevice, call } from '#tests/e2ee_helpers'
+import { api, pluck } from '#tests/api'
+import { TestDevice } from '#tests/e2ee_helpers'
 import { overrideConfig, withSignIn } from '#tests/helpers'
 import StorageGuard from '#services/storage_guard'
 
@@ -24,7 +25,7 @@ const newToken = () => toB64(randomBytes(32))
 
 /** As a browser gets them: blinded while signed in, unblinded locally. */
 async function getPasses(client: ApiClient, user: User, count: number) {
-  const { keyId, spki } = await bodyOf(call(client, user, null, 'get', '/door/pass-key'))
+  const { keyId, spki } = await bodyOf(api(client, user).get('/door/pass-key'))
   const key = await crypto.subtle.importKey(
     'spki',
     fromB64(spki),
@@ -39,7 +40,7 @@ async function getPasses(client: ApiClient, user: User, count: number) {
     })
   )
   const blinded = blanks.map((b) => toB64(b.blindedMsg))
-  const response = await call(client, user, null, 'post', '/door/passes', { keyId, blinded })
+  const response = await api(client, user).post('/door/passes', { keyId, blinded })
   response.assertStatus(200)
   const { signatures } = response.body() as { signatures: string[] }
   const passes: Pass[] = await Promise.all(
@@ -347,7 +348,7 @@ test.group('Anonymous passes', (group) => {
     assert.equal(await statusOf(newMailbox(passes[2])), 200)
 
     // The pass key can be checked without an account.
-    const mine = await bodyOf(call(client, ada, null, 'get', '/door/pass-key'))
+    const mine = await bodyOf(api(client, ada).get('/door/pass-key'))
     const everyones = await anon('door/pass-key', {})
     assert.equal(everyones.status, 200)
     assert.deepEqual(everyones.body, mine)
@@ -359,7 +360,7 @@ test.group('Anonymous passes', (group) => {
     await db.from('pass_allowances').update({ issued: PASSES_PER_DAY })
     const { keyId } = await PassService.publicKey()
     const blinded = [toB64(new Uint8Array(256).fill(1))]
-    const refused = await call(client, ada, null, 'post', '/door/passes', { keyId, blinded })
+    const refused = await api(client, ada).post('/door/passes', { keyId, blinded })
     refused.assertStatus(429)
 
     await db.from('pass_allowances').update({ day: '2020-01-01' })
@@ -385,10 +386,7 @@ test.group('Boards and vaults', (group) => {
     await anon('board/post', { ...board, ref: newId(), body: 'second' })
 
     const { body } = await anon('board/read', { ...board, after: 0 })
-    assert.deepEqual(
-      body.entries.map((e: { body: string }) => e.body),
-      ['first', 'second']
-    )
+    assert.deepEqual(pluck(body.entries, 'body'), ['first', 'second'])
     const outsider = await anon('board/read', { id: board.id, token: newToken(), after: 0 })
     assert.equal(outsider.status, 404)
 
@@ -617,10 +615,7 @@ test.group('Boards and vaults', (group) => {
     await pruneExpired()
     assert.lengthOf(await db.from('blobs'), 0)
     const left = await db.from('mailbox_messages')
-    assert.deepEqual(
-      left.map((m) => m.mailbox_id),
-      [kept.id]
-    )
+    assert.deepEqual(pluck(left, 'mailbox_id'), [kept.id])
   })
 })
 
@@ -681,10 +676,7 @@ test.group('Front door', (group) => {
 
     // Grace picks hers up; only the person without an account is emailed.
     const waiting = await bodyOf(device.call(client, 'get', '/door/invitations'))
-    assert.deepEqual(
-      waiting.invitations.map((i: { body: string }) => i.body),
-      ['for grace@example.com']
-    )
+    assert.deepEqual(pluck(waiting.invitations, 'body'), ['for grace@example.com'])
     await device.call(client, 'post', '/door/invitations/ack', { ids: [waiting.invitations[0].id] })
     const left = await bodyOf(device.call(client, 'get', '/door/invitations'))
     assert.lengthOf(left.invitations, 0)
@@ -704,9 +696,9 @@ test.group('Front door', (group) => {
     const ada = await person('Ada')
     const grace = await person('Grace')
     const device = await TestDevice.create(client, grace)
-    const { card: first } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
-    const { card: second } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
-    const { card: adas } = await bodyOf(call(client, ada, null, 'get', '/door/card'))
+    const { card: first } = await bodyOf(api(client, grace).get('/door/card'))
+    const { card: second } = await bodyOf(api(client, grace).get('/door/card'))
+    const { card: adas } = await bodyOf(api(client, ada).get('/door/card'))
     assert.notEqual(first, second)
     assert.equal(first.length, adas.length)
     // One from before cards had versions: just the padded id.
@@ -726,9 +718,9 @@ test.group('Front door', (group) => {
     assert.equal(forged.status, 422)
 
     // Turning cards off stops every card handed out before.
-    const off = await call(client, grace, null, 'post', '/door/cards/off')
+    const off = await api(client, grace).post('/door/cards/off')
     assert.deepEqual(off.body(), { cardVersion: 1 })
-    const { card: fresh } = await bodyOf(call(client, grace, null, 'get', '/door/card'))
+    const { card: fresh } = await bodyOf(api(client, grace).get('/door/card'))
     assert.isFalse(await reaches(first, passes[3]))
     assert.isFalse(await reaches(legacy, passes[4]))
     assert.isTrue(await reaches(fresh, passes[5]))

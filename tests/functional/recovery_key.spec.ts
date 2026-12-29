@@ -4,6 +4,7 @@ import User from '#models/user'
 import E2eeUnlockMethod from '#models/e2ee_unlock_method'
 import { toB64, randomBytes } from '#shared/e2ee/bytes'
 import { newAccountMasterKey, newRecoveryKey, wrapAmk } from '#shared/e2ee/backup'
+import { api, pluck } from '#tests/api'
 import { withSignIn } from '#tests/helpers'
 import { TestDevice } from '#tests/e2ee_helpers'
 
@@ -37,13 +38,7 @@ async function recoveryMethod(user: User, kind: 'recovery' | 'password' = 'recov
 }
 
 function replace(client: any, user: User, method: unknown, session: Record<string, unknown>) {
-  return client
-    .put('/e2ee/recovery-key')
-    .loginAs(user)
-    .withSession(session)
-    .withCsrfToken()
-    .header('accept', 'application/json')
-    .json({ method })
+  return api(client, user).put('/e2ee/recovery-key', { method }).withSession(session)
 }
 
 const recoveries = (user: User) =>
@@ -64,10 +59,7 @@ test.group('Recovery key / replace', (group) => {
     unconfirmed.assertStatus(403)
     assert.equal(unconfirmed.body().error, 'confirm')
     const unchanged = await recoveries(ada)
-    assert.deepEqual(
-      unchanged.map((m) => m.id),
-      [old.id]
-    )
+    assert.deepEqual(pluck(unchanged, 'id'), [old.id])
 
     const wrongKind = await replace(client, ada, await recoveryMethod(ada, 'password'), fresh())
     wrongKind.assertStatus(422)

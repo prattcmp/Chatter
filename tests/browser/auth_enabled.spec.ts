@@ -1,7 +1,6 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
 import User from '#models/user'
-import SmsService from '#services/sms_service'
 import {
   TEST_PASSWORD,
   fakeMagicLinks,
@@ -10,7 +9,19 @@ import {
   passwordIs,
   withSignIn,
 } from '#tests/helpers'
-import { confirmMagicLink, fill, follow, submit, logOut } from './helpers.js'
+import { fakeTexts } from '#tests/sms'
+import {
+  confirmMagicLink,
+  fill,
+  logOut,
+  openAndSettle,
+  setUpEncryption,
+  signIn,
+  signInWithLink,
+  submit,
+  toPasswordStep,
+  unlocked,
+} from './helpers.js'
 
 /**
  * AUTH_ENABLED=true, clicked through in a real browser. The test server
@@ -42,11 +53,7 @@ test.group('Browser: auth enabled', (group) => {
     const sent: string[] = []
     page.on('request', (request) => sent.push(`${request.url()} ${request.postData() ?? ''}`))
 
-    await fill(page, 'email', 'ada@example.com')
-    await submit(page, '/login')
-    await page.waitForURL('**/auth/check-email')
-    await confirmMagicLink(page, links.lastUrl())
-    await page.waitForURL('**/start')
+    await signInWithLink(page, links, { next: '**/start' })
     await fill(page, 'fullName', 'Ada Lovelace')
     await submit(page, '/start')
     await page.waitForURL('**/account/setup')
@@ -58,31 +65,17 @@ test.group('Browser: auth enabled', (group) => {
     assert.isFalse(user.hasPassword)
 
     // The one place a first password is created: turning on encryption.
-    await page.goto('/chats')
-    await page.getByTestId('e2ee-start').click()
-    await page.getByTestId('e2ee-use-password').click()
-    await fill(page, 'e2eeNewPassword', 'secret-password')
-    await fill(page, 'e2eeNewPasswordAgain', 'secret-password')
-    await page.getByTestId('e2ee-choose-password-setup').click()
-    await page.getByTestId('e2ee-recovery-saved').click()
-    await page.locator('[name="message"]').waitFor()
+    await openAndSettle(page, '/chats')
+    await setUpEncryption(page, 'secret-password')
 
     await logOut(page)
     await page.waitForURL('**/login')
 
     // A returning user signs in with it, and the keys unlock with no second prompt.
-    await fill(page, 'email', 'ada@example.com')
-    await submit(page, '/login')
-    // Every email lands on "check your inbox", which offers the password instead.
-    await page.waitForURL('**/auth/check-email')
-    await follow(page, '/login/password')
-    await page.waitForURL('**/login/password')
-    await fill(page, 'password', 'secret-password')
-    await submit(page, '/login/password')
-    await page.waitForURL('**/chats')
-    await page.locator('[name="message"]').waitFor()
+    await signIn(page)
+    await unlocked(page)
     // Signed in, / opens the chats rather than the homepage.
-    await page.goto('/')
+    await openAndSettle(page, '/')
     await page.waitForURL('**/chats')
 
     // Setup sent a public key and sign-in a signature; never the password.
@@ -106,11 +99,7 @@ test.group('Browser: auth enabled', (group) => {
 
     // "Email me a link instead" from the password step signs in without it,
     // straight to the app (a returning user skips the name step).
-    await fill(page, 'email', 'ada@example.com')
-    await submit(page, '/login')
-    await page.waitForURL('**/auth/check-email')
-    await follow(page, '/login/password')
-    await page.waitForURL('**/login/password')
+    await toPasswordStep(page)
     await submit(page, '/login/link')
     await page.waitForURL('**/auth/check-email')
     await confirmMagicLink(page, links.lastUrl())
@@ -128,22 +117,12 @@ test.group('Browser: auth enabled', (group) => {
 
     // An account whose password came with its first encryption setup.
     const page = await visit('/login')
-    await fill(page, 'email', 'ada@example.com')
-    await submit(page, '/login')
-    await page.waitForURL('**/auth/check-email')
-    await confirmMagicLink(page, links.lastUrl())
-    await page.waitForURL('**/start')
+    await signInWithLink(page, links, { next: '**/start' })
     await fill(page, 'fullName', 'Ada Lovelace')
     await submit(page, '/start')
     await page.waitForURL('**/account/setup')
     await page.goto('/chats')
-    await page.getByTestId('e2ee-start').click()
-    await page.getByTestId('e2ee-use-password').click()
-    await fill(page, 'e2eeNewPassword', 'old-password')
-    await fill(page, 'e2eeNewPasswordAgain', 'old-password')
-    await page.getByTestId('e2ee-choose-password-setup').click()
-    await page.getByTestId('e2ee-recovery-saved').click()
-    await page.locator('[name="message"]').waitFor()
+    await setUpEncryption(page, 'old-password')
 
     // Another browser, signed in by link: the keys are locked there, and
     // both the password and the recovery key are lost.
@@ -151,11 +130,7 @@ test.group('Browser: auth enabled', (group) => {
     cleanup(() => other.close())
     const there = await other.newPage()
     await there.goto(new URL('/login', page.url()).toString())
-    await fill(there, 'email', 'ada@example.com')
-    await submit(there, '/login')
-    await there.waitForURL('**/auth/check-email')
-    await confirmMagicLink(there, links.lastUrl())
-    await there.waitForURL('**/chats')
+    await signInWithLink(there, links)
     const visited: string[] = []
     there.on('framenavigated', (frame) => visited.push(frame.url()))
 
@@ -187,22 +162,22 @@ test.group('Browser: auth enabled', (group) => {
     await there.getByTestId('e2ee-choose-password-setup').click()
     await there.getByTestId('recovery-key').waitFor()
     await there.getByTestId('e2ee-recovery-saved').click()
-    await there.locator('[name="message"]').waitFor()
+    await unlocked(there)
 
     const user = await User.findByOrFail('email', 'ada@example.com')
     assert.isTrue(await passwordIs(user, 'new-password'))
   })
 
   test('when a text fails, the email form takes over and says why', async ({ visit, cleanup }) => {
-    cleanup(SmsService.fake().restore)
+    cleanup(fakeTexts())
     cleanup(overrideConfig('chatter.sms.ceilings', { code: 0, login: 0, signin: 0 }))
 
     const page = await visit('/login?method=phone')
     for (const phone of ['+14155550100', '+14155550101']) {
       await fill(page, 'phone', phone)
       await submit(page, '/login/phone')
-      await page.locator('[name="email"]').waitFor({ timeout: 5000 })
-      await page.locator('[data-sonner-toast][data-type="error"]').waitFor({ timeout: 5000 })
+      await page.locator('[name="email"]').waitFor()
+      await page.locator('[data-sonner-toast][data-type="error"]').waitFor()
       // Again from here, where the URL already says email.
       await page.getByRole('button', { name: 'Use your phone number instead' }).click()
     }
@@ -210,8 +185,9 @@ test.group('Browser: auth enabled', (group) => {
     // A mistake in the number keeps the phone form, with the error.
     await fill(page, 'phone', '123')
     await submit(page, '/login/phone')
-    await page.locator('[name="phone"][aria-invalid="true"]').waitFor({ timeout: 5000 })
+    await page.locator('[name="phone"][aria-invalid="true"]').waitFor()
   })
+
   test('adds an email in Settings, and a password works with the first email after a change', async ({
     visit,
     cleanup,
@@ -229,11 +205,7 @@ test.group('Browser: auth enabled', (group) => {
     await ada.save()
 
     const page = await visit('/login')
-    await fill(page, 'email', 'second@example.com')
-    await submit(page, '/login')
-    await page.waitForURL('**/auth/check-email')
-    await follow(page, '/login/password')
-    await page.waitForURL('**/login/password')
+    await toPasswordStep(page, 'second@example.com')
 
     // Refused with the new email. The page then has a new challenge, so the
     // next try works without loading it again.

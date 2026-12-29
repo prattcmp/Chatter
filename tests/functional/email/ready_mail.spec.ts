@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, submit, pluck } from '#tests/api'
 import type { ApiClient, ApiResponse } from '@japa/api-client'
 import { DateTime } from 'luxon'
 import MailAccount from '#models/mail/mail_account'
@@ -16,7 +16,7 @@ import PhoneMail, { WAKE_EVERY_MS } from '#services/mail/phone_mail'
 import PushService, { NEW_MAIL } from '#services/push_service'
 import { freshMail, localUser } from '#tests/email_helpers'
 import { changePasswordRequest, givePassword, recentlyConfirmed, withSignIn } from '#tests/helpers'
-import { rawMessage, startImapServer } from '#tests/imap'
+import { imapAccount, rawMessage, startImapServer } from '#tests/imap'
 
 const PHONE = 'cd'.repeat(32)
 
@@ -68,16 +68,11 @@ async function refused(phone: Phone, key: string | null) {
 const arrive = (user: User, raw: string) =>
   storeRawMessage(user.id, Buffer.from(raw), { folder: 'inbox', source: 'imap' })
 
-const imapAccount = (user: User, port: number, fields: Partial<MailAccount> = {}) =>
+const accountAt = (user: User, port: number, fields: Partial<MailAccount> = {}) =>
   MailAccount.create({
     userId: user.id,
-    emailAddress: 'ada@example.com',
     isDefault: true,
-    imapHost: '127.0.0.1',
-    imapPort: port,
-    imapSecure: false,
-    imapUsername: 'testuser',
-    imapPassword: 'testpass',
+    ...imapAccount(port),
     ...fields,
   })
 
@@ -169,20 +164,14 @@ test.group('Mail ready on the iPhone: what it fetches', (group) => {
     const ready = await readyOn(phone, key)
 
     // The big one is listed, and opened from the server.
-    assert.sameMembers(
-      ready.inbox.messages.map((m: { subject: string }) => m.subject),
-      ['small', 'large']
-    )
+    assert.sameMembers(pluck(ready.inbox.messages, 'subject'), ['small', 'large'])
     assert.lengthOf(ready.messages, 1)
     const [message] = ready.messages
     assert.equal(message.subject, 'small')
     assert.include(message.html, Buffer.from('a picture').toString('base64'))
     assert.equal(message.blockedImages, 1)
     assert.isFalse(message.imagesShown)
-    assert.deepEqual(
-      message.attachments.map((file: { filename: string }) => file.filename),
-      ['plan.pdf']
-    )
+    assert.deepEqual(pluck(message.attachments, 'filename'), ['plan.pdf'])
   })
 
   test('only good keys work, until they expire; opening the app keeps one going', async ({
@@ -219,13 +208,9 @@ test.group('Mail ready on the iPhone: signing out', (group) => {
   withSignIn(group)
 
   const phoneOf = async (client: ApiClient, user: User, remembered = true, cookie?: string) => {
-    const request = client
-      .post('/api/mail/device')
-      .loginAs(user)
+    const request = api(client, user)
+      .post('/api/mail/device', { renew: true })
       .withSession({ 'auth.remembered': remembered })
-      .json({ renew: true })
-      .accept('json')
-      .withCsrfToken()
     const response = await (cookie ? request.withEncryptedCookie('mail_device', cookie) : request)
     response.assertStatus(200)
     return { ...response.body(), cookie: response.cookie('mail_device')?.value }
@@ -259,12 +244,7 @@ test.group('Mail ready on the iPhone: signing out', (group) => {
     const bobs = await phoneOf(client, bob, true, adas.cookie)
     assert.equal(await status(client, adas.key), 401)
     assert.equal(await status(client, bobs.key), 200)
-    await client
-      .post('/logout')
-      .loginAs(bob)
-      .withEncryptedCookie('mail_device', bobs.cookie)
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/logout', { as: bob }).withEncryptedCookie('mail_device', bobs.cookie)
     assert.equal(await status(client, bobs.key), 401)
   })
 
@@ -274,14 +254,11 @@ test.group('Mail ready on the iPhone: signing out', (group) => {
     const other = await phoneOf(client, ada)
     const own = await phoneOf(client, ada)
     const { session, body } = await changePasswordRequest(ada.email!, 'old-password', 'new')
-    await client
-      .post('/settings/security/password')
-      .loginAs(ada)
-      .withSession(recentlyConfirmed({ 'auth.session_version': 0, ...session }))
-      .withEncryptedCookie('mail_device', own.cookie)
-      .json(body)
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/settings/security/password', {
+      as: ada,
+      session: recentlyConfirmed({ 'auth.session_version': 0, ...session }),
+      json: body,
+    }).withEncryptedCookie('mail_device', own.cookie)
     assert.equal(await status(client, other.key), 401)
     assert.equal(await status(client, own.key), 200)
   })
@@ -301,7 +278,7 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     cleanup(() => imap.close())
     const push = PushService.fake()
     cleanup(push.restore)
-    const account = await imapAccount(user, imap.port)
+    const account = await accountAt(user, imap.port)
     await PushRegistration.create({ userId: user.id, apnsToken: PHONE })
 
     // No phone fetches mail yet: this server doesn't look by itself.
@@ -354,7 +331,7 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     cleanup(() => imap.close())
     const push = PushService.fake()
     cleanup(push.restore)
-    await imapAccount(user, imap.port)
+    await accountAt(user, imap.port)
     await PushRegistration.create({ userId: user.id, apnsToken: PHONE })
     await iphone(client).open()
     await PhoneMail.checkDue()
@@ -373,7 +350,7 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     cleanup(() => imap.close())
     const push = PushService.fake()
     cleanup(push.restore)
-    const account = await imapAccount(user, imap.port, { inUnifiedInbox: false })
+    const account = await accountAt(user, imap.port, { inUnifiedInbox: false })
     await PushRegistration.create({ userId: user.id, apnsToken: PHONE })
     const phone = iphone(client)
     const { key } = await phone.open()
@@ -398,7 +375,7 @@ test.group('Mail ready on the iPhone: the server looks for mail and wakes it', (
     const user = await localUser({ account: false })
     const imap = await startImapServer([{ raw: rawMessage(1) }, { raw: rawMessage(2) }])
     cleanup(() => imap.close())
-    const account = await imapAccount(user, imap.port)
+    const account = await accountAt(user, imap.port)
     const again = await MailAccount.findOrFail(account.id)
     const results = await Promise.all([MailSyncService.sync(account), MailSyncService.sync(again)])
     assert.deepEqual(results[0], { fetched: 2, error: null })

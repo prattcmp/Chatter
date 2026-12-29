@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
+import { submit, api } from '#tests/api'
 import { assertRedirect, fakeMagicLinks, redeemMagicLink, withSignIn } from '#tests/helpers'
 
 /**
@@ -109,12 +110,10 @@ test.group('Magic links', (group) => {
     assertRedirect(bounced, '/login')
 
     // ...and asking for a link from there remembers it.
-    const asked = await client
-      .post('/login')
-      .form({ email: 'ada@example.com' })
-      .withSession(bounced.session())
-      .withCsrfToken()
-      .redirects(0)
+    const asked = await submit(client, '/login', {
+      session: bounced.session(),
+      form: { email: 'ada@example.com' },
+    })
     const path = links.lastPath()
 
     // The browser that asked goes straight in.
@@ -133,7 +132,7 @@ test.group('Magic links', (group) => {
     // A link for another account asks before switching accounts.
     const eve = await User.create({ email: 'eve@example.com', fullName: 'Eve' })
     await MagicLinkService.send(eve.email!, 'login', eve)
-    const opened = await client.get(links.lastPath()).loginAs(ada).accept('json')
+    const opened = await api(client, ada).get(links.lastPath())
     opened.assertBodyContains({
       email: 'eve@example.com',
       autoSubmit: false,

@@ -1,7 +1,7 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import { DateTime } from 'luxon'
 import config from '@adonisjs/core/services/config'
 import Message from '#models/mail/message'
@@ -13,16 +13,8 @@ import { drainBackground } from '#services/mail/background'
 import { forgetRemoteImages } from '#services/mail/remote_images'
 import { BlockedAddressError } from '#services/public_net'
 import { safeFetch } from '#services/mail/safe_fetch'
-import { accountOf, freshMail, localUser, sendThrough } from '#tests/email_helpers'
+import { accountOf, freshMail, localUser, sendThrough, send } from '#tests/email_helpers'
 import { startSmtpServer } from '#tests/smtp'
-
-/** Writes a draft as the local account and sends it, with any of send's options. */
-async function send(client: any, fields: Record<string, unknown>) {
-  const draft = await api(client).post('/api/mail/drafts', {})
-  const id = draft.body().message.id
-  const response = await api(client).post(`/api/mail/drafts/${id}/send`, fields)
-  return { id, response }
-}
 
 async function folderOf(id: number) {
   const message = await Message.findOrFail(id)
@@ -88,8 +80,9 @@ test.group('Send later and undo send', (group) => {
     assert,
   }) => {
     await localUser()
-    const { id, response } = await send(client, { to: 'ada@example.com', delay: 5 })
+    const response = await send(client, { to: 'ada@example.com', delay: 5 })
     response.assertStatus(200)
+    const { id } = response.body().message
     assert.equal(await folderOf(id), 'scheduled')
 
     const undone = await api(client).post(`/api/mail/messages/${id}/cancel-send`)
@@ -101,9 +94,9 @@ test.group('Send later and undo send', (group) => {
     // A scheduled send that fails goes back to Drafts with the reason.
     // An SMTP server that isn't there.
     await sendThrough(1)
-    const { id: secondId } = await send(client, { to: 'someone@elsewhere.example', delay: 5 })
+    const failing = await send(client, { to: 'someone@elsewhere.example', delay: 5 })
     await Scheduler.runDue(DateTime.now().plus({ seconds: 10 }))
-    const message = await Message.findOrFail(secondId)
+    const message = await Message.findOrFail(failing.body().message.id)
     assert.equal(message.folder, 'drafts')
     assert.match(message.sendError ?? '', /Couldn't send it/)
     const listed = await api(client).get('/api/mail/messages', { folder: 'drafts' })
@@ -115,7 +108,7 @@ test.group('Send later and undo send', (group) => {
     assert,
   }) => {
     await localUser()
-    const { response } = await send(client, {
+    const response = await send(client, {
       to: 'ada@example.com',
       sendAt: DateTime.now().minus({ hours: 1 }).toISO(),
     })
@@ -124,13 +117,14 @@ test.group('Send later and undo send', (group) => {
 
     // A message sent for later waits in Scheduled, then goes.
     const at = DateTime.now().plus({ hours: 2 })
-    const { id, response: secondResponse } = await send(client, {
+    const secondResponse = await send(client, {
       to: 'ada@example.com',
       subject: 'Later',
       sendAt: at.toISO(),
     })
     secondResponse.assertStatus(200)
     assert.isTrue(secondResponse.body().scheduled)
+    const { id } = secondResponse.body().message
 
     const scheduled = await api(client).get('/api/mail/messages', { folder: 'scheduled' })
     assert.equal(scheduled.body().messages[0].id, id)
@@ -557,10 +551,7 @@ test.group('Formatting, colored flags and labels', (group) => {
     // It keeps its label when archived, and the label's list still has it.
     await api(client).patch(`/api/mail/messages/${trip.id}`, { folder: 'archive' })
     const listed = await api(client).get('/api/mail/messages', { folder: 'all', label: label.id })
-    assert.deepEqual(
-      listed.body().messages.map((m: any) => m.subject),
-      ['Trip plans']
-    )
+    assert.deepEqual(pluck(listed.body().messages, 'subject'), ['Trip plans'])
     const labels = await api(client).get('/api/mail/labels')
     assert.include(labels.body().labels[0], { name: 'Travel', color: 'green', total: 1 })
 

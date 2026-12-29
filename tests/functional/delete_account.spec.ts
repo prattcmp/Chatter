@@ -1,8 +1,8 @@
 import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
+import { api, pluck } from '#tests/api'
 import { person, browserOf, to } from '#tests/chat_helpers'
-import { call } from '#tests/e2ee_helpers'
 import { recentlyConfirmed, withSignIn, fakeMail } from '#tests/helpers'
 
 test.group('Deleting an account', (g) => {
@@ -14,25 +14,27 @@ test.group('Deleting an account', (g) => {
     assert,
   }) => {
     const ada = await person('Ada')
-    const refused = await call(client, ada, null, 'delete', '/settings/account')
+    const refused = await api(client, ada).delete('/settings/account')
     refused.assertStatus(403)
     assert.equal(refused.body().error, 'confirm')
 
     // Asking whether it could go ahead changes nothing.
-    const check = await call(client, ada, null, 'delete', '/settings/account', {
-      check: true,
-    }).withSession(recentlyConfirmed())
+    const check = await api(client, ada)
+      .delete('/settings/account', {
+        check: true,
+      })
+      .withSession(recentlyConfirmed())
     check.assertStatus(200)
     assert.isNotNull(await User.find(ada.id))
 
-    const deleted = await call(client, ada, null, 'delete', '/settings/account').withSession(
-      recentlyConfirmed()
-    )
+    const deleted = await api(client, ada)
+      .delete('/settings/account')
+      .withSession(recentlyConfirmed())
     deleted.assertStatus(200)
     assert.isNull(await User.find(ada.id))
     const links = await db.from('auth_tokens').where('email', 'ada@example.com')
     assert.lengthOf(links, 0)
-  }).timeout(30_000)
+  })
 
   test('the mail kept for the account goes too, a batch at a time, and nobody else’s', async ({
     client,
@@ -70,18 +72,15 @@ test.group('Deleting an account', (g) => {
       }))
     )
 
-    const deleted = await call(client, ada, null, 'delete', '/settings/account').withSession(
-      recentlyConfirmed()
-    )
+    const deleted = await api(client, ada)
+      .delete('/settings/account')
+      .withSession(recentlyConfirmed())
     deleted.assertStatus(200)
     assert.isNull(await User.find(ada.id))
     const left: { user_id: number }[] = await db.from('mail_messages').select('user_id')
-    assert.deepEqual(
-      left.map((row) => row.user_id),
-      [grace.id]
-    )
+    assert.deepEqual(pluck(left, 'user_id'), [grace.id])
     assert.lengthOf(await db.from('mail_attachments'), 1)
-  }).timeout(30_000)
+  })
 
   test('groups the owner had go to whoever was added first, then the vault goes', async ({
     client,
@@ -120,7 +119,7 @@ test.group('Deleting an account', (g) => {
 
     // And her vault is gone.
     await assert.rejects(() => ada.anonymous('vault/read', { ...ada.chat.vault.id, after: 0 }))
-  }).timeout(120_000)
+  })
 
   test('a vault is deleted only with its token', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -129,5 +128,5 @@ test.group('Deleting an account', (g) => {
     await ada.anonymous('vault/read', { id, token, after: 0 })
     await ada.anonymous('vault/remove', { id, token })
     await assert.rejects(() => ada.anonymous('vault/read', { id, token, after: 0 }))
-  }).timeout(30_000)
+  })
 })

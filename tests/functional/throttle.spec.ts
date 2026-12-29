@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { submit, api } from '#tests/api'
 import { assertRedirect, fakeMagicLinks, withSignIn } from '#tests/helpers'
 
 test.group('Magic link throttle', (group) => {
@@ -14,8 +15,7 @@ test.group('Magic link throttle', (group) => {
     client,
     assert,
   }) => {
-    const request = (email: string) =>
-      client.post('/login').form({ email }).withCsrfToken().redirects(0)
+    const request = (email: string) => submit(client, '/login', { form: { email } })
 
     // Resending within the cooldown sends nothing but still shows "check your inbox".
     for (let i = 0; i < 5; i++) {
@@ -55,11 +55,7 @@ test.group('Magic link throttle', (group) => {
   test('allows 20 link requests per hour from one IP, across all emails', async ({ client }) => {
     // A different email each time, so only the per-IP cap can stop it.
     const request = (i: number) =>
-      client
-        .post('/login')
-        .form({ email: `person${i}@example.com` })
-        .withCsrfToken()
-        .redirects(0)
+      submit(client, '/login', { form: { email: `person${i}@example.com` } })
 
     for (let i = 0; i < 20; i++) {
       const allowed = await request(i)
@@ -72,13 +68,10 @@ test.group('Magic link throttle', (group) => {
   test('password guesses at one account are capped across all IPs', async ({ client }) => {
     // Each guess comes from a different address, so the per-IP limit never kicks in.
     const guess = (i: number, email = 'ada@example.com') =>
-      client
-        .post('/login/password')
+      api(client)
+        .post('/login/password', {})
         .header('x-forwarded-for', `203.0.113.${i}`)
         .withSession({ 'auth.email': email })
-        .json({})
-        .accept('json')
-        .withCsrfToken()
 
     for (let i = 1; i <= 30; i++) {
       const allowed = await guess(i)

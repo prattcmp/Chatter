@@ -3,7 +3,7 @@ import type { Page } from 'playwright'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
 import { givePassword, overrideConfig, resetDatabase } from '#tests/helpers'
-import { fill, follow, form, submit } from './helpers.js'
+import { fill, follow, form, signIn, submit } from './helpers.js'
 
 const KEY = 'app_text_size'
 
@@ -53,14 +53,7 @@ async function addAda() {
 
 /** Signs in as Ada on /login and opens Settings → Appearance. */
 async function openAppearance(page: Page) {
-  await fill(page, 'email', 'ada@example.com')
-  await submit(page, '/login')
-  await page.waitForURL('**/auth/check-email')
-  await follow(page, '/login/password')
-  await page.waitForURL('**/login/password')
-  await fill(page, 'password', 'secret-password')
-  await submit(page, '/login/password')
-  await page.waitForURL('**/chats')
+  await signIn(page)
 
   await page.locator('button[aria-controls="account-menu"]').click()
   await follow(page, '/settings/security')

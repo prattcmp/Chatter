@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import type { ApiResponse } from '@japa/api-client'
 import User from '#models/user'
+import { api, submit, pluck } from '#tests/api'
 import { assertNext, assertRedirect, fakeMagicLinks, withSignIn } from '#tests/helpers'
 
 /**
@@ -19,33 +20,18 @@ test.group('App client / JSON navigation', (group) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
 
-    const fetched = await client
-      .post('/login')
-      .json({ email: 'ada@example.com' })
-      .accept('json')
-      .withCsrfToken()
+    const fetched = await api(client).post('/login', { email: 'ada@example.com' })
     assertNext(fetched, '/auth/check-email')
     fetched.assertBody({})
 
-    const posted = await client
-      .post('/login')
-      .form({ email: 'grace@example.com' })
-      .withCsrfToken()
-      .redirects(0)
+    const posted = await submit(client, '/login', { form: { email: 'grace@example.com' } })
     assertRedirect(posted, '/auth/check-email')
 
     // Flashed field errors come back as 422.
-    const invalid = await client
-      .post('/login/phone')
-      .json({ phone: '12' })
-      .accept('json')
-      .withCsrfToken()
+    const invalid = await api(client).post('/login/phone', { phone: '12' })
     invalid.assertStatus(422)
     assert.equal(invalid.header('location'), undefined)
-    assert.deepEqual(
-      invalid.body().errors.map((error: { field: string }) => error.field),
-      ['phone']
-    )
+    assert.deepEqual(pluck(invalid.body().errors, 'field'), ['phone'])
   })
 
   test('a signed-out fetch gets 401; a toast and "back" use the page the app is on', async ({
@@ -56,13 +42,9 @@ test.group('App client / JSON navigation', (group) => {
     signedOut.assertStatus(401)
 
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const response = await client
-      .post('/settings/security/two-factor/disable')
-      .loginAs(user)
-      .json({ code: '000000' })
+    const response = await api(client, user)
+      .post('/settings/security/two-factor/disable', { code: '000000' })
       .header('x-chatter-page', '/settings/security')
-      .accept('json')
-      .withCsrfToken()
     // Not recently confirmed: sent to confirm, and back here afterward.
     assertNext(response, '/settings/security/confirm')
     assert.equal(response.session().auth?.intended, '/settings/security')
@@ -77,7 +59,7 @@ test.group('App client / JSON navigation', (group) => {
     assert.properties(signedOut.body(), ['smsEnabled', 'legal'])
 
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' })
-    const signedIn = await client.get('/app-state').loginAs(user).accept('json')
+    const signedIn = await api(client, user).get('/app-state')
     signedIn.assertBodyContains({ user: { id: user.id, fullName: 'Ada Lovelace' } })
   })
 })

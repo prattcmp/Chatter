@@ -5,7 +5,7 @@ import { DateTime } from 'luxon'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import type { Folder } from '#shared/mail/folders'
-import { freshMail, localUser, person } from '#tests/email_helpers'
+import { blankMessage, freshMail, localUser, person } from '#tests/email_helpers'
 
 /**
  * Settings → Email → Accounts: "Show in the Unified Inbox" and "Notify me about its
@@ -23,18 +23,13 @@ test.group('Each mailbox’s switches', (group) => {
     let minute = 0
     const arrive = (subject: string, account: MailAccount | null, folder: Folder = 'inbox') =>
       Message.create({
+        ...blankMessage(),
         userId: user.id,
         mailAccountId: account?.id ?? null,
         folder,
         subject,
         textBody: 'Hello',
-        snippet: '',
-        to: [],
-        cc: [],
-        bcc: [],
-        replyTo: [],
         isRead: false,
-        source: 'imap',
         date: DateTime.now().plus({ minutes: ++minute }),
       })
     await arrive('Lunch', main)
@@ -163,19 +158,11 @@ test.group('Each mailbox’s switches', (group) => {
     const bob = await person('bob@example.com')
     const his = await MailAccount.findByOrFail('userId', bob.id)
     await Message.create({
+      ...blankMessage(),
       userId: bob.id,
       mailAccountId: his.id,
-      folder: 'inbox',
       subject: 'Private',
-      textBody: '',
-      snippet: '',
-      to: [],
-      cc: [],
-      bcc: [],
-      replyTo: [],
       isRead: false,
-      source: 'imap',
-      date: DateTime.now(),
     })
     assert.deepEqual(await listed(client, { folder: 'inbox', account: his.id }), [])
     const read = await client

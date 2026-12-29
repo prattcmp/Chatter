@@ -10,6 +10,7 @@ import {
   uidSet,
 } from '#shared/mail/device/imap'
 import { MailServerError, latin1 } from '#shared/mail/device/host'
+import { pluck } from '#tests/api'
 import { nodeHost, testCertificate } from '#tests/device_host'
 
 const raw = (n: number, body = `Hello ${n}`) =>
@@ -62,10 +63,7 @@ test.group('IMAP from a device', () => {
       assert.notMatch(opened[0].sent, /LOGIN|AUTHENTICATE|testuser|testpass/)
 
       const folders = await client.list()
-      assert.sameMembers(
-        folders.map((folder) => folder.path),
-        ['INBOX', 'Sent Items', 'Entwürfe', 'Old']
-      )
+      assert.sameMembers(pluck(folders, 'path'), ['INBOX', 'Sent Items', 'Entwürfe', 'Old'])
       if (plugins.includes('SPECIAL-USE' as never)) {
         assert.equal(folders.find((folder) => folder.path === 'Sent Items')?.specialUse, '\\Sent')
       }
@@ -115,10 +113,7 @@ test.group('IMAP from a device', () => {
 
       await client.create('Reisen & Pläne')
       const after = await client.list()
-      assert.include(
-        after.map((folder) => folder.path),
-        'Reisen & Pläne'
-      )
+      assert.include(pluck(after, 'path'), 'Reisen & Pläne')
       await client.logout()
     })
   }

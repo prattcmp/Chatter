@@ -3,6 +3,7 @@ import { DateTime } from 'luxon'
 import User from '#models/user'
 import MagicLinkService from '#services/magic_link_service'
 import TwoFactorService from '#services/two_factor_service'
+import { submit, api } from '#tests/api'
 import {
   assertNext,
   assertRedirect,
@@ -43,12 +44,10 @@ test.group('Two-factor sign-in', (group) => {
     await enableTwoFactor(user)
     const { session, signature } = await passwordProof(user.email!, 'secret-password', 'login')
 
-    const password = await client
-      .post('/login/password')
-      .withSession({ 'auth.email': 'ada@example.com', ...session })
-      .json({ signature })
-      .withCsrfToken()
-      .redirects(0)
+    const password = await submit(client, '/login/password', {
+      session: { 'auth.email': 'ada@example.com', ...session },
+      json: { signature },
+    })
     assertRedirect(password, '/login/verify')
     assert.notExists(password.session('auth_web'))
     assert.exists(password.session('auth.pending'))
@@ -66,12 +65,7 @@ test.group('Two-factor sign-in', (group) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const { secret, recoveryCodes } = await enableTwoFactor(user)
     const verify = (code: string) =>
-      client
-        .post('/login/verify')
-        .withSession(pendingFor(user))
-        .form({ code })
-        .withCsrfToken()
-        .redirects(0)
+      submit(client, '/login/verify', { session: pendingFor(user), form: { code } })
 
     const app = await verify(totpCode(secret, 1))
     assertRedirect(app, '/chats')
@@ -93,13 +87,10 @@ test.group('Two-factor sign-in', (group) => {
     await enableTwoFactor(user)
 
     const attempt = () =>
-      client
-        .post('/login/verify')
-        .withSession(pendingFor(user))
-        .header('referrer', '/login/verify')
-        .form({ code: '000000' })
-        .withCsrfToken()
-        .redirects(0)
+      submit(client, '/login/verify', {
+        session: pendingFor(user),
+        form: { code: '000000' },
+      }).header('referrer', '/login/verify')
 
     for (let i = 0; i < 5; i++) {
       const rejected = await attempt()
@@ -120,15 +111,13 @@ test.group('Security settings', (group) => {
   }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
-    const status = await client.get('/settings/security').loginAs(user).accept('json')
+    const status = await api(client, user).get('/settings/security')
     status.assertBodyContains({ hasPassword: false, hasTwoFactor: false })
 
     // Starting setup stores the secret in the session; the page shows it as a QR code.
-    const setup = await client
+    const setup = await api(client, user)
       .get('/settings/security/two-factor')
-      .loginAs(user)
       .withSession(recentlyConfirmed())
-      .accept('json')
     assert.properties(setup.body(), ['qrSvg', 'manualKey'])
     const secret = setup.session('two_factor.pending_secret') as string
 
@@ -171,14 +160,11 @@ test.group('Security settings', (group) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const { secret } = await enableTwoFactor(user)
     const disable = (code: string) =>
-      client
-        .post('/settings/security/two-factor/disable')
-        .loginAs(user)
-        .withSession(recentlyConfirmed())
-        .header('referrer', '/settings/security')
-        .form({ code })
-        .withCsrfToken()
-        .redirects(0)
+      submit(client, '/settings/security/two-factor/disable', {
+        as: user,
+        session: recentlyConfirmed(),
+        form: { code },
+      }).header('referrer', '/settings/security')
 
     await disable('000000')
     await user.refresh()
@@ -196,14 +182,11 @@ test.group('Security settings', (group) => {
     )
     const change = async (currentPassword: string | null) => {
       const request = await changePasswordRequest(user.email!, currentPassword, 'new-password')
-      return client
-        .post('/settings/security/password')
-        .loginAs(user)
-        .withSession(recentlyConfirmed(request.session))
-        .header('referrer', '/settings/security')
-        .json(request.body)
-        .withCsrfToken()
-        .redirects(0)
+      return submit(client, '/settings/security/password', {
+        as: user,
+        session: recentlyConfirmed(request.session),
+        json: request.body,
+      }).header('referrer', '/settings/security')
     }
 
     await change('wrong-password')

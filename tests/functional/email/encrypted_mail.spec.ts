@@ -20,10 +20,10 @@ import { emptyState } from '#proton/account'
 import { type Bytes, randomBytes, toB64 } from '#shared/e2ee/bytes'
 import { type ItemKeys, type SealedText, openBytes, openJson, signMailKey } from '#shared/e2ee/mail'
 import type { SealedFile } from '#shared/mail/sealed'
+import { api, pluck } from '#tests/api'
 import { accountOf, freshMail, person, posted, sendThrough } from '#tests/email_helpers'
-import { call } from '#tests/e2ee_helpers'
 import { overrideConfig } from '#tests/helpers'
-import { startImapServer } from '#tests/imap'
+import { imapAccount, startImapServer } from '#tests/imap'
 import { Phone, SECRETS, leaked } from '#tests/mail_phone'
 import { databaseText, secretMail } from '#tests/private_mail'
 
@@ -62,7 +62,7 @@ test.group('Mail kept encrypted', (group) => {
     // Whoever stored it could still read it: the rules are run on it.
     assert.equal(stored!.subject, 'Quarterly secret')
 
-    const list = await call(client, user, null, 'get', '/api/mail/messages?folder=inbox')
+    const list = await api(client, user).get('/api/mail/messages?folder=inbox')
     const [listed] = list.body().messages
     assert.equal(listed.subject, 'Encrypted: update Chatter to read this')
     assert.isNull(listed.from)
@@ -82,7 +82,7 @@ test.group('Mail kept encrypted', (group) => {
     assert.equal(opened.files[0].filename, 'map-of-the-garden.txt')
 
     const [file] = message.sealed.files as SealedFile[]
-    const download = await call(client, user, null, 'get', `/api/mail/attachments/${file.id}`)
+    const download = await api(client, user).get(`/api/mail/attachments/${file.id}`)
     const bytes = await openBytes(
       phone.item(file.sealed),
       'file',
@@ -167,10 +167,7 @@ test.group('Mail kept encrypted', (group) => {
       )
     )
     const message = await phone.show(client, reply!.id)
-    assert.deepEqual(
-      message.thread.map((m: { id: number }) => m.id),
-      [before!.id]
-    )
+    assert.deepEqual(pluck(message.thread, 'id'), [before!.id])
     assert.equal(await phone.listedAs(message.thread[0]), 'Quarterly secret')
   })
 
@@ -221,7 +218,7 @@ test.group('Mail kept encrypted', (group) => {
 
     // The rule for a blocked sender needs their address, from the device.
     const { from } = await phone.head(await phone.show(client, first!.id))
-    const block = await call(client, user, null, 'post', `/api/mail/messages/${first!.id}/block`, {
+    const block = await api(client, user).post(`/api/mail/messages/${first!.id}/block`, {
       address: from!.address,
     })
     block.assertBodyContains({ rule: { name: 'Block grace@example.org' } })
@@ -239,19 +236,19 @@ test.group('Mail kept encrypted', (group) => {
     await drainBackground()
 
     // Quoting it takes its key; an older app that doesn't send one is told.
-    const refused = await call(client, user, null, 'post', '/api/mail/drafts', {
+    const refused = await api(client, user).post('/api/mail/drafts', {
       replyTo: original.id,
     })
     refused.assertStatus(409)
     refused.assertBodyContains({ code: 'E_MAIL_SEALED' })
-    const wrong = await call(client, user, null, 'post', '/api/mail/drafts', {
+    const wrong = await api(client, user).post('/api/mail/drafts', {
       replyTo: original.id,
       keys: { message: toB64(randomBytes(32)) },
     })
     wrong.assertStatus(409)
 
     const onlyMessage = { message: phone.release(original).message }
-    const created = await call(client, user, null, 'post', '/api/mail/drafts', {
+    const created = await api(client, user).post('/api/mail/drafts', {
       replyTo: original.id,
       keys: onlyMessage,
     })
@@ -263,7 +260,7 @@ test.group('Mail kept encrypted', (group) => {
     assert.equal(opened.inReplyTo, '<secret-id-1@example.org>')
 
     // Saved as it's written: the key stays the same for as long as it's a draft.
-    const saved = await call(client, user, null, 'put', `/api/mail/drafts/${draft.id}`, {
+    const saved = await api(client, user).put(`/api/mail/drafts/${draft.id}`, {
       keys: phone.release(draft),
       html: '<div>I will <b>bring a spade</b></div>',
     })
@@ -284,7 +281,7 @@ test.group('Mail kept encrypted', (group) => {
     assert.equal(await phone.fileNameIn(draft), 'map-of-the-garden.txt')
     assert.deepEqual(await leaked(), [])
 
-    const sent = await call(client, user, null, 'post', `/api/mail/drafts/${draft.id}/send`, {
+    const sent = await api(client, user).post(`/api/mail/drafts/${draft.id}/send`, {
       keys: phone.release(draft),
     })
     sent.assertStatus(200)
@@ -305,7 +302,7 @@ test.group('Mail kept encrypted', (group) => {
   }) => {
     const { user, phone } = await ada(client)
     const write = async () => {
-      const created = await call(client, user, null, 'post', '/api/mail/drafts', {
+      const created = await api(client, user).post('/api/mail/drafts', {
         to: 'grace@example.org',
         subject: 'Quarterly secret',
         html: '<div>the treasure is under the oak</div>',
@@ -318,7 +315,7 @@ test.group('Mail kept encrypted', (group) => {
         .accept('json')
         .withCsrfToken()
       const draft = await phone.show(client, id)
-      const later = await call(client, user, null, 'post', `/api/mail/drafts/${id}/send`, {
+      const later = await api(client, user).post(`/api/mail/drafts/${id}/send`, {
         keys: phone.release(draft),
         sendAt: DateTime.now().plus({ hours: 1 }).toISO(),
       })
@@ -342,13 +339,7 @@ test.group('Mail kept encrypted', (group) => {
     assert.deepEqual(await opensStill(one.id, one.keys), [true, true])
     assert.isNotNull(await stillHas(one.id, 'releasedKeys'))
     assert.deepEqual(await leaked(), [])
-    const undone = await call(
-      client,
-      user,
-      null,
-      'post',
-      `/api/mail/messages/${one.id}/cancel-send`
-    )
+    const undone = await api(client, user).post(`/api/mail/messages/${one.id}/cancel-send`)
     undone.assertStatus(200)
     assert.equal(await phone.subjectOf(undone.body().message), 'Quarterly secret')
     assert.equal(await phone.fileNameIn(undone.body().message), 'map-of-the-garden.txt')
@@ -382,12 +373,12 @@ test.group('Mail kept encrypted', (group) => {
     assert,
   }) => {
     const user = await person('ada@example.com', 'Ada Lovelace')
-    const created = await call(client, user, null, 'post', '/api/mail/drafts', {
+    const created = await api(client, user).post('/api/mail/drafts', {
       to: 'grace@example.org',
       subject: 'Quarterly secret',
     })
     const id = created.body().message.id
-    const later = await call(client, user, null, 'post', `/api/mail/drafts/${id}/send`, {
+    const later = await api(client, user).post(`/api/mail/drafts/${id}/send`, {
       sendAt: DateTime.now().plus({ hours: 1 }).toISO(),
     })
     later.assertStatus(200)
@@ -416,7 +407,7 @@ test.group('Mail kept encrypted', (group) => {
     const keys = phone.release(message)
     const at = `/api/mail/messages/${message.id}`
 
-    const forward = await call(client, user, null, 'post', '/api/mail/drafts', {
+    const forward = await api(client, user).post('/api/mail/drafts', {
       replyTo: message.id,
       mode: 'forward',
       keys,
@@ -426,17 +417,17 @@ test.group('Mail kept encrypted', (group) => {
     assert.equal(opened.subject, 'Fwd: Quarterly secret')
     assert.equal(opened.files[0].filename, 'map-of-the-garden.txt')
 
-    const again = await call(client, user, null, 'post', `${at}/edit-as-new`, { keys })
+    const again = await api(client, user).post(`${at}/edit-as-new`, { keys })
     again.assertStatus(201)
     assert.equal(await phone.subjectOf(again.body().message), 'Quarterly secret')
 
-    const locked = await call(client, user, null, 'get', `${at}/eml`)
+    const locked = await api(client, user).get(`${at}/eml`)
     locked.assertStatus(409)
-    const eml = await call(client, user, null, 'post', `${at}/eml`, { keys })
+    const eml = await api(client, user).post(`${at}/eml`, { keys })
     eml.assertStatus(200)
     assert.include(String(eml.text()), 'Subject: Quarterly secret')
 
-    const left = await call(client, user, null, 'post', `${at}/unsubscribe`, { keys })
+    const left = await api(client, user).post(`${at}/unsubscribe`, { keys })
     left.assertStatus(200)
     assert.deepEqual(posted()[0].to, ['leave@list.example'])
     assert.deepEqual(await leaked(), [])
@@ -447,18 +438,11 @@ test.group('Mail kept encrypted', (group) => {
     const { id } = (await arrive(user))!
     await drainBackground()
     for (const change of [{ isStarred: true }, { folder: 'archive' }]) {
-      const response = await call(
-        client,
-        user,
-        null,
-        'patch' as never,
-        `/api/mail/messages/${id}`,
-        change
-      )
+      const response = await api(client, user).patch(`/api/mail/messages/${id}`, change)
       response.assertStatus(200)
       assert.equal(await phone.listedAs(response.body().message), 'Quarterly secret')
     }
-    const bulk = await call(client, user, null, 'post', '/api/mail/messages/bulk', {
+    const bulk = await api(client, user).post('/api/mail/messages/bulk', {
       ids: [id],
       action: 'delete',
     })
@@ -473,15 +457,15 @@ test.group('Mail kept encrypted', (group) => {
     const { user, phone } = await ada(client)
     const { id } = (await arrive(user))!
     await drainBackground()
-    const feed = await call(client, user, null, 'get', '/api/mail/search/changes')
+    const feed = await api(client, user).get('/api/mail/search/changes')
     const [found] = feed.body().messages
     const { text } = await openJson<SealedText>(phone.item(found.sealed), 'text', found.sealed.text)
     assert.include(text, 'treasure')
     assert.equal(found.text, '')
     // The server finds nothing itself.
-    const search = await call(client, user, null, 'get', '/api/mail/messages?folder=inbox&q=secret')
+    const search = await api(client, user).get('/api/mail/messages?folder=inbox&q=secret')
     assert.lengthOf(search.body().messages, 0)
-    const contacts = await call(client, user, null, 'get', '/api/mail/contacts?q=grace')
+    const contacts = await api(client, user).get('/api/mail/contacts?q=grace')
     assert.deepEqual(contacts.body().contacts, [])
 
     const rule = await Rule.create({
@@ -494,12 +478,12 @@ test.group('Mail kept encrypted', (group) => {
       conditions: [{ field: 'subject', op: 'contains', value: 'secret' }],
       actions: [{ type: 'move', folder: 'archive' }],
     })
-    const run = await call(client, user, null, 'post', `/api/mail/rules/${rule.id}/run`)
+    const run = await api(client, user).post(`/api/mail/rules/${rule.id}/run`)
     run.assertStatus(409)
-    const inbox = await call(client, user, null, 'get', '/api/mail/rules/inbox')
+    const inbox = await api(client, user).get('/api/mail/rules/inbox')
     assert.equal(await phone.listedAs(inbox.body().messages[0]), 'Quarterly secret')
     assert.isFalse(inbox.body().hasMore)
-    const apply = await call(client, user, null, 'post', `/api/mail/rules/${rule.id}/apply`, {
+    const apply = await api(client, user).post(`/api/mail/rules/${rule.id}/apply`, {
       ids: [id],
     })
     apply.assertBodyContains({ changed: 1 })
@@ -528,18 +512,12 @@ test.group('Mail kept encrypted', (group) => {
     const user = await person('ada@example.com', 'Ada Lovelace')
     const imap = await startImapServer([{ raw: secretMail() }])
     cleanup(() => imap.close())
-    await MailAccount.query().where('userId', user.id).update({
-      imapHost: '127.0.0.1',
-      imapPort: imap.port,
-      imapSecure: false,
-      imapUsername: 'testuser',
-    })
     const account = await MailAccount.findByOrFail('userId', user.id)
-    await account.merge({ imapPassword: 'testpass' }).save()
+    await account.merge(imapAccount(imap.port)).save()
 
     const phone = await Phone.create(client, user)
     const stranger = await Phone.create(client, await person('eve@example.com', 'Eve Adams'))
-    const forged = await call(client, user, null, 'put', '/api/mail/encryption', {
+    const forged = await api(client, user).put('/api/mail/encryption', {
       publicKey: stranger.keys.public,
       signature: signMailKey(
         (stranger as any).device.local.identity.secrets,
@@ -551,7 +529,7 @@ test.group('Mail kept encrypted', (group) => {
     assert.isFalse(await MailSealing.on(user.id))
 
     await phone.turnOn(client)
-    await call(client, user, null, 'post', '/api/mail/sync')
+    await api(client, user).post('/api/mail/sync')
     await drainBackground()
     const [first] = await Message.query().where('userId', user.id)
 
@@ -574,7 +552,7 @@ test.group('Mail kept encrypted', (group) => {
   }) => {
     const user = await person('ada@example.com', 'Ada Lovelace')
     const add = () =>
-      call(client, user, null, 'post', '/api/mail/accounts', {
+      api(client, user).post('/api/mail/accounts', {
         emailAddress: 'second@example.com',
         smtpHost: '127.0.0.1',
         smtpPort: 25,

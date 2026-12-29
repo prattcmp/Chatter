@@ -1,5 +1,5 @@
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import { DateTime } from 'luxon'
 import Message from '#models/mail/message'
 import MailAccount from '#models/mail/mail_account'
@@ -162,10 +162,7 @@ test.group('Mail rules', (group) => {
     const preview = await api(client).post('/api/mail/rules/preview', newsletterRule)
     preview.assertStatus(200)
     assert.equal(preview.body().checked, 2)
-    assert.deepEqual(
-      preview.body().matches.map((m: any) => m.subject),
-      ['The weekly digest']
-    )
+    assert.deepEqual(pluck(preview.body().matches, 'subject'), ['The weekly digest'])
     const inbox = await api(client).get('/api/mail/messages', { folder: 'inbox' })
     assert.lengthOf(inbox.body().messages, 2)
 
@@ -184,10 +181,7 @@ test.group('Mail rules', (group) => {
     const reordered = await api(client).post('/api/mail/rules/reorder', {
       ids: [b.body().rule.id, a.body().rule.id],
     })
-    assert.deepEqual(
-      reordered.body().rules.map((r: any) => r.name),
-      ['B', 'A']
-    )
+    assert.deepEqual(pluck(reordered.body().rules, 'name'), ['B', 'A'])
 
     await api(client).put(`/api/mail/rules/${a.body().rule.id}`, {
       ...newsletterRule,

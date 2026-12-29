@@ -56,5 +56,5 @@ test.group('Link previews', (group) => {
       const kept = browser.chat.messages(chatId).find((m) => m.payload.ref === sent.payload.ref)
       assert.isUndefined(kept?.payload.preview)
     }
-  }).timeout(60_000)
+  })
 })

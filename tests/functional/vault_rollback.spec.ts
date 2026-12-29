@@ -45,5 +45,5 @@ test.group('Vault', (group) => {
     await phone.chat.setImages('ask')
     await laptop.chat.catchUp()
     assert.equal(laptop.chat.images(), 'ask')
-  }).timeout(60_000)
+  })
 })

@@ -1,9 +1,9 @@
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import Message from '#models/mail/message'
 import { drainBackground } from '#services/mail/background'
-import { freshMail, localUser } from '#tests/email_helpers'
-import { rawMessage, startImapServer } from '#tests/imap'
+import { freshMail, localUser, send } from '#tests/email_helpers'
+import { imapAccount, rawMessage, startImapServer } from '#tests/imap'
 import { startSmtpServer } from '#tests/smtp'
 import { overrideConfig } from '#tests/helpers'
 import MailQuota from '#services/mail/mail_quota'
@@ -11,12 +11,7 @@ import MailQuota from '#services/mail/mail_quota'
 /** Adds a mail account synced with the local IMAP server. */
 async function connect(client: any, port: number, extra: Record<string, unknown> = {}) {
   const response = await api(client).post('/api/mail/accounts', {
-    emailAddress: 'ada@example.com',
-    imapHost: '127.0.0.1',
-    imapPort: port,
-    imapSecure: false,
-    imapUsername: 'testuser',
-    imapPassword: 'testpass',
+    ...imapAccount(port),
     ...extra,
   })
   response.assertStatus(201)
@@ -154,21 +149,12 @@ test.group('Syncing with an IMAP server', (group) => {
     // Moving.
     await api(client).patch(`/api/mail/messages/${two.id}`, { folder: 'archive' })
     await drainBackground()
-    assert.deepEqual(
-      imap.contents('Archive').map((m: any) => m.subject),
-      ['Outside message 2']
-    )
-    assert.notInclude(
-      imap.contents('INBOX').map((m: any) => m.subject),
-      'Outside message 2'
-    )
+    assert.deepEqual(pluck(imap.contents('Archive'), 'subject'), ['Outside message 2'])
+    assert.notInclude(pluck(imap.contents('INBOX'), 'subject'), 'Outside message 2')
     // Synced again: still one copy, in Archive.
     await api(client).post('/api/mail/sync')
     const copies = await Message.query().where('subject', 'Outside message 2')
-    assert.deepEqual(
-      copies.map((m) => m.folder),
-      ['archive']
-    )
+    assert.deepEqual(pluck(copies, 'folder'), ['archive'])
   })
 
   test('flag colors go both ways, as Apple Mail keeps them', async ({
@@ -223,10 +209,7 @@ test.group('Syncing with an IMAP server', (group) => {
       folder: 'custom',
       customFolder: receipts.id,
     })
-    assert.deepEqual(
-      inReceipts.body().messages.map((m: any) => m.subject),
-      ['Outside message 3']
-    )
+    assert.deepEqual(pluck(inReceipts.body().messages, 'subject'), ['Outside message 3'])
 
     // A new folder made in Chatter is made on the server when a message goes into it.
     const created = await api(client).post('/api/mail/custom-folders', { name: 'Projects' })
@@ -237,14 +220,8 @@ test.group('Syncing with an IMAP server', (group) => {
       customFolderId: projects.id,
     })
     await drainBackground()
-    assert.deepEqual(
-      imap.contents('Projects').map((m: any) => m.subject),
-      ['Outside message 1']
-    )
-    assert.notInclude(
-      imap.contents('INBOX').map((m: any) => m.subject),
-      'Outside message 1'
-    )
+    assert.deepEqual(pluck(imap.contents('Projects'), 'subject'), ['Outside message 1'])
+    assert.notInclude(pluck(imap.contents('INBOX'), 'subject'), 'Outside message 1')
     // Synced again: still one copy, in Projects.
     await api(client).post('/api/mail/sync')
     const copies = await Message.query().where('subject', 'Outside message 1')
@@ -256,16 +233,10 @@ test.group('Syncing with an IMAP server', (group) => {
     // Deleted in Chatter: its mail goes to Archive, and sync doesn't bring the folder back.
     await api(client).delete(`/api/mail/custom-folders/${receipts.id}`)
     await drainBackground()
-    assert.deepEqual(
-      imap.contents('Archive').map((m: any) => m.subject),
-      ['Outside message 3']
-    )
+    assert.deepEqual(pluck(imap.contents('Archive'), 'subject'), ['Outside message 3'])
     await api(client).post('/api/mail/sync')
     const after = await api(client).get('/api/mail/custom-folders')
-    assert.deepEqual(
-      after.body().folders.map((f: any) => f.name),
-      ['Projects']
-    )
+    assert.deepEqual(pluck(after.body().folders, 'name'), ['Projects'])
   })
 
   test('changes made by another app come here', async ({ client, assert, cleanup }) => {
@@ -278,10 +249,7 @@ test.group('Syncing with an IMAP server', (group) => {
     imap.remove('INBOX', 'Outside message 2')
     await api(client).post('/api/mail/sync')
     const left = await Message.query().where('folder', 'inbox')
-    assert.deepEqual(
-      left.map((m) => m.subject),
-      ['Outside message 1']
-    )
+    assert.deepEqual(pluck(left, 'subject'), ['Outside message 1'])
   })
 
   test('mail sent from the account gets a copy in its Sent folder', async ({
@@ -297,17 +265,10 @@ test.group('Syncing with an IMAP server', (group) => {
     await connect(client, imap.port, { smtpHost: '127.0.0.1', smtpPort: smtp.port })
     await api(client).post('/api/mail/sync')
 
-    const draft = await api(client).post('/api/mail/drafts', {})
-    const sent = await api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, {
-      to: 'bob@example.org',
-      subject: 'Copied to Sent',
-    })
+    const sent = await send(client, { to: 'bob@example.org', subject: 'Copied to Sent' })
     sent.assertStatus(200)
     await drainBackground()
-    assert.deepEqual(
-      imap.contents('Sent').map((m: any) => m.subject),
-      ['Copied to Sent']
-    )
+    assert.deepEqual(pluck(imap.contents('Sent'), 'subject'), ['Copied to Sent'])
 
     // Syncing doesn't bring it in twice.
     await api(client).post('/api/mail/sync')

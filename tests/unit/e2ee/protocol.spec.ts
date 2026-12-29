@@ -153,7 +153,7 @@ test.group('E2EE / keys', () => {
       verifyEpochUpload(verifyIdentity(bundle.identity), bundle.deviceId, upload)
       verifyBundle({ ...bundle, ...epochKeys(upload, first)! })
     }
-  }).timeout(30_000)
+  })
 
   test("an invitation can't be opened once its keys are dropped", async ({ assert }) => {
     const identity = generateIdentity()
@@ -171,7 +171,7 @@ test.group('E2EE / keys', () => {
     schedule = dropOldEpochs(secrets, schedule, now + 62 * 86_400_000)
     assert.isBelow(schedule.length, EPOCHS)
     assert.throws(() => respond(self, init))
-  }).timeout(10_000)
+  })
 })
 
 test.group('E2EE / PQXDH', () => {

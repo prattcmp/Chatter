@@ -78,7 +78,7 @@ test.group('Images', (group) => {
     assert.lengthOf(await db.from('vault_blobs'), 0)
     const vaults = await db.from('vaults')
     for (const vault of vaults) assert.isBelow(vault.bytes, 100_000)
-  }).timeout(60_000)
+  })
 
   test('block erases images unfetched; ask fetches only when shown, and declining erases', async ({
     client,
@@ -113,7 +113,7 @@ test.group('Images', (group) => {
     assert.isNull(await grace.chat.loadImage(chatId, received.memberId, received.payload.ref))
     // Only Ada's own copies (one per chat) are left.
     assert.lengthOf(await db.from('vault_blobs'), 2)
-  }).timeout(60_000)
+  })
 
   test('images in a chat request wait until it is accepted', async ({ client, assert }) => {
     const ada = await browserOf(client, 'Ada')
@@ -169,5 +169,5 @@ test.group('Images', (group) => {
     ada.offline = true
     await assert.rejects(() => ada.chat.start([to('Linus')], null, 'Hi', { image: photo() }))
     assert.lengthOf(ada.chat.list(), 1)
-  }).timeout(60_000)
+  })
 })

@@ -36,6 +36,9 @@ export default defineConfig(({ mode, command }) => {
       'import.meta.env.VITE_API_ORIGIN': JSON.stringify(apiOrigin),
     },
 
+    // Browser tests run in several processes at once (scripts/test.mjs), each with its own.
+    cacheDir: process.env.VITE_CACHE_DIR,
+
     // public/ is served by the server as it is; the web build writes into it.
     publicDir: false,
 

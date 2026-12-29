@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
+import { api, submit } from '#tests/api'
 import { assertRedirect, enableTwoFactor, recentlyConfirmed, withSignIn } from '#tests/helpers'
 
 /**
@@ -16,19 +17,17 @@ test.group('Account setup', (group) => {
     assertRedirect(await client.get('/account/setup').redirects(0), '/login')
 
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const response = await client.get('/account/setup').loginAs(user).accept('json')
+    const response = await api(client, user).get('/account/setup')
     response.assertBodyContains({ hasTwoFactor: false })
     assert.notProperty(response.body(), 'challenge')
     assert.notProperty(response.body(), 'hasPassword')
 
     // There is no way to set a password here anymore.
-    const post = await client
-      .post('/account/setup')
-      .loginAs(user)
-      .withSession(recentlyConfirmed())
-      .json({})
-      .withCsrfToken()
-      .redirects(0)
+    const post = await submit(client, '/account/setup', {
+      as: user,
+      session: recentlyConfirmed(),
+      json: {},
+    })
     post.assertStatus(404)
     await user.refresh()
     assert.isFalse(user.hasPassword)

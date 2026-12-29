@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
+import { submit, api, pluck } from '#tests/api'
 import {
   assertRedirect,
   changePasswordRequest,
@@ -19,14 +20,11 @@ const staleSession = { 'auth.confirmed_at': Date.now() - 60 * 60_000 }
 
 async function changePassword(client: any, user: User, session: Record<string, unknown>) {
   const change = await changePasswordRequest(user.email!, 'old-password', 'new-password')
-  return client
-    .post('/settings/security/password')
-    .loginAs(user)
-    .withSession({ ...session, ...change.session })
-    .header('referrer', '/settings/security')
-    .json(change.body)
-    .withCsrfToken()
-    .redirects(0)
+  return submit(client, '/settings/security/password', {
+    as: user,
+    session: { ...session, ...change.session },
+    json: change.body,
+  }).header('referrer', '/settings/security')
 }
 
 const adaWithPassword = async () =>
@@ -62,13 +60,10 @@ test.group("Confirm it's you", (group) => {
   }) => {
     const user = await adaWithPassword()
     const confirm = (as: User, session: Record<string, unknown>) =>
-      client
-        .post('/settings/security/confirm')
-        .loginAs(as)
-        .withSession({ ...staleSession, ...session })
-        .header('referrer', '/settings/security/confirm')
-        .withCsrfToken()
-        .redirects(0)
+      submit(client, '/settings/security/confirm', {
+        as,
+        session: { ...staleSession, ...session },
+      }).header('referrer', '/settings/security/confirm')
 
     const bad = await passwordProof(user.email!, 'wrong-password', 'confirm')
     const wrong = await confirm(user, bad.session).json({ signature: bad.signature })
@@ -102,22 +97,15 @@ test.group("Confirm it's you", (group) => {
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
     const grace = await User.create({ email: 'grace@example.com', fullName: 'Grace' })
     const request = (user: User) =>
-      client
-        .post('/settings/security/confirm/link')
-        .loginAs(user)
-        .withSession(staleSession)
-        .withCsrfToken()
-        .redirects(0)
+      submit(client, '/settings/security/confirm/link', { as: user, session: staleSession })
 
     assertRedirect(await request(ada), '/settings/security/confirm/link')
     assert.equal(links.sent()[0].email, 'ada@example.com')
 
     // Follow it: a signed-in user must land on a page, not bounce to the home page.
-    const landing = await client
+    const landing = await api(client, ada)
       .get('/settings/security/confirm/link')
-      .loginAs(ada)
       .withSession(staleSession)
-      .accept('json')
     landing.assertStatus(200)
     assert.property(landing.body(), 'resendIn')
 
@@ -139,10 +127,11 @@ test.group("Confirm it's you", (group) => {
     // …which doesn't affect Grace. Requests inside the cooldown send nothing.
     const other = await request(grace)
     other.assertStatus(302)
-    assert.deepEqual(
-      links.sent().map((mail) => mail.email),
-      ['ada@example.com', 'ada@example.com', 'grace@example.com']
-    )
+    assert.deepEqual(pluck(links.sent(), 'email'), [
+      'ada@example.com',
+      'ada@example.com',
+      'grace@example.com',
+    ])
   })
 
   test('an ordinary sign-in link proves the inbox like a confirm link', async ({
@@ -153,7 +142,7 @@ test.group("Confirm it's you", (group) => {
     cleanup(links.restore)
     await User.create({ email: 'ada@example.com', fullName: 'Ada' })
 
-    await client.post('/login').form({ email: 'ada@example.com' }).withCsrfToken().redirects(0)
+    await submit(client, '/login', { form: { email: 'ada@example.com' } })
     const redeemed = await redeemMagicLink(client, links.lastPath())
     assertRedirect(redeemed, '/chats')
     // Someone who forgot their password signs in this way: they aren't sent

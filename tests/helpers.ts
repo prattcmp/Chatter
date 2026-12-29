@@ -1,3 +1,4 @@
+import { submit } from '#tests/api'
 import * as OTPAuth from 'otpauth'
 import config from '@adonisjs/core/services/config'
 import type { ApiClient, ApiResponse } from '@japa/api-client'
@@ -185,7 +186,7 @@ export async function enableTwoFactor(user: User) {
  * token) to the link's path. Opening the link (GET) only shows that page.
  */
 export function redeemMagicLink(client: ApiClient, path: string) {
-  return client.post(path).withCsrfToken().redirects(0)
+  return submit(client, path)
 }
 
 /**

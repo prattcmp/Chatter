@@ -4,7 +4,7 @@ import jsQRModule from 'jsqr'
 import { PNG } from 'pngjs'
 import User from '#models/user'
 import { givePassword, recentlyConfirmed, totpCode, withSignIn } from '#tests/helpers'
-import { fill, follow, logOut, submit } from './helpers.js'
+import { fill, follow, logOut, signIn, submit } from './helpers.js'
 
 // jsqr is CommonJS: at runtime the default import is the decode function, but
 // TypeScript types it as the module object, so give it its real signature.
@@ -75,14 +75,7 @@ test.group('Browser: two-factor authentication and Settings offline', (group) =>
     await setup.close()
     await browserContext.clearCookies()
     const page = await visit('/login')
-    await fill(page, 'email', 'ada@example.com')
-    await submit(page, '/login')
-    await page.waitForURL('**/auth/check-email')
-    await follow(page, '/login/password')
-    await page.waitForURL('**/login/password')
-    await fill(page, 'password', 'secret-password')
-    await submit(page, '/login/password')
-    await page.waitForURL('**/login/verify')
+    await signIn(page, 'ada@example.com', '**/login/verify')
     await fill(page, 'code', totpCode(secret, 1))
     await submit(page, '/login/verify')
     await page.waitForURL('**/chats')
@@ -91,9 +84,7 @@ test.group('Browser: two-factor authentication and Settings offline', (group) =>
     await page.waitForFunction(
       () =>
         !!localStorage.getItem('chatter.page:/settings/security') &&
-        !!localStorage.getItem('chatter.page:/settings/messages'),
-      undefined,
-      { timeout: 20_000 }
+        !!localStorage.getItem('chatter.page:/settings/messages')
     )
 
     // Load both pages' code once (see above), then leave Settings.
@@ -126,5 +117,5 @@ test.group('Browser: two-factor authentication and Settings offline', (group) =>
     await logOut(page)
     await page.waitForURL('**/login')
     assert.deepEqual(await savedPages(page), [])
-  }).timeout(120_000)
+  })
 })

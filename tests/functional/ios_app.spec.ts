@@ -3,6 +3,7 @@ import { test } from '@japa/runner'
 import User from '#models/user'
 import AppSignIn from '#models/app_sign_in'
 import PushRegistration from '#models/push_registration'
+import { submit } from '#tests/api'
 import {
   assertRedirect,
   changePasswordRequest,
@@ -13,7 +14,7 @@ import {
 } from '#tests/helpers'
 import { completeOAuth, mockOAuthProviders } from '#tests/oauth'
 import { NATIVE_ORIGIN } from '#services/client_request'
-import type { ApiResponse } from '@japa/api-client'
+import type { ApiClient, ApiResponse } from '@japa/api-client'
 
 const jarOf = (response: ApiResponse): Record<string, string> =>
   JSON.parse(response.header('x-chatter-session') ?? '{}')
@@ -23,7 +24,7 @@ const VERIFIER = 'a-verifier-that-never-leaves-the-webview-0123456789'
 const challengeFor = (verifier: string) => createHash('sha256').update(verifier).digest('base64url')
 
 /** Starts Google sign-in from the app's sign-in sheet; returns the parked token. */
-async function signInSheet(client: Parameters<typeof completeOAuth>[0], assert: any) {
+async function signInSheet(client: ApiClient, assert: any) {
   const { response } = await completeOAuth(client, 'google', {
     appChallenge: challengeFor(VERIFIER),
   })
@@ -34,6 +35,24 @@ async function signInSheet(client: Parameters<typeof completeOAuth>[0], assert: 
   // The sheet's own session is never signed in.
   assert.notExists(response.session('auth_web'))
   return location.searchParams.get('token')!
+}
+
+/** The result, redeemed as the bundled app does: from its own origin, cookies in the jar. */
+async function redeem(client: ApiClient, fields: { token: string; remember?: string }) {
+  const first = await client
+    .get('/app-state')
+    .header('origin', NATIVE_ORIGIN)
+    .header('x-chatter-session', '{}')
+    .accept('json')
+  const jar = jarOf(first)
+  return client
+    .post('/auth/app-handoff')
+    .header('user-agent', APP_UA)
+    .header('origin', NATIVE_ORIGIN)
+    .header('x-chatter-session', JSON.stringify(jar))
+    .header('x-xsrf-token', decodeURIComponent(jar['XSRF-TOKEN']))
+    .json({ verifier: VERIFIER, ...fields })
+    .accept('json')
 }
 
 test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
@@ -75,21 +94,7 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     providers.google(ada)
 
     const token = await signInSheet(client, assert)
-    // As the bundled app sends it: from its own origin, cookies in the jar.
-    const first = await client
-      .get('/app-state')
-      .header('origin', NATIVE_ORIGIN)
-      .header('x-chatter-session', '{}')
-      .accept('json')
-    const jar = jarOf(first)
-    const response = await client
-      .post('/auth/app-handoff')
-      .header('user-agent', APP_UA)
-      .header('origin', NATIVE_ORIGIN)
-      .header('x-chatter-session', JSON.stringify(jar))
-      .header('x-xsrf-token', decodeURIComponent(jar['XSRF-TOKEN']))
-      .json({ token, verifier: VERIFIER })
-      .accept('json')
+    const response = await redeem(client, { token })
 
     response.assertStatus(200)
     assert.equal(response.header('x-chatter-next'), '/start')
@@ -98,6 +103,24 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     assert.property(jarOf(response), 'remember_web')
     // Used up.
     assert.lengthOf(await AppSignIn.all(), 0)
+  })
+
+  test('"Keep me signed in": the app stays signed in unless it was unticked', async ({
+    client,
+    assert,
+  }) => {
+    // An older build sends no choice.
+    for (const [fields, stays] of [
+      [{ remember: '0' }, false],
+      [{ remember: '1' }, true],
+      [{}, true],
+    ] as const) {
+      providers.google(ada)
+      const token = await signInSheet(client, assert)
+      const response = await redeem(client, { token, ...fields })
+      response.assertStatus(200)
+      assert.equal('remember_web' in jarOf(response), stays)
+    }
   })
 
   test('browsers, even ones claiming to be the app, get no "stay signed in" token (L-C)', async ({
@@ -111,12 +134,9 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
 
     // The app's user agent, but not its origin.
     const token = await signInSheet(client, assert)
-    const claimed = await client
-      .post('/auth/app-handoff')
-      .header('user-agent', APP_UA)
-      .json({ token, verifier: VERIFIER })
-      .withCsrfToken()
-      .redirects(0)
+    const claimed = await submit(client, '/auth/app-handoff', {
+      json: { token, verifier: VERIFIER },
+    }).header('user-agent', APP_UA)
     assertRedirect(claimed, '/start')
     const user = await User.findByOrFail('email', 'ada@example.com')
     assert.equal(claimed.session('auth_web'), user.id)
@@ -133,12 +153,9 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     // Older app builds keep it while the legacy setting is on.
     cleanup(overrideConfig('chatter.ios.legacyRememberMe', true))
     const legacyToken = await signInSheet(client, assert)
-    const legacy = await client
-      .post('/auth/app-handoff')
-      .header('user-agent', APP_UA)
-      .json({ token: legacyToken, verifier: VERIFIER })
-      .withCsrfToken()
-      .redirects(0)
+    const legacy = await submit(client, '/auth/app-handoff', {
+      json: { token: legacyToken, verifier: VERIFIER },
+    }).header('user-agent', APP_UA)
     assertRedirect(legacy, '/start')
     assert.ok(legacy.cookie('remember_web')?.value)
   })
@@ -150,7 +167,7 @@ test.group('iOS app: social sign-in through the sign-in sheet', (group) => {
     providers.google(ada)
     providers.google(ada)
     const handoff = (token: string, verifier: string) =>
-      client.post('/auth/app-handoff').json({ token, verifier }).withCsrfToken().redirects(0)
+      submit(client, '/auth/app-handoff', { json: { token, verifier } })
 
     const token = await signInSheet(client, assert)
     const wrong = await handoff(token, 'someone-else')
@@ -197,13 +214,11 @@ test.group('iOS app: staying signed in', (group) => {
     await PushRegistration.create({ userId: user.id, apnsToken: 'ab'.repeat(32) })
     const { session, body } = await changePasswordRequest(user.email!, 'old-password', 'new')
 
-    await client
-      .post('/settings/security/password')
-      .loginAs(user)
-      .withSession(recentlyConfirmed({ 'auth.session_version': 0, ...session }))
-      .json(body)
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/settings/security/password', {
+      as: user,
+      session: recentlyConfirmed({ 'auth.session_version': 0, ...session }),
+      json: body,
+    })
 
     assert.lengthOf(await User.rememberMeTokens.all(user), 0)
     assert.lengthOf(await PushRegistration.all(), 0)
@@ -243,12 +258,10 @@ test.group('iOS app: notifications', (group) => {
     assert.lengthOf(registrations, 1)
     assert.equal(registrations[0].userId, bob.id)
 
-    await client
-      .post('/logout')
-      .loginAs(bob)
-      .withEncryptedCookie('push_registration', moved.cookie('push_registration')!.value)
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/logout', { as: bob }).withEncryptedCookie(
+      'push_registration',
+      moved.cookie('push_registration')!.value
+    )
     assert.lengthOf(await PushRegistration.all(), 0)
   })
 })

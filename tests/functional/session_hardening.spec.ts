@@ -3,6 +3,7 @@ import { PERMISSIONS_POLICY } from '#middleware/security_headers_middleware'
 import User from '#models/user'
 import AuthToken from '#models/auth_token'
 import MagicLinkService from '#services/magic_link_service'
+import { submit } from '#tests/api'
 import {
   changePasswordRequest,
   fakeMagicLinks,
@@ -28,13 +29,11 @@ test.group('Session hardening', (group) => {
     assert.lengthOf(await AuthToken.all(), 1)
 
     const request = await changePasswordRequest(user.email!, null, 'new-password')
-    await client
-      .post('/settings/security/password')
-      .loginAs(user)
-      .withSession(recentlyConfirmed(request.session))
-      .json(request.body)
-      .withCsrfToken()
-      .redirects(0)
+    await submit(client, '/settings/security/password', {
+      as: user,
+      session: recentlyConfirmed(request.session),
+      json: request.body,
+    })
 
     assert.isTrue(await passwordIs(user, 'new-password'))
     assert.lengthOf(await AuthToken.all(), 0)

@@ -1,16 +1,9 @@
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import Message from '#models/mail/message'
 import User from '#models/user'
-import { freshMail, localUser, person, posted, sendThrough } from '#tests/email_helpers'
+import { freshMail, localUser, person, posted, sendThrough, send } from '#tests/email_helpers'
 import { startSmtpServer } from '#tests/smtp'
-
-/** Writes and sends a message as the local account, through the API. */
-async function send(client: any, fields: Record<string, string | null>) {
-  const draft = await api(client).post('/api/mail/drafts', {})
-  const id = draft.body().message.id
-  return api(client).post(`/api/mail/drafts/${id}/send`, fields)
-}
 
 test.group('Writing and sending', (group) => {
   freshMail(group)
@@ -133,10 +126,7 @@ test.group('Writing and sending', (group) => {
 
     // Ada Bcc'd herself: her copy is in her Inbox as well as Sent.
     const own = await Message.query().where('userId', ada.id).orderBy('folder')
-    assert.deepEqual(
-      own.map((m) => m.folder),
-      ['inbox', 'sent']
-    )
+    assert.deepEqual(pluck(own, 'folder'), ['inbox', 'sent'])
 
     // To, Cc and Bcc all go to the server.
     const smtp = await startSmtpServer()
@@ -213,11 +203,9 @@ test.group('Reading and filing', (group) => {
     assert.equal(folders.body().folders.inbox.unread, 0)
 
     // A message cannot be moved into Sent or Drafts by hand.
-    const response = await client
-      .patch(`/api/mail/messages/${received.id}`)
-      .json({ folder: 'sent' })
-      .accept('json')
-      .withCsrfToken()
+    const response = await api(client).patch(`/api/mail/messages/${received.id}`, {
+      folder: 'sent',
+    })
     response.assertStatus(422)
 
     // Star, move, trash, restore and delete for good.
@@ -276,20 +264,14 @@ test.group('Reading and filing', (group) => {
     const draft = reply.body().message
     assert.equal(draft.subject, 'Re: Notes')
     // Replying to her own message goes to whoever it was sent to.
-    assert.deepEqual(
-      draft.to.map((a: any) => a.address),
-      ['bob@example.com']
-    )
+    assert.deepEqual(pluck(draft.to, 'address'), ['bob@example.com'])
     assert.include(draft.textBody, '> First line')
 
     const all = await api(client).post('/api/mail/drafts', {
       replyTo: received.id,
       mode: 'replyAll',
     })
-    assert.deepEqual(
-      all.body().message.cc.map((a: any) => a.address),
-      []
-    )
+    assert.deepEqual(pluck(all.body().message.cc, 'address'), [])
 
     const forward = await api(client).post('/api/mail/drafts', {
       replyTo: received.id,

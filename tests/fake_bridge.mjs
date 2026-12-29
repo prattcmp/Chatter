@@ -140,6 +140,8 @@ const smtp = new SMTPServer({
 
 const listening = (server) =>
   new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)))
+// As in tests/imap.ts: without this, each command waits for a delayed ACK.
+imap.server.prependListener('connection', (socket) => socket.setNoDelay(true))
 await listening(imap)
 await listening(smtp.server ?? createServer())
 const ports = () => [
@@ -302,6 +304,8 @@ server.listen(socket, () => {
     JSON.stringify({ port: 0, cert: state.cert, token, fileSocketPath: socket })
   )
   tell(1, [[14, []]])
+  // Started by a test that ended before it got to talk to it.
+  setTimeout(() => events ?? process.exit(1), 30_000).unref()
 })
 // Told by a test how far it is with bringing in someone's mailbox: "ada 0.25 90000", or "ada done".
 process.on('SIGUSR1', () => {

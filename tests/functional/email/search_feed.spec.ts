@@ -1,13 +1,8 @@
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import { DateTime } from 'luxon'
 import Message from '#models/mail/message'
-import { freshMail, localUser, person } from '#tests/email_helpers'
-
-async function send(client: any, fields: Record<string, string | number>) {
-  const draft = await api(client).post('/api/mail/drafts', {})
-  return api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, fields)
-}
+import { blankMessage, freshMail, localUser, person, send } from '#tests/email_helpers'
 
 /** Reads the whole feed from a cursor, as the apps do. */
 async function readFeed(client: any, cursor: string | null) {
@@ -41,16 +36,11 @@ test.group('Search feed for the apps', (group) => {
     const now = DateTime.now()
     await Message.createMany(
       Array.from({ length: 205 }, (_, i) => ({
+        ...blankMessage(),
         userId: user.id,
         folder: 'archive' as const,
         subject: `Old ${i}`,
         textBody: 'x'.repeat(i === 0 ? 30_000 : 10),
-        snippet: '',
-        to: [],
-        cc: [],
-        bcc: [],
-        replyTo: [],
-        source: 'imap' as const,
         date: now.minus({ days: i }),
       }))
     )
@@ -78,29 +68,11 @@ test.group('Search feed for the apps', (group) => {
 
     // Another user's mail isn't in the feed, and a bad cursor starts over.
     const other = await person('x@example.com')
-    await Message.create({
-      userId: other.id,
-      folder: 'inbox',
-      subject: 'Not yours',
-      textBody: '',
-      snippet: '',
-      to: [],
-      cc: [],
-      bcc: [],
-      replyTo: [],
-      source: 'imap',
-      date: DateTime.now(),
-    })
+    await Message.create({ ...blankMessage(), userId: other.id, subject: 'Not yours' })
     await send(client, { to: 'ada@example.com', subject: 'Mine' })
     const secondFeed = await readFeed(client, 'not-a-cursor')
-    assert.notInclude(
-      secondFeed.messages.map((m) => m.subject),
-      'Not yours'
-    )
-    assert.include(
-      secondFeed.messages.map((m) => m.subject),
-      'Mine'
-    )
+    assert.notInclude(pluck(secondFeed.messages, 'subject'), 'Not yours')
+    assert.include(pluck(secondFeed.messages, 'subject'), 'Mine')
   })
 
   test('the next sync sends only what changed since, and the ids show what went', async ({
@@ -128,10 +100,7 @@ test.group('Search feed for the apps', (group) => {
 
     // Only the latest change is sent again (the overlap), not older mail.
     const again = await readFeed(client, after.cursor)
-    assert.deepEqual(
-      again.messages.map((m) => m.id),
-      [target.id]
-    )
+    assert.deepEqual(pluck(again.messages, 'id'), [target.id])
 
     // Deleted for good: the count and the ids say so.
     await api(client).delete(`/api/mail/messages/${target.id}`)

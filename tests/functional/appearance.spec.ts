@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import User from '#models/user'
+import { api } from '#tests/api'
 import { withSignIn } from '#tests/helpers'
 
 /**
@@ -12,7 +13,7 @@ test.group('Settings / appearance', (group) => {
 
   test('opens for a signed-in account; a signed-out fetch gets 401', async ({ client }) => {
     const user = await User.create({ email: 'ada@example.com', fullName: 'Ada' })
-    const response = await client.get('/settings/appearance').loginAs(user).accept('json')
+    const response = await api(client, user).get('/settings/appearance')
     response.assertStatus(200)
     response.assertBody({})
 

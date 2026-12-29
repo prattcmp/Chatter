@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { pluck } from '#tests/api'
 import { forwardSubject, quote, replyRecipients, replySubject } from '#shared/mail/compose'
 
 const original = {
@@ -33,16 +34,12 @@ test.group('Replies and forwards', () => {
       cc: [],
     })
     const all = replyRecipients(original, 'ADA@example.com', true)
-    assert.deepEqual(
-      all.cc.map((a) => a.address),
-      ['carol@example.com', 'dave@example.com']
-    )
+    assert.deepEqual(pluck(all.cc, 'address'), ['carol@example.com', 'dave@example.com'])
 
     // Reply-To wins over From.
     const list = { ...original, replyTo: [{ name: 'List', address: 'list@example.com' }] }
-    assert.deepEqual(
-      replyRecipients(list, 'ada@example.com', false).to.map((a) => a.address),
-      ['list@example.com']
-    )
+    assert.deepEqual(pluck(replyRecipients(list, 'ada@example.com', false).to, 'address'), [
+      'list@example.com',
+    ])
   })
 })

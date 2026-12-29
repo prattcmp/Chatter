@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import type { Group } from '@japa/runner/core'
+import { api, pluck } from '#tests/api'
 import User from '#models/user'
 import Message from '#models/mail/message'
 import LocalAi from '#services/mail/local_ai'
@@ -17,10 +18,16 @@ import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import { ProtonLogin } from '#proton/login'
 import { emptyState } from '#proton/account'
 import { newBridgePassword } from '#proton/bridge'
-import { rawMessage, startImapServer } from '#tests/imap'
+import { imapAccount, rawMessage, startImapServer } from '#tests/imap'
 
 const TOKEN = 'local-engine-token-0123456789'
 const bearer = `Bearer ${TOKEN}`
+
+function freshLocalMail(group: Group) {
+  freshMail(group)
+  const engine = { enabled: true, token: TOKEN, origin: 'app://chatter', name: 'Me' }
+  group.each.setup(() => overrideConfig('local_mail', engine))
+}
 
 /**
  * Local mail mode: this server run by the desktop app as its own mail
@@ -28,15 +35,7 @@ const bearer = `Bearer ${TOKEN}`
  * the token; it has one user, made on first use.
  */
 test.group('Local mail mode (the desktop app’s mail engine)', (group) => {
-  freshMail(group)
-  group.each.setup(() =>
-    overrideConfig('local_mail', {
-      enabled: true,
-      token: TOKEN,
-      origin: 'app://chatter',
-      name: 'Me',
-    })
-  )
+  freshLocalMail(group)
 
   test('serves only mail, and only with the token', async ({ client }) => {
     const accounts = (authorization?: string) => {
@@ -107,14 +106,10 @@ test.group('Local mail mode (the desktop app’s mail engine)', (group) => {
 
     const imap = await startImapServer([{ raw: rawMessage(1), flags: [] }])
     cleanup(() => imap.close())
-    const added = await client.post('/api/mail/accounts').header('authorization', bearer).json({
-      emailAddress: 'ada@example.com',
-      imapHost: '127.0.0.1',
-      imapPort: imap.port,
-      imapSecure: false,
-      imapUsername: 'testuser',
-      imapPassword: 'testpass',
-    })
+    const added = await client
+      .post('/api/mail/accounts')
+      .header('authorization', bearer)
+      .json(imapAccount(imap.port))
     added.assertStatus(201)
 
     const users = await User.all()
@@ -125,10 +120,7 @@ test.group('Local mail mode (the desktop app’s mail engine)', (group) => {
     synced.assertStatus(200)
     synced.assertBodyContains({ fetched: 1, error: null })
     const stored = await Message.query().where('userId', users[0].id)
-    assert.deepEqual(
-      stored.map((m) => m.subject),
-      ['Outside message 1']
-    )
+    assert.deepEqual(pluck(stored, 'subject'), ['Outside message 1'])
 
     const list = await client
       .get('/api/mail/messages')
@@ -173,15 +165,7 @@ test.group('Local mail mode off', (group) => {
 })
 
 test.group('Local mail mode: settings copied from the server, Proton brought over', (group) => {
-  freshMail(group)
-  group.each.setup(() =>
-    overrideConfig('local_mail', {
-      enabled: true,
-      token: TOKEN,
-      origin: 'app://chatter',
-      name: 'Me',
-    })
-  )
+  freshLocalMail(group)
   group.each.teardown(() => ProtonBridgeService.stop())
 
   const settings = (overrides: Record<string, unknown> = {}) => ({
@@ -243,17 +227,17 @@ test.group('Local mail mode: settings copied from the server, Proton brought ove
       { type: 'label', labelId: 7 },
     ])
     assert.deepEqual(
-      rule.conditions.filter((c) => c.field === 'account').map((c) => c.value),
+      pluck(
+        rule.conditions.filter((c) => c.field === 'account'),
+        'value'
+      ),
       [0, 2]
     )
 
     const template = await Template.findOrFail(4)
     assert.equal(template.subject, 'Thank you')
     const senders = await TrustedSender.query().where('userId', user.id)
-    assert.deepEqual(
-      senders.map((s) => s.address),
-      ['news@example.com']
-    )
+    assert.deepEqual(pluck(senders, 'address'), ['news@example.com'])
     const vacation = await MailSettings.findOrFail(user.id)
     assert.isTrue(vacation.vacationEnabled)
     assert.equal(vacation.vacationSubject, 'Away')

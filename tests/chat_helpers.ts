@@ -5,7 +5,8 @@ import { fromStorable, toStorable } from '#shared/e2ee/storable'
 import { ChatClient } from '#shared/chat/client'
 import { isGone } from '#shared/chat/protocol'
 import type { Anonymous, LocalStore } from '#shared/chat/vault'
-import { TestDevice, call } from '#tests/e2ee_helpers'
+import { api } from '#tests/api'
+import { TestDevice } from '#tests/e2ee_helpers'
 import env from '#start/env'
 import { DateTime } from 'luxon'
 import User from '#models/user'
@@ -94,7 +95,7 @@ export class TestBrowser {
     if (sameAs) {
       const { identity } = sameAs.device.local
       const { registration, secrets } = generateDevice(identity, EPOCHS)
-      const response = await call(http, user, null, 'post', '/e2ee/devices', {
+      const response = await api(http, user).post('/e2ee/devices', {
         name: 'Another browser',
         registration,
       })

@@ -5,6 +5,7 @@ import E2eeDevice from '#models/e2ee_device'
 import User from '#models/user'
 import { MAX_DEVICES_PER_USER, MAX_PASSKEYS_PER_USER } from '#services/e2ee_service'
 import { EPOCHS, generateDevice } from '#shared/e2ee/keys'
+import { api } from '#tests/api'
 import { TestDevice, call } from '#tests/e2ee_helpers'
 import { recentlyConfirmed, withSignIn } from '#tests/helpers'
 import E2eeUnlockMethod from '#models/e2ee_unlock_method'
@@ -18,7 +19,7 @@ test.group('Encryption devices', (group) => {
     const first = await TestDevice.create(client, ada)
     const register = async () => {
       const { registration } = generateDevice(first.local.identity, EPOCHS)
-      const response = await call(client, ada, null, 'post', '/e2ee/devices', {
+      const response = await api(client, ada).post('/e2ee/devices', {
         name: 'Test browser',
         registration,
       })
@@ -38,7 +39,7 @@ test.group('Encryption devices', (group) => {
     assert.lengthOf(ids, MAX_DEVICES_PER_USER)
     assert.notInclude(ids, second)
     assert.includeMembers(ids, [first.deviceId, latest])
-  }).timeout(30_000)
+  })
 
   test('passkeys only, up to a limit; revoking takes the device secret or confirming', async ({
     client,
@@ -54,7 +55,7 @@ test.group('Encryption devices', (group) => {
       wrappedAmk: { iv: toB64(randomBytes(12)), ct: toB64(randomBytes(48)) },
     })
     const addMethod = (kind: string) =>
-      call(client, ada, null, 'post', '/e2ee/unlock-methods', { method: method(kind) })
+      api(client, ada).post('/e2ee/unlock-methods', { method: method(kind) })
 
     // A borrowed session can't add a recovery key or password of its own.
     for (const kind of ['recovery', 'password']) {
@@ -72,7 +73,7 @@ test.group('Encryption devices', (group) => {
 
     // A browser revokes its own device with the secret it got when it registered.
     const { registration } = generateDevice(phone.local.identity, EPOCHS)
-    const registered = await call(client, ada, null, 'post', '/e2ee/devices', {
+    const registered = await api(client, ada).post('/e2ee/devices', {
       name: 'Test browser',
       registration,
     })
@@ -102,13 +103,9 @@ test.group('Encryption devices', (group) => {
     const device = await E2eeDevice.findByOrFail('publicId', phone.deviceId)
     assert.isNull(device.revokedAt)
     // After confirming it's them, they can.
-    const confirmed = await call(
-      client,
-      ada,
-      null,
-      'delete',
-      `/e2ee/devices/${phone.deviceId}`
-    ).withSession(recentlyConfirmed())
+    const confirmed = await api(client, ada)
+      .delete(`/e2ee/devices/${phone.deviceId}`)
+      .withSession(recentlyConfirmed())
     confirmed.assertStatus(200)
-  }).timeout(30_000)
+  })
 })

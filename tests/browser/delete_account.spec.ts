@@ -34,7 +34,7 @@ test.group('Browser: deleting an account', (group) => {
     await again.getByTestId('delete-account').click()
     await again.waitForURL((url) => !url.pathname.startsWith('/settings'))
     assert.isNull(await User.find(user.id))
-  }).timeout(60_000)
+  })
 
   test('an answer that never comes back still counts when the account is gone', async ({
     visit,
@@ -58,5 +58,5 @@ test.group('Browser: deleting an account', (group) => {
     await page.getByTestId('delete-account').click()
     await page.waitForURL((url) => !url.pathname.startsWith('/settings'))
     assert.isNull(await User.find(user.id))
-  }).timeout(60_000)
+  })
 })

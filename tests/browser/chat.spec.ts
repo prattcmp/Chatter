@@ -1,101 +1,31 @@
-import { readFileSync } from 'node:fs'
 import { test } from '@japa/runner'
-import type { BrowserContext, Page } from 'playwright'
-import app from '@adonisjs/core/services/app'
-import env from '#start/env'
+import type { Page } from 'playwright'
 import User from '#models/user'
-import SmsService from '#services/sms_service'
 import { fakeMagicLinks, givePassword, withSignIn } from '#tests/helpers'
-import { confirmMagicLink, fill, follow, submit } from './helpers.js'
+import { fakeTexts, texts } from '#tests/sms'
+import {
+  addPasskeyAuthenticator,
+  addRecipient,
+  chatPathOf,
+  closeBrowsers,
+  fill,
+  message,
+  newBrowser,
+  person,
+  saveRecoveryKey,
+  sendMessage,
+  setUpEncryption,
+  signIn,
+  signInWithLink,
+} from './helpers.js'
 
 /**
- * Chat end to end in a real browser: encryption setup (passkey via a
- * virtual authenticator with PRF, or a password, which passwordless
- * accounts create right there), live delivery between two people, names
- * revealed on reply, and unlocking on fresh browsers.
+ * Chat end to end in a real browser: live delivery between two people, names
+ * revealed on reply, being several people, and messages that go away.
  */
-
-const contexts: BrowserContext[] = []
 
 // Runs in the page (inside evaluate), where it exists; the tests' types have no DOM.
 declare function getComputedStyle(element: unknown): { opacity: string }
-
-/** Each person gets their own browser (separate cookies and IndexedDB). */
-async function newBrowser(
-  browser: { newContext: (options?: object) => Promise<BrowserContext> },
-  options: object = {}
-) {
-  const context = await browser.newContext({ baseURL: env.get('APP_URL'), ...options })
-  context.setDefaultTimeout(20_000)
-  contexts.push(context)
-  return context
-}
-
-async function signIn(page: Page, email: string) {
-  await page.goto('/login')
-  await fill(page, 'email', email)
-  await submit(page, '/login')
-  await page.waitForURL('**/auth/check-email')
-  await follow(page, '/login/password')
-  await page.waitForURL('**/login/password')
-  await fill(page, 'password', 'secret-password')
-  await submit(page, '/login/password')
-  await page.waitForURL('**/chats')
-}
-
-/** Signs in with an emailed link (no password typed, so none to reuse). */
-async function signInWithLink(page: Page, email: string, links: ReturnType<typeof fakeMagicLinks>) {
-  await page.goto('/login')
-  await fill(page, 'email', email)
-  await submit(page, '/login')
-  await page.waitForURL('**/auth/check-email')
-  await confirmMagicLink(page, links.lastUrl())
-  await page.waitForURL('**/chats')
-}
-
-/** A platform authenticator (like Touch ID) that supports the PRF extension. */
-async function addPasskeyAuthenticator(context: BrowserContext, page: Page, { prf = true } = {}) {
-  const cdp = await context.newCDPSession(page)
-  await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      ctap2Version: 'ctap2_1',
-      transport: 'internal',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      hasPrf: prf,
-      automaticPresenceSimulation: true,
-    },
-  })
-}
-
-/** Saves the recovery key shown after choosing how to protect the keys. */
-async function saveRecoveryKey(page: Page) {
-  const recoveryKey = (await page.getByTestId('recovery-key').textContent())!.trim()
-  await page.getByTestId('e2ee-recovery-saved').click()
-  await page.locator('[name="message"]').waitFor()
-  return recoveryKey
-}
-
-/** A passwordless account creates its password here (it also signs in). */
-async function setUpWithNewPassword(page: Page, password: string) {
-  await page.getByTestId('e2ee-start').click()
-  await page.getByTestId('e2ee-use-password').click()
-  await fill(page, 'e2eeNewPassword', password)
-  await fill(page, 'e2eeNewPasswordAgain', password)
-  await page.getByTestId('e2ee-choose-password-setup').click()
-  return saveRecoveryKey(page)
-}
-
-/** Right after a password sign-in: nothing to type, the password is reused. */
-async function setUpWithAccountPassword(page: Page) {
-  await page.getByTestId('e2ee-start').click()
-  await page.getByTestId('e2ee-use-password').click()
-  await page.getByTestId('e2ee-choose-password-setup').click()
-  return saveRecoveryKey(page)
-}
 
 async function setUpWithPasskey(page: Page) {
   await page.getByTestId('e2ee-start').click()
@@ -103,45 +33,8 @@ async function setUpWithPasskey(page: Page) {
   return saveRecoveryKey(page)
 }
 
-/** The open chat's address. A reload is needed to open it with goto(). */
-function chatPathOf(page: Page) {
-  const url = new URL(page.url())
-  return `${url.pathname}${url.hash}`
-}
-
-/** Someone with a password, in their own browser, signed in with encryption set up. */
-async function person(
-  browser: Parameters<typeof newBrowser>[0],
-  name: string,
-  options: object = {}
-) {
-  const email = `${name.split(' ')[0].toLowerCase()}@example.com`
-  await givePassword(await User.create({ email, fullName: name }))
-  const context = await newBrowser(browser, options)
-  const page = await context.newPage()
-  await signIn(page, email)
-  const recoveryKey = await setUpWithAccountPassword(page)
-  return { context, page, recoveryKey }
-}
-
-/** Starts a chat with `to` from the "To:" box. */
-async function addRecipient(page: Page, to: string) {
-  await page.locator('[name="recipient"]').fill(to)
-  await page.locator('[name="recipient"]').press('Enter')
-}
-
-const message = (page: Page, text: string) => page.getByTestId('message').filter({ hasText: text })
-
-async function sendMessage(page: Page, text: string) {
-  await page.locator('[name="message"]').fill(text)
-  await page.locator('[name="message"]').press('Enter')
-}
-
 test.group('Browser: chat', (group) => {
-  // Also after a failure: an open page's live connection keeps the server up.
-  group.each.teardown(async () => {
-    for (const context of contexts.splice(0)) await context.close()
-  })
+  closeBrowsers(group)
   withSignIn(group)
 
   test('two people chat end to end (one found by phone); names appear only after a reply', async ({
@@ -151,16 +44,15 @@ test.group('Browser: chat', (group) => {
   }) => {
     const links = fakeMagicLinks()
     cleanup(links.restore)
-    const sms = SmsService.fake()
-    cleanup(sms.restore)
+    cleanup(fakeTexts())
     await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
     // Grace has no password: she signs in by link and creates one to protect her keys.
     await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
 
     const graceContext = await newBrowser(browser)
     const grace = await graceContext.newPage()
-    await signInWithLink(grace, 'grace@example.com', links)
-    await setUpWithNewPassword(grace, 'tidal-kettle-orbit')
+    await signInWithLink(grace, links, { email: 'grace@example.com' })
+    await setUpEncryption(grace, 'tidal-kettle-orbit')
 
     // Grace adds her number: a code is texted to it, and she types it back.
     await grace.goto('/settings/security')
@@ -172,8 +64,7 @@ test.group('Browser: chat', (group) => {
     await fill(grace, 'phone', '(415) 555-0123')
     await grace.locator('[name="phone"]').press('Enter')
     await grace.locator('[name="code"]').waitFor()
-    const code = /\b(\d{6})\b/.exec(sms.sent.at(-1)!.body)![1]
-    await fill(grace, 'code', code)
+    await fill(grace, 'code', texts.code)
     await grace.locator('[name="code"]').press('Enter')
     await grace.waitForURL('**/settings/security')
     const shown = await grace.getByTestId('account-phone').textContent()
@@ -184,7 +75,7 @@ test.group('Browser: chat', (group) => {
     const adaContext = await newBrowser(browser)
     const ada = await adaContext.newPage()
     await addPasskeyAuthenticator(adaContext, ada)
-    await signIn(ada, 'ada@example.com')
+    await signIn(ada)
     await setUpWithPasskey(ada)
 
     // Ada writes to the number, without its country code (a short one is refused).
@@ -305,198 +196,6 @@ test.group('Browser: chat', (group) => {
     await message(ada, 'Hi Ada').waitFor()
   })
 
-  test('images are sent encrypted, asked about, shown and saved', async ({ browser, assert }) => {
-    // Grace wants to be asked about each image.
-    const { page: grace } = await person(browser, 'Grace Hopper')
-    await grace.goto('/settings/messages')
-    await grace.getByTestId('images-ask').check()
-    await grace.getByText('Saved.').waitFor()
-
-    const { page: ada } = await person(browser, 'Ada Lovelace')
-    // The chat starts with the image itself.
-    await addRecipient(ada, 'grace@example.com')
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-      'base64'
-    )
-    await ada
-      .getByTestId('image-input')
-      .setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png })
-    await ada.getByTestId('composer-image').waitFor()
-    await sendMessage(ada, 'A tiny sunset')
-    await ada.waitForURL(/\/chats#/)
-    const sent = message(ada, 'A tiny sunset')
-    await sent.locator('img').waitFor()
-
-    // Grace sees only that there's an image until she asks for it.
-    await grace.goto('/chats')
-    await grace.getByTestId('chat-link').click()
-    const received = message(grace, 'A tiny sunset')
-    await received.getByTestId('image-ask').waitFor()
-    assert.equal(await received.locator('img').count(), 0)
-    await received.getByTestId('image-show').click()
-    await received.locator('img').waitFor()
-
-    // Opened full screen, it can be saved (a download outside the iPhone app).
-    await received.getByRole('button', { name: 'Open image' }).click()
-    await grace.getByTestId('image-viewer').waitFor()
-    const [download] = await Promise.all([
-      grace.waitForEvent('download'),
-      grace.getByTestId('image-save').click(),
-    ])
-    assert.match(download.suggestedFilename(), /^Chatter .+\.jpeg$/)
-    await grace.keyboard.press('Escape')
-
-    // Kept in her vault: still there after a reload, without asking again.
-    await grace.reload()
-    await grace.getByTestId('chat-link').click()
-    await received.locator('img').waitFor()
-  })
-
-  test('videos are re-encoded with their progress shown, then asked about and played', async ({
-    browser,
-    assert,
-  }) => {
-    // Two seconds, tagged with a title and where it was filmed.
-    const clip = readFileSync(app.makePath('tests/fixtures/video/clip.mp4'))
-    const pickClip = (page: Page) =>
-      page
-        .getByTestId('image-input')
-        .setInputFiles({ name: 'clip.mp4', mimeType: 'video/mp4', buffer: clip })
-
-    const { page: grace } = await person(browser, 'Grace Hopper')
-    await grace.goto('/settings/messages')
-    await grace.getByTestId('images-ask').check()
-    await grace.getByText('Saved.').waitFor()
-
-    const { page: ada } = await person(browser, 'Ada Lovelace')
-    // Every status the bubble shows, however briefly. (As a string: these
-    // tests are type-checked without the DOM's types.)
-    await ada.evaluate(`{
-      const seen = (window.videoStatuses = [])
-      new MutationObserver(() => {
-        for (const el of document.querySelectorAll('[data-testid="video-status"]')) {
-          const text = el.textContent.trim()
-          if (text && seen.at(-1) !== text) seen.push(text)
-        }
-      }).observe(document.body, { subtree: true, childList: true, characterData: true })
-    }`)
-    const statuses = () => ada.evaluate<string[]>('window.videoStatuses')
-    const requests: string[] = []
-    ada.on('request', (request) => {
-      const operation = request.url().split('/m/')[1]
-      if (operation?.startsWith('blob/') || operation === 'door/invite') requests.push(operation)
-    })
-
-    // The chat starts with a video: prepared in the draft, then the chat
-    // opens and the parts go up. The parts are held here for a moment.
-    let releaseParts = () => {}
-    const partsHeld = new Promise<void>((resolve) => (releaseParts = resolve))
-    await ada.route('**/m/blob/part', async (route) => {
-      await partsHeld
-      await route.continue()
-    })
-    await addRecipient(ada, 'grace@example.com')
-    await pickClip(ada)
-    await ada.getByTestId('composer-video').waitFor()
-    await sendMessage(ada, 'First light')
-    const first = message(ada, 'First light')
-    await first.getByTestId('video-status').waitFor()
-    await ada.waitForURL(/\/chats#/)
-    // Its row says so in the chat list, and nobody has been invited yet.
-    await ada.getByTestId('chat-video-status').filter({ hasText: 'Sending video' }).waitFor()
-    assert.notInclude(requests, 'door/invite')
-
-    // Leaving the iOS app: the background time waits for the video.
-    // (`void`: evaluate would otherwise wait for the promise.)
-    await ada.evaluate(
-      'window.backgroundDone = false; void window.chatterSendPending().then(() => (window.backgroundDone = true))'
-    )
-    await ada.waitForTimeout(1000)
-    assert.isFalse(await ada.evaluate<boolean>('window.backgroundDone'))
-    releaseParts()
-    await first.getByTestId('video-play').waitFor()
-    await ada.waitForFunction('window.backgroundDone === true', undefined, { timeout: 10_000 })
-    await ada.unrouteAll({ behavior: 'wait' })
-    // Sent: the row is back to normal, and the invitation went with it.
-    await ada.getByTestId('chat-video-status').waitFor({ state: 'detached' })
-    assert.include(requests, 'door/invite')
-
-    // Cancelled while it's being started: nothing more goes up.
-    const partsBefore = requests.filter((r) => r === 'blob/part').length
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    await ada.route('**/m/blob/put', async (route) => {
-      await held
-      await route.continue()
-    })
-    await pickClip(ada)
-    await ada.getByTestId('composer-video').waitFor()
-    await sendMessage(ada, 'Never mind')
-    const cancelled = message(ada, 'Never mind')
-    await cancelled.getByTestId('video-status').filter({ hasText: 'Encrypting' }).waitFor()
-    await cancelled.getByTestId('video-cancel').click()
-    await cancelled.waitFor({ state: 'detached' })
-    release()
-    await ada.unrouteAll({ behavior: 'wait' })
-    await ada.waitForTimeout(500)
-    assert.equal(requests.filter((r) => r === 'blob/part').length, partsBefore)
-
-    // The parts can't go up at first: it says so, and a retry carries on.
-    let failing = true
-    await ada.route('**/m/blob/part', (route) => (failing ? route.abort() : route.continue()))
-    await pickClip(ada)
-    await sendMessage(ada, 'Waves')
-    const sent = message(ada, 'Waves')
-    await sent.getByTestId('video-status').filter({ hasText: 'Tap to retry' }).waitFor()
-    const { length: before } = await statuses()
-    const puts = requests.filter((r) => r === 'blob/put').length
-    failing = false
-    await sent.getByTestId('video-retry').click()
-    await sent.getByTestId('video-play').waitFor()
-    const all = await statuses()
-    assert.isTrue(all.some((s) => /^Preparing video… \d+%$/.test(s)))
-    assert.isTrue(all.some((s) => /^Sending… \d of 2$/.test(s)))
-    // Not re-encoded, nor started again, on retry.
-    assert.isFalse(all.slice(before).some((s) => s.startsWith('Preparing')))
-    assert.equal(requests.filter((r) => r === 'blob/put').length, puts)
-
-    // What was sent is a fresh MP4, without the original's tags.
-    await sent.getByTestId('video-play').click()
-    await ada.getByTestId('video-player').waitFor()
-    const [download] = await Promise.all([
-      ada.waitForEvent('download'),
-      ada.getByTestId('video-save').click(),
-    ])
-    assert.match(download.suggestedFilename(), /^Chatter .+\.mp4$/)
-    const path = await download.path()
-    const saved = readFileSync(path!)
-    assert.equal(saved.subarray(4, 8).toString(), 'ftyp')
-    assert.notInclude(saved.toString('latin1'), '37.7749')
-    assert.notInclude(saved.toString('latin1'), 'Secret place')
-    await ada.keyboard.press('Escape')
-
-    // Grace is asked first, then downloads and plays it.
-    await grace.goto('/chats')
-    await grace.getByTestId('chat-link').click()
-    // The chat came with its first video, invited with it.
-    const opening = message(grace, 'First light')
-    await opening.getByTestId('video-ask').waitFor()
-    const received = message(grace, 'Waves')
-    await received.getByTestId('video-ask').waitFor()
-    await received.getByTestId('video-download').click()
-    await received.getByTestId('video-play').click()
-    const player = grace.getByTestId('video-player')
-    await player.waitFor()
-    await grace.waitForFunction(
-      `document.querySelector('[data-testid="video-player"]')?.videoWidth > 0`
-    )
-    const width = await player.evaluate(
-      (video) => (video as unknown as { videoWidth: number }).videoWidth
-    )
-    assert.equal(width, 480)
-  })
-
   test('one person can be two people, and change names', async ({ browser, assert }) => {
     await givePassword(await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' }))
     await givePassword(await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' }))
@@ -513,9 +212,9 @@ test.group('Browser: chat', (group) => {
       })
     }
     await signIn(grace, 'grace@example.com')
-    await setUpWithAccountPassword(grace)
-    await signIn(ada, 'ada@example.com')
-    await setUpWithAccountPassword(ada)
+    await setUpEncryption(grace)
+    await signIn(ada)
+    await setUpEncryption(ada)
 
     const addGrace = () => addRecipient(ada, 'grace@example.com')
     const rename = async (name: string) => {
@@ -576,7 +275,7 @@ test.group('Browser: chat', (group) => {
     // Her other browser uses the same name.
     const laptop = await newBrowser(browser)
     const second = await laptop.newPage()
-    await signIn(second, 'ada@example.com')
+    await signIn(second)
     await second.getByTestId('chat-link').first().click()
     await message(second, 'Who is this?').waitFor()
     await sendMessage(second, 'From my laptop')
@@ -593,13 +292,7 @@ test.group('Browser: chat', (group) => {
   }) => {
     const pages: Page[] = []
     for (const name of ['Ada', 'Grace']) {
-      const email = `${name.toLowerCase()}@example.com`
-      await givePassword(await User.create({ email, fullName: name }), 'secret-password')
-      const context = await newBrowser(browser)
-      const page = await context.newPage()
-      await page.clock.install()
-      await signIn(page, email)
-      await setUpWithAccountPassword(page)
+      const { page } = await person(browser, name, { clock: true })
       pages.push(page)
     }
     const [ada, grace] = pages
@@ -677,7 +370,7 @@ test.group('Browser: chat', (group) => {
     await ada.getByTestId('open-retention').click()
     await ada.getByTestId('retention-panel').waitFor()
     assert.isTrue(await ada.evaluate('document.documentElement.scrollWidth <= innerWidth'))
-  }).timeout(120_000)
+  })
 
   test('with the options button hidden, tapping a message opens its options', async ({
     browser,
@@ -733,148 +426,5 @@ test.group('Browser: chat', (group) => {
     await message(grace, 'Tap me').hover()
     await graceOptions.click()
     await message(grace, 'Tap me').getByTestId('message-copy').waitFor()
-  }).timeout(120_000)
-
-  test('new browsers unlock by password or recovery key, and Settings replaces the key', async ({
-    browser,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await person(browser, 'Grace Hopper')
-    const { page: ada, recoveryKey: oldKey } = await person(browser, 'Ada Lovelace')
-
-    await addRecipient(ada, 'grace@example.com')
-    await sendMessage(ada, 'Remember this')
-    await ada.waitForURL(/\/chats#/)
-    await message(ada, 'Remember this').waitFor()
-    const chatPath = chatPathOf(ada)
-
-    // A fresh browser: signing in with the password unlocks the keys too.
-    const laptop = await newBrowser(browser)
-    const second = await laptop.newPage()
-    await signIn(second, 'ada@example.com')
-    await second.locator('[name="message"]').waitFor()
-    await second.goto(`/chats?fresh${chatPath.slice('/chats'.length)}`)
-    await message(second, 'Remember this').waitFor()
-
-    // Signed in by link instead: the gate asks for the account password.
-    const tablet = await newBrowser(browser)
-    const third = await tablet.newPage()
-    await signInWithLink(third, 'ada@example.com', links)
-    // Waiting for the person, so the sidebar mustn't say it's loading.
-    await third.getByTestId('sidebar').getByText('Your chats are locked.').waitFor()
-    await third.getByTestId('e2ee-choose-password').click()
-    await fill(third, 'e2eeUnlockPassword', 'wrong password')
-    await third.locator('[name="e2eeUnlockPassword"]').press('Enter')
-    await third.getByRole('alert').waitFor()
-    await fill(third, 'e2eeUnlockPassword', 'secret-password')
-    await third.locator('[name="e2eeUnlockPassword"]').press('Enter')
-    await third.getByTestId('e2ee-skip-passkey').click()
-    await third.goto(`/chats?fresh${chatPath.slice('/chats'.length)}`)
-    await message(third, 'Remember this').waitFor()
-
-    // Settings show the email, and make a new recovery key.
-    await ada.goto('/settings/security')
-    const shownEmail = await ada.getByTestId('account-email').textContent()
-    assert.equal(shownEmail?.trim(), 'ada@example.com')
-    // A full load, so the password from sign-in isn't in memory: it asks.
-    await ada.goto('/settings/security/recovery-key')
-    await fill(ada, 'password', 'wrong password')
-    await ada.locator('[name="password"]').press('Enter')
-    await ada.getByRole('alert').waitFor()
-    await fill(ada, 'password', 'secret-password')
-    await ada.locator('[name="password"]').press('Enter')
-    const newKey = (await ada.getByTestId('new-recovery-key').textContent())!.trim()
-    assert.notEqual(newKey, oldKey)
-    await ada.getByTestId('recovery-key-saved').click()
-    await ada.getByTestId('recovery-key-replaced').waitFor()
-
-    // On a new browser the old recovery key no longer unlocks; the new one does.
-    const phone = await newBrowser(browser)
-    const fourth = await phone.newPage()
-    await signInWithLink(fourth, 'ada@example.com', links)
-    await fourth.getByTestId('e2ee-choose-recovery').click()
-    await fill(fourth, 'e2eeRecoveryKey', oldKey)
-    await fourth.locator('form:has([name="e2eeRecoveryKey"]) [type="submit"]').click()
-    await fourth.getByRole('alert').waitFor()
-    await fill(fourth, 'e2eeRecoveryKey', newKey)
-    await fourth.locator('form:has([name="e2eeRecoveryKey"]) [type="submit"]').click()
-    await fourth.getByTestId('e2ee-skip-passkey').click()
-    await fourth.goto(`/chats?fresh${chatPath.slice('/chats'.length)}`)
-    await message(fourth, 'Remember this').waitFor()
-    assert.isTrue(await message(fourth, 'Remember this').isVisible())
-  })
-
-  test('a passkey without PRF offers a password; with the server down, the page says so', async ({
-    browser,
-    assert,
-    cleanup,
-  }) => {
-    const links = fakeMagicLinks()
-    cleanup(links.restore)
-    await User.create({ email: 'ada@example.com', fullName: 'Ada Lovelace' })
-
-    // A passkey without PRF (like Bitwarden) explains why and offers a password.
-    const context = await newBrowser(browser)
-    const ada = await context.newPage()
-    await addPasskeyAuthenticator(context, ada, { prf: false })
-    await signInWithLink(ada, 'ada@example.com', links)
-
-    await ada.getByTestId('e2ee-start').click()
-    await ada.getByTestId('e2ee-create-passkey').click()
-    await ada.getByTestId('recovery-key').waitFor()
-    // The passkey is only created after the recovery key is saved.
-    const recoveryKey = (await ada.getByTestId('recovery-key').textContent())!.trim()
-    await ada.getByTestId('e2ee-recovery-saved').click()
-
-    const alert = ada.getByRole('alert')
-    await alert.waitFor()
-    const explained = (await alert.textContent())!
-    assert.include(explained, "This passkey can't unlock encryption keys")
-    assert.notInclude(explained.toLowerCase(), 'passphrase')
-
-    // Back on the choice, with the password form open; the same recovery key stays.
-    await fill(ada, 'e2eeNewPassword', 'ada-password')
-    await fill(ada, 'e2eeNewPasswordAgain', 'ada-password')
-    await ada.getByTestId('e2ee-choose-password-setup').click()
-    await ada.locator('[name="message"]').waitFor()
-    assert.isNotEmpty(recoveryKey)
-
-    const proxyError = { status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }
-
-    // Moving to another page: still on this one, with a toast and no error dialog.
-    await context.route('**/settings/**', (route) => route.fulfill(proxyError))
-    await ada.locator('button[aria-controls="account-menu"]').click()
-    await follow(ada, '/settings/security')
-    await ada.locator('[data-sonner-toast]').waitFor()
-    assert.equal(new URL(ada.url()).pathname, '/chats')
-    assert.equal(await ada.locator('dialog[open]').count(), 0)
-    await context.unroute('**/settings/**')
-
-    // Loading the keys: an explanation and a way to try again.
-    await context.route(/^[^/]+:\/\/[^/]+\/e2ee\//, (route) => route.fulfill(proxyError))
-    await ada.reload()
-    const error = await ada.getByTestId('e2ee-load-error').textContent()
-    await ada.getByTestId('sidebar').getByText("Couldn't load your chats.").waitFor()
-    assert.notInclude(error!, 'JSON')
-    await context.unrouteAll()
-    await ada.getByTestId('e2ee-retry').click()
-    await ada.locator('[name="message"]').waitFor()
-
-    // Loading that never ends (as after iOS suspends the app): after a while
-    // it says so, and trying again works.
-    await ada.clock.install()
-    await context.route('**/e2ee/identity', () => new Promise(() => undefined))
-    const stalled = ada.waitForRequest('**/e2ee/identity')
-    await ada.reload()
-    await stalled
-    await ada.clock.fastForward(16_000)
-    const stuck = await ada.getByTestId('e2ee-load-error').textContent()
-    assert.include(stuck!, 'taking too long')
-    await context.unrouteAll({ behavior: 'ignoreErrors' })
-    await ada.getByTestId('e2ee-retry').click()
-    await ada.locator('[name="message"]').waitFor()
   })
 })

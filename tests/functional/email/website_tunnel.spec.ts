@@ -185,7 +185,7 @@ test.group('The website’s own encryption', (group) => {
         socket.close()
       })
     )
-  }).timeout(40_000)
+  })
 
   test('what’s said in the open is never taken for what was encrypted', async ({
     assert,
@@ -437,7 +437,7 @@ test.group('The website’s way to mail servers', (group) => {
         known,
         ['ada@example.com'].filter((word) => SECRETS.includes(word))
       )
-    }).timeout(20_000)
+    })
   }
 
   const open = (headers: Record<string, string>, to: object) =>

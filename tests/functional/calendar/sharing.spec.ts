@@ -1,6 +1,6 @@
 /* eslint-disable @unicorn/no-await-expression-member -- reading replies inline keeps the tests short */
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
@@ -39,10 +39,7 @@ test.group('Sharing, feeds and import', (group) => {
     assert.equal(shared.role, 'view')
     assert.equal(shared.owner.email, owner.email)
     assert.include(sync.calendarIds, calendar.id)
-    assert.include(
-      sync.events.map((e: any) => e.id),
-      dinner.id
-    )
+    assert.include(pluck(sync.events, 'id'), dinner.id)
 
     ;(
       await api(client, guest.user).put(`/api/calendar/events/${dinner.id}`, {
@@ -176,10 +173,7 @@ test.group('Sharing, feeds and import', (group) => {
     const next = (
       await api(client, guest.user).get('/api/calendar/sync', { since: first.serverTime })
     ).body().data
-    assert.include(
-      next.events.map((e: any) => e.id),
-      old.id
-    )
+    assert.include(pluck(next.events, 'id'), old.id)
 
     // Removing a share drops the calendar on their next sync.
     await api(client, owner.user).delete(`/api/calendar/calendars/${calendar.id}/shares/${id}`)

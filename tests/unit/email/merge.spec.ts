@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { pluck } from '#tests/api'
 import { MergedList, addCounts, addCountsById, type Page } from '#shared/mail/merge'
 
 type M = { id: string; date: string }
@@ -40,7 +41,7 @@ test.group('Mail from two places, merged', () => {
     assert.lengthOf(new Set(ids), 14)
     assert.equal(ids[0], 'l30')
     assert.deepEqual(
-      pages.map((p) => p.page),
+      pluck(pages, 'page'),
       pages.map((_, i) => i + 1)
     )
     assert.isFalse(pages.at(-1)!.hasMore)

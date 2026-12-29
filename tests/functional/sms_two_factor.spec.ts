@@ -1,8 +1,8 @@
 import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
 import User from '#models/user'
-import SmsService from '#services/sms_service'
 import TwoFactorService from '#services/two_factor_service'
+import { submit } from '#tests/api'
 import {
   assertNext,
   assertRedirect,
@@ -11,6 +11,7 @@ import {
   recentlyConfirmed,
   withSignIn,
 } from '#tests/helpers'
+import { fakeTexts, texts } from '#tests/sms'
 
 /**
  * Two-factor authentication by text message: set up from Settings (or
@@ -31,46 +32,28 @@ const pendingFor = (user: User) => ({
   },
 })
 
-const codeIn = (sent: { body: string }[]) => /\b(\d{6})\b/.exec(sent.at(-1)!.body)![1]
-const wrongCode = (sent: { body: string }[]) => (codeIn(sent) === '000000' ? '111111' : '000000')
-
 async function person(email = 'ada@example.com') {
   return User.create({ email, fullName: 'Ada Lovelace', emailVerifiedAt: DateTime.now() })
 }
 
 /** Sets up text-message 2FA through the settings pages; returns the last response. */
-async function setUp(
-  client: any,
-  user: User,
-  sent: { body: string }[],
-  form: Record<string, string>
-) {
-  const asked = await client
-    .post('/settings/security/two-factor/sms')
-    .loginAs(user)
-    .withSession(recentlyConfirmed())
-    .withCsrfToken()
-    .form(form)
-    .redirects(0)
+async function setUp(client: any, user: User, form: Record<string, string>) {
+  const asked = await submit(client, '/settings/security/two-factor/sms', {
+    as: user,
+    session: recentlyConfirmed(),
+    form,
+  })
   assertRedirect(asked, '/settings/security/two-factor/sms')
-  return client
-    .post('/settings/security/two-factor/sms/verify')
-    .loginAs(user)
-    .withSession({ ...asked.session(), ...recentlyConfirmed() })
-    .withCsrfToken()
-    .form({ code: codeIn(sent) })
-    .accept('json')
-    .redirects(0)
+  return submit(client, '/settings/security/two-factor/sms/verify', {
+    as: user,
+    session: { ...asked.session(), ...recentlyConfirmed() },
+    form: { code: texts.code },
+  }).accept('json')
 }
 
 test.group('SMS two-factor / setting up', (group) => {
   withSignIn(group)
-  let sent: ReturnType<typeof SmsService.fake>['sent']
-  group.each.setup(() => {
-    const sms = SmsService.fake()
-    sent = sms.sent
-    return sms.restore
-  })
+  group.each.setup(fakeTexts)
 
   test('turning it on shares the number for messaging if checked, and keeps app codes', async ({
     client,
@@ -85,7 +68,7 @@ test.group('SMS two-factor / setting up', (group) => {
     assertRedirect(unconfirmed, '/settings/security/confirm')
 
     // The checkbox starts checked, so the form sends it.
-    const done = await setUp(client, ada, sent, {
+    const done = await setUp(client, ada, {
       phone: '+1 415 555 0123',
       shareForMessaging: 'true',
     })
@@ -99,7 +82,7 @@ test.group('SMS two-factor / setting up', (group) => {
 
     // Unchecked, the number is only for codes.
     const bob = await person('bob@example.com')
-    await setUp(client, bob, sent, { phone: OTHER_PHONE })
+    await setUp(client, bob, { phone: OTHER_PHONE })
     await bob.refresh()
     assert.equal(bob.twoFactorPhone, OTHER_PHONE)
     assert.isNull(bob.phone)
@@ -107,7 +90,7 @@ test.group('SMS two-factor / setting up', (group) => {
     // With an authenticator app already on, the recovery codes stay.
     const grace = await person('grace@example.com')
     const { recoveryCodes } = await enableTwoFactor(grace)
-    const withApp = await setUp(client, grace, sent, { phone: THIRD_PHONE })
+    const withApp = await setUp(client, grace, { phone: THIRD_PHONE })
     assertNext(withApp, '/settings/security')
     await grace.refresh()
     assert.isTrue(await TwoFactorService.verify(grace, recoveryCodes[0]))
@@ -118,53 +101,43 @@ test.group('SMS two-factor / setting up', (group) => {
     assert,
   }) => {
     const ada = await person()
-    const asked = await client
-      .post('/settings/security/two-factor/sms')
-      .loginAs(ada)
-      .withSession(recentlyConfirmed())
-      .withCsrfToken()
-      .form({ phone: PHONE })
-      .redirects(0)
-    await client
-      .post('/settings/security/two-factor/sms/verify')
-      .loginAs(ada)
-      .withSession({ ...asked.session(), ...recentlyConfirmed() })
-      .withCsrfToken()
-      .form({ code: wrongCode(sent) })
-      .redirects(0)
+    const asked = await submit(client, '/settings/security/two-factor/sms', {
+      as: ada,
+      session: recentlyConfirmed(),
+      form: { phone: PHONE },
+    })
+    await submit(client, '/settings/security/two-factor/sms/verify', {
+      as: ada,
+      session: { ...asked.session(), ...recentlyConfirmed() },
+      form: { code: texts.wrongCode },
+    })
     await ada.refresh()
     assert.isNull(ada.twoFactorPhone)
 
-    await setUp(client, ada, sent, { phone: PHONE })
+    await setUp(client, ada, { phone: PHONE })
     // Turning it on signed out other sessions; continue as one signed in since.
     await ada.refresh()
     const current = () => recentlyConfirmed({ 'auth.session_version': ada.sessionVersion })
 
-    const texted = await client
-      .post('/settings/security/two-factor/sms/code')
-      .loginAs(ada)
-      .withSession(current())
-      .withCsrfToken()
-      .redirects(0)
-    assert.equal(sent.at(-1)!.to, PHONE)
+    const texted = await submit(client, '/settings/security/two-factor/sms/code', {
+      as: ada,
+      session: current(),
+    })
+    assert.equal(texts.sent.at(-1)!.to, PHONE)
 
-    const wrong = await client
-      .post('/settings/security/two-factor/sms/disable')
-      .loginAs(ada)
-      .withSession({ ...texted.session(), ...current() })
-      .withCsrfToken()
-      .form({ smsCode: wrongCode(sent) })
-      .redirects(0)
+    const wrong = await submit(client, '/settings/security/two-factor/sms/disable', {
+      as: ada,
+      session: { ...texted.session(), ...current() },
+      form: { smsCode: texts.wrongCode },
+    })
     await ada.refresh()
     assert.isTrue(ada.hasSmsTwoFactor)
 
-    await client
-      .post('/settings/security/two-factor/sms/disable')
-      .loginAs(ada)
-      .withSession({ ...wrong.session(), ...current() })
-      .withCsrfToken()
-      .form({ smsCode: codeIn(sent) })
-      .redirects(0)
+    await submit(client, '/settings/security/two-factor/sms/disable', {
+      as: ada,
+      session: { ...wrong.session(), ...current() },
+      form: { smsCode: texts.code },
+    })
     await ada.refresh()
     assert.isFalse(ada.hasTwoFactor)
     assert.isNull(ada.twoFactorRecoveryCodes)
@@ -173,12 +146,7 @@ test.group('SMS two-factor / setting up', (group) => {
 
 test.group('SMS two-factor / signing in', (group) => {
   withSignIn(group)
-  let sent: ReturnType<typeof SmsService.fake>['sent']
-  group.each.setup(() => {
-    const sms = SmsService.fake()
-    sent = sms.sent
-    return sms.restore
-  })
+  group.each.setup(fakeTexts)
 
   test('text-only accounts get one texted code; when texts run out, recovery codes work', async ({
     client,
@@ -190,8 +158,8 @@ test.group('SMS two-factor / signing in', (group) => {
 
     const page = await client.get('/login/verify').withSession(pendingFor(ada)).accept('json')
     page.assertStatus(200)
-    assert.lengthOf(sent, 1)
-    assert.equal(sent[0].to, PHONE)
+    assert.lengthOf(texts.sent, 1)
+    assert.equal(texts.sent[0].to, PHONE)
     assert.isTrue(page.body().textSent)
     assert.equal(page.body().phoneEnding, '23')
 
@@ -200,14 +168,12 @@ test.group('SMS two-factor / signing in', (group) => {
       .get('/login/verify')
       .withSession({ ...pendingFor(ada), ...page.session() })
       .accept('json')
-    assert.lengthOf(sent, 1)
+    assert.lengthOf(texts.sent, 1)
 
-    const done = await client
-      .post('/login/verify')
-      .withSession({ ...pendingFor(ada), ...page.session() })
-      .form({ code: codeIn(sent) })
-      .withCsrfToken()
-      .redirects(0)
+    const done = await submit(client, '/login/verify', {
+      session: { ...pendingFor(ada), ...page.session() },
+      form: { code: texts.code },
+    })
     assertRedirect(done, '/chats')
     assert.exists(done.session('auth_web'))
 
@@ -216,12 +182,10 @@ test.group('SMS two-factor / signing in', (group) => {
     const recoveryCodes = await TwoFactorService.enableSms(bob, OTHER_PHONE)
     const failed = await client.get('/login/verify').withSession(pendingFor(bob)).accept('json')
     assert.isTrue(failed.body().textFailed)
-    const recovered = await client
-      .post('/login/verify')
-      .withSession(pendingFor(bob))
-      .form({ code: recoveryCodes![0] })
-      .withCsrfToken()
-      .redirects(0)
+    const recovered = await submit(client, '/login/verify', {
+      session: pendingFor(bob),
+      form: { code: recoveryCodes![0] },
+    })
     assertRedirect(recovered, '/chats')
   })
 
@@ -236,30 +200,22 @@ test.group('SMS two-factor / signing in', (group) => {
     await TwoFactorService.enableSms(bob, PHONE)
 
     await client.get('/login/verify').withSession(pendingFor(ada)).accept('json')
-    assert.lengthOf(sent, 0)
+    assert.lengthOf(texts.sent, 0)
 
-    const texted = await client
-      .post('/login/verify/text')
-      .withSession(pendingFor(ada))
-      .withCsrfToken()
-      .redirects(0)
+    const texted = await submit(client, '/login/verify/text', { session: pendingFor(ada) })
     assertRedirect(texted, '/login/verify')
-    assert.lengthOf(sent, 1)
+    assert.lengthOf(texts.sent, 1)
 
-    const asBob = await client
-      .post('/login/verify')
-      .withSession({ ...texted.session(), ...pendingFor(bob) })
-      .form({ code: codeIn(sent) })
-      .withCsrfToken()
-      .redirects(0)
+    const asBob = await submit(client, '/login/verify', {
+      session: { ...texted.session(), ...pendingFor(bob) },
+      form: { code: texts.code },
+    })
     assert.notExists(asBob.session('auth_web'))
 
-    const done = await client
-      .post('/login/verify')
-      .withSession({ ...pendingFor(ada), ...texted.session() })
-      .form({ code: codeIn(sent) })
-      .withCsrfToken()
-      .redirects(0)
+    const done = await submit(client, '/login/verify', {
+      session: { ...pendingFor(ada), ...texted.session() },
+      form: { code: texts.code },
+    })
     assertRedirect(done, '/chats')
   })
 })

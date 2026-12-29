@@ -1,10 +1,10 @@
 import { test } from '@japa/runner'
-import { Secret } from '@adonisjs/core/helpers'
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import User from '#models/user'
-import SmsService from '#services/sms_service'
-import { assertRedirect, overrideConfig, recentlyConfirmed, withSignIn } from '#tests/helpers'
+import { submit } from '#tests/api'
+import { assertRedirect, recentlyConfirmed, withSignIn } from '#tests/helpers'
+import { fakeBird, fakeTexts, texts } from '#tests/sms'
 
 /**
  * Anyone can type anyone's number on /login. That must not use up the
@@ -15,23 +15,14 @@ const PHONE = '+14155550123'
 const MINUTE = 60
 const HOUR = 60 * MINUTE
 
-function fakeSms(cleanup: (fn: () => void) => void) {
-  const sms = SmsService.fake()
-  cleanup(sms.restore)
-  return sms.sent
-}
-
 type From = { ip?: string; known?: string; session?: Record<string, any>; phone?: string }
 
 /** Asks for a code on /login. `known`: the number this device remembers. */
 function ask(client: any, { ip = '203.0.113.1', known, session = {}, phone = PHONE }: From = {}) {
-  const request = client
-    .post('/login/phone')
-    .header('x-forwarded-for', ip)
-    .withSession(session)
-    .form({ phone })
-    .withCsrfToken()
-    .redirects(0)
+  const request = submit(client, '/login/phone', { session, form: { phone } }).header(
+    'x-forwarded-for',
+    ip
+  )
   return known ? request.withEncryptedCookie('known_phone', known) : request
 }
 
@@ -45,20 +36,19 @@ const refusal = (response: any) => String(response.flashMessages().inputErrorsBa
 
 test.group('Phone lockout', (group) => {
   withSignIn(group)
+  group.each.setup(fakeTexts)
 
   test('on a known device, each code makes the wait for the next one longer', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const sent = fakeSms(cleanup)
     for (const [i, minutes] of [1, 2, 5, 10, 60, 60, 60, 60, 60, 24 * 60].entries()) {
       assertRedirect(await ask(client, { known: PHONE }), '/login/code')
-      assert.lengthOf(sent, i + 1)
+      assert.lengthOf(texts.sent, i + 1)
       // Too soon: nothing sent, and the wait doesn't grow.
       await pass(minutes * MINUTE - 30)
       assert.match(refusal(await ask(client, { known: PHONE })), /Try again in \d+ seconds\.$/)
-      assert.lengthOf(sent, i + 1)
+      assert.lengthOf(texts.sent, i + 1)
       await pass(31)
     }
     // A day after the 10th, it starts over.
@@ -69,15 +59,13 @@ test.group('Phone lockout', (group) => {
   test('on a new device, the 5th code waits for an hour after the 1st', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const sent = fakeSms(cleanup)
     for (const minutes of [1, 2, 5, 10]) {
       assertRedirect(await ask(client), '/login/code')
       await pass(minutes * MINUTE + 1)
     }
     assert.match(refusal(await ask(client)), /4[12] minutes\.$/)
-    assert.lengthOf(sent, 4)
+    assert.lengthOf(texts.sent, 4)
     await pass(42 * MINUTE)
     // The refusal wasn't counted as a code: this is the 5th.
     assertRedirect(await ask(client), '/login/code')
@@ -87,9 +75,7 @@ test.group('Phone lockout', (group) => {
   test('strangers share 4 texts an hour; known devices and two-factor have their own', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const sent = fakeSms(cleanup)
     const ada = await User.create({ email: 'ada@example.com', fullName: 'Ada', phone: PHONE })
     ada.twoFactorPhone = PHONE
     await ada.save()
@@ -99,66 +85,55 @@ test.group('Phone lockout', (group) => {
     await ask(client, { ip: '203.0.113.1' })
     await ask(client, { ip: '203.0.113.2' })
     await ask(client, { ip: '2001:db8:1:1::1' })
-    await client
-      .post('/settings/phone')
-      .loginAs(mallory)
-      .withSession(recentlyConfirmed())
-      .form({ phone: PHONE })
-      .withCsrfToken()
-      .redirects(0)
-    assert.lengthOf(sent, 4)
+    await submit(client, '/settings/phone', {
+      as: mallory,
+      session: recentlyConfirmed(),
+      form: { phone: PHONE },
+    })
+    assert.lengthOf(texts.sent, 4)
     assert.match(refusal(await ask(client, { ip: '203.0.113.9' })), /Try again in/)
-    assert.lengthOf(sent, 4)
+    assert.lengthOf(texts.sent, 4)
 
     assertRedirect(await ask(client, { known: PHONE }), '/login/code')
-    assert.lengthOf(sent, 5)
-    await client
-      .post('/login/verify/text')
-      .withSession({
+    assert.lengthOf(texts.sent, 5)
+    await submit(client, '/login/verify/text', {
+      session: {
         'auth.pending': {
           userId: ada.id,
           redirectRoute: 'chats',
           expiresAt: DateTime.now().plus({ minutes: 10 }).toISO(),
         },
-      })
-      .withCsrfToken()
-      .redirects(0)
-    assert.lengthOf(sent, 6)
+      },
+    })
+    assert.lengthOf(texts.sent, 6)
   })
 
   test("one connection can't use up a number's day, even over IPv4 and IPv6", async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const sent = fakeSms(cleanup)
     const mallory = await User.create({ email: 'mallory@example.com', fullName: 'Mallory' })
     // Asks every way it can, every 10 minutes, for most of a day.
     for (let i = 0; i < 23 * 6; i++) {
       for (const ip of ['203.0.113.1', '2001:db8:1:1::1']) {
         await ask(client, { ip })
-        await client
-          .post('/settings/phone')
-          .header('x-forwarded-for', ip)
-          .loginAs(mallory)
-          .withSession(recentlyConfirmed())
-          .form({ phone: PHONE })
-          .withCsrfToken()
-          .redirects(0)
+        await submit(client, '/settings/phone', {
+          as: mallory,
+          session: recentlyConfirmed(),
+          form: { phone: PHONE },
+        }).header('x-forwarded-for', ip)
       }
       await pass(10 * MINUTE)
     }
-    assert.isAtMost(sent.length, 26)
+    assert.isAtMost(texts.sent.length, 26)
     await pass(30 * MINUTE)
     assertRedirect(await ask(client, { ip: '198.51.100.1' }), '/login/code')
-  }).timeout(30_000)
+  })
 
   test('limits are the same whether or not the number has an account, up to 30 a day', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const sent = fakeSms(cleanup)
     await User.create({ email: 'ada@example.com', phone: PHONE })
     const answers = async (phone: string) => {
       const seen = []
@@ -174,12 +149,12 @@ test.group('Phone lockout', (group) => {
 
     // A third number, so the texts above don't count: strangers get at most 30 a day.
     const daily = '+14155550188'
-    const before = sent.length
+    const before = texts.sent.length
     for (let i = 0; i < 32; i++) {
       await ask(client, { ip: `198.51.100.${i}`, phone: daily })
       if (i % 4 === 3) await pass(HOUR + 1)
     }
-    assert.equal(sent.length - before, 30)
+    assert.equal(texts.sent.length - before, 30)
     const refused = await ask(client, { ip: '203.0.113.9', phone: daily })
     assert.match(refusal(refused), /Try again in 1\d hours\.$/)
     assertRedirect(await ask(client, { known: daily, phone: daily }), '/login/code')
@@ -188,15 +163,13 @@ test.group('Phone lockout', (group) => {
   test('one IPv6 network is one visitor; only a proven number is known, past sign-out', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const sent = fakeSms(cleanup)
     // Addresses in one IPv6 network count as one visitor.
     await ask(client, { ip: '2001:db8:1:1::1' })
     await ask(client, { ip: '2001:db8:1:1:ffff::2' })
-    assert.lengthOf(sent, 1)
+    assert.lengthOf(texts.sent, 1)
     await ask(client, { ip: '2001:db8:1:2::1' })
-    assert.lengthOf(sent, 2)
+    assert.lengthOf(texts.sent, 2)
     // That and two more use up strangers' 4 texts for the hour.
     for (let i = 0; i < 2; i++) await ask(client, { ip: `198.51.100.${i}` })
 
@@ -204,49 +177,40 @@ test.group('Phone lockout', (group) => {
     assert.match(refusal(await ask(client, { known: '+14155550199' })), /Try again in/)
     const forged = await ask(client).withPlainCookie('known_phone', PHONE)
     assert.match(refusal(forged), /Try again in/)
-    assert.lengthOf(sent, 4)
+    assert.lengthOf(texts.sent, 4)
 
     await pass(HOUR + 1)
     const asked = await ask(client)
     assert.notExists(asked.cookie('known_phone'))
-    const signedIn = await client
-      .post('/login/code')
-      .withSession(asked.session())
-      .form({ code: /\b(\d{6})\b/.exec(sent.at(-1)!.body)![1] })
-      .withCsrfToken()
-      .redirects(0)
+    const signedIn = await submit(client, '/login/code', {
+      session: asked.session(),
+      form: { code: texts.code },
+    })
     assert.equal(signedIn.cookie('known_phone')?.value, PHONE)
 
     const user = await User.findByOrFail('phone', PHONE)
-    const out = await client.post('/logout').loginAs(user).withCsrfToken().redirects(0)
+    const out = await submit(client, '/logout', { as: user })
     assert.equal(out.cookie('known_phone')?.value, PHONE)
   })
+})
+
+test.group('Phone lockout / Bird', (group) => {
+  withSignIn(group)
 
   test("a stranger's guesses don't reach Bird while the owner's code is out", async ({
     client,
     assert,
     cleanup,
   }) => {
-    cleanup(overrideConfig('chatter.sms.driver', 'bird'))
-    cleanup(overrideConfig('chatter.sms.birdApiKey', new Secret('bk_us1_test')))
-    const real = globalThis.fetch
-    cleanup(() => {
-      globalThis.fetch = real
-    })
     const checked: string[] = []
-    globalThis.fetch = async (input, init) => {
-      const request = new Request(input, init)
-      const { hostname, pathname } = new URL(request.url)
-      if (hostname === 'localhost') return real(request)
-      if (!hostname.endsWith('.bird.com')) throw new Error(`Unexpected request to ${hostname}`)
-      if (!pathname.endsWith('/check')) return Response.json({ id: 'vrf_1', status: 'pending' })
-      const { code } = (await request.json()) as { code: string }
-      checked.push(code)
-      const success = code === '333333'
-      return Response.json({ success, reason: success ? null : 'incorrect_code' })
-    }
+    fakeBird(cleanup, ({ url, body }) => {
+      if (!url.endsWith('/check')) return { body: { id: 'vrf_1', status: 'pending' } }
+      checked.push(body.code)
+      const success = body.code === '333333'
+      return { body: { success, reason: success ? null : 'incorrect_code' } }
+    })
     const enter = (session: any, code: string) =>
-      client.post('/login/code').withSession(session).form({ code }).withCsrfToken().redirects(0)
+      submit(client, '/login/code', { session, form: { code } })
 
     const stranger = await ask(client)
     const guessed = await enter(stranger.session(), '111111')

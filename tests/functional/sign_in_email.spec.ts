@@ -3,6 +3,7 @@ import { DateTime } from 'luxon'
 import User from '#models/user'
 import EmailChangedNotification from '#mails/email_changed_notification'
 import MagicLinkService from '#services/magic_link_service'
+import { submit, api } from '#tests/api'
 import {
   assertRedirect,
   fakeMagicLinks,
@@ -25,20 +26,18 @@ function phoneOnly(fullName = 'Ada Lovelace', phone = PHONE) {
 
 /** Asks for a link to `email` as `user`. */
 function requestLink(client: any, user: User, email: string) {
-  return client
-    .post('/settings/sign-in-email')
-    .loginAs(user)
-    .withSession(recentlyConfirmed())
-    .withCsrfToken()
-    .form({ email })
-    .redirects(0)
+  return submit(client, '/settings/sign-in-email', {
+    as: user,
+    session: recentlyConfirmed(),
+    form: { email },
+  })
 }
 
 /** Opens (POSTs) the add-email link as `user`. */
 function confirmAs(client: any, user: User, path: string) {
   // Saving an email bumps the session version: a later request carries the new one.
   const version = user.sessionVersion ? { 'auth.session_version': user.sessionVersion } : {}
-  return client.post(path).loginAs(user).withSession(version).withCsrfToken().redirects(0)
+  return submit(client, path, { as: user, session: version })
 }
 
 test.group('Sign-in email', (group) => {
@@ -75,7 +74,7 @@ test.group('Sign-in email', (group) => {
 
     // Opening the page (as an email scanner would) uses nothing up.
     for (let i = 0; i < 2; i++) {
-      const opened = await client.get(path).loginAs(ada).accept('json')
+      const opened = await api(client, ada).get(path)
       opened.assertBodyContains({ email: 'ada@example.com', wrongAccount: false })
     }
 
@@ -104,12 +103,10 @@ test.group('Sign-in email', (group) => {
 
   test('asking for a link is a security change', async ({ client }) => {
     const ada = await phoneOnly()
-    const response = await client
-      .post('/settings/sign-in-email')
-      .loginAs(ada)
-      .withCsrfToken()
-      .form({ email: 'ada@example.com' })
-      .redirects(0)
+    const response = await submit(client, '/settings/sign-in-email', {
+      as: ada,
+      form: { email: 'ada@example.com' },
+    })
     assertRedirect(response, '/settings/security/confirm')
   })
 
@@ -119,7 +116,7 @@ test.group('Sign-in email', (group) => {
     await requestLink(client, ada, 'ada@example.com')
     const path = links.lastPath()
 
-    const opened = await client.get(path).loginAs(grace).accept('json')
+    const opened = await api(client, grace).get(path)
     opened.assertBodyContains({ wrongAccount: true })
 
     const refused = await confirmAs(client, grace, path)
@@ -185,7 +182,7 @@ test.group('Sign-in email', (group) => {
     })
 
     const same = await requestLink(client, ada, 'ada@example.com')
-    assert.include(String(same.flashMessages().inputErrorsBag?.email), 'already your email')
+    assert.include(JSON.stringify(same.flashMessages().inputErrorsBag), 'already your email')
     assert.lengthOf(links.sent(), 0)
 
     await requestLink(client, ada, 'new@example.com')
@@ -203,19 +200,10 @@ test.group('Sign-in email', (group) => {
   test('the page shows the pending email until it is cancelled', async ({ client }) => {
     const ada = await phoneOnly()
     const session = recentlyConfirmed({ 'sign_in_email.pending': 'ada@example.com' })
-    const page = await client
-      .get('/settings/sign-in-email')
-      .loginAs(ada)
-      .withSession(session)
-      .accept('json')
+    const page = await api(client, ada).get('/settings/sign-in-email').withSession(session)
     page.assertBodyContains({ email: null, pendingEmail: 'ada@example.com' })
 
-    const cancelled = await client
-      .post('/settings/sign-in-email/cancel')
-      .loginAs(ada)
-      .withSession(session)
-      .withCsrfToken()
-      .redirects(0)
+    const cancelled = await submit(client, '/settings/sign-in-email/cancel', { as: ada, session })
     assertRedirect(cancelled, '/settings/sign-in-email')
     cancelled.assertSessionMissing('sign_in_email.pending')
   })

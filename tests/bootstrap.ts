@@ -15,6 +15,7 @@ import { sessionApiClient } from '@adonisjs/session/plugins/api_client'
 import { sessionBrowserClient } from '@adonisjs/session/plugins/browser_client'
 import { deriveLikeTheBrowser } from '#tests/helpers'
 import { useNativeCrypto } from '#tests/native_crypto'
+import { WAIT_MS, limitExit, limitTime } from '#tests/time_limits'
 
 /**
  * This file is imported by the "bin/test.ts" entrypoint file
@@ -25,6 +26,7 @@ import { useNativeCrypto } from '#tests/native_crypto'
  * Learn more - https://japa.dev/docs/runner-config#plugins-optional
  */
 export const plugins: Config['plugins'] = [
+  limitTime,
   assert(),
   pluginAdonisJS(app),
   dbAssertions(app),
@@ -39,7 +41,17 @@ export const plugins: Config['plugins'] = [
    */
   browserClient({
     runInSuites: ['browser'],
-    launcher: (config) => chromium.launch({ ...config, channel: process.env.PLAYWRIGHT_CHANNEL }),
+    async launcher(config) {
+      const channel = process.env.PLAYWRIGHT_CHANNEL
+      const browser = await chromium.launch({ ...config, channel, timeout: WAIT_MS })
+      const newContext = browser.newContext.bind(browser)
+      browser.newContext = async (options) => {
+        const context = await newContext(options)
+        context.setDefaultTimeout(WAIT_MS)
+        return context
+      }
+      return browser
+    },
   }),
   sessionBrowserClient(app),
   authBrowserClient(app),
@@ -54,7 +66,7 @@ export const plugins: Config['plugins'] = [
  */
 export const runnerHooks: Required<Pick<Config, 'setup' | 'teardown'>> = {
   setup: [() => testUtils.db().migrate()],
-  teardown: [],
+  teardown: [limitExit],
 }
 
 /**

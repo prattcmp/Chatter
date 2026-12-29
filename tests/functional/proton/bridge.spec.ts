@@ -213,7 +213,7 @@ test.group('Proton bridge', () => {
     await imap.mailboxCreate('Folders/Receipts')
     assert.isTrue([...proton.labels.values()].some((l) => l.Name === 'Receipts' && l.Type === 3))
     void account
-  }).timeout(60_000)
+  })
 
   test('new mail arrives through IDLE, and refreshed tokens are saved', async ({
     assert,
@@ -241,7 +241,7 @@ test.group('Proton bridge', () => {
     } finally {
       lock.release()
     }
-  }).timeout(60_000)
+  })
 
   test('sends through SMTP: end-to-end to Proton users, normal mail to others', async ({
     assert,
@@ -297,7 +297,7 @@ test.group('Proton bridge', () => {
     await assert.rejects(() =>
       transport.sendMail({ from: 'eve@proton.me', to: 'grace@proton.me', subject: 'x', text: 'x' })
     )
-  }).timeout(60_000)
+  })
 
   test('refuses wrong bridge passwords and reports Proton refusing the app', async ({
     assert,
@@ -328,7 +328,7 @@ test.group('Proton bridge', () => {
       assert.instanceOf(error, ProtonApiError)
       assert.include((error as ProtonApiError).plain, 'needs an update')
     }
-  }).timeout(60_000)
+  })
 
   test('asks for Proton’s human check and signs in with its token, or says it can’t', async ({
     assert,
@@ -368,7 +368,7 @@ test.group('Proton bridge', () => {
     } catch (error) {
       assert.include((error as Error).message, 'email or text message')
     }
-  }).timeout(60_000)
+  })
 
   test('before login, large literals are refused and dropped, not kept', async ({
     assert,
@@ -401,5 +401,5 @@ test.group('Proton bridge', () => {
     assert.isTrue(await until('a2 NO [TOOBIG]'))
     assert.isTrue(await until('a3 OK'))
     assert.notInclude(received, 'a1 OK')
-  }).timeout(60_000)
+  })
 })

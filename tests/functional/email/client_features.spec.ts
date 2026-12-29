@@ -1,12 +1,7 @@
 import { test } from '@japa/runner'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import Message from '#models/mail/message'
-import { freshMail, localUser, person } from '#tests/email_helpers'
-
-async function send(client: any, fields: Record<string, string | number>) {
-  const draft = await api(client).post('/api/mail/drafts', {})
-  return api(client).post(`/api/mail/drafts/${draft.body().message.id}/send`, fields)
-}
+import { freshMail, localUser, person, send } from '#tests/email_helpers'
 
 test.group('Everyday mail features', (group) => {
   freshMail(group)
@@ -24,10 +19,7 @@ test.group('Everyday mail features', (group) => {
       address: 'grace@navy.example',
     })
     const byAddress = await api(client).get('/api/mail/contacts', { q: 'example.org' })
-    assert.deepEqual(
-      byAddress.body().contacts.map((c: any) => c.address),
-      ['alan@example.org']
-    )
+    assert.deepEqual(pluck(byAddress.body().contacts, 'address'), ['alan@example.org'])
 
     // A message shows the rest of its conversation.
     await send(client, { to: 'ada@example.com', subject: 'Plans' })

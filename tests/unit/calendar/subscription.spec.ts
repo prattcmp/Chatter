@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { test } from '@japa/runner'
+import { pluck } from '#tests/api'
 import { stableId, subscriptionEvents } from '#shared/calendar/subscription'
 
 /** The server's ids before they moved to shared/ (they must not change). */
@@ -63,7 +64,7 @@ test.group('Subscribed calendar events', () => {
     assert.equal(moved.id, nodeStableId('cal', 'weekly@example.com', moved.originalStartsAt))
     const again = await subscriptionEvents('cal', ics, makeId)
     assert.deepEqual(
-      again.events.map((e) => e.id),
+      pluck(again.events, 'id'),
       events.map((e) => e.id)
     )
   })
