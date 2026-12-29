@@ -246,6 +246,7 @@ async function attack({ folder, zap, zapPort, url, openapi, session, must }) {
           rules: [
             { id: 40026, threshold: 'off' }, // DOM XSS needs a browser.
             { id: 10104, threshold: 'off' }, // User agents: slow, and never a finding here.
+            { id: 10106, threshold: 'off' }, // HTTP only: the copy is on 127.0.0.1; the VM's proxy serves HTTPS.
           ],
         },
       },
