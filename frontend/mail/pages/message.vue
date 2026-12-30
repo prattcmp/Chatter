@@ -986,7 +986,7 @@ onKeys({
     <div v-else-if="!message" class="grid flex-1 place-items-center text-sm text-muted">
       Loading…
     </div>
-    <article v-else class="min-h-0 flex-1 overflow-y-auto px-4 py-5 min-[721px]:px-8">
+    <article v-else class="min-h-0 flex-1 overflow-y-auto px-4 py-6 min-[721px]:px-8 compact:py-5">
       <h1
         class="text-xl font-bold tracking-[-0.01em] text-pretty break-words"
         data-testid="message-subject"
@@ -1016,7 +1016,7 @@ onKeys({
           </li>
         </template>
       </ul>
-      <div class="mt-4 flex items-start gap-3">
+      <div class="mt-5 flex items-start gap-3 compact:mt-4">
         <span
           class="grid size-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklab,var(--brand)_18%,var(--card))] text-px-12 font-semibold text-ink-2"
           aria-hidden="true"
@@ -1288,7 +1288,10 @@ onKeys({
         </div>
       </section>
 
-      <div v-if="message.html || message.textBody.trim() || !message.invite" class="mt-5">
+      <div
+        v-if="message.html || message.textBody.trim() || !message.invite"
+        class="mt-7 compact:mt-5"
+      >
         <MessageBody :html="message.html" :text="message.textBody" />
       </div>
 
@@ -1316,7 +1319,7 @@ onKeys({
           <li v-for="m in others" :key="m.id">
             <button
               type="button"
-              class="flex w-full cursor-pointer items-baseline gap-3 rounded-ui px-2 py-1.5 text-left text-px-13.5 hover:bg-card"
+              class="flex w-full cursor-pointer items-baseline gap-3 rounded-ui px-2 py-2.5 text-left text-px-13.5 hover:bg-card compact:py-1.5"
               @click="openMessage(m, inWindow() ? 'window' : 'main')"
             >
               <span class="w-32 shrink-0 truncate font-medium">{{

@@ -189,7 +189,7 @@
   }
 }
 
-/* Tighter spacing in the message and chat lists: compact:py-1 and the like. */
+/* Settings → Appearance → Spacing. Classes without it are Comfortable: py-2.5 compact:py-1. */
 @custom-variant compact (&:where([data-density='compact'] *));
 /* Settings → Appearance → Hide the options button (frontend/lib/appearance.ts). */
 @custom-variant hide-options (&:where([data-options='hide'] *));

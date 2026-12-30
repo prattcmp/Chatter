@@ -310,7 +310,7 @@ if (pageProps.value.chatEnabled) openChatStream(user.value.id, () => catchUp())
         </button>
       </div>
 
-      <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
+      <nav class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2 compact:gap-0.5">
         <p
           v-if="!chats.length && emptyList"
           class="px-2.5 py-6 text-center text-px-13 text-pretty text-muted"
@@ -322,7 +322,7 @@ if (pageProps.value.chatEnabled) openChatStream(user.value.id, () => catchUp())
           :key="item.id"
           :href="`#${item.id}`"
           :aria-current="item.id === openChatId ? 'page' : undefined"
-          :class="[nav.sidebarItem, 'h-auto py-2 compact:py-1']"
+          :class="nav.chatItem"
           data-testid="chat-link"
           @click.prevent="openChat(item.id)"
         >

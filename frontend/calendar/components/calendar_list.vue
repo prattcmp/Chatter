@@ -21,7 +21,7 @@ import { calendars, updateCalendar } from '~/calendar/lib/store'
     <ul class="flex flex-col">
       <li v-for="calendar in calendars" :key="calendar.id">
         <label
-          class="flex h-9 cursor-pointer items-center gap-2.5 rounded-ui px-1.5 text-sm text-ink-2 hover:bg-paper hover:text-ink"
+          class="flex h-10 cursor-pointer items-center gap-2.5 rounded-ui px-1.5 text-sm text-ink-2 hover:bg-paper hover:text-ink compact:h-9"
         >
           <input
             type="checkbox"

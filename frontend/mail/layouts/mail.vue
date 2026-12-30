@@ -476,13 +476,16 @@ onBeforeUnmount(() => {
           <PanelLeftClose :size="16" />
         </button>
       </div>
-      <nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
+      <nav
+        class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2 compact:gap-0.5"
+        data-testid="mail-folders"
+      >
         <RouterLink
           v-for="name in FOLDERS"
           :key="name"
           :to="`/mail/${name}`"
           :aria-current="name === folder ? 'page' : undefined"
-          :class="[nav.sidebarItem, dropTarget === name && 'ring-2 ring-brand ring-inset']"
+          :class="[nav.folderItem, dropTarget === name && 'ring-2 ring-brand ring-inset']"
           :data-testid="`folder-${name}`"
           @click="drawerOpen = false"
           @dragover="onDragOver($event, name)"
@@ -496,7 +499,7 @@ onBeforeUnmount(() => {
           }}</span>
         </RouterLink>
         <template v-if="mailboxes.length">
-          <div class="mt-3 px-3 pb-1">
+          <div class="mt-4 px-3 pb-1 compact:mt-3">
             <span class="text-px-12 font-semibold text-muted">Mailboxes</span>
           </div>
           <RouterLink
@@ -504,7 +507,7 @@ onBeforeUnmount(() => {
             :key="account.id"
             :to="`/mail/account-${account.id}`"
             :aria-current="folder === `account-${account.id}` ? 'page' : undefined"
-            :class="nav.sidebarItem"
+            :class="nav.folderItem"
             :title="mailboxTitle(account)"
             data-testid="sidebar-mailbox"
             @click="drawerOpen = false"
@@ -520,7 +523,7 @@ onBeforeUnmount(() => {
             >
           </RouterLink>
         </template>
-        <div class="mt-3 flex items-center justify-between px-3 pb-1">
+        <div class="mt-4 flex items-center justify-between px-3 pb-1 compact:mt-3">
           <span class="text-px-12 font-semibold text-muted">Folders</span>
           <button
             type="button"
@@ -539,7 +542,7 @@ onBeforeUnmount(() => {
           :to="`/mail/folder-${custom.id}`"
           :aria-current="folder === `folder-${custom.id}` ? 'page' : undefined"
           :class="[
-            nav.sidebarItem,
+            nav.folderItem,
             dropTarget === `folder-${custom.id}` && 'ring-2 ring-brand ring-inset',
           ]"
           data-testid="sidebar-folder"
@@ -560,7 +563,7 @@ onBeforeUnmount(() => {
         >
           Add folders of your own with +.
         </p>
-        <div class="mt-3 flex items-center justify-between px-3 pb-1">
+        <div class="mt-4 flex items-center justify-between px-3 pb-1 compact:mt-3">
           <span class="text-px-12 font-semibold text-muted">Labels</span>
           <button
             type="button"
@@ -579,7 +582,7 @@ onBeforeUnmount(() => {
           :to="`/mail/label-${label.id}`"
           :aria-current="folder === `label-${label.id}` ? 'page' : undefined"
           :class="[
-            nav.sidebarItem,
+            nav.folderItem,
             dropTarget === `label-${label.id}` && 'ring-2 ring-brand ring-inset',
           ]"
           data-testid="sidebar-label"
@@ -906,7 +909,8 @@ onBeforeUnmount(() => {
       </div>
       <template v-else>
         <SignInHere v-if="store.folder === 'inbox'" />
-        <MessageList />
+        <!-- Each row: py-3 of its own in Compact, more in Comfortable. -->
+        <MessageList class="[&_li>a]:py-4 compact:[&_li>a]:py-3" />
       </template>
     </section>
 

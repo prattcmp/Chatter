@@ -37,4 +37,4 @@ export const iconButton =
 
 /** A row in a dropdown menu (mail/components/dropdown_menu.vue). */
 export const menuItem =
-  'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-ink hover:bg-paper focus-visible:bg-paper focus-visible:outline-none disabled:cursor-default disabled:opacity-50'
+  'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left compact:py-2 text-ink hover:bg-paper focus-visible:bg-paper focus-visible:outline-none disabled:cursor-default disabled:opacity-50'

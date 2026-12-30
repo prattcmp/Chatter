@@ -1,3 +1,7 @@
+/** What every sidebar item shares; each kind below adds its height. */
+const sidebarBase =
+  'flex items-center gap-2.5 rounded-ui px-2.5 text-sm font-medium whitespace-nowrap text-muted transition-[background-color,color] duration-150 hover:text-ink focus-visible:shadow-[0_0_0_3px_var(--ring)] focus-visible:outline-none aria-[current=page]:bg-[color-mix(in_oklab,var(--ink)_6%,var(--card))] aria-[current=page]:text-ink'
+
 /** Navigation links that highlight when `aria-current="page"` (see NavLink). */
 export const nav = {
   // Underlined tab in the app's top sub-navigation.
@@ -12,6 +16,11 @@ export const nav = {
   badge:
     'inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-btn px-1 text-px-10 leading-none font-semibold text-btn-fg tabular-nums',
   // Item in the settings sidebar.
-  sidebarItem:
-    'flex h-9 items-center gap-2.5 rounded-ui px-2.5 text-sm font-medium whitespace-nowrap text-muted transition-[background-color,color] duration-150 hover:text-ink focus-visible:shadow-[0_0_0_3px_var(--ring)] focus-visible:outline-none aria-[current=page]:bg-[color-mix(in_oklab,var(--ink)_6%,var(--card))] aria-[current=page]:text-ink',
+  sidebarItem: `${sidebarBase} h-10 compact:h-9`,
+  // Folder, mailbox or label in the email sidebar. On a phone, 44px tall in both
+  // spacings, and never squeezed to fit a long list, so the right one is easy to
+  // press: the list scrolls instead.
+  folderItem: `${sidebarBase} h-10 shrink-0 min-[721px]:compact:h-9 min-[721px]:compact:shrink max-[720px]:h-11`,
+  // Chat in the list of chats.
+  chatItem: `${sidebarBase} py-2.5 compact:py-1`,
 }

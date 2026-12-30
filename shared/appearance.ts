@@ -11,7 +11,7 @@ export const APPEARANCE = {
   motion: ['system', 'reduce'],
   /** Stronger secondary text and borders. "system" follows Increase Contrast. */
   contrast: ['system', 'more'],
-  /** Spacing in the message list and chat list. */
+  /** Spacing in lists, menus and emails. "compact" is the tighter of the two. */
   density: ['comfortable', 'compact'],
   /** Lato (the app's own) or the device's font (San Francisco, Segoe UI, Roboto). */
   font: ['lato', 'system'],

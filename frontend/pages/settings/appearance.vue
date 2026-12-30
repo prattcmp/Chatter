@@ -34,8 +34,8 @@ const FONT_OPTIONS: Option<AppearanceValue<'font'>>[] = [
 ]
 
 const DENSITY_OPTIONS: Option<AppearanceValue<'density'>>[] = [
-  { value: 'comfortable', label: 'Comfortable' },
-  { value: 'compact', label: 'Compact', hint: 'More messages and chats fit on the screen.' },
+  { value: 'comfortable', label: 'Comfortable', hint: 'More room around everything.' },
+  { value: 'compact', label: 'Compact', hint: 'More fits on the screen.' },
 ]
 
 /** 3:05 in the afternoon, as each choice shows it. */
@@ -107,7 +107,10 @@ const CLOCK_OPTIONS: Option<AppearanceValue<'clock'>>[] = [
     </fieldset>
   </Section>
 
-  <Section title="Spacing" description="How much room messages and chats in the list take.">
+  <Section
+    title="Spacing"
+    description="How much room there is between chats, messages, emails, folders and events."
+  >
     <fieldset class="flex max-w-lg flex-col gap-3">
       <legend class="sr-only">Spacing</legend>
       <label
@@ -126,7 +129,7 @@ const CLOCK_OPTIONS: Option<AppearanceValue<'clock'>>[] = [
         />
         <span class="flex flex-col gap-0.5">
           <span class="text-sm font-medium">{{ option.label }}</span>
-          <span v-if="option.hint" :class="field.hint">{{ option.hint }}</span>
+          <span :class="field.hint">{{ option.hint }}</span>
         </span>
       </label>
     </fieldset>
