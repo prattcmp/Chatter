@@ -27,10 +27,7 @@ const WAIT_PX = 48
  * and one that starts further down the list scrolls it to its top before the
  * pull starts.
  */
-export function usePullDown(options: {
-  target: Ref<HTMLElement | null>
-  run: () => Promise<unknown>
-}) {
+export function usePullDown(options: { target: Ref<HTMLElement | null>; run: () => unknown }) {
   /** How far down the list is held, by the finger or while `run` runs. */
   const held = ref(0)
   /** How far the list is stretched past its top by itself. */
