@@ -69,17 +69,22 @@ export function showChat(chatId: string | null) {
 /* -------------------------- Disappearing messages ------------------------- */
 
 const UNITS = [
-  { seconds: 365 * 86400, name: 'year', short: 'y' },
-  { seconds: 30 * 86400, name: 'month', short: 'mo' },
-  { seconds: 86400, name: 'day', short: 'd' },
-  { seconds: 3600, name: 'hour', short: 'h' },
-  { seconds: 60, name: 'minute', short: 'm' },
+  { seconds: 365 * 86400, name: 'year', short: 'y', beside: 'yr' },
+  { seconds: 30 * 86400, name: 'month', short: 'mo', beside: 'mo' },
+  { seconds: 86400, name: 'day', short: 'd', beside: 'day' },
+  { seconds: 3600, name: 'hour', short: 'h', beside: 'hr' },
+  { seconds: 60, name: 'minute', short: 'm', beside: 'min' },
 ]
 
 function inUnits(seconds: number) {
   // A day reads as "24 hours", next to 6 and 12.
-  const unit = UNITS.find((u) => seconds % u.seconds === 0 && seconds !== 86400) ?? UNITS[3]
-  return { count: seconds / unit.seconds, unit }
+  if (seconds === 86400) return { count: 24, unit: UNITS[3] }
+  // Someone else's app can pick a time we don't offer: that one is rounded.
+  const unit =
+    UNITS.find((u) => seconds % u.seconds === 0) ??
+    UNITS.find((u) => seconds > u.seconds) ??
+    UNITS[4]
+  return { count: Math.max(1, Math.round(seconds / unit.seconds)), unit }
 }
 
 /** "6 hours", or "Off". */
@@ -93,6 +98,12 @@ export function retentionLabel(retention: Retention) {
 export function shortRetention(retention: number) {
   const { count, unit } = inUnits(retention)
   return `${count}${unit.short}`
+}
+
+/** "6 hr", beside the clock on a message. */
+export function messageRetention(retention: number) {
+  const { count, unit } = inUnits(retention)
+  return `${count} ${unit.beside}${unit.name === 'day' && count > 1 ? 's' : ''}`
 }
 
 /* --------------------------------- People --------------------------------- */

@@ -490,6 +490,7 @@ const bubbles = computed<Bubble[]>(() => {
       memberId,
       mine,
       sentAt: payload.sentAt,
+      ttl: payload.ttl,
       moderate,
       avatar: avatars.get(memberId) ?? null,
     }
@@ -566,6 +567,7 @@ const bubbles = computed<Bubble[]>(() => {
       sentAt: job.sentAt,
       body: job.caption,
       status: 'sending',
+      ttl: job.ttl,
       expiresAt: expiresAt(job),
       video: { chatId: job.chatId, state: 'sending', width, height, duration, bytes: 0 },
     })

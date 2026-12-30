@@ -175,7 +175,7 @@ const notice = computed(
   </p>
   <div
     v-else
-    class="relative w-[min(280px,70vw)] overflow-hidden rounded-[16px] border border-line bg-black"
+    class="relative w-[min(280px,70vw)] max-w-full overflow-hidden rounded-[16px] border border-line bg-black"
     :style="{ aspectRatio: ratio, maxHeight: '360px', minHeight: '140px' }"
     data-testid="video"
   >

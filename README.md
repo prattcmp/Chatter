@@ -152,7 +152,8 @@ back meanwhile. An account holds at most 3 at a time. The rules are in
 
 Messages can disappear after 1 minute to 1 year, set for all chats (Settings →
 Messages), one chat or one message. The most specific setting wins, the time
-counts from sending, and only the sender sets it. Deleting your own message
+counts from sending, and only the sender sets it. Each message shows its own
+beside a clock, like "6 hr", to everyone in the chat. Deleting your own message
 deletes it for everyone; deleting someone else's removes it from your devices
 only. The browsers handle both, and to the server they look like any other
 message.
