@@ -1,9 +1,13 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import AuthToken from '#models/auth_token'
-import User from '#models/user'
+import type User from '#models/user'
 import KnownPhone from '#services/known_phone'
 import PushService from '#services/push_service'
 import MailDeviceService from '#services/mail/mail_device_service'
+import RememberedSignInService, {
+  FAMILY_KEY,
+  REPLACED_TOKEN_KEY,
+} from '#services/remembered_sign_in_service'
 import { mayRememberDevice } from '#services/native_app'
 import { CHALLENGE_KEYS } from '#services/password_auth_service'
 
@@ -58,6 +62,8 @@ export const SIGN_IN_KEYS = [
   INTENDED_KEY,
   REMEMBER_CHOICE_KEY,
   REMEMBERED_KEY,
+  FAMILY_KEY,
+  REPLACED_TOKEN_KEY,
   ...CHALLENGE_KEYS,
 ]
 
@@ -106,6 +112,9 @@ export default class SessionVersionService {
    */
   static async login(ctx: HttpContext, user: User) {
     const remember = this.wantsRemember(ctx)
+    // The token this sign-in gets, if any, starts a family of its own.
+    ctx.session.forget(FAMILY_KEY)
+    ctx.session.forget(REPLACED_TOKEN_KEY)
     await ctx.auth.use('web').login(user, remember)
     ctx.session.forget(REMEMBER_CHOICE_KEY)
     ctx.session.put(REMEMBERED_KEY, remember)
@@ -163,13 +172,13 @@ export default class SessionVersionService {
     // Sign-in links only ever go to an email (phone-only accounts have none).
     if (user.email) await AuthToken.query().where('email', user.email).delete()
     // "Stay signed in" tokens would bring signed-out sessions back, so all go.
-    for (const token of await User.rememberMeTokens.all(user)) {
-      await User.rememberMeTokens.delete(user, token.identifier)
-    }
+    await RememberedSignInService.forgetAll(user)
     // Other devices stop getting notifications too, and fetching mail while closed.
     await PushService.revokeOthers(ctx, user)
     await MailDeviceService.revokeOthers(ctx, user)
     ctx.session.put(VERSION_KEY, user.sessionVersion)
+    ctx.session.forget(FAMILY_KEY)
+    ctx.session.forget(REPLACED_TOKEN_KEY)
     // This device keeps its own: a remembered session gets a fresh token.
     if (this.isRemembered(ctx)) await ctx.auth.use('web').login(user, true)
   }
@@ -195,6 +204,7 @@ export default class SessionVersionService {
   /** Logs out and forgets everything the sign-in left in the session. */
   static async logout(ctx: HttpContext) {
     await this.forgetDevice(ctx)
+    await RememberedSignInService.forget(ctx)
     await ctx.auth.use('web').logout()
     for (const key of SIGN_IN_KEYS) {
       ctx.session.forget(key)

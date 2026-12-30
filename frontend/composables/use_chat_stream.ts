@@ -4,7 +4,7 @@
  */
 import { watch } from 'vue'
 import { Transmit } from '@adonisjs/transmit-client'
-import { API_ORIGIN, authHeadersNow, bundled } from '~/lib/http'
+import { API_ORIGIN, authHeaders, authHeadersNow, bundled } from '~/lib/http'
 import { HeaderEventSource } from '~/lib/header_event_source'
 import { appState } from '~/lib/app_state'
 
@@ -25,7 +25,7 @@ function connection() {
     ...(bundled
       ? {
           eventSourceFactory: (url: string | URL) =>
-            new HeaderEventSource(url, authHeadersNow) as unknown as EventSource,
+            new HeaderEventSource(url, authHeaders) as unknown as EventSource,
         }
       : {}),
   })

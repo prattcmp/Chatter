@@ -2,6 +2,9 @@ import { defineConfig } from '@adonisjs/auth'
 import { sessionGuard, sessionUserProvider } from '@adonisjs/auth/session'
 import type { InferAuthenticators, InferAuthEvents, Authenticators } from '@adonisjs/auth/types'
 
+/** How long "Keep me signed in" lasts without the device being used. */
+export const REMEMBER_FOR = '90 days'
+
 const authConfig = defineConfig({
   /**
    * Default guard used when no guard is explicitly specified.
@@ -19,7 +22,7 @@ const authConfig = defineConfig({
        * default in browsers, which otherwise keep the 2-hour session.
        */
       useRememberMeTokens: true,
-      rememberMeTokensAge: '90 days',
+      rememberMeTokensAge: REMEMBER_FOR,
 
       provider: sessionUserProvider({
         model: () => import('#models/user'),

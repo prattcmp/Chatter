@@ -118,7 +118,10 @@ The two modes never share data. Without SMTP, magic links print in the terminal.
 - **Sessions last 2 hours** unless "Keep me signed in" is ticked on /login (on
   by default in the iOS app, off in browsers). Then a "stay signed in" token,
   stored only as a hash, keeps you signed in until you log out or go 90 days
-  without opening Chatter.
+  without opening Chatter. Each use replaces the token, as OAuth servers rotate
+  refresh tokens: a replaced token that turns up again more than 30 seconds later
+  signs out that device and any copy of it. It only counts as replaced once the
+  new one is used, so a reply that gets lost signs nobody out.
 - **Sign-in never reveals whether an account exists**, and link requests are
   rate-limited per email and per IP.
 - **Passwords never leave the browser.** Argon2id (64 MiB, 3 passes, salted with

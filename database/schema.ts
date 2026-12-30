@@ -435,6 +435,31 @@ export class MailAccountFolderSchema extends BaseModel {
   declare uidValidity: bigint | number | null
 }
 
+export class MailAccountVacationSchema extends BaseModel {
+  static $columns = ['body', 'contactsOnly', 'createdAt', 'enabled', 'endsAt', 'id', 'mailAccountId', 'startsAt', 'subject', 'updatedAt'] as const
+  $columns = MailAccountVacationSchema.$columns
+  @column()
+  declare body: string | null
+  @column()
+  declare contactsOnly: boolean
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column()
+  declare enabled: boolean
+  @column.dateTime()
+  declare endsAt: DateTime | null
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare mailAccountId: number
+  @column.dateTime()
+  declare startsAt: DateTime | null
+  @column()
+  declare subject: string | null
+  @column.dateTime({ autoCreate: true, autoUpdate: true })
+  declare updatedAt: DateTime | null
+}
+
 export class MailAccountSchema extends BaseModel {
   static $columns = ['bridgeSince', 'bridgeUserId', 'createdAt', 'displayName', 'emailAddress', 'id', 'imapHost', 'imapPassword', 'imapPort', 'imapSecure', 'imapUsername', 'inUnifiedInbox', 'isDefault', 'keepCount', 'lastSyncError', 'lastSyncedAt', 'notify', 'oauthAccessToken', 'oauthExpiresAt', 'oauthRefreshToken', 'protonAccountId', 'provider', 'signature', 'smtpHost', 'smtpPassword', 'smtpPort', 'smtpSecure', 'smtpUsername', 'updatedAt', 'userId'] as const
   $columns = MailAccountSchema.$columns
@@ -1004,16 +1029,24 @@ export class RateLimitSchema extends BaseModel {
 }
 
 export class RememberMeTokenSchema extends BaseModel {
-  static $columns = ['createdAt', 'expiresAt', 'hash', 'id', 'tokenableId', 'updatedAt'] as const
+  static $columns = ['createdAt', 'expiresAt', 'family', 'hash', 'id', 'replacedAt', 'replaces', 'revokedAt', 'tokenableId', 'updatedAt'] as const
   $columns = RememberMeTokenSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column.dateTime()
   declare expiresAt: DateTime
   @column()
+  declare family: number | null
+  @column()
   declare hash: string
   @column({ isPrimary: true })
   declare id: number
+  @column.dateTime()
+  declare replacedAt: DateTime | null
+  @column()
+  declare replaces: number | null
+  @column.dateTime()
+  declare revokedAt: DateTime | null
   @column()
   declare tokenableId: number
   @column.dateTime({ autoCreate: true, autoUpdate: true })

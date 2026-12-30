@@ -25,8 +25,9 @@ applySavedTextSize()
 applySavedAppearance()
 
 async function start() {
-  // The apps' session comes from the keychain before the first request.
-  if (bundled) await loadSessionJar()
+  // The apps' session comes from the keychain before the first request (which
+  // asks for it again if it couldn't be read yet).
+  if (bundled) await loadSessionJar().catch(() => undefined)
   createApp(AppShell).use(router).mount('#app')
   await router.isReady()
 }

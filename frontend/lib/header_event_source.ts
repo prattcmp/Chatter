@@ -17,7 +17,7 @@ export class HeaderEventSource extends EventTarget {
 
   constructor(
     readonly url: string | URL,
-    private headers: () => Record<string, string>
+    private headers: () => Promise<Record<string, string>>
   ) {
     super()
     void this.#connect()
@@ -30,6 +30,9 @@ export class HeaderEventSource extends EventTarget {
 
   async #connect() {
     while (!this.#closed) {
+      // Its reply can't bring cookies, so it waits for a session that's there.
+      const headers = await this.headers().catch(() => null)
+      if (this.#closed) return
       const controller = new AbortController()
       this.#controller = controller
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -39,8 +42,9 @@ export class HeaderEventSource extends EventTarget {
       }
       heard()
       try {
+        if (!headers) throw new Error('No session to connect with yet')
         const response = await fetch(this.url, {
-          headers: { Accept: 'text/event-stream', ...this.headers() },
+          headers: { Accept: 'text/event-stream', ...headers },
           credentials: 'omit',
           cache: 'no-store',
           signal: controller.signal,
