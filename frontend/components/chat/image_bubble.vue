@@ -129,7 +129,7 @@ const notice = computed(
   </p>
   <div
     v-else
-    class="relative w-[min(280px,70vw)] overflow-hidden rounded-[16px] border border-line bg-card"
+    class="relative w-[min(280px,70vw)] max-w-full overflow-hidden rounded-[16px] border border-line bg-card"
     :style="{ aspectRatio: `${image.width} / ${image.height}`, maxHeight: '360px' }"
     data-testid="image"
   >

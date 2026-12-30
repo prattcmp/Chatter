@@ -312,9 +312,12 @@ test.group('Browser: chat', (group) => {
     const period = ada.getByTestId('message-retention')
     await period.filter({ hasText: '7d' }).waitFor()
     await sendMessage(ada, 'For a week')
-    await message(ada, 'For a week').getByTestId('message-timer').waitFor()
+    // Beside its clock, for the sender and the reader: how long it lasts.
+    const lasts = (page: Page, text: string, time: string) =>
+      message(page, text).getByTestId('message-timer').filter({ hasText: time }).waitFor()
+    await lasts(ada, 'For a week', '7 days')
     await grace.getByTestId('chat-link').click()
-    await message(grace, 'For a week').getByTestId('message-timer').waitFor()
+    await lasts(grace, 'For a week', '7 days')
 
     // Grace's own messages follow her settings, not Ada's.
     await sendMessage(grace, 'From Grace')
@@ -332,7 +335,11 @@ test.group('Browser: chat', (group) => {
     await period.filter({ hasText: '1m' }).waitFor()
     await sendMessage(ada, 'For a minute')
     await period.filter({ hasText: '24h' }).waitFor()
-    await message(grace, 'For a minute').waitFor()
+    for (const page of pages) {
+      await lasts(page, 'For a minute', '1 min')
+      // Sent before the chat's setting changed: it keeps its own.
+      await lasts(page, 'For a week', '7 days')
+    }
     for (const page of pages) {
       await page.clock.fastForward(61_000)
       await message(page, 'For a minute').waitFor({ state: 'detached' })

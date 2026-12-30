@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { LinkPreview } from '@shared/chat/links'
+import type { Retention } from '@shared/chat/protocol'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
 import type { BubbleVideo } from '~/components/chat/video_bubble.vue'
 
@@ -15,6 +16,8 @@ export type Bubble = {
   status?: 'sending' | 'pending'
   /** When it disappears (ms), if it does. */
   expiresAt?: number | null
+  /** How long its sender made it last, in seconds. Never changes. */
+  ttl?: Retention
   /** An image, with `body` as its caption. */
   image?: BubbleImage
   /** A video, with `body` as its caption. */
@@ -39,6 +42,7 @@ import LinkCard from '~/components/chat/link_card.vue'
 import MessageText from '~/components/chat/message_text.vue'
 import { button } from '~/styles'
 import { appearance, formatDateTime, formatTime } from '~/lib/appearance'
+import { messageRetention, retentionLabel } from '~/lib/chat'
 
 const props = defineProps<{
   messages: Bubble[]
@@ -100,7 +104,9 @@ function remove(message: Bubble, forEveryone = message.mine) {
   emit('delete', message, forEveryone)
 }
 
-const expiryLabel = (ms: number) => `Disappears ${formatDateTime(new Date(ms))}`
+/** For the clock's tooltip and screen readers: "Lasts 6 hours. Disappears Dec 30, 2026, 4:05 PM". */
+const expiryLabel = (ttl: number, expiresAt: number) =>
+  `Lasts ${retentionLabel(ttl)}. Disappears ${formatDateTime(new Date(expiresAt))}`
 
 const scroller = ref<HTMLElement | null>(null)
 
@@ -228,7 +234,7 @@ function onScroll() {
             <div
               v-if="message.image || message.video"
               :class="[
-                'flex max-w-[78%] flex-col gap-0.5',
+                'flex max-w-[78%] min-w-0 flex-col gap-0.5',
                 message.mine ? 'items-end' : 'items-start',
               ]"
               :title="time(message.sentAt)"
@@ -265,7 +271,7 @@ function onScroll() {
             <div
               v-else
               :class="[
-                'flex max-w-[78%] flex-col gap-1',
+                'flex max-w-[78%] min-w-0 flex-col gap-1',
                 message.mine ? 'items-end' : 'items-start',
                 message.status && 'opacity-60',
               ]"
@@ -284,14 +290,14 @@ function onScroll() {
               <LinkCard v-if="message.preview" :preview="message.preview" />
             </div>
             <span
-              v-if="message.expiresAt"
+              v-if="message.ttl && message.expiresAt"
               role="img"
-              class="shrink-0 text-subtle"
-              :title="expiryLabel(message.expiresAt)"
-              :aria-label="expiryLabel(message.expiresAt)"
+              class="inline-flex shrink-0 items-center gap-0.5 text-px-11 leading-none whitespace-nowrap text-muted"
+              :title="expiryLabel(message.ttl, message.expiresAt)"
+              :aria-label="expiryLabel(message.ttl, message.expiresAt)"
               data-testid="message-timer"
             >
-              <Timer :size="12" />
+              <Timer :size="12" /> {{ messageRetention(message.ttl) }}
             </span>
             <button
               v-if="message.status !== 'sending'"
