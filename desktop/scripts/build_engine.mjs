@@ -118,6 +118,12 @@ function trim(modules) {
     if (name === 'node-llama-cpp') rmSync(join(path, 'llama', 'gitRelease.bundle'), { force: true })
   }
   for (const own of ['.bin', '.pnpm']) rmSync(join(modules, own), { recursive: true, force: true })
+  // The repository's own members (mobile, desktop) are links, to folders that go too.
+  for (const entry of readdirSync(modules, { recursive: true, withFileTypes: true })) {
+    if (entry.isSymbolicLink()) {
+      rmSync(join(entry.parentPath, entry.name), { recursive: true, force: true })
+    }
+  }
 }
 
 function size(path) {
