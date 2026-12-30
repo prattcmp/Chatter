@@ -280,8 +280,9 @@ identity and history keys, and is itself wrapped by a **passkey** (WebAuthn PRF,
 the default), the **account password** (the only place a first password is
 created; it then unlocks new browsers at sign-in) and a **recovery key** shown
 once at setup. Locally, keys and messages live in IndexedDB, sealed with a
-non-extractable WebCrypto key, and logging out wipes them. An account can have
-10 browsers; another one retires the least recently used.
+non-extractable WebCrypto key, and logging out wipes them. The chat you had open
+last is kept there too, so the app opens on it again. An account can have 10
+browsers; another one retires the least recently used.
 
 Apart from that, a browser deletes what it has only when the server says that it
 was revoked or that encryption was reset, or once new keys are saved in its

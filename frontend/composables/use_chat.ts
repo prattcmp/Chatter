@@ -8,9 +8,10 @@ import { onForgetDevice } from '~/composables/use_e2ee'
 import { anonymous, watchMailboxes } from '~/lib/anonymous'
 import { api } from '~/lib/http'
 import type { E2eeClient } from '~/lib/e2ee/client'
-import { pendingDraft, shareDraft, showChat } from '~/lib/chat'
+import { openChatId, pendingDraft, shareDraft, showChat } from '~/lib/chat'
 import { appState } from '~/lib/app_state'
-import { setBadge } from '~/lib/areas'
+import { setBadge, suggestPlace } from '~/lib/areas'
+import { router } from '~/router'
 import {
   canNotify,
   clearNotifications,
@@ -78,6 +79,9 @@ async function start(e2ee: E2eeClient, accountName: string) {
       ChatClient.open({ ...e2ee.forChats(), accountName, signedIn: api, anonymous })
     )
     if (keys !== e2ee) return
+    // Before the page has the client, so it opens on that chat straight away.
+    await reopenLastChat(e2ee, client)
+    if (keys !== e2ee) return
     chat.value = client
   } catch (error) {
     keys = null
@@ -113,6 +117,43 @@ document.addEventListener('visibilitychange', () => {
 watchRefs([chat, version], ([client]) =>
   setBadge('messages', client?.list().filter((item) => item.unread).length ?? 0)
 )
+
+/* ------------------------------- Last chat -------------------------------- */
+
+/**
+ * The chat that was open last on this device. The address holds it while the
+ * app runs, but the apps always start on /chats, and iOS closes an app that's
+ * been away for a while. Sealed like everything else in the store, never sent
+ * anywhere, and gone when you sign out.
+ */
+const LAST_CHAT = 'lastChat'
+let lastChat: string | null = null
+
+const has = (client: ChatClient, chatId: string) =>
+  client.list().some(({ record }) => record.chatId === chatId)
+
+/** After a fresh start: back to the chat you were in, unless something else is being opened. */
+async function reopenLastChat(e2ee: E2eeClient, client: ChatClient) {
+  try {
+    lastChat = await e2ee.forChats().store.get<string>(LAST_CHAT)
+    if (!lastChat || !has(client, lastChat) || openChatId.value || tappedNotification.value) return
+    const { path, query } = router.currentRoute.value
+    const hash = `#${lastChat}`
+    if (path === '/chats') await router.replace({ path, query, hash })
+    // Already on another tab: it's there when you come back to this one.
+    else suggestPlace('messages', `/chats${hash}`)
+  } catch (error) {
+    // It starts on a new chat instead.
+    console.warn('Last chat not reopened', error)
+  }
+}
+
+watchRefs([chat, version, openChatId], ([client, , chatId]) => {
+  const e2ee = keys
+  if (!client || !e2ee || !chatId || chatId === lastChat || !has(client, chatId)) return
+  lastChat = chatId
+  quietly(e2ee.withLock(() => e2ee.forChats().store.put(LAST_CHAT, chatId)))
+})
 
 /* --------------------------------- Sending -------------------------------- */
 
@@ -339,6 +380,7 @@ function stop() {
   clearInterval(timer)
   clearTimeout(retryTimer)
   caughtUp = false
+  lastChat = null
   keys = null
   chat.value = null
   stopWatching?.abort()
