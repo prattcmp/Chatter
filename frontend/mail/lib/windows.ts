@@ -57,8 +57,9 @@ export const windowPaths = {
 
 export const mainPaths = {
   message: (folder: string, id: number) => `/mail/${folder}/${id}`,
-  compose: (folder: string, draftId?: number | null) =>
-    draftId ? `/mail/${folder}/compose/${draftId}` : `/mail/${folder}/compose`,
+  /** Without a folder, beside the one that's open in the main window (see routes.ts). */
+  compose: (draftId?: number | null, folder?: string) =>
+    ['/mail', folder, 'compose', draftId].filter(Boolean).join('/'),
 }
 
 /** Separate windows are named by what they show, so opening it again brings it forward. */

@@ -4,7 +4,6 @@
  */
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
-import type { Folder } from '@shared/mail/folders'
 import { mail, type MessageSummary, type ReplyMode } from '~/mail/lib/mail'
 import {
   announceChange,
@@ -23,7 +22,6 @@ export function useOpen() {
   const router = useRouter()
   const route = useRoute()
   const inWindow = () => Boolean(route.meta.window)
-  const currentFolder = (): Folder => (route.params.folder as Folder | undefined) ?? 'inbox'
 
   function separate(where?: Where) {
     return where ? where === 'window' : prefersSeparateWindow()
@@ -70,10 +68,8 @@ export function useOpen() {
       if (opened) return
       if (where === 'window') toast.error('Your browser blocked the new window, so it opened here.')
     }
-    const folder = currentFolder()
-    await router.push(
-      mainPaths.compose(draftId ? 'drafts' : folder === 'drafts' ? 'drafts' : folder, draftId)
-    )
+    // Beside the folder that's open: it stays open once this is sent.
+    await router.push(mainPaths.compose(draftId))
   }
 
   /** Starts a reply or forward as a draft, then opens it to write. */

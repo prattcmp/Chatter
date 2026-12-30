@@ -26,6 +26,9 @@ const reselected = reactive<Partial<Record<AreaId, () => void>>>({})
 /** Where an area's tab leads: the page it was left on, or its first one. */
 export const placeOf = (area: Area) => lastPlace[area.id] ?? area.root
 
+/** The page an area was left on, if it was open since signing in. */
+export const lastPlaceOf = (id: AreaId) => lastPlace[id] ?? null
+
 /** How many new things an area has, for its tab. */
 export const badgeOf = (area: Area) => badges[area.id] ?? 0
 
