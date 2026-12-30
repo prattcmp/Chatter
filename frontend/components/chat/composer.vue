@@ -4,7 +4,15 @@
  * video, the text is its caption.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Film, ImagePlus, LoaderCircle, SendHorizontal, Timer, X } from '@lucide/vue'
+import {
+  CircleDollarSign,
+  Film,
+  ImagePlus,
+  LoaderCircle,
+  SendHorizontal,
+  Timer,
+  X,
+} from '@lucide/vue'
 import { type LinkPreview, type PendingPreview, firstLink, linkHref } from '@shared/chat/links'
 import type { Retention } from '@shared/chat/protocol'
 import LinkCard from '~/components/chat/link_card.vue'
@@ -30,6 +38,8 @@ const emit = defineEmits<{
   send: [text: string, retention: Retention, preview?: PendingPreview]
   sendImage: [file: File, caption: string, retention: Retention]
   sendVideo: [file: VideoFile, caption: string, retention: Retention]
+  /** Opens the panel that hands a payment over to Venmo. */
+  pay: []
 }>()
 
 /** The image picked for the next message, and a preview of it. */
@@ -373,6 +383,18 @@ defineExpose({ focus: () => textarea.value?.focus(), restore, takeContents })
         data-testid="image-input"
         @change="pick"
       />
+      <button
+        type="button"
+        :class="[iconButton, 'size-10 shrink-0']"
+        :disabled="disabled"
+        aria-label="Pay with Venmo"
+        title="Pay with Venmo"
+        aria-haspopup="dialog"
+        data-testid="pay-venmo"
+        @click="emit('pay')"
+      >
+        <CircleDollarSign :size="17" />
+      </button>
     </div>
     <div class="mx-auto flex max-w-[760px] items-end gap-2">
       <textarea

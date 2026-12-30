@@ -108,6 +108,7 @@
     "@adonisjs/transmit-client": "1.1.0",
     "@adonisjs/vite": "^6.0.4",
     "@capacitor/app": "catalog:",
+    "@capacitor/app-launcher": "catalog:",
     "@capacitor/core": "catalog:",
     "@capacitor/push-notifications": "catalog:",
     "@cloudflare/blindrsa-ts": "0.4.6",

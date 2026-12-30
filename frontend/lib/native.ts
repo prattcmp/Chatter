@@ -200,6 +200,33 @@ export async function fetchLinkPreview(url: string) {
   return LinkPreviews.fetch({ url })
 }
 
+/* ---------------------------------- Venmo --------------------------------- */
+
+/**
+ * Opens Venmo with a payment filled in (shared/venmo.ts). The iPhone app
+ * opens the Venmo app, or Venmo's website if it isn't installed: opening an
+ * address no app takes doesn't fail, it answers `completed: false`. (Asking
+ * first, with canOpenUrl, would need Venmo listed in Info.plist.) A web page
+ * can't tell whether an app is there, so elsewhere it's always the website,
+ * which the desktop app opens in the browser. False if nothing opened.
+ */
+export async function openVenmo({ app, web }: { app: string; web: string }) {
+  if (!available('AppLauncher')) {
+    window.open(web, '_blank', 'noopener,noreferrer')
+    return true
+  }
+  const { AppLauncher } = await import('@capacitor/app-launcher')
+  const opens = async (url: string) => {
+    try {
+      const { completed } = await AppLauncher.openUrl({ url })
+      return completed
+    } catch {
+      return false
+    }
+  }
+  return (await opens(app)) || (await opens(web))
+}
+
 /* ------------------------------ Notifications ------------------------------ */
 
 const PUSH_TIMEOUT_MS = 15_000

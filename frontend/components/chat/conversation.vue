@@ -13,6 +13,7 @@ import { toast } from 'vue-sonner'
 import { type Photo, type Retention, expiresAt, isGone, newRef } from '@shared/chat/protocol'
 import { isE164 } from '@shared/phone'
 import { isUsernameAddress } from '@shared/username'
+import { addressToPay } from '@shared/venmo'
 import Composer from '~/components/chat/composer.vue'
 import type { BubbleImage } from '~/components/chat/image_bubble.vue'
 import type { BubbleVideo } from '~/components/chat/video_bubble.vue'
@@ -27,6 +28,7 @@ import RecipientsBar from '~/components/chat/recipients_bar.vue'
 import KeyWarningBar from '~/components/chat/key_warning_bar.vue'
 import RequestPanel from '~/components/chat/request_panel.vue'
 import VerifyPanel from '~/components/chat/verify_panel.vue'
+import VenmoPanel, { type Payee } from '~/components/chat/venmo_panel.vue'
 import { type ChatClient, type OutgoingImage, threadOf } from '@shared/chat/client'
 import { type LinkPreview, type PendingPreview, previewQueue } from '@shared/chat/links'
 import { useChat } from '~/composables/use_chat'
@@ -369,15 +371,45 @@ async function setNotify(on: boolean) {
   }
 }
 
+/* ---------------------------------- Venmo --------------------------------- */
+
+const showVenmo = ref(false)
+
+/**
+ * Who can be paid here, each with the phone number or else the email we
+ * typed for them. Where we never typed one, the panel asks for it.
+ */
+const payees = computed<Payee[]>(() => {
+  void version.value
+  const client = chat.value
+  const chatId = props.chatId
+  const typed = (id: string, memberId: string) =>
+    addressToPay(client?.typedAddresses(id, memberId) ?? [])
+  if (chatId) {
+    return present(people.value).map(({ memberId, name: label }) => ({
+      id: memberId,
+      name: label,
+      address: typed(chatId, memberId),
+    }))
+  }
+  return draftChips.value.map(({ kind, token, label }) => {
+    if (kind === 'address') return { id: token, name: label, address: addressToPay([token]) }
+    const known = client?.contacts().find((c) => c.card === token)?.chatId
+    const person = known && client?.people(known).find((p) => p.card === token)
+    return { id: token, name: label, address: person ? typed(known, person.memberId) : null }
+  })
+})
+
 /* --------------------------------- Header --------------------------------- */
 
 /** One panel at a time. */
-function toggle(panel: 'group' | 'name' | 'retention' | 'verify') {
+function toggle(panel: 'group' | 'name' | 'retention' | 'verify' | 'venmo') {
   const panels = {
     group: showGroup,
     name: showName,
     retention: showRetention,
     verify: showVerify,
+    venmo: showVenmo,
   }
   const wasOpen = panels[panel].value
   for (const shown of Object.values(panels)) shown.value = false
@@ -908,18 +940,28 @@ useTitle(title)
         Delete chat
       </button>
     </div>
-    <Composer
-      v-else-if="!isRequest"
-      ref="composer"
-      :chat-id="chatId"
-      :disabled="!chips.length"
-      :sending="creating"
-      :notice="failure"
-      :retention="retention"
-      :placeholder="chips.length ? 'Write a message' : 'Add someone above to start'"
-      @send="(text, ttl, pendingPreview) => send(text, ttl, undefined, pendingPreview)"
-      @send-image="sendImage"
-      @send-video="sendVideo"
-    />
+    <!-- Above it the Venmo panel, which phones place in the chat instead. -->
+    <div v-else-if="!isRequest" class="shrink-0 min-[721px]:relative">
+      <!-- Starts over when who's in the chat changes, so nobody else gets paid. -->
+      <VenmoPanel
+        v-if="showVenmo && payees.length"
+        :key="payees.map((p) => p.id).join()"
+        :payees="payees"
+        @close="showVenmo = false"
+      />
+      <Composer
+        ref="composer"
+        :chat-id="chatId"
+        :disabled="!chips.length"
+        :sending="creating"
+        :notice="failure"
+        :retention="retention"
+        :placeholder="chips.length ? 'Write a message' : 'Add someone above to start'"
+        @send="(text, ttl, pendingPreview) => send(text, ttl, undefined, pendingPreview)"
+        @send-image="sendImage"
+        @send-video="sendVideo"
+        @pay="toggle('venmo')"
+      />
+    </div>
   </div>
 </template>

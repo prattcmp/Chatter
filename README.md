@@ -172,6 +172,16 @@ which chats are yours; it needs your chats unlocked in that browser.
 use your account name, from your next message in each. They and group photos
 travel inside messages, about 6 KB each, so viewing one fetches nothing.
 
+**Paying with Venmo:** the $ button above the message box fills in a payment and
+opens Venmo with it: the app on an iPhone that has it, Venmo's website
+everywhere else. You confirm it in Venmo. Nothing comes back, so Chatter never
+says that a payment went through, writes nothing in the chat, and our server
+never hears of it. It pays the phone number you typed to reach that person, or
+else the email. If you know them another way (they wrote to you first, or you
+used their @username), it asks you for one, because chats never show an address
+you didn't type. In a group you pick who to pay. Venmo doesn't document the
+addresses this opens, so they can stop working; they're in `shared/venmo.ts`.
+
 ### What the server never learns
 
 - **Message content and names,** encrypted in the browser.

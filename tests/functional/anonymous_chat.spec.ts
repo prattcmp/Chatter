@@ -126,6 +126,41 @@ test.group('Anonymous chat', (group) => {
     assert.notMatch(JSON.stringify(bodies), /example\.com/)
   })
 
+  test('only addresses we typed ourselves are known, in any chat with that account', async ({
+    client,
+    assert,
+  }) => {
+    const ada = await browserOf(client, 'Ada')
+    const grace = await browserOf(client, 'Grace')
+    const memberOf = (browser: TestBrowser, id: string) => browser.chat.people(id)[0].memberId
+
+    // Grace writes first: Ada learns no address of hers.
+    const fromGrace = await grace.chat.start([to('Ada')], null, 'Hi Ada')
+    const asGigi = await grace.chat.start([to('Ada')], 'Gigi', 'Guess who')
+    await ada.chat.catchUp()
+    await ada.chat.send(fromGrace, 'Hi Grace')
+    await ada.chat.send(asGigi, 'Who?')
+    assert.deepEqual(ada.chat.typedAddresses(fromGrace, memberOf(ada, fromGrace)), [])
+    assert.deepEqual(grace.chat.typedAddresses(fromGrace, memberOf(grace, fromGrace)), [
+      'ada@example.com',
+    ])
+
+    // Ada writes to the address she knows: once Grace answers under her
+    // account name, it's hers in their other chat too, but never Gigi's.
+    const fromAda = await ada.chat.start([to('Grace')], null, 'Lunch?')
+    assert.deepEqual(ada.chat.typedAddresses(fromAda, memberOf(ada, fromAda)), [
+      'grace@example.com',
+    ])
+    assert.deepEqual(ada.chat.typedAddresses(fromGrace, memberOf(ada, fromGrace)), [])
+    await grace.chat.catchUp()
+    await grace.chat.send(fromAda, 'Yes!')
+    await ada.chat.catchUp()
+    assert.deepEqual(ada.chat.typedAddresses(fromGrace, memberOf(ada, fromGrace)), [
+      'grace@example.com',
+    ])
+    assert.deepEqual(ada.chat.typedAddresses(asGigi, memberOf(ada, asGigi)), [])
+  })
+
   test('a new name arrives with the next message, and leaves no record', async ({
     client,
     assert,

@@ -850,6 +850,28 @@ export class ChatClient {
   }
 
   /**
+   * The emails, phone numbers and usernames we typed ourselves to reach
+   * someone: in this chat, or in another where the same account wrote to us
+   * under its name. Someone we know another way has none, and stays that way:
+   * people never learn an address they didn't type.
+   */
+  typedAddresses(chatId: string, memberId: string): string[] {
+    const typed = (record: ChatRecord, id: string) =>
+      record.invited.find((i) => i.memberId === id)?.address
+    const here = this.record(chatId)
+    const found = new Set([typed(here, memberId)])
+    const account = here.accounts?.[memberId]
+    if (account && !here.warnings?.[memberId]) {
+      for (const { record } of this.list()) {
+        for (const [id, theirs] of Object.entries(record.accounts ?? {})) {
+          if (theirs === account && !record.warnings?.[id]) found.add(typed(record, id))
+        }
+      }
+    }
+    return [...found].filter((address) => address !== undefined)
+  }
+
+  /**
    * Our chat with exactly these people, found by how *we* know them. Never
    * by who they really are: that would show who's behind a chat name.
    */

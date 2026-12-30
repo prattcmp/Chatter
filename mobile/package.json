@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@capacitor/app": "catalog:",
+    "@capacitor/app-launcher": "catalog:",
     "@capacitor/core": "catalog:",
     "@capacitor/ios": "catalog:",
     "@capacitor/push-notifications": "catalog:"
