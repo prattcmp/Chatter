@@ -204,7 +204,7 @@ function onScroll() {
           :class="[
             'group flex flex-col',
             message.mine ? 'items-end' : 'items-start',
-            startsGroup(index) ? 'mt-3 compact:mt-1.5' : 'mt-0.5 compact:mt-px',
+            startsGroup(index) ? 'mt-4 compact:mt-1.5' : 'mt-1 compact:mt-px',
           ]"
           data-testid="message"
         >

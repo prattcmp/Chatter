@@ -63,7 +63,7 @@ const todayKey = computed(() => dayKey(today()))
       <section
         v-for="group in groups"
         :key="dayKey(group.day)"
-        class="mb-4 flex gap-4 max-[640px]:gap-3"
+        class="mb-6 flex gap-4 max-[640px]:gap-3 compact:mb-4"
       >
         <button
           type="button"
@@ -89,11 +89,11 @@ const todayKey = computed(() => dayKey(today()))
           </span>
           <span class="text-px-11 text-subtle">{{ group.day.toFormat('MMM') }}</span>
         </button>
-        <ul class="flex min-w-0 flex-1 flex-col gap-1.5 border-t border-line pt-2">
+        <ul class="flex min-w-0 flex-1 flex-col gap-2.5 border-t border-line pt-2 compact:gap-1.5">
           <li v-for="entry in group.items" :key="entry.shown.key">
             <button
               type="button"
-              class="event-chip flex w-full cursor-pointer items-start gap-3 rounded-ui px-3.5 py-2.5 text-left transition-[filter] hover:brightness-[0.98] dark:hover:brightness-110"
+              class="event-chip flex w-full cursor-pointer items-start gap-3 rounded-ui px-3.5 py-3 text-left transition-[filter] hover:brightness-[0.98] compact:py-2.5 dark:hover:brightness-110"
               :style="{ '--event': entry.shown.color }"
               :data-testid="`event-${entry.shown.event.title}`"
               @click="openDetails(entry.shown)"
