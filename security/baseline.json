@@ -82,5 +82,19 @@
     "path": "frontend/mail/pages/compose.vue",
     "code": "box.innerHTML = box.innerHTML.replace(/<br\\s*\\/?>/gi, '\\n').replace(/<\\/(div|p|li)>/gi, '\\n')",
     "why": "The person's own draft, read back as text in an element that is never on the page. The CSP blocks scripts in it too."
+  },
+  {
+    "tool": "zap",
+    "rule": "10055 CSP: style-src unsafe-inline",
+    "path": "GET /privacy",
+    "code": "content-security-policy",
+    "why": "Legal pages are the operator's own files; inline styles are deliberate, and default-src 'none' blocks scripts and outside requests"
+  },
+  {
+    "tool": "zap",
+    "rule": "10055 CSP: style-src unsafe-inline",
+    "path": "GET /terms",
+    "code": "content-security-policy",
+    "why": "Legal pages are the operator's own files; inline styles are deliberate, and default-src 'none' blocks scripts and outside requests"
   }
 ]
