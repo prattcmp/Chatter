@@ -4,7 +4,8 @@
  * elsewhere, like Chatter's chat list), the open folder's messages, and the
  * pane (the page: a message, the composer, or nothing chosen).
  *
- * On a phone one column shows at a time: the list, or the pane over it.
+ * On a phone one column shows at a time: the list, or the pane over it. In the
+ * iOS app, a left-to-right swipe on a message closes it.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -61,10 +62,12 @@ import AskDialog from '~/mail/components/ask_dialog.vue'
 import MailGate from '~/mail/components/mail_gate.vue'
 import MessageList from '~/mail/components/message_list.vue'
 import SignInHere from '~/mail/components/sign_in_here.vue'
+import SwipeToClose from '~/mail/components/swipe_to_close.vue'
 import WhenMenu from '~/mail/components/when_menu.vue'
 import { whenLabel } from '~/mail/lib/when'
 import { appState, mailGated, type AccountSummary } from '~/mail/lib/app_state'
 import { onReselect } from '~/lib/areas'
+import { isIosApp } from '~/lib/native'
 import { privateMail } from '~/mail/lib/private_mail'
 import { mail, type ListFilter } from '~/mail/lib/mail'
 import {
@@ -114,6 +117,14 @@ const listName = computed(() => {
   return FOLDER_NAMES[folder.value as Folder]
 })
 const paneOpen = computed(() => route.name !== 'folder')
+
+/**
+ * Not in browsers: there the same swipe from the edge goes back a page. Nor in
+ * the composer, where a swipe could be meant for the text.
+ */
+const swipeCloses = computed(() => isIosApp() && route.name === 'message')
+/** A message is being swiped away: the list shows beside it. */
+const swiping = ref(false)
 
 const ICONS = {
   inbox: Inbox,
@@ -180,7 +191,10 @@ function toggleSidebar() {
 
 watch(
   () => route.fullPath,
-  () => (drawerOpen.value = false)
+  () => {
+    drawerOpen.value = false
+    swiping.value = false
+  }
 )
 
 /** Picking the Email tab while on it: back to the list, then to the Inbox. */
@@ -613,7 +627,7 @@ onBeforeUnmount(() => {
     <section
       :class="[
         'flex min-w-0 shrink-0 flex-col border-r border-line bg-card min-[721px]:w-[360px] max-[720px]:flex-1',
-        paneOpen ? 'max-[720px]:hidden' : '',
+        paneOpen && !swiping ? 'max-[720px]:hidden' : '',
       ]"
       aria-label="Messages"
     >
@@ -898,14 +912,22 @@ onBeforeUnmount(() => {
 
     <section
       :class="[
-        'flex min-w-0 flex-1 flex-col bg-paper',
+        'flex min-w-0 flex-1 flex-col',
         paneOpen
           ? 'max-[720px]:absolute max-[720px]:inset-0 max-[720px]:z-10'
           : 'max-[720px]:hidden',
       ]"
       aria-label="Message"
     >
-      <RouterView v-if="!mailGated" :key="paneKey(route)" />
+      <SwipeToClose
+        v-if="!mailGated"
+        :key="paneKey(route)"
+        :enabled="swipeCloses"
+        @sliding="swiping = $event"
+        @close="router.push(`/mail/${folder}`)"
+      >
+        <RouterView />
+      </SwipeToClose>
     </section>
     <AskDialog />
   </div>

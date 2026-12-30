@@ -582,7 +582,7 @@ onKeys({
   <div class="flex min-h-0 flex-1 flex-col" data-testid="message-view">
     <div
       ref="toolbar"
-      class="flex h-14 shrink-0 items-center overflow-x-auto border-b border-line bg-card px-3 [scrollbar-width:none] *:shrink-0"
+      class="flex h-14 shrink-0 items-center overflow-x-auto overscroll-x-contain border-b border-line bg-card px-3 [scrollbar-width:none] *:shrink-0"
       :class="compact ? 'gap-1' : 'gap-1.5'"
     >
       <RouterLink
