@@ -781,8 +781,54 @@ switch tabs. Social sign-in opens your browser and comes back by itself. A
 sign-in link sent by email signs in the browser that opens it and then the app;
 if you open it on another device, paste it into the app instead. Passkeys work only on the
 website and in the iPhone app, so unlock chats here with your password or
-recovery key. Installers aren't signed until you add your own certificates in
-`desktop/electron-builder.yml`.
+recovery key.
+
+### Releasing the desktop app
+
+GitHub builds the installers (`.github/workflows/desktop.yml`): one for Macs with
+Apple silicon, one for Macs with an Intel processor, and one for Windows.
+
+1. On GitHub, open **Actions → Desktop app → Run workflow** and type a version, such
+   as `0.2.0`. It builds `main`.
+2. Each app is installed and opened on GitHub's machines. If all three work, a
+   draft appears under **Releases**.
+3. Try the installers from the draft, then press **Publish release**. That makes the
+   `v0.2.0` tag. The repository is public, so then anyone can download them.
+
+The app doesn't update itself: people install the new version over the old one. A pull
+request that changes `desktop/` gets the same builds, unsigned, as files on its run.
+
+**Secrets** go in the repository's **Settings → Secrets and variables → Actions**.
+Each group works without the others. With only part of a group for signing, the build
+stops and says what's missing.
+
+| Group                   | Secret                                 | What it is                                                                            |
+| ----------------------- | -------------------------------------- | ------------------------------------------------------------------------------------- |
+| Mac signing             | `MAC_CERTIFICATE`                      | "Developer ID Application" certificate with its key, .p12 in base64                   |
+|                         | `MAC_CERTIFICATE_PASSWORD`             | The password you gave the .p12                                                        |
+|                         | `APPLE_API_KEY`                        | The text of an App Store Connect team key's .p8 file                                  |
+|                         | `APPLE_API_KEY_ID`                     | That key's ID                                                                         |
+|                         | `APPLE_API_ISSUER_ID`                  | The Issuer ID above the list of keys                                                  |
+| Windows signing         | `AZURE_TENANT_ID`                      | Directory (tenant) ID of an app registration in Microsoft Entra                       |
+|                         | `AZURE_CLIENT_ID`                      | Its Application (client) ID                                                           |
+|                         | `AZURE_CLIENT_SECRET`                  | The value of a client secret of it                                                    |
+|                         | `AZURE_SIGNING_ENDPOINT`               | The Artifact Signing account's URI, for its region                                    |
+|                         | `AZURE_SIGNING_ACCOUNT`                | The Artifact Signing account's name                                                   |
+|                         | `AZURE_SIGNING_PROFILE`                | The certificate profile's name                                                        |
+| Gmail and Microsoft 365 | `CHATTER_DESKTOP_GOOGLE_CLIENT_ID`     | As in [Signing in to Gmail and Microsoft 365](#signing-in-to-gmail-and-microsoft-365) |
+| (Private mailboxes)     | `CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET` | The same                                                                              |
+|                         | `CHATTER_APPS_MICROSOFT_CLIENT_ID`     | The same                                                                              |
+
+- **Without Mac signing,** macOS refuses to open the app until people press **Open
+  Anyway** in System Settings → Privacy & Security.
+- **Without Windows signing,** Windows says it "protected your PC", and people press
+  **More info → Run anyway**. It can say so for a new signed app too, until enough
+  people have installed it.
+- **Without the Gmail and Microsoft 365 ids,** the app can't sign in to those
+  mailboxes itself.
+
+`pnpm desktop:dist` signs too, with the same names in the environment. An Azure
+client secret lasts two years at most: make a new one before it ends.
 
 ## Deploying
 

@@ -10,15 +10,25 @@
  * platform's plain build, which uses the GPU on Apple silicon. No model is
  * shipped: people download one if they want it. Build on each OS for its own installer, as the
  * dependencies' native parts are chosen for the machine they're installed on.
+ *
+ * Its node_modules is flat, with no links, unlike the repository's: Windows
+ * installers can't hold links, and pack a copy of what each one points at,
+ * which leaves packages that must be shared in several copies.
  */
-import { execFileSync, spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs'
 import { createRequire } from 'node:module'
-import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkEngine } from './check_engine.mjs'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const out = join(root, 'desktop', 'engine')
@@ -29,159 +39,90 @@ const out = join(root, 'desktop', 'engine')
  * The smoke test at the end boots the engine without them.
  */
 const UNUSED = [
-  /^vue@/,
-  /^vue-router@/,
-  /^vue-sonner@/,
-  /^@vue\+/,
-  /^@lucide\+vue@/,
-  /^@capacitor\+/,
-  /^@fontsource\+/,
-  /^mediabunny@/,
-  /^@adonisjs\+transmit-client@/,
-  /^@inertiajs\+/,
-  /^laravel-precognition@/,
-  /^es-toolkit@/,
-  /^vite@/,
-  /^rolldown@/,
-  /^@rolldown\+/,
+  /^vue$/,
+  /^vue-router$/,
+  /^vue-sonner$/,
+  /^@vue\//,
+  /^@lucide\/vue$/,
+  /^@capacitor\//,
+  /^@fontsource\//,
+  /^mediabunny$/,
+  /^@adonisjs\/transmit-client$/,
+  /^@inertiajs\//,
+  /^laravel-precognition$/,
+  /^es-toolkit$/,
+  /^vite$/,
+  /^rolldown$/,
+  /^@rolldown\//,
   /^lightningcss/,
-  /^@babel\+/,
-  /^@faker-js\+/,
-  /^@types\+/,
-  /^typescript@/,
+  /^@babel\//,
+  /^@faker-js\//,
+  /^@types\//,
+  /^typescript$/,
 ]
 
 /** The one build of llama.cpp that stays. */
-const LLAMA = `@node-llama-cpp+${
+const LLAMA = `@node-llama-cpp/${
   {
     darwin: process.arch === 'arm64' ? 'mac-arm64-metal' : 'mac-x64',
     win32: `win-${process.arch}`,
   }[process.platform] ?? `linux-${process.arch}`
-}@`
+}`
 
-const run = (command, args, cwd = root, env = {}) =>
+const run = (command, args, cwd = root, options = {}) =>
   execFileSync(command, args, {
     cwd,
     stdio: 'inherit',
-    env: { ...process.env, CI: 'true', ...env },
+    env: { ...process.env, CI: 'true' },
+    ...options,
   })
 
-/** Removes links left pointing at packages taken out. */
-function removeBrokenLinks(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name)
-    if (entry.isSymbolicLink() && !existsSync(path)) rmSync(path)
-    else if (entry.isDirectory() && entry.name.startsWith('@')) {
-      removeBrokenLinks(path)
-      if (readdirSync(path).length === 0) rmSync(path, { recursive: true })
-    }
-  }
+/** Every package in a node_modules folder, those nested in others too. */
+function packages(modules) {
+  return readdirSync(modules, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .flatMap(({ name }) =>
+      name.startsWith('@') ? readdirSync(join(modules, name)).map((n) => `${name}/${n}`) : [name]
+    )
+    .flatMap((name) => {
+      const path = join(modules, name)
+      const nested = join(path, 'node_modules')
+      return [{ name, path }, ...(existsSync(nested) ? packages(nested) : [])]
+    })
 }
 
 /** better-sqlite3 ships its C sources and every platform's binary: keep this one's. */
-function trimSqlite(store) {
-  for (const name of readdirSync(store).filter((n) => n.startsWith('better-sqlite3@'))) {
-    const pkg = join(store, name, 'node_modules', 'better-sqlite3')
-    rmSync(join(pkg, 'deps'), { recursive: true, force: true })
-    rmSync(join(pkg, 'src'), { recursive: true, force: true })
-    const keep = `${process.platform}-${process.arch}.node`
-    for (const file of readdirSync(join(pkg, 'prebuilds'))) {
-      if (file !== keep) rmSync(join(pkg, 'prebuilds', file))
-    }
+function trimSqlite(path) {
+  rmSync(join(path, 'deps'), { recursive: true, force: true })
+  rmSync(join(path, 'src'), { recursive: true, force: true })
+  const keep = `${process.platform}-${process.arch}.node`
+  for (const file of readdirSync(join(path, 'prebuilds'))) {
+    if (file !== keep) rmSync(join(path, 'prebuilds', file))
   }
 }
 
-/** node-llama-cpp ships llama.cpp's sources, to build it from. The engine never does. */
-function trimLlama(store) {
-  for (const name of readdirSync(store)) {
-    if (name.startsWith('@node-llama-cpp+') && !name.startsWith(LLAMA)) {
-      rmSync(join(store, name), { recursive: true, force: true })
-    } else if (name.startsWith('node-llama-cpp@')) {
-      const llama = join(store, name, 'node_modules', 'node-llama-cpp', 'llama')
-      rmSync(join(llama, 'gitRelease.bundle'), { force: true })
+/** Takes out what the engine never loads, and pnpm's own files. */
+function trim(modules) {
+  for (const { name, path } of packages(modules)) {
+    // Went with the package it was nested in.
+    if (!existsSync(path)) continue
+    const otherLlama = name.startsWith('@node-llama-cpp/') && name !== LLAMA
+    if (otherLlama || UNUSED.some((pattern) => pattern.test(name))) {
+      rmSync(path, { recursive: true, force: true })
+      continue
     }
+    // Commands of packages, some of them links to packages taken out.
+    rmSync(join(path, 'node_modules', '.bin'), { recursive: true, force: true })
+    if (name === 'better-sqlite3') trimSqlite(path)
+    // llama.cpp's sources, to build it from.
+    if (name === 'node-llama-cpp') rmSync(join(path, 'llama', 'gitRelease.bundle'), { force: true })
   }
-}
-
-/** A free port on loopback. */
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address()
-      server.close(() => resolve(port))
-    })
-  })
-
-/**
- * Boots the engine as the app does (Electron's own Node, local mail mode, a
- * fresh database) and asks it for the Email tab's state with its token.
- */
-async function smokeTest() {
-  const electron = createRequire(join(root, 'desktop', 'package.json'))('electron')
-  const data = mkdtempSync(join(tmpdir(), 'chatter-engine-'))
-  const port = await freePort()
-  const token = randomBytes(32).toString('base64url')
-  const env = {
-    ELECTRON_RUN_AS_NODE: '1',
-    NODE_ENV: 'production',
-    HOST: '127.0.0.1',
-    PORT: String(port),
-    APP_URL: `http://127.0.0.1:${port}`,
-    APP_KEY: randomBytes(32).toString('base64url'),
-    LOG_LEVEL: 'warn',
-    SESSION_DRIVER: 'memory',
-    DB_CONNECTION: 'sqlite',
-    DB_DATABASE: join(data, 'mail.sqlite3'),
-    CHATTER_LOCAL_MAIL: 'true',
-    LOCAL_MAIL_TOKEN: token,
-    LOCAL_AI_ENABLED: 'true',
-    LOCAL_AI_DOWNLOADS: 'true',
-    LOCAL_AI_MODELS_PATH: join(data, 'models'),
-    PROTON_BRIDGE_IMAP_PORT: String(await freePort()),
-    PROTON_BRIDGE_SMTP_PORT: String(await freePort()),
-  }
-  try {
-    run(electron, ['ace.js', 'migration:run', '--force'], out, env)
-    const server = spawn(electron, ['bin/server.js'], {
-      cwd: out,
-      env: { ...process.env, ...env },
-      stdio: 'inherit',
-    })
-    try {
-      const base = `http://127.0.0.1:${port}`
-      let healthy = false
-      for (let i = 0; i < 100 && !healthy; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 200))
-        healthy = await fetch(`${base}/health`).then(
-          (r) => r.ok,
-          () => false
-        )
-      }
-      if (!healthy) throw new Error('The engine never answered /health')
-      const state = await fetch(`${base}/api/mail/state`, {
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      })
-      if (!state.ok) throw new Error(`/api/mail/state answered ${state.status}`)
-      const ai = await fetch(`${base}/api/mail/ai/models`, {
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-      }).then((r) => r.json())
-      if (!ai.runtime || !ai.downloadsAllowed) throw new Error('Local AI does not run in it')
-      const refused = await fetch(`${base}/api/mail/state`, {
-        headers: { accept: 'application/json' },
-      })
-      if (refused.status !== 401) throw new Error(`Without the token: ${refused.status}`)
-    } finally {
-      // Asked to stop, then made to (as the app does on quit).
-      const exited = new Promise((resolve) => server.once('exit', resolve))
-      server.kill('SIGTERM')
-      const timer = setTimeout(() => server.kill('SIGKILL'), 5000)
-      await exited
-      clearTimeout(timer)
+  for (const own of ['.bin', '.pnpm']) rmSync(join(modules, own), { recursive: true, force: true })
+  // The repository's own members (mobile, desktop) are links, to folders that go too.
+  for (const entry of readdirSync(modules, { recursive: true, withFileTypes: true })) {
+    if (entry.isSymbolicLink()) {
+      rmSync(join(entry.parentPath, entry.name), { recursive: true, force: true })
     }
-  } finally {
-    rmSync(data, { recursive: true, force: true })
   }
 }
 
@@ -206,31 +147,23 @@ cpSync(join(root, 'build'), out, {
 rmSync(join(out, 'public', 'assets'), { recursive: true, force: true })
 // The install needs the workspace's "catalog:" versions and its members' manifests.
 cpSync(join(root, 'pnpm-workspace.yaml'), join(out, 'pnpm-workspace.yaml'))
+appendFileSync(join(out, 'pnpm-workspace.yaml'), '\nnodeLinker: hoisted\n')
 for (const member of ['mobile', 'desktop']) {
   mkdirSync(join(out, member), { recursive: true })
   cpSync(join(root, member, 'package.json'), join(out, member, 'package.json'))
 }
 
 console.log('==> Installing its production dependencies')
-run('pnpm', ['--filter', '.', 'install', '--prod', '--frozen-lockfile', '--ignore-scripts'], out)
+run('pnpm', ['--filter', '.', 'install', '--prod', '--frozen-lockfile', '--ignore-scripts'], out, {
+  // There it's pnpm.cmd, which only a shell runs.
+  shell: process.platform === 'win32',
+})
 
 console.log('==> Leaving out what the engine never loads')
-const store = join(out, 'node_modules', '.pnpm')
-for (const name of readdirSync(store)) {
-  if (UNUSED.some((pattern) => pattern.test(name))) {
-    rmSync(join(store, name), { recursive: true, force: true })
-  }
-}
-trimLlama(store)
-removeBrokenLinks(join(out, 'node_modules'))
-for (const name of readdirSync(store)) {
-  const modules = join(store, name, 'node_modules')
-  if (existsSync(modules)) removeBrokenLinks(modules)
-}
-trimSqlite(store)
+trim(join(out, 'node_modules'))
 for (const member of ['mobile', 'desktop']) rmSync(join(out, member), { recursive: true })
 for (const file of readdirSync(out)) if (file.endsWith('.map')) rmSync(join(out, file))
 
 console.log('==> Smoke test: booting it as the app will')
-await smokeTest()
+await checkEngine(createRequire(join(root, 'desktop', 'package.json'))('electron'), out)
 console.log(`==> Engine ready: ${(size(out) / 1024 / 1024).toFixed(0)} MB in desktop/engine`)

@@ -1,0 +1,209 @@
+# The desktop app's installers, made on GitHub's own Macs and Windows machines.
+#
+# - A release: Actions > Desktop app > Run workflow, with a version. Builds main
+#   and leaves a draft on the Releases page, which nobody else sees until it's
+#   published. Signed with the repository's secrets (README, "Releasing the
+#   desktop app"); with none, the installers work but computers warn about them.
+# - Pull requests that change how the app is packaged: the same builds, unsigned
+#   and without the secrets, as files on the run. Nothing is released.
+#
+# Actions are pinned to a commit, as their tags can be moved.
+name: Desktop app
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Desktop app {0}', inputs.version) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, such as 0.2.0
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/desktop.yml
+      - desktop/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.event_name == 'workflow_dispatch' }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$RELEASE" != true ]; then
+            echo "version=$(jq -r .version desktop/package.json)" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          stop() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || stop "Releases are built from main"
+          [[ $VERSION =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+            stop "The version has to be three numbers, such as 0.2.0"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$VERSION" --silent 2> /dev/null; then
+            stop "Version $VERSION is already released"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    # Most of it for Apple, which can take its time to check an app.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Mac, Apple silicon
+            runner: macos-latest
+            file: mac-arm64
+          - name: Mac, Intel
+            runner: macos-26-intel
+            file: mac-x64
+          - name: Windows
+            runner: windows-latest
+            file: windows-x64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # Nothing from another run goes into a signed app.
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:desktop
+
+      - name: Build the app
+        env:
+          CHATTER_CAPACITOR_URL: https://tochatter.app
+          CHATTER_DESKTOP_GOOGLE_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && secrets.CHATTER_DESKTOP_GOOGLE_CLIENT_ID || '' }}
+          CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET: ${{ github.event_name == 'workflow_dispatch' && secrets.CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET || '' }}
+          CHATTER_APPS_MICROSOFT_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && secrets.CHATTER_APPS_MICROSOFT_CLIENT_ID || '' }}
+        run: pnpm desktop:build
+
+      - name: Build its mail engine
+        run: pnpm desktop:engine
+
+      # Only this step sees what the app is signed with.
+      - name: Make the Mac installer
+        if: runner.os == 'macOS'
+        env:
+          CHATTER_VERSION: ${{ needs.version.outputs.version }}
+          MAC_CERTIFICATE: ${{ github.event_name == 'workflow_dispatch' && secrets.MAC_CERTIFICATE || '' }}
+          MAC_CERTIFICATE_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ github.event_name == 'workflow_dispatch' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER_ID: ${{ github.event_name == 'workflow_dispatch' && secrets.APPLE_API_ISSUER_ID || '' }}
+        run: pnpm --filter chatter-desktop run dist
+      - name: Make the Windows installer
+        if: runner.os == 'Windows'
+        env:
+          CHATTER_VERSION: ${{ needs.version.outputs.version }}
+          AZURE_TENANT_ID: ${{ github.event_name == 'workflow_dispatch' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ github.event_name == 'workflow_dispatch' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_SIGNING_ENDPOINT: ${{ github.event_name == 'workflow_dispatch' && secrets.AZURE_SIGNING_ENDPOINT || '' }}
+          AZURE_SIGNING_ACCOUNT: ${{ github.event_name == 'workflow_dispatch' && secrets.AZURE_SIGNING_ACCOUNT || '' }}
+          AZURE_SIGNING_PROFILE: ${{ github.event_name == 'workflow_dispatch' && secrets.AZURE_SIGNING_PROFILE || '' }}
+        run: pnpm --filter chatter-desktop run dist
+
+      # The app as people get it: out of its installer, away from the repository.
+      - name: Install it and try it (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          disk=$RUNNER_TEMP/disk app=$RUNNER_TEMP/Chatter.app
+          mkdir "$disk"
+          hdiutil attach desktop/release/*.dmg -nobrowse -readonly -mountpoint "$disk"
+          ditto "$disk/Chatter.app" "$app"
+          hdiutil detach "$disk"
+          codesign --verify --deep --strict "$app"
+          if codesign -dvv "$app" 2>&1 | grep '^Authority=Developer ID'; then
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose "$app"
+          fi
+          node desktop/scripts/check_engine.mjs "$app/Contents/MacOS/Chatter" "$app/Contents/Resources/engine"
+          node desktop/scripts/check_start.mjs "$app/Contents/MacOS/Chatter"
+      - name: Install it and try it (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-Item desktop/release/*.exe
+          $app = Join-Path $env:RUNNER_TEMP Chatter
+          Start-Process $installer -ArgumentList /S, "/D=$app" -Wait
+          Get-AuthenticodeSignature $installer, "$app\chatter.exe" | Format-Table Status, Path
+          node desktop/scripts/check_engine.mjs "$app\chatter.exe" "$app\resources\engine"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node desktop/scripts/check_start.mjs "$app\chatter.exe"
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.file }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.exe
+          if-no-files-found: error
+          # Already compressed.
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: [version, build]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          MAC_SIGNED: ${{ secrets.MAC_CERTIFICATE != '' }}
+          WINDOWS_SIGNED: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
+        run: |
+          {
+            echo "- **Mac with Apple silicon** (M1 or newer): Chatter-$VERSION-mac-arm64.dmg"
+            echo "- **Mac with an Intel processor:** Chatter-$VERSION-mac-x64.dmg"
+            echo "- **Windows:** Chatter-$VERSION-windows-x64.exe"
+            if [ "$MAC_SIGNED" != true ]; then
+              echo
+              echo "The Mac app isn't signed. To open it the first time, try once, then go to System Settings > Privacy & Security and click Open Anyway."
+            fi
+            if [ "$WINDOWS_SIGNED" != true ]; then
+              echo
+              echo "The Windows app isn't signed. If Windows says it protected your PC, click More info, then Run anyway."
+            fi
+          } > notes.md
+          gh release create "v$VERSION" installers/* --draft --target "$GITHUB_SHA" \
+            --title "Chatter $VERSION" --notes-file notes.md
+          echo "Chatter $VERSION is a draft on the [Releases page](https://github.com/$GH_REPO/releases). Try it, then publish it there." >> "$GITHUB_STEP_SUMMARY"
