@@ -787,22 +787,22 @@ request that changes `desktop/` gets the same builds, unsigned, as files on its 
 Each group works without the others. With only part of a group for signing, the build
 stops and says what's missing.
 
-| Group                     | Secret                                 | What it is                                                         |
-| ------------------------- | -------------------------------------- | ------------------------------------------------------------------ |
-| Mac signing               | `MAC_CERTIFICATE`                      | "Developer ID Application" certificate with its key, .p12 in base64 |
-|                           | `MAC_CERTIFICATE_PASSWORD`             | The password you gave the .p12                                     |
-|                           | `APPLE_API_KEY`                        | The text of an App Store Connect team key's .p8 file               |
-|                           | `APPLE_API_KEY_ID`                     | That key's ID                                                      |
-|                           | `APPLE_API_ISSUER_ID`                  | The Issuer ID above the list of keys                               |
-| Windows signing           | `AZURE_TENANT_ID`                      | Directory (tenant) ID of an app registration in Microsoft Entra    |
-|                           | `AZURE_CLIENT_ID`                      | Its Application (client) ID                                        |
-|                           | `AZURE_CLIENT_SECRET`                  | The value of a client secret of it                                 |
-|                           | `AZURE_SIGNING_ENDPOINT`               | The Artifact Signing account's URI, for its region                 |
-|                           | `AZURE_SIGNING_ACCOUNT`                | The Artifact Signing account's name                                |
-|                           | `AZURE_SIGNING_PROFILE`                | The certificate profile's name                                     |
-| Gmail and Microsoft 365   | `CHATTER_DESKTOP_GOOGLE_CLIENT_ID`     | As in [Signing in to Gmail and Microsoft 365](#signing-in-to-gmail-and-microsoft-365) |
-| (Private mailboxes)       | `CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET` | The same                                                           |
-|                           | `CHATTER_APPS_MICROSOFT_CLIENT_ID`     | The same                                                           |
+| Group                   | Secret                                 | What it is                                                                            |
+| ----------------------- | -------------------------------------- | ------------------------------------------------------------------------------------- |
+| Mac signing             | `MAC_CERTIFICATE`                      | "Developer ID Application" certificate with its key, .p12 in base64                   |
+|                         | `MAC_CERTIFICATE_PASSWORD`             | The password you gave the .p12                                                        |
+|                         | `APPLE_API_KEY`                        | The text of an App Store Connect team key's .p8 file                                  |
+|                         | `APPLE_API_KEY_ID`                     | That key's ID                                                                         |
+|                         | `APPLE_API_ISSUER_ID`                  | The Issuer ID above the list of keys                                                  |
+| Windows signing         | `AZURE_TENANT_ID`                      | Directory (tenant) ID of an app registration in Microsoft Entra                       |
+|                         | `AZURE_CLIENT_ID`                      | Its Application (client) ID                                                           |
+|                         | `AZURE_CLIENT_SECRET`                  | The value of a client secret of it                                                    |
+|                         | `AZURE_SIGNING_ENDPOINT`               | The Artifact Signing account's URI, for its region                                    |
+|                         | `AZURE_SIGNING_ACCOUNT`                | The Artifact Signing account's name                                                   |
+|                         | `AZURE_SIGNING_PROFILE`                | The certificate profile's name                                                        |
+| Gmail and Microsoft 365 | `CHATTER_DESKTOP_GOOGLE_CLIENT_ID`     | As in [Signing in to Gmail and Microsoft 365](#signing-in-to-gmail-and-microsoft-365) |
+| (Private mailboxes)     | `CHATTER_DESKTOP_GOOGLE_CLIENT_SECRET` | The same                                                                              |
+|                         | `CHATTER_APPS_MICROSOFT_CLIENT_ID`     | The same                                                                              |
 
 - **Without Mac signing,** macOS refuses to open the app until people press **Open
   Anyway** in System Settings → Privacy & Security.
@@ -812,7 +812,8 @@ stops and says what's missing.
 - **Without the Gmail and Microsoft 365 ids,** the app can't sign in to those
   mailboxes itself.
 
-`pnpm desktop:dist` signs too, with the same names in the environment.
+`pnpm desktop:dist` signs too, with the same names in the environment. An Azure
+client secret lasts two years at most: make a new one before it ends.
 
 ## Deploying
 
