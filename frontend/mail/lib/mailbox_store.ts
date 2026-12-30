@@ -283,19 +283,34 @@ export async function refreshQuietly() {
   }
 }
 
-/** Syncs every mail account with its server (if any are set up), then reloads. */
-export async function checkMail(options: { quiet?: boolean } = {}) {
-  if (store.syncing) return
+/** The check going on, and whether someone asked for it (a timed one says nothing). */
+let checking: Promise<void> | undefined
+let asked = false
+
+/**
+ * Syncs every mail account with its server (if any are set up), then reloads.
+ * Asked for while one is going on, that one counts, and says how it went.
+ */
+export function checkMail(options: { quiet?: boolean } = {}) {
+  if (!store.syncing) {
+    asked = false
+    checking = check()
+  }
+  if (!options.quiet) asked = true
+  return checking
+}
+
+async function check() {
   store.syncing = true
   try {
     if (appState.mail?.canFetch) {
       const result = await mail.sync()
-      if (result.fetched && !options.quiet) {
+      if (result.fetched && asked) {
         toast.success(`${result.fetched} new message${result.fetched === 1 ? '' : 's'}`)
       }
     }
   } catch (error) {
-    if (!options.quiet) toast.error((error as Error).message)
+    if (asked) toast.error((error as Error).message)
   } finally {
     store.syncing = false
     void syncLocalSearch(true)
