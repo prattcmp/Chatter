@@ -25,6 +25,12 @@ test.group('Plain errors', () => {
       [failure('SSL routines:wrong version number', { code: 'ESOCKET' }), /secure connection/],
       [failure('Greeting never received', { code: 'ETIMEDOUT' }), /too long/],
       [failure('Connection not available', { code: 'NoConnection' }), /connection to the incoming/],
+      // imapflow, when the connection goes while a command waits for its answer.
+      [
+        failure('Connection not available', { code: 'NoConnection', response: false }),
+        /connection to the incoming server was lost/,
+      ],
+      [failure('Socket timeout', { code: 'ETIMEOUT' }), /too long/],
       [failure('something odd'), /had a problem/],
     ]
     for (const [error, expected] of cases) {

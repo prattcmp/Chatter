@@ -70,7 +70,9 @@ export default class MailResponders {
     let problem: string | null = null
     try {
       const account = accountOf(responder)
-      const letters = await withImap(account, (client) => this.newIn(client, responder))
+      const { letters, seen } = await withImap(account, (client) => this.newIn(client, responder))
+      // Only once it's all here: a connection lost on the way is looked at again.
+      responder.merge(seen)
       for (const letter of letters.slice(0, MOST_AT_ONCE)) {
         if (await VacationService.answer(responder.userId, account, responder, letter, now)) {
           answered++
@@ -90,21 +92,21 @@ export default class MailResponders {
     return answered
   }
 
-  private static async newIn(client: ImapFlow, responder: MailResponder): Promise<Incoming[]> {
+  private static async newIn(client: ImapFlow, responder: MailResponder) {
     const lock = await client.getMailboxLock('INBOX', { readOnly: true })
     try {
       const box = client.mailbox as { uidValidity: bigint; uidNext: number }
       const uidValidity = Number(box.uidValidity)
       const from = responder.uidValidity === uidValidity ? responder.lastUid : null
-      responder.merge({ uidValidity, lastUid: box.uidNext - 1 })
-      // From when it was turned on: what's there already isn't answered.
-      if (from === null || box.uidNext <= from + 1) return []
+      const seen = { uidValidity, lastUid: box.uidNext - 1 }
       const letters: Incoming[] = []
+      // From when it was turned on: what's there already isn't answered.
+      if (from === null || box.uidNext <= from + 1) return { letters, seen }
       const range = { uid: `${from + 1}:${box.uidNext - 1}` }
       for await (const { uid, headers } of client.fetch(range, { uid: true, headers: HEADERS })) {
         if (uid > from && headers) letters.push(readMessage(headers, decoder))
       }
-      return letters
+      return { letters, seen }
     } finally {
       lock.release()
     }

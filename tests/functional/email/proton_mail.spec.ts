@@ -49,8 +49,8 @@ test.group('Email tab: Proton Mail through Proton Mail Bridge', (group) => {
       .sort()
 
   /**
-   * Once nobody is syncing: the app's IMAP client raises a cut connection as an
-   * error nothing catches (as in tests/imap.ts). So the same before a crash.
+   * Once nobody is syncing, as that would fail (as in tests/imap.ts). The same
+   * before a crash.
    */
   const stop = async () => {
     await drainBackground()
