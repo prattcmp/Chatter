@@ -1,6 +1,8 @@
 # Installers for macOS, Windows and Linux: `pnpm desktop:dist` from the repo root.
-# Build each on its own OS (a Mac for the .dmg); signing needs your own certificates.
-appId: com.example.chatter.desktop
+# Build each on its own OS (a Mac for the .dmg). scripts/package.mjs adds the
+# signing, from the environment. GitHub builds the releases (README, "Releasing
+# the desktop app").
+appId: app.tochatter.chatter.desktop
 productName: Chatter
 executableName: chatter
 directories:
@@ -30,14 +32,12 @@ mac:
   category: public.app-category.social-networking
   icon: ../mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
   target: dmg
-  # Without a Developer ID certificate: signed "ad hoc", which Apple silicon
-  # needs to run it at all. macOS still asks the first time (README, Desktop app).
-  identity: '-'
-  hardenedRuntime: false
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
   gatekeeperAssess: false
 win:
   icon: ../public/icon-512.png
   target: nsis
+  artifactName: ${productName}-${version}-windows-${arch}.${ext}
 nsis:
   differentialPackage: false
 linux:
