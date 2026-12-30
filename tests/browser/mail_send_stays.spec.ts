@@ -91,8 +91,7 @@ test.group('Browser: the folder open after sending an email', (group) => {
 
     // What that window's "Open in the main window" sends (frontend/mail/lib/windows.ts).
     await page.evaluate(
-      (path) => window.postMessage({ type: 'chatter:open', path }, location.origin),
-      `/mail/compose/${id}`
+      `window.postMessage({ type: 'chatter:open', path: '/mail/compose/${id}' }, location.origin)`
     )
     await composing(page, 'archive')
     await send(page)
