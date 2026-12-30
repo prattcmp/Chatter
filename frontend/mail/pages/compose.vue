@@ -245,7 +245,7 @@ async function follow(draft: { id: number; attachments: AttachmentInfo[] }) {
   await router.replace(
     inWindow()
       ? windowPaths.compose(draft.id)
-      : mainPaths.compose(String(route.params.folder ?? 'drafts'), draft.id)
+      : mainPaths.compose(draft.id, String(route.params.folder))
   )
 }
 
@@ -417,7 +417,7 @@ async function openInMain() {
   await flush()
   if (!draftId.value) return
   finished = true
-  await moveToMainWindow(mainPaths.compose('drafts', draftId.value))
+  await moveToMainWindow(mainPaths.compose(draftId.value))
 }
 
 // The same draft was sent or thrown away in another window: this copy goes too.

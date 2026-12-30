@@ -152,7 +152,7 @@ export async function setUpDesktopApp() {
       if (here === area.root || here.startsWith(`${area.root}/`)) reselect(area)
       else await router.push(placeOf(area))
     } else if (command === 'new-email') {
-      await router.push('/mail/inbox/compose')
+      await router.push('/mail/compose')
     } else if (command === 'new-event') {
       if (!router.currentRoute.value.path.startsWith('/calendar')) await router.push('/calendar')
       const { openNewEvent } = await import('~/calendar/lib/editor')

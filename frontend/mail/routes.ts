@@ -7,8 +7,10 @@
  * messages never waits on the page or draws the list again.
  */
 import type { RouteRecordRaw } from 'vue-router'
-import { LIST_PATTERN, MESSAGE_ID_PATTERN } from '@shared/mail/folders'
+import { LIST_PATTERN, MESSAGE_ID_PATTERN, listAt } from '@shared/mail/folders'
+import { lastPlaceOf } from '~/lib/areas'
 import { ensureAppState } from '~/mail/lib/app_state'
+import { mainPaths } from '~/mail/lib/windows'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -22,6 +24,15 @@ const ComposePane = () => import('~/mail/pages/compose.vue')
 
 export const mailRoutes: RouteRecordRaw[] = [
   { path: '/mail', redirect: '/mail/inbox' },
+  {
+    // The composer beside whichever folder is open (or was last), so sending
+    // or closing what's written leaves that folder as it was.
+    path: `/mail/compose/:draftId(${MESSAGE_ID_PATTERN})?`,
+    redirect: ({ params }) => {
+      const folder = listAt(lastPlaceOf('email') ?? '') ?? 'inbox'
+      return mainPaths.compose(Number(params.draftId) || null, folder)
+    },
+  },
   {
     // A folder, one of your own, a label's messages (/mail/label-12), or a mailbox's own Inbox.
     path: `/mail/:folder(${LIST_PATTERN})`,

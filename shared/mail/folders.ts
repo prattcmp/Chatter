@@ -52,6 +52,12 @@ export type ListFolder = SystemFolder | `label-${number}` | `folder-${number}` |
 export const LIST_PATTERN = `${FOLDERS.join('|')}|label-\\d+|folder--?\\d+|account--?\\d+`
 export const MESSAGE_ID_PATTERN = '-?\\d+'
 
+/** The list open at one of the Email tab's addresses ("archive" at /mail/archive/7), or null. */
+export function listAt(path: string) {
+  const [, list] = path.match(`^/mail/(${LIST_PATTERN})(?:[/?#]|$)`) ?? []
+  return (list as ListFolder | undefined) ?? null
+}
+
 /**
  * The list a message is in: its folder, the folder of your own it's in, or
  * its own mailbox if that's left out of the unified Inbox (`leftOut`).

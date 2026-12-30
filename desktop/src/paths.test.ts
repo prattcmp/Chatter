@@ -36,6 +36,8 @@ test('a separate window can only send mail pages to the main one', () => {
   assert.ok(isMainPath('/mail/folder--3/-44'))
   assert.ok(isMainPath('/mail/drafts/compose/-3'))
   assert.ok(isMainPath('/mail/drafts/compose/3'))
+  assert.ok(isMainPath('/mail/compose/3'))
+  assert.ok(isMainPath('/mail/compose/-3'))
   assert.ok(isMainPath('/settings/email/rules'))
   assert.ok(!isMainPath('/settings/account/delete'))
   assert.ok(!isMainPath('//evil.example'))

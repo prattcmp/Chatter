@@ -3,6 +3,7 @@ import {
   accountOfList,
   customFolderOfList,
   labelOfList,
+  listAt,
   listOf,
   LIST_PATTERN,
   MESSAGE_ID_PATTERN,
@@ -45,6 +46,21 @@ test.group('Mail folders and addresses', () => {
     assert.equal(accountOfList('account--5'), -5)
     assert.equal(labelOfList('label-12'), 12)
   })
+
+  test('the list open at {0} is {1}')
+    .with([
+      ['/mail/inbox', 'inbox'],
+      ['/mail/archive/44', 'archive'],
+      ['/mail/account--5/compose/-7', 'account--5'],
+      ['/mail/label-12?from=1', 'label-12'],
+      // Only a whole folder's name counts, in the main window.
+      ['/mail/label-', null],
+      ['/mail/inboxes', null],
+      ['/mail/compose/7', null],
+      ['/mail/window/compose/7', null],
+      ['', null],
+    ] as const)
+    .run(({ assert }, [path, list]) => assert.equal(listAt(path), list))
 
   test('a message opens beside the list it is in', ({ assert }) => {
     const cases = [
