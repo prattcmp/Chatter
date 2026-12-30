@@ -84,7 +84,7 @@ import { useShortcuts } from '~/mail/composables/use_shortcuts'
 import { announceChange, onMailChanged } from '~/mail/lib/windows'
 import { isPhoneWidth } from '~/mail/lib/platform'
 import { useOpen } from '~/mail/composables/use_open'
-import { button, iconButton, menuItem, nav } from '~/styles'
+import { button, drawerButton, iconButton, menuItem, nav } from '~/styles'
 
 defineOptions({ layout: AppLayout })
 
@@ -637,14 +637,14 @@ onBeforeUnmount(() => {
       <div class="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3">
         <button
           type="button"
-          :class="[iconButton, collapsed ? '' : 'min-[721px]:hidden']"
+          :class="[drawerButton, collapsed ? '' : 'min-[721px]:hidden']"
           title="Show folders"
           aria-label="Show folders"
           data-testid="sidebar-show"
           @click="toggleSidebar"
         >
-          <Menu :size="16" class="min-[721px]:hidden" />
-          <PanelLeftOpen :size="16" class="max-[720px]:hidden" />
+          <Menu :size="22" class="min-[721px]:hidden" />
+          <PanelLeftOpen :size="22" class="max-[720px]:hidden" />
         </button>
         <h1 class="flex-1 truncate px-1 text-sm font-semibold">{{ listName }}</h1>
         <button

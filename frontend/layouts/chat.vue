@@ -31,7 +31,7 @@ import {
   sidebarCollapsed,
 } from '~/lib/chat'
 import { photoUrl } from '~/lib/images'
-import { button, iconButton, nav } from '~/styles'
+import { button, drawerButton, iconButton, nav } from '~/styles'
 import { formatTime } from '~/lib/appearance'
 
 const appState = useAppState()
@@ -378,19 +378,19 @@ if (pageProps.value.chatEnabled) openChatStream(user.value.id, () => catchUp())
       <!--
         Shown when the sidebar is hidden (desktop) and always on mobile, in the
         room the chat header leaves on its left (pl-16 in pages/chats/show.vue),
-        centered in its 56px height. The wrapper is what's positioned: iconButton
+        centered in its 56px height. The wrapper is what's positioned: drawerButton
         is `relative`, which beats `absolute` on the same element.
       -->
-      <div :class="['absolute top-2.5 left-3 z-10', collapsed ? '' : 'min-[721px]:hidden']">
+      <div :class="['absolute top-1.5 left-3 z-10', collapsed ? '' : 'min-[721px]:hidden']">
         <button
           type="button"
-          :class="[iconButton, 'bg-card']"
+          :class="drawerButton"
           data-testid="sidebar-show"
           title="Show chats"
           aria-label="Show chats"
           @click="toggleSidebar"
         >
-          <PanelLeftOpen :size="16" />
+          <PanelLeftOpen :size="22" />
         </button>
       </div>
 

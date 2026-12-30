@@ -1,8 +1,9 @@
 /**
  * The app's tabs (see shared/areas.ts): what each is called, where it was
  * last, and how many new things it has. Coming back to a tab opens the page
- * you left it on. That's kept in memory only: a chat's id in the URL
- * shouldn't outlive the session.
+ * you left it on. That's kept in memory only: a chat's id shouldn't be stored
+ * in the clear. The chat to reopen after a fresh start is kept sealed instead
+ * (composables/use_chat.ts).
  */
 import { reactive, watch, type Component } from 'vue'
 import type { Router } from 'vue-router'
@@ -48,6 +49,12 @@ export function onReselect(id: AreaId, action: () => void) {
 }
 
 export const reselect = (area: Area) => reselected[area.id]?.()
+
+/** Makes an area's tab lead to `place`, unless it was left on a page of its own. */
+export function suggestPlace(id: AreaId, place: string) {
+  const area = areas.find((one) => one.id === id)!
+  if (placeOf(area) === area.root) lastPlace[id] = place
+}
 
 /** Follows the router, so each tab can go back to where it was. */
 export function trackAreas(router: Router) {

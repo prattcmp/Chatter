@@ -30,7 +30,7 @@ import { VIEWS, VIEW_LABELS, type View } from '~/calendar/lib/views'
 import { openNewEvent, ui } from '~/calendar/lib/editor'
 import { question } from '~/calendar/lib/dialogs'
 import { dayKey, fromDayKey, startOfWeek, today } from '~/calendar/lib/time'
-import { button, iconButton, menu } from '~/styles'
+import { button, drawerButton, iconButton, menu } from '~/styles'
 
 defineOptions({ layout: AppLayout })
 
@@ -319,15 +319,15 @@ function openDay(day: DateTime) {
         <div class="flex min-w-0 items-center gap-2.5 max-[720px]:flex-1">
           <button
             type="button"
-            :class="iconButton"
+            :class="drawerButton"
             :aria-label="sidebarShown ? 'Hide calendars' : 'Show calendars'"
             :aria-expanded="sidebarShown"
             aria-controls="calendar-sidebar"
             data-testid="sidebar-toggle"
             @click="toggleSidebar"
           >
-            <PanelLeftClose v-if="sidebarShown" :size="16" />
-            <PanelLeftOpen v-else :size="16" />
+            <PanelLeftClose v-if="sidebarShown" :size="22" />
+            <PanelLeftOpen v-else :size="22" />
           </button>
           <h1
             class="min-w-0 truncate text-px-17 font-semibold tracking-[-0.01em]"
