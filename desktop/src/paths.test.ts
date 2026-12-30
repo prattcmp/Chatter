@@ -57,8 +57,8 @@ test("recognizes the app's own pages", () => {
 
 test('bundled files stay inside the bundle', () => {
   const root = '/app/www'
-  assert.equal(bundledFile(root, '/assets/app.js', join), '/app/www/assets/app.js')
-  assert.equal(bundledFile(root, '/mail/inbox', join), '/app/www/index.html')
+  assert.equal(bundledFile(root, '/assets/app.js', join), join(root, 'assets', 'app.js'))
+  assert.equal(bundledFile(root, '/mail/inbox', join), join(root, 'index.html'))
   assert.equal(bundledFile(root, '/../../etc/passwd', join), null)
   assert.equal(bundledFile(root, '/assets/%2e%2e/%2e%2e/secret.txt', join), null)
   assert.equal(bundledFile(root, '/assets/..%5c..%5csecret.txt', join), null)
