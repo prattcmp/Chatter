@@ -12,6 +12,7 @@ catalog:
   '@capacitor/cli': 9.2.0
   '@capacitor/ios': 9.2.1
   '@capacitor/app': 9.0.2
+  '@capacitor/app-launcher': 9.0.2
   '@capacitor/push-notifications': 9.0.2
 
 # Build-time tools pinned past known advisories (cross-spawn ReDoS, minimatch
