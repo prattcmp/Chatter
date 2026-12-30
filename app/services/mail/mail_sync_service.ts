@@ -22,7 +22,7 @@ import ProtonFolders, {
   protonKind,
 } from '#services/mail/proton_mail/proton_folders'
 import { storeRawMessage } from '#services/mail/mail_store'
-import { imapClient } from '#services/mail/imap_connection'
+import { assertConnected, imapClient } from '#services/mail/imap_connection'
 import PhoneMail from '#services/mail/phone_mail'
 import MailQuota, { quotaFullError, type SyncBudget } from '#services/mail/mail_quota'
 import { runInBackground } from '#services/mail/background'
@@ -117,6 +117,7 @@ export default class MailSyncService {
         if ((await this.leftToKeep(account)) <= 0) atKeep.add(account.id)
         else atKeep.delete(account.id)
       }
+      assertConnected(client)
       await client.logout()
       account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
     } catch (error) {
@@ -476,6 +477,7 @@ export default class MailSyncService {
         .where('ignored', false)
       rows.sort((a, b) => BACKFILL_ORDER.indexOf(a.folder) - BACKFILL_ORDER.indexOf(b.folder))
       const round = await this.backfillRound(client, account, rows, budget)
+      assertConnected(client)
       await client.logout()
       account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
       await account.save()

@@ -7,7 +7,7 @@ import MailAccount from '#models/mail/mail_account'
 import MailAccountFolder from '#models/mail/mail_account_folder'
 import CustomFolder from '#models/mail/custom_folder'
 import { mailServerProblem } from '#services/mail/plain_errors'
-import { withImap } from '#services/mail/imap_connection'
+import { assertConnected, withImap } from '#services/mail/imap_connection'
 import { runInBackground } from '#services/mail/background'
 import { folderPath, isProton } from '#services/mail/proton_mail/proton_folders'
 
@@ -153,6 +153,8 @@ export default class ImapWriter {
             return
           }
           const result = await client.messageMove(uid, destination, { uid: true })
+          // Whether it moved isn't known then: the next sync finds out, from where it was.
+          assertConnected(client)
           const newUid = result && result.uidMap ? result.uidMap.get(Number(uid)) : undefined
           message.imapPath = destination
           message.imapUid = newUid ?? null

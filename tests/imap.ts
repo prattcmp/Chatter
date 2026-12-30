@@ -61,7 +61,22 @@ export async function startImapServer(
   })
   // Hoodiecrow writes a reply line by line. Without this, each command waits
   // about 40 ms for the client's delayed ACK before the rest goes out.
-  server.server.prependListener('connection', (socket: Socket) => socket.setNoDelay(true))
+  let cut: { at: RegExp; how: 'reset' | 'close' | 'stall' } | null = null
+  server.server.prependListener('connection', (socket: Socket) => {
+    socket.setNoDelay(true)
+    const emit = socket.emit.bind(socket)
+    let stalled = false
+    socket.emit = (event: string | symbol, ...args: any[]) => {
+      if (event !== 'data') return emit(event, ...args)
+      if (stalled) return true
+      if (!cut?.at.test(String(args[0]))) return emit(event, ...args)
+      if (cut.how === 'reset') socket.resetAndDestroy()
+      else if (cut.how === 'close') socket.end()
+      stalled = true
+      cut = null
+      return true
+    }
+  })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
 
@@ -84,9 +99,16 @@ export async function startImapServer(
       )
     },
     /**
-     * Closing cuts off whoever is still connected, which the app's IMAP client
-     * raises as an error nothing catches. So its work finishes first, and
-     * connections that are ending get a moment to.
+     * Drops the next connection that sends a command like `at`, before
+     * answering it: cut off, closed properly, or never answered again.
+     */
+    drop(at: RegExp, how: 'reset' | 'close' | 'stall') {
+      cut = { at, how }
+    },
+    /**
+     * Closing cuts off whoever is still connected, which would fail the app's
+     * work. So that finishes first, and connections that are ending get a
+     * moment to.
      */
     async close() {
       await drainBackground()

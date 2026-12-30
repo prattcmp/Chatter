@@ -14,8 +14,8 @@ type MailError = Error & {
   authenticationFailed?: boolean
   /** imapflow: what the server said. */
   responseText?: string
-  /** nodemailer: what the server said, and its status. */
-  response?: string
+  /** nodemailer: what the server said, and its status. imapflow: also false (nothing), or its parsed reply. */
+  response?: unknown
   responseCode?: number
 }
 
@@ -23,8 +23,9 @@ const CERTIFICATE =
   /CERT|SELF_SIGNED|UNABLE_TO_(VERIFY|GET)|ERR_TLS|SSL|EPROTO|wrong version number|unknown protocol/i
 
 /** The server's own words, without the status numbers in front ("550 5.1.1 No such user"). */
-function serverSaid(text: string) {
-  return text
+function serverSaid(e: MailError) {
+  const said = e.responseText || e.response
+  return (typeof said === 'string' ? said : '')
     .replace(/^\d{3}[ -](\d\.\d+\.\d+\s+)?/, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -36,7 +37,7 @@ function bridgeProblem(e: MailError) {
   if (e.authenticationFailed || e.code === 'EAUTH') {
     return 'Proton signed Chatter out. Sign in to Proton again in Settings → Email → Accounts.'
   }
-  const said = serverSaid(e.responseText ?? e.response ?? '')
+  const said = serverSaid(e)
   if (said) return `Proton Mail Bridge said: ${said}`
   if (e instanceof BridgeNotRunning || /ECONNREFUSED/.test(`${e.code} ${e.message}`)) {
     return 'Proton Mail Bridge isn’t running on the Chatter server right now. This goes on once it is.'
@@ -74,7 +75,7 @@ export function mailServerProblem(
     }
     return `the ${kind} server didn't accept the user name or password. Some providers need an app password.`
   }
-  const said = serverSaid(e.responseText ?? e.response ?? '')
+  const said = serverSaid(e)
   if (said) return `the ${kind} server said: ${said}`
   if (/ENOTFOUND|EAI_AGAIN/.test(about)) {
     return `there's no ${kind} server at that address. Check its name in Settings → Email → Accounts.`
