@@ -7,10 +7,13 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 
 /** A file from the server, fetched with the app's own session. With a `body`, it's asked for by POST. */
 export async function fetchFile(path: string, body?: object) {
+  const session = await authHeaders().catch(() => {
+    throw new OfflineError()
+  })
   const response = await fetch(apiUrl(path), {
     ...(body && { method: 'POST', body: JSON.stringify(body) }),
     headers: {
-      ...(await authHeaders()),
+      ...session,
       ...(body && { 'Accept': 'application/json', 'Content-Type': 'application/json' }),
     },
     credentials: bundled ? 'omit' : 'same-origin',
@@ -18,7 +21,7 @@ export async function fetchFile(path: string, body?: object) {
   }).catch(() => {
     throw new OfflineError()
   })
-  await keepSession(response)
+  await keepSession(response, session)
   if (!response.ok) {
     throw new ApiError(response.status, await response.json().catch(() => null))
   }

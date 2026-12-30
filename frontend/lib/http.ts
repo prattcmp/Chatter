@@ -17,6 +17,7 @@
  * carry the session (see lib/anonymous.ts).
  */
 import { Capacitor } from '@capacitor/core'
+import { sessionRenewal } from '@shared/session_renewal'
 import { unreachableReply } from '@shared/startup'
 import { desktop } from '~/lib/desktop'
 import { loadSessionJar, peekSessionJar, saveSessionJar } from '~/lib/session_jar'
@@ -119,8 +120,26 @@ export function setDeviceToken(token: string | null) {
  */
 let csrfToken: string | null = null
 
-/** Headers that identify this client: CSRF token, device and, in the iOS app, the jar. */
+/** Asks who's signed in: what the app starts with, and enough to bring a lapsed session back. */
+const APP_STATE = '/app-state'
+/** How long other requests wait for that before they go anyway. */
+const RENEWAL_TIMEOUT_MS = 10_000
+
+const renewal = sessionRenewal(() =>
+  exchange('GET', APP_STATE, undefined, deadline(RENEWAL_TIMEOUT_MS))
+)
+
+/**
+ * Headers that identify this client: CSRF token, device and, in the apps,
+ * the jar. After a while away, only once the session is back (see
+ * shared/session_renewal.ts).
+ */
 export async function authHeaders(): Promise<Record<string, string>> {
+  await renewal.ready()
+  return currentHeaders()
+}
+
+async function currentHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {}
   if (csrfToken) headers['X-CSRF-Token'] = csrfToken
   if (deviceId) headers['X-Chatter-Device'] = deviceId
@@ -143,14 +162,20 @@ export function authHeadersNow(): Record<string, string> {
   return headers
 }
 
-/** Keeps the CSRF token the server sent back and, in the iOS app, its cookies. */
-export async function keepSession(response: Response) {
+/**
+ * Keeps the CSRF token the server sent back and, in the apps, its cookies.
+ * `sent` is the request's headers (from authHeaders), to tell what changed.
+ */
+export async function keepSession(response: Response, sent: Record<string, string>) {
   const token = response.headers.get(CSRF_HEADER)
-  if (token) csrfToken = token
+  if (token) {
+    csrfToken = token
+    renewal.replied()
+  }
   const jar = response.headers.get(SESSION_HEADER)
   if (!bundled || jar === null) return
   try {
-    await saveSessionJar(JSON.parse(jar))
+    await saveSessionJar(JSON.parse(sent[SESSION_HEADER] ?? '{}'), JSON.parse(jar))
   } catch {
     // A garbled header: keep the jar we had.
   }
@@ -195,12 +220,37 @@ async function send<T>(
   body: unknown,
   options: { page?: string; timeoutMs?: number }
 ): Promise<Reply<T>> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...(await authHeaders()) }
+  // Waiting for the session counts too, and the server's answer.
+  const signal = deadline(options.timeoutMs ?? REQUEST_TIMEOUT_MS)
+  const go = () => exchange<T>(method, path, body, signal, options.page)
+  const leading = path === APP_STATE ? renewal.lead(go) : null
+  if (leading) return leading
+  const timedOut = new Promise<void>((resolve) =>
+    signal.addEventListener('abort', () => resolve(), { once: true })
+  )
+  await Promise.race([renewal.ready(), timedOut])
+  return go()
+}
+
+async function exchange<T>(
+  method: string,
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+  page?: string
+): Promise<Reply<T>> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    // The iPhone's Keychain can't be read yet: like having no connection.
+    ...(await currentHeaders().catch(() => {
+      throw new OfflineError()
+    })),
+  }
   // A form with files sets its own type (with the boundary between its parts).
   const files = body instanceof FormData
   if (body !== undefined && !files) headers['Content-Type'] = 'application/json'
   // What "back" means to the server: the page the app is on.
-  headers[PAGE_HEADER] = options.page ?? `${location.pathname}${location.search}`
+  headers[PAGE_HEADER] = page ?? `${location.pathname}${location.search}`
 
   const response = await fetch(apiUrl(path), {
     method,
@@ -209,11 +259,11 @@ async function send<T>(
     credentials: bundled ? 'omit' : 'same-origin',
     body: files ? body : body === undefined ? undefined : JSON.stringify(body),
     // Also covers reading the body below.
-    signal: deadline(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+    signal,
   }).catch(() => {
     throw new OfflineError()
   })
-  await keepSession(response)
+  await keepSession(response, headers)
   // A proxy's error page isn't JSON.
   const text = await response.text().catch(() => {
     throw new OfflineError()

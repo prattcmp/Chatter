@@ -5,9 +5,20 @@ import SocialAccount from '#models/social_account'
 import { passwordIdFor, type LoginPublicKey } from '#shared/e2ee/password'
 import { DbRememberMeTokensProvider } from '@adonisjs/auth/session'
 
+/**
+ * Makes "stay signed in" tokens, but never takes one: the session guard would
+ * replace it its own way, without telling a stolen token from a lost reply.
+ * RememberedSignInService does that instead, before the guard looks.
+ */
+class RememberMeTokens extends DbRememberMeTokensProvider<typeof User> {
+  async verify() {
+    return null
+  }
+}
+
 export default class User extends UserSchema {
-  /** "Stay signed in" tokens, only issued to the iOS app (see SessionVersionService). */
-  static rememberMeTokens = DbRememberMeTokensProvider.forModel(User)
+  /** "Stay signed in" tokens, for "Keep me signed in" (see RememberedSignInService). */
+  static rememberMeTokens = new RememberMeTokens({ tokenableModel: User })
 
   @hasMany(() => SocialAccount)
   declare socialAccounts: HasMany<typeof SocialAccount>

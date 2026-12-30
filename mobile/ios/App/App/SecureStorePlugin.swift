@@ -316,7 +316,11 @@ final class SecureStorePlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             (queue ?? self.queue).async {
-                do { call.resolve(try work(account)) } catch { call.reject(error.localizedDescription) }
+                do { call.resolve(try work(account)) } catch {
+                    // Before the first unlock after a restart: it's there, only not readable yet.
+                    let locked = (error as? KeychainError)?.status == errSecInteractionNotAllowed
+                    call.reject(error.localizedDescription, locked ? "LOCKED" : nil)
+                }
             }
         }
     }
