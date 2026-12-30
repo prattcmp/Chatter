@@ -17,6 +17,9 @@ files:
 extraResources:
   - from: engine
     to: engine
+  # By itself: electron-builder leaves a folder's own node_modules out.
+  - from: engine/node_modules
+    to: engine/node_modules
 # Nothing from node_modules goes in the app itself (see the hook).
 beforeBuild: scripts/no_dependencies.cjs
 # The app is in English; Chromium's other languages stay out.
