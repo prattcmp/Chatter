@@ -124,7 +124,9 @@ test.group('Browser: paying with Venmo', (group) => {
     assert.include(url, 'recipients=Grace-Hopper&amount=5.00&')
 
     // A group: nobody is chosen, and choosing brings that person's address.
-    await grace.goto('/chats')
+    // A new chat (/chats alone reopens the one Grace was in).
+    await grace.getByRole('button', { name: 'New chat' }).click()
+    await grace.waitForURL((address) => !address.hash)
     await addRecipient(grace, 'ada@example.com')
     await addRecipient(grace, '415 555 0199')
     await grace.getByTestId('pay-venmo').click()

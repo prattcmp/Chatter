@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import type { Page } from 'playwright'
 import User from '#models/user'
 import { withSignIn } from '#tests/helpers'
 import {
@@ -16,6 +17,48 @@ import {
  * (`/` on the website, /chats in the iOS and desktop apps).
  */
 
+/** The sealed record of the chat open last (Keystore), which is new every time it's saved. */
+const lastChatRecord = (page: Page) =>
+  page.evaluate(async () => {
+    const answer = (request: any) =>
+      new Promise<any>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+    const db = await answer((globalThis as any).indexedDB.open('chatter-e2ee'))
+    try {
+      const store = db.transaction('kv').objectStore('kv')
+      const names = await answer(store.getAllKeys())
+      const name = names.find((key: unknown) => String(key).endsWith('/lastChat'))
+      const record = name && (await answer(store.get(name)))
+      return record ? String(record.iv) : null
+    } finally {
+      db.close()
+    }
+  })
+
+/**
+ * Opens a chat with `open`, and waits until it's saved as the one to reopen.
+ * That takes milliseconds, but a reload before then drops it.
+ */
+async function openAndKeep(page: Page, open: () => Promise<unknown>) {
+  const before = await lastChatRecord(page)
+  await open()
+  for (const end = Date.now() + 10_000; (await lastChatRecord(page)) === before;) {
+    if (Date.now() > end) throw new Error("The chat that was opened wasn't saved as the last one.")
+    await page.waitForTimeout(20)
+  }
+}
+
+/** Starts a chat, which is then the one to reopen. */
+const writeTo = (page: Page, address: string, text: string) =>
+  openAndKeep(page, async () => {
+    await addRecipient(page, address)
+    await sendMessage(page, text)
+    await page.waitForURL(/\/chats#/)
+    await message(page, text).waitFor()
+  })
+
 test.group('Browser: reopening the last chat', (group) => {
   closeBrowsers(group)
   withSignIn(group)
@@ -28,18 +71,12 @@ test.group('Browser: reopening the last chat', (group) => {
     await User.create({ email: 'alan@example.com', fullName: 'Alan Turing' })
     const { page, context } = await person(browser, 'Ada Lovelace')
 
-    await addRecipient(page, 'grace@example.com')
-    await sendMessage(page, 'Hello Grace')
-    await page.waitForURL(/\/chats#/)
-    await message(page, 'Hello Grace').waitFor()
+    await writeTo(page, 'grace@example.com', 'Hello Grace')
     const grace = chatPathOf(page)
 
     await page.getByRole('button', { name: 'New chat' }).click()
     await page.waitForURL((url) => !url.hash)
-    await addRecipient(page, 'alan@example.com')
-    await sendMessage(page, 'Hello Alan')
-    await page.waitForURL(/\/chats#/)
-    await message(page, 'Hello Alan').waitFor()
+    await writeTo(page, 'alan@example.com', 'Hello Alan')
     const alan = chatPathOf(page)
     assert.notEqual(alan, grace)
 
@@ -59,8 +96,12 @@ test.group('Browser: reopening the last chat', (group) => {
     const waiting = page.waitForRequest('**/m/**')
     await page.evaluate(() => (globalThis as any).dispatchEvent(new Event('online')))
     await waiting
-    await page.locator(`[data-testid="chat-link"][href="${grace.slice('/chats'.length)}"]`).click()
-    await message(page, 'Hello Grace').waitFor()
+    await openAndKeep(page, async () => {
+      await page
+        .locator(`[data-testid="chat-link"][href="${grace.slice('/chats'.length)}"]`)
+        .click()
+      await message(page, 'Hello Grace').waitFor()
+    })
     await context.unroute('**/m/**')
     held.resolve()
     await page.goto('/chats')
@@ -87,10 +128,7 @@ test.group('Browser: reopening the last chat', (group) => {
   }) => {
     await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
     const { page, context } = await person(browser, 'Ada Lovelace')
-    await addRecipient(page, 'grace@example.com')
-    await sendMessage(page, 'Hello Grace')
-    await page.waitForURL(/\/chats#/)
-    await message(page, 'Hello Grace').waitFor()
+    await writeTo(page, 'grace@example.com', 'Hello Grace')
 
     const held = Promise.withResolvers<void>()
     await context.route('**/m/vault/read', async (route) => {
@@ -113,10 +151,7 @@ test.group('Browser: reopening the last chat', (group) => {
   }) => {
     await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
     const { page, context } = await person(browser, 'Ada Lovelace')
-    await addRecipient(page, 'grace@example.com')
-    await sendMessage(page, 'Hello Grace')
-    await page.waitForURL(/\/chats#/)
-    await message(page, 'Hello Grace').waitFor()
+    await writeTo(page, 'grace@example.com', 'Hello Grace')
     const chat = chatPathOf(page)
 
     // The chats take a while to load, and meanwhile you look at the calendar.

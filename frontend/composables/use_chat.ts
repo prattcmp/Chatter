@@ -17,6 +17,7 @@ import {
   clearNotifications,
   countChatsOnIcon,
   forgetPushToken,
+  incomingShare,
   pushToken,
   resetFollowUps,
   syncFollowUps,
@@ -151,7 +152,10 @@ async function reopenLastChat(e2ee: E2eeClient, client: ChatClient) {
   try {
     lastChat = await e2ee.forChats().store.get<string>(LAST_CHAT)
     if (!lastChat || !has(client, lastChat)) return
-    if (openChatId.value || tappedNotification.value || newChatFirst) return
+    // A tapped notification or a link opens its own chat. A share from another
+    // app waits on a new chat, for you to pick where it goes.
+    if (openChatId.value || tappedNotification.value || incomingShare.value) return
+    if (newChatFirst) return
     const { path, query } = router.currentRoute.value
     const hash = `#${lastChat}`
     if (path === '/chats') await router.replace({ path, query, hash })
