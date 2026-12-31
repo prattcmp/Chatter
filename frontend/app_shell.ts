@@ -7,6 +7,7 @@
  */
 import {
   cloneVNode,
+  defineAsyncComponent,
   defineComponent,
   h,
   markRaw,
@@ -18,6 +19,7 @@ import {
   type VNode,
 } from 'vue'
 import { RouterView, type RouteLocationNormalizedLoaded } from 'vue-router'
+import { desktop } from '~/lib/desktop'
 import { loading, pageFailure, pageVersion } from '~/router'
 
 /**
@@ -67,11 +69,17 @@ const ProgressBar = defineComponent({
   },
 })
 
+/** Only the desktop app has it, so only there is it loaded. */
+const UpdateBanner = desktop
+  ? defineAsyncComponent(() => import('~/components/update_banner.vue'))
+  : null
+
 export default defineComponent({
   name: 'AppShell',
   setup() {
     return () => [
       h(ProgressBar),
+      UpdateBanner && h(UpdateBanner),
       h(RouterView, null, {
         default: ({
           Component: page,

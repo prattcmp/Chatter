@@ -142,6 +142,9 @@ export async function setUpDesktopApp() {
   if (router.currentRoute.value.meta.window) return
   desktop.onNavigate((path) => void router.push(path))
 
+  const { update } = await import('~/lib/update')
+  desktop.onUpdate?.((found) => (update.value = found))
+
   const { areas, placeOf, reselect } = await import('~/lib/areas')
   const { appState } = await import('~/lib/app_state')
   desktop.onCommand(async (command) => {

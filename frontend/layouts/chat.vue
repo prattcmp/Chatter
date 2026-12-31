@@ -238,7 +238,7 @@ if (pageProps.value.chatEnabled) openChatStream(user.value.id, () => catchUp())
        bottom of a phone, if there are any (see app.vue). -->
   <div
     ref="chatShell"
-    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--tabs-space))] w-full overflow-hidden"
+    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--banner-space)-var(--tabs-space))] w-full overflow-hidden"
   >
     <!-- Mobile: tap outside the drawer to close it. -->
     <div

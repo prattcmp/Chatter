@@ -53,6 +53,12 @@ contextBridge.exposeInMainWorld('chatterDesktop', {
     earlyToken = null
   },
 
+  /** A newer version of the app (src/updates.ts), or null: now, and whenever that changes. */
+  onUpdate: (callback: (update: { version: string; url: string } | null) => void) => {
+    ipcRenderer.on('update:changed', (_event, update) => callback(update))
+    void ipcRenderer.invoke('update:read').then(callback)
+  },
+
   /**
    * The mail engine for mailboxes kept on this computer (src/engine.ts):
    * where it is and its token. `start: true` starts it if need be.

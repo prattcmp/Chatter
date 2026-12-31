@@ -260,7 +260,7 @@ function openDay(day: DateTime) {
 
 <template>
   <div
-    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--tabs-space))] w-full overflow-hidden"
+    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--banner-space)-var(--tabs-space))] w-full overflow-hidden"
   >
     <!-- Phone: tap outside the drawer to close it. -->
     <div

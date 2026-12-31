@@ -795,8 +795,12 @@ Apple silicon, one for Macs with an Intel processor, and one for Windows.
 3. Try the installers from the draft, then press **Publish release**. That makes the
    `v0.2.0` tag. The repository is public, so then anyone can download them.
 
-The app doesn't update itself: people install the new version over the old one. A pull
-request that changes `desktop/` gets the same builds, unsigned, as files on its run.
+The app doesn't update itself: people install the new version over the old one. An
+installed app asks GitHub for the list of releases when it opens and every 6 hours
+(`desktop/src/updates.ts`). A banner at the top then says when one has a higher
+version and an installer for that computer, pre-releases included, and links to its
+page. Closing the banner hides it until the version after that. A pull request that
+changes `desktop/` gets the same builds, unsigned, as files on its run.
 
 **Secrets** go in the repository's **Settings → Secrets and variables → Actions**.
 Each group works without the others. With only part of a group for signing, the build

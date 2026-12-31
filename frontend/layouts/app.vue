@@ -75,7 +75,7 @@ onBeforeUnmount(() => document.documentElement.removeAttribute('data-tabs'))
   </header>
 
   <div
-    class="flex min-h-[calc(100vh-60px-env(safe-area-inset-top))] bg-paper print:min-h-0 print:bg-transparent"
+    class="flex min-h-[calc(100vh-60px-env(safe-area-inset-top)-var(--banner-space))] bg-paper print:min-h-0 print:bg-transparent"
   >
     <slot />
   </div>

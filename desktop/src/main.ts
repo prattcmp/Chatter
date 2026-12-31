@@ -14,6 +14,7 @@
  * - Social sign-in runs in the browser (the providers refuse embedded
  *   ones), which hands the result back with a chatter:// link. It's useless
  *   without the verifier the page kept (see AppSignInService on the server).
+ * - A banner says when there's a newer version to download (updates.ts).
  */
 import { join, resolve, sep } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -55,6 +56,7 @@ import {
 } from './device_mail'
 import { registerEngineIpc, startEngineIfUsed, stopEngine } from './engine'
 import { listenForEmailLink, listenForHandback, stopHandback } from './handback'
+import { checkForUpdate, type Update, watchForUpdates } from './updates'
 
 const WWW = join(__dirname, '..', 'www')
 const PRELOAD = join(__dirname, 'preload.js')
@@ -253,6 +255,24 @@ async function saveJar(value: string | null) {
 /** One save at a time, so the last one asked for is the one that stays. */
 let saving: Promise<unknown> = Promise.resolve()
 
+/* --------------------------------- Updates -------------------------------- */
+
+/** A newer version than this one, once GitHub has said there is one. */
+let update: Update | null = null
+
+function lookForUpdates() {
+  // Run from the repository, its version says nothing about how new it is.
+  if (!app.isPackaged) return
+  const installed = { version: app.getVersion(), platform: process.platform, arch: process.arch }
+  watchForUpdates(
+    () => checkForUpdate((url, init) => net.fetch(url, init), installed),
+    (found) => {
+      update = found
+      mainWindow?.webContents.send('update:changed', found)
+    }
+  )
+}
+
 /* ------------------------- The page's requests (IPC) ----------------------- */
 
 /** Only this app's own pages may ask for anything, never a frame inside one. */
@@ -293,6 +313,8 @@ function registerIpc() {
     await shell.openExternal(url)
     return true
   })
+
+  ipcMain.handle('update:read', (event) => (fromApp(event) ? update : null))
 
   registerEngineIpc(fromApp)
   registerDeviceMailIpc(fromApp)
@@ -432,6 +454,7 @@ if (!app.requestSingleInstanceLock()) {
     startEngineIfUsed()
     // So do Private ones.
     startDeviceMail({ server, apps: built.mail })
+    lookForUpdates()
     const link = linkIn(process.argv)
     if (link) openLink(link)
 
