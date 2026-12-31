@@ -75,9 +75,10 @@ async function start(e2ee: E2eeClient, accountName: string) {
   failed.value = false
   try {
     await e2ee.tidyInvitationKeys()
-    const client = await e2ee.withLock(() =>
-      ChatClient.open({ ...e2ee.forChats(), accountName, signedIn: api, anonymous })
-    )
+    const client = await e2ee.withLock(async () => {
+      await makeRoomForLastChat(e2ee)
+      return ChatClient.open({ ...e2ee.forChats(), accountName, signedIn: api, anonymous })
+    })
     if (keys !== e2ee) return
     // Before the page has the client, so it opens on that chat straight away.
     await reopenLastChat(e2ee, client)
@@ -128,15 +129,29 @@ watchRefs([chat, version], ([client]) =>
  */
 const LAST_CHAT = 'lastChat'
 let lastChat: string | null = null
+/** You asked for a new chat while the chats were loading. */
+let newChatFirst = false
+
+/** Lets the new chat you asked for stay, rather than opening the last one once it loads. */
+function keepNewChat() {
+  if (!chat.value) newChatFirst = true
+}
 
 const has = (client: ChatClient, chatId: string) =>
   client.list().some(({ record }) => record.chatId === chatId)
+
+/** Its record, empty until a chat is opened, so that it only ever needs replacing. */
+async function makeRoomForLastChat(e2ee: E2eeClient) {
+  const { store } = e2ee.forChats()
+  if ((await store.get(LAST_CHAT)) === null) await store.put(LAST_CHAT, null)
+}
 
 /** After a fresh start: back to the chat you were in, unless something else is being opened. */
 async function reopenLastChat(e2ee: E2eeClient, client: ChatClient) {
   try {
     lastChat = await e2ee.forChats().store.get<string>(LAST_CHAT)
-    if (!lastChat || !has(client, lastChat) || openChatId.value || tappedNotification.value) return
+    if (!lastChat || !has(client, lastChat)) return
+    if (openChatId.value || tappedNotification.value || newChatFirst) return
     const { path, query } = router.currentRoute.value
     const hash = `#${lastChat}`
     if (path === '/chats') await router.replace({ path, query, hash })
@@ -152,7 +167,8 @@ watchRefs([chat, version, openChatId], ([client, , chatId]) => {
   const e2ee = keys
   if (!client || !e2ee || !chatId || chatId === lastChat || !has(client, chatId)) return
   lastChat = chatId
-  quietly(e2ee.withLock(() => e2ee.forChats().store.put(LAST_CHAT, chatId)))
+  // At once, not after a sync that's waiting for the server: the app may be gone by then.
+  quietly(e2ee.forChats().store.replace(LAST_CHAT, chatId))
 })
 
 /* --------------------------------- Sending -------------------------------- */
@@ -381,6 +397,7 @@ function stop() {
   clearTimeout(retryTimer)
   caughtUp = false
   lastChat = null
+  newChatFirst = false
   keys = null
   chat.value = null
   stopWatching?.abort()
@@ -406,5 +423,5 @@ onForgetDevice(async () => {
 
 export function useChat() {
   const list = computed(() => (void version.value, chat.value?.list() ?? []))
-  return { chat, version, unsent, failed, list, start, stop, run, catchUp }
+  return { chat, version, unsent, failed, list, start, stop, run, catchUp, keepNewChat }
 }

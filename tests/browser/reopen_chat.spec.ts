@@ -26,7 +26,7 @@ test.group('Browser: reopening the last chat', (group) => {
   }) => {
     await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
     await User.create({ email: 'alan@example.com', fullName: 'Alan Turing' })
-    const { page } = await person(browser, 'Ada Lovelace')
+    const { page, context } = await person(browser, 'Ada Lovelace')
 
     await addRecipient(page, 'grace@example.com')
     await sendMessage(page, 'Hello Grace')
@@ -49,9 +49,20 @@ test.group('Browser: reopening the last chat', (group) => {
       assert.equal(chatPathOf(page), alan)
     }
 
-    // Back to the older one: that's the one to reopen now.
+    // Back to the older one: that's the one to reopen now, even if you leave
+    // while the app is still waiting for the server.
+    const held = Promise.withResolvers<void>()
+    await context.route('**/m/**', async (route) => {
+      await held.promise
+      await route.fallback().catch(() => undefined)
+    })
+    const waiting = page.waitForRequest('**/m/**')
+    await page.evaluate(() => (globalThis as any).dispatchEvent(new Event('online')))
+    await waiting
     await page.locator(`[data-testid="chat-link"][href="${grace.slice('/chats'.length)}"]`).click()
     await message(page, 'Hello Grace').waitFor()
+    await context.unroute('**/m/**')
+    held.resolve()
     await page.goto('/chats')
     await message(page, 'Hello Grace').waitFor()
     assert.equal(chatPathOf(page), grace)
@@ -68,6 +79,32 @@ test.group('Browser: reopening the last chat', (group) => {
       id
     )
     assert.isFalse(inTheClear)
+  })
+
+  test('asking for a new chat while the chats load keeps the new chat', async ({
+    browser,
+    assert,
+  }) => {
+    await User.create({ email: 'grace@example.com', fullName: 'Grace Hopper' })
+    const { page, context } = await person(browser, 'Ada Lovelace')
+    await addRecipient(page, 'grace@example.com')
+    await sendMessage(page, 'Hello Grace')
+    await page.waitForURL(/\/chats#/)
+    await message(page, 'Hello Grace').waitFor()
+
+    const held = Promise.withResolvers<void>()
+    await context.route('**/m/vault/read', async (route) => {
+      await held.promise
+      await route.fallback()
+    })
+    const loading = page.waitForRequest('**/m/vault/read')
+    await page.goto('/chats')
+    await loading
+    await page.getByRole('button', { name: 'New chat' }).click()
+    held.resolve()
+    await unlocked(page)
+    await page.getByTestId('chat-link').waitFor()
+    assert.equal(chatPathOf(page), '/chats')
   })
 
   test('going to another tab while the chats load keeps the last chat for coming back', async ({

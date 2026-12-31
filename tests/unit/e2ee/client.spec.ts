@@ -195,6 +195,26 @@ test.group('Account keys in the browser', (group) => {
     assert.equal(await kept(), 'still here')
   })
 
+  test('a record is replaced without the lock, but never made or put under a changed key', async ({
+    assert,
+  }) => {
+    const { client } = await setUp()
+    const { store } = client.forChats()
+
+    // Another part of the app has the account's lock, and never lets go here.
+    void client.withLock(() => new Promise(() => {}))
+    await store.replace('note', 'newer')
+    assert.equal(await kept(), 'newer')
+
+    await store.replace('missing', 'made')
+    assert.isNull(await store.get('missing'))
+
+    // The PIN was turned on since this store was opened: its key opens nothing now.
+    store.pin = !store.pin
+    await store.replace('note', 'unreadable')
+    assert.equal(await kept(), 'newer')
+  })
+
   test('a storage key that is unreadable for now is not replaced', async ({ assert }) => {
     await setUp()
 
