@@ -33,17 +33,18 @@ function autofill() {
   return protocol === 'https:' && !port ? { autofill_origin: origin } : {}
 }
 
-function verifications() {
+function client() {
   const key = config.get<Secret<string> | undefined>('chatter.sms.birdApiKey')
-  const bird = new BirdClient({
+  return new BirdClient({
     apiKey: key?.release() ?? '',
     timeout: TIMEOUT_MS,
     maxRetries: MAX_RETRIES,
     // Don't report what kind of environment we run in.
     defaultHeaders: { 'Bird-Enrichment': '0' },
   })
-  return bird.verify.verifications
 }
+
+const verifications = () => client().verify.verifications
 
 /**
  * Bird Verify (bird.com/docs/guides/verify): texts a code from Bird's own
@@ -71,6 +72,22 @@ export const birdVerify = {
     } catch (error) {
       // Already used, or never sent.
       if (error instanceof BirdNotFoundError) return 'expired'
+      throw new BirdFailure(error)
+    }
+  },
+}
+
+/** Bird SMS (bird.com/docs/guides/sms/sending-sms): texts our own words, from our own number. */
+export const birdSms = {
+  async send(phone: string, text: string) {
+    try {
+      await client().sms.send({
+        from: config.get<string>('chatter.sms.from'),
+        to: phone,
+        text,
+        category: 'service',
+      })
+    } catch (error) {
       throw new BirdFailure(error)
     }
   },

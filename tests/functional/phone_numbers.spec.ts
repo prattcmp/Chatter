@@ -15,8 +15,6 @@ import {
   withSignIn,
 } from '#tests/helpers'
 import { fakeBird, fakeTexts, texts } from '#tests/sms'
-import mail from '@adonisjs/mail/services/main'
-import PhoneMovedNotification from '#mails/phone_moved_notification'
 import { TestBrowser } from '#tests/chat_helpers'
 
 /**
@@ -182,36 +180,37 @@ test.group('Phone numbers / adding one', (group) => {
     assert.lengthOf(texts.sent, 3)
   })
 
-  test("a verified number moves from another account unless it's its only way in (M-C)", async ({
+  test('a number on another account stays there, even with its code', async ({
     client,
     assert,
-    cleanup,
   }) => {
-    const { mails } = mail.fake()
-    cleanup(() => mail.restore())
+    const owner = await person('old@example.com', 'Owner', OTHER_PHONE)
     const phoneOnly = await User.create({ phone: BOB_PHONE, fullName: 'Phone Only' })
-    const old = await person('old@example.com', 'Previous Owner', OTHER_PHONE)
     const bob = await person('bob@example.com', 'Bob Babbage')
-    assert.isFalse(await PhoneService.assign(bob, BOB_PHONE))
 
-    const asked = await requestCode(client, bob, BOB_PHONE)
-    const verified = await submit(client, '/settings/phone/verify', {
-      as: bob,
-      session: asked.session(),
-      form: { code: texts.code },
-    })
-    assertRedirect(verified, '/settings/phone')
-    await phoneOnly.refresh()
-    await bob.refresh()
-    assert.equal(phoneOnly.phone, BOB_PHONE)
-    assert.isNull(bob.phone)
-
-    assert.isTrue(await PhoneService.assign(bob, OTHER_PHONE))
-    await old.refresh()
-    await bob.refresh()
-    assert.isNull(old.phone)
-    assert.equal(bob.phone, OTHER_PHONE)
-    mails.assertQueued(PhoneMovedNotification, (notice) => notice.email === 'old@example.com')
+    for (const [phone, other] of [
+      [BOB_PHONE, phoneOnly],
+      [OTHER_PHONE, owner],
+    ] as const) {
+      const asked = await requestCode(client, bob, phone)
+      const code = /\b\d{6}\b/.exec(texts.sent.findLast((text) => /^\d{6} /.test(text.body))!.body)
+      const verified = await submit(client, '/settings/phone/verify', {
+        as: bob,
+        session: asked.session(),
+        form: { code: code![0] },
+      })
+      assertRedirect(verified, '/settings/phone')
+      assert.include(
+        JSON.stringify(verified.flashMessages().inputErrorsBag),
+        'already attached to an account'
+      )
+      await other.refresh()
+      await bob.refresh()
+      assert.equal(other.phone, phone)
+      assert.isNull(bob.phone)
+      assert.isFalse(await PhoneService.assign(bob, phone))
+      assert.isNull(bob.phone)
+    }
   })
 
   test("a session that hasn't just confirmed it's you can't change the number", async ({

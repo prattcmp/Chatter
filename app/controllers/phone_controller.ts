@@ -20,7 +20,8 @@ export default class PhoneController {
   }
 
   async sendCode(ctx: HttpContext) {
-    const { request, response, session } = ctx
+    const { request, response, session, auth } = ctx
+    const user = auth.getUserOrFail()
     const { phone: typed } = await request.validateUsing(phoneValidator)
     const phone = normalizePhone(typed, 'US')
     if (!phone) {
@@ -31,7 +32,7 @@ export default class PhoneController {
       })
       return response.redirect().back()
     }
-    const outcome = await PhoneService.sendCode(ctx, phone)
+    const outcome = await PhoneService.sendCode(ctx, user, phone)
     if (outcome !== 'sent') {
       session.flashInputErrors({
         phone:
@@ -62,10 +63,10 @@ export default class PhoneController {
       session.flashInputErrors({ phone: 'That code expired. Send a new one.' })
       return response.redirect().toRoute('phone.show')
     }
-    if (outcome === 'only_way_in') {
+    if (outcome === 'taken') {
       session.flashInputErrors({
         phone:
-          "This number is the only way into another account, so it can't be moved. If that account is yours, sign in to it with the number and add an email first.",
+          'This phone number is already attached to an account. Remove it there or delete that account, then try again.',
       })
       return response.redirect().toRoute('phone.show')
     }

@@ -159,6 +159,35 @@ export const phoneCodeThrottle = limiter.define('phone_code', (ctx) => {
 })
 
 /**
+ * Asking to add an email or phone number, both counted together, per account
+ * and per network: a network can have many accounts. (Each email and number
+ * also has its own limits, see addLimits.) People do this once or twice, so
+ * anything more is someone trying addresses that aren't theirs.
+ */
+export const addContactThrottle = both(
+  limiter.define('add_contact_hour', (ctx) => {
+    return limiter
+      .allowRequests(5)
+      .every('1 hour')
+      .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+  }),
+  both(
+    limiter.define('add_contact_day', (ctx) => {
+      return limiter
+        .allowRequests(10)
+        .every('24 hours')
+        .usingKey(`user:${ctx.auth?.user?.id ?? ctx.request.ip()}`)
+    }),
+    limiter.define('add_contact_network', (ctx) => {
+      return limiter
+        .allowRequests(20)
+        .every('24 hours')
+        .usingKey(`ip:${networkOf(ctx.request.ip())}`)
+    })
+  )
+)
+
+/**
  * Phone code attempts, per account and IP (on top of five tries per code).
  */
 export const phoneVerifyThrottle = both(

@@ -8,11 +8,11 @@ import db from '@adonisjs/lucid/services/db'
 import string from '@adonisjs/core/helpers/string'
 import { urlFor } from '@adonisjs/core/services/url_builder'
 import limiter from '@adonisjs/limiter/services/main'
-import { errors as limiterErrors } from '@adonisjs/limiter'
 import AuthToken, { type AuthTokenPurpose } from '#models/auth_token'
 import MagicLinkNotification from '#mails/magic_link_notification'
 import User from '#models/user'
 import DefaultUserService from '#services/default_user_service'
+import { allowed } from '#services/limits'
 import type { SocialProvider } from '#config/chatter'
 import type { HttpContext } from '@adonisjs/core/http'
 
@@ -73,6 +73,8 @@ export default class MagicLinkService {
   /**
    * One link per email address per cooldown window (`chatter.auth.magicLinkCooldown`).
    * Keyed by email only, so changing IP or page doesn't get around it.
+   * Adding an email (from Settings) has its own, so its countdown doesn't
+   * tell whether someone is signing in with that email.
    */
   private static cooldown() {
     return limiter.use({
@@ -81,41 +83,50 @@ export default class MagicLinkService {
     })
   }
 
-  private static cooldownKey(email: string) {
-    return `magic_link_email:${email.trim().toLowerCase()}`
+  private static cooldownKey(email: string, purpose?: AuthTokenPurpose) {
+    const kind = purpose === 'add_email' ? 'add_link_email' : 'magic_link_email'
+    return `${kind}:${email.trim().toLowerCase()}`
+  }
+
+  /**
+   * Starts `email`'s cooldown. False inside one: nothing may be sent, and the
+   * previous link stays valid. Callers respond the same either way, so this
+   * reveals nothing about whether an account exists.
+   */
+  static async startCooldown(email: string, purpose: AuthTokenPurpose) {
+    if (await allowed(this.cooldown(), this.cooldownKey(email, purpose))) return true
+    logger.info({ email, purpose }, 'Magic link not sent: requested again too soon')
+    return false
   }
 
   /** Seconds until another link can be sent to `email` (0 when it can now). */
-  static resendAvailableIn(email: string) {
-    return this.cooldown().availableIn(this.cooldownKey(email))
+  static resendAvailableIn(email: string, purpose?: AuthTokenPurpose) {
+    return this.cooldown().availableIn(this.cooldownKey(email, purpose))
   }
 
   /** Lifts the cooldown for `email`, e.g. in tests that send twice in a row. */
-  static clearCooldown(email: string) {
-    return this.cooldown().delete(this.cooldownKey(email))
+  static clearCooldown(email: string, purpose?: AuthTokenPurpose) {
+    return this.cooldown().delete(this.cooldownKey(email, purpose))
   }
 
   static async send(
     email: string,
     purpose: AuthTokenPurpose,
     user?: User,
-    { socialLink, redirectTo, appChallenge, appHandback }: SendOptions = {}
+    options: SendOptions = {}
   ): Promise<boolean> {
-    /**
-     * Inside the cooldown nothing is sent and the previous link stays valid.
-     * Callers respond the same either way, so this reveals nothing about
-     * whether an account exists.
-     */
-    try {
-      await this.cooldown().consume(this.cooldownKey(email))
-    } catch (error) {
-      if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) {
-        logger.info({ email, purpose }, 'Magic link not sent: requested again too soon')
-        return false
-      }
-      throw error
-    }
+    if (!(await this.startCooldown(email, purpose))) return false
+    await this.issue(email, purpose, user, options)
+    return true
+  }
 
+  /** Makes a link and sends it, whatever the cooldown: callers start that first. */
+  static async issue(
+    email: string,
+    purpose: AuthTokenPurpose,
+    user?: User,
+    { socialLink, redirectTo, appChallenge, appHandback }: SendOptions = {}
+  ) {
     const ttl = config.get<string>('chatter.auth.magicLinkTtl')
     const token = randomBytes(32).toString('base64url')
 
@@ -147,13 +158,12 @@ export default class MagicLinkService {
     // In production a missing SMTP config fails loudly in mail.send.
     if (config.get<boolean>('chatter.auth.logMagicLinks')) {
       logger.info({ email, purpose }, `Magic link (SMTP_HOST not set, not emailed): ${url}`)
-      return true
+      return
     }
 
     await mail.send(new MagicLinkNotification(email, url, purpose, ttl))
     // The URL carries a sign-in token, so it is never logged once emailed.
     logger.info({ email, purpose }, 'Magic link emailed')
-    return true
   }
 
   /**
@@ -227,7 +237,7 @@ export default class MagicLinkService {
     if ((Number(Array.isArray(deleted) ? deleted[0] : deleted) || 0) !== 1) return null
     // With the link used there is no live one left, so allow a new one right
     // away. Only the inbox owner can get here, so this doesn't help spammers.
-    await this.clearCooldown(record.email)
+    await this.clearCooldown(record.email, record.purpose)
     return record
   }
 

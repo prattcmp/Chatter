@@ -2,6 +2,7 @@ import { test } from '@japa/runner'
 import { DateTime } from 'luxon'
 import User from '#models/user'
 import EmailChangedNotification from '#mails/email_changed_notification'
+import { drainAfterResponse } from '#services/after_response'
 import MagicLinkService from '#services/magic_link_service'
 import { submit, api } from '#tests/api'
 import {
@@ -24,13 +25,15 @@ function phoneOnly(fullName = 'Ada Lovelace', phone = PHONE) {
   return User.create({ email: null, phone, fullName })
 }
 
-/** Asks for a link to `email` as `user`. */
-function requestLink(client: any, user: User, email: string) {
-  return submit(client, '/settings/sign-in-email', {
+/** Asks for a link to `email` as `user`, and waits for the mail that goes out afterward. */
+async function requestLink(client: any, user: User, email: string) {
+  const response = await submit(client, '/settings/sign-in-email', {
     as: user,
     session: recentlyConfirmed(),
     form: { email },
   })
+  await drainAfterResponse()
+  return response
 }
 
 /** Opens (POSTs) the add-email link as `user`. */
@@ -146,21 +149,17 @@ test.group('Sign-in email', (group) => {
     assert.isNull(await User.findBy('email', 'new@example.com'))
   })
 
-  test('an email that signs in to another account is not moved, and only the inbox learns it', async ({
+  test('an email that got an account after its link was sent is not moved', async ({
     client,
     assert,
   }) => {
+    const ada = await phoneOnly()
+    await requestLink(client, ada, 'grace@example.com')
     const grace = await User.create({
       email: 'grace@example.com',
       fullName: 'Grace Hopper',
       emailVerifiedAt: DateTime.now(),
     })
-    const ada = await phoneOnly()
-
-    // Asking looks the same as for a free email.
-    const sent = await requestLink(client, ada, 'grace@example.com')
-    assertRedirect(sent, '/settings/sign-in-email')
-    sent.assertFlashMissing('error')
 
     const refused = await confirmAs(client, ada, links.lastPath())
     assertRedirect(refused, '/settings/security')

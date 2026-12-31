@@ -1,13 +1,13 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { DateTime } from 'luxon'
 import limiter from '@adonisjs/limiter/services/main'
-import { errors as limiterErrors, type Limiter } from '@adonisjs/limiter'
 import type { Session } from '@adonisjs/session'
 import env from '#start/env'
 import logger from '@adonisjs/core/services/logger'
 import db from '@adonisjs/lucid/services/db'
 import { sqlTime } from '#services/database'
 import { birdVerify } from '#services/bird_verify'
+import { allowed, giveBack, type Limit, takeAll } from '#services/limits'
 import SmsService, { type SmsPurpose } from '#services/sms_service'
 
 const CODE_MINUTES = 10
@@ -21,17 +21,6 @@ const MAX_ATTEMPTS = 5
  */
 const STRANGERS_HOURLY = 4
 const STRANGERS_DAILY = 30
-
-/** Uses one of `key`'s requests. False if there are none left. */
-async function allowed(limit: Limiter, key: string) {
-  try {
-    await limit.consume(key)
-    return true
-  } catch (error) {
-    if (error instanceof limiterErrors.E_TOO_MANY_REQUESTS) return false
-    throw error
-  }
-}
 
 /**
  * A code texted to `phone`, waiting in the session (only its hash, or null if
@@ -76,7 +65,7 @@ export default class SmsCodeService {
    *
    * `trusted`: whoever asks has shown the number is theirs (a known device,
    * or past the first sign-in step). Everyone else shares STRANGERS_HOURLY
-   * and STRANGERS_DAILY. `limit` is the caller's own, on top.
+   * and STRANGERS_DAILY. `limits` are the caller's own, on top.
    */
   static async send<Data>(
     session: Session,
@@ -85,16 +74,15 @@ export default class SmsCodeService {
       phone: string
       purpose: SmsPurpose
       trusted: boolean
-      limit?: { key: string; requests: number; duration: string }
+      limits?: Limit[]
       data: Data
     }
   ): Promise<SendCodeOutcome> {
-    const { phone, trusted, limit } = options
-    const own = limit && limiter.use({ requests: limit.requests, duration: limit.duration })
-    if (own && !(await allowed(own, limit.key))) return 'too_many'
+    const { phone, trusted, limits = [] } = options
+    if (!(await takeAll(limits))) return 'too_many'
     if (!trusted && !(await this.takeStrangersText(phone))) {
       // Nothing was sent, so it doesn't count against whoever asked.
-      if (own) await own.decrement(limit.key)
+      await giveBack(limits)
       return 'too_many'
     }
 
