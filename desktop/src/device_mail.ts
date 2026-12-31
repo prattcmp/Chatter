@@ -149,9 +149,16 @@ async function runOn(mailbox: string, job: object): Promise<Done> {
 }
 
 type Outcome = { sent: { state: string }[]; next: number | null }
-type Turn = { older: boolean; onlySend: boolean }
+/** `inbox`: only that is fetched, as someone is waiting for it. */
+type Turn = { older: boolean; inbox: boolean; onlySend: boolean }
 
-/** One turn at a time for each mailbox: asked again meanwhile, one more follows, for all who asked. */
+/** Whether a turn does without folders other than the Inbox. */
+const spares = ({ inbox, onlySend }: Turn) => inbox || onlySend
+
+/**
+ * One turn at a time for each mailbox: asked again meanwhile, one more follows,
+ * for all who asked. For someone waiting for the Inbox, the one before it is cut short.
+ */
 const turns = new Map<
   string,
   { now: Promise<Done>; then: { ask: Turn; done: Promise<Done> } | null }
@@ -164,7 +171,9 @@ function turn(mailbox: string, ask: Turn): Promise<Done> {
     turns.set(mailbox, { now, then: null })
     return now
   }
+  if (ask.inbox) void run({ kind: 'hurry', mailbox })
   if (under.then) {
+    under.then.ask.inbox = spares(under.then.ask) && spares(ask)
     under.then.ask.older ||= ask.older
     under.then.ask.onlySend &&= ask.onlySend
     return under.then.done
@@ -175,11 +184,11 @@ function turn(mailbox: string, ask: Turn): Promise<Done> {
   return done
 }
 
-async function takeTurn(mailbox: string, { older, onlySend }: Turn): Promise<Done> {
+async function takeTurn(mailbox: string, { older, inbox, onlySend }: Turn): Promise<Done> {
   const { vault } = (await load()) ?? {}
   if (!vault) return { problem: 'Open the Email tab and unlock your messages to fetch mail here.' }
   const before = due.get(mailbox)
-  const done = await runOn(mailbox, { kind: 'turn', mailbox, vault, older, onlySend })
+  const done = await runOn(mailbox, { kind: 'turn', mailbox, vault, older, inbox, onlySend })
   const { sent = [], next = null } = (done.result ?? {}) as Partial<Outcome>
   // What couldn't go is tried again shortly. The vault says at each attempt which device sends.
   const wait = done.problem || sent.some(({ state }) => state === 'waiting') ? RETRY_MS : 0
@@ -214,7 +223,7 @@ function lookAgain() {
 function sendDue() {
   for (const [mailbox, { at }] of due) {
     if (at <= Date.now() && !turns.has(mailbox))
-      void turn(mailbox, { older: false, onlySend: true })
+      void turn(mailbox, { older: false, inbox: false, onlySend: true })
   }
   lookAgain()
 }
@@ -246,7 +255,7 @@ export function startDeviceMail(config: { server: string; apps?: OAuthApps }) {
     const now = await load()
     if (!now?.vault) return
     for (const mailbox of Object.keys(now.mailboxes)) {
-      await turn(mailbox, { older: true, onlySend: false })
+      await turn(mailbox, { older: true, inbox: false, onlySend: false })
     }
   }
   timer = setInterval(() => void look(), EVERY_MS)
@@ -379,9 +388,10 @@ export function registerDeviceMailIpc(fromApp: (event: IpcMainInvokeEvent) => bo
     if (problem) throw new Error(problem)
     return { result: JSON.stringify(result) }
   }
-  handle('turn', async ({ mailbox, older, onlySend }) => {
+  handle('turn', async ({ mailbox, older, inbox, onlySend }) => {
     if (!isName(mailbox)) throw new Error('Which mailbox?')
-    return answered(await turn(mailbox, { older: older !== false, onlySend: onlySend === true }))
+    const ask = { older: older !== false, inbox: inbox === true, onlySend: onlySend === true }
+    return answered(await turn(mailbox, ask))
   })
   /** Something waits to go from a mailbox, in so many ms: this computer's clock doesn't matter. */
   handle('due', ({ mailbox, ...options }) => {

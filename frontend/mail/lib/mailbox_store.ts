@@ -25,7 +25,7 @@ import {
 } from '~/mail/lib/mail'
 import { countMailOnIcon } from '~/lib/native'
 import { announceChange } from '~/mail/lib/windows'
-import { privateMail } from '~/mail/lib/private_mail'
+import { privateMail, syncPrivateMail } from '~/mail/lib/private_mail'
 import { localMail, serverMail } from '~/mail/lib/sources'
 import { appState, leftOutOfInbox } from '~/mail/lib/app_state'
 import { OfflineError } from '~/mail/lib/http'
@@ -272,9 +272,9 @@ export function refresh() {
   return Promise.all([loadFolder(), loadCounts()])
 }
 
-/** The list and counts again, without the refresh button spinning (older mail coming in). */
+/** The list and counts again, without the refresh button spinning for it (more mail came in). */
 export async function refreshQuietly() {
-  if (store.syncing || store.loading) return
+  if (store.loading) return
   store.quiet = true
   try {
     await Promise.all([loadFolder(), loadCounts()])
@@ -287,8 +287,27 @@ export async function refreshQuietly() {
 let checking: Promise<void> | undefined
 let asked = false
 
+/** While mail comes in, what's there by then shows this often. */
+const SHOW_EVERY_MS = 3000
+
+/** Meanwhile what came in shows, whichever mailbox or folder it's from: no slow one holds up the others. */
+async function showingWhatComes<T>(work: Promise<T>) {
+  const timer = setInterval(() => {
+    if (document.visibilityState === 'hidden') return
+    // Private mail comes to the vault, and shows once this page has it from there.
+    void syncPrivateMail()
+    void refreshQuietly()
+  }, SHOW_EVERY_MS)
+  try {
+    return await work
+  } finally {
+    clearInterval(timer)
+  }
+}
+
 /**
- * Syncs every mail account with its server (if any are set up), then reloads.
+ * Checks every mail account's Inbox (if any are set up), then reloads. Their
+ * other folders and older mail come in after that, and show by themselves.
  * Asked for while one is going on, that one counts, and says how it went.
  */
 export function checkMail(options: { quiet?: boolean } = {}) {
@@ -302,9 +321,13 @@ export function checkMail(options: { quiet?: boolean } = {}) {
 
 async function check() {
   store.syncing = true
+  let more = false
   try {
     if (appState.mail?.canFetch) {
-      const result = await mail.sync()
+      // Also if this fails: one mailbox's problem isn't the others'.
+      more = true
+      const result = await showingWhatComes(mail.sync())
+      more = result.more
       if (result.fetched && asked) {
         toast.success(`${result.fetched} new message${result.fetched === 1 ? '' : 's'}`)
       }
@@ -317,6 +340,14 @@ async function check() {
     await refresh()
     checkListeners.forEach((fn) => fn())
   }
+  if (more) void rest()
+}
+
+/** The other folders and older mail, after the Inboxes. */
+async function rest() {
+  await showingWhatComes(mail.syncRest())
+  void syncLocalSearch(true)
+  void refreshQuietly()
 }
 
 /** Shows a change in the list at once (the server already has it). */

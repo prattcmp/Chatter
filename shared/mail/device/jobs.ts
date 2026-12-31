@@ -23,7 +23,7 @@ import {
   vacationToken,
 } from './oauth.js'
 import { checkSmtp, openSmtp } from './smtp.js'
-import { type SyncOutcome, syncMailbox } from './sync.js'
+import { type SyncOutcome, hurry, syncMailbox } from './sync.js'
 import { NotAllowedError, type Vacation, readVacation, writeVacation } from './vacation.js'
 import { writeMessage } from './write_message.js'
 
@@ -73,9 +73,13 @@ export type MailJob =
       /** Stop by then (ms since 1970). */
       until?: number
       older?: boolean
+      /** Fetches from the Inbox alone, as someone is waiting for it. */
+      inbox?: boolean
       /** Nothing but sending. */
       onlySend?: boolean
     }
+  /** Someone is waiting for this mailbox's Inbox: a longer turn at it stops as soon as it can. */
+  | { kind: 'hurry'; mailbox: string }
   /** The mailbox's vacation reply, at Gmail or Microsoft: what it is, or `set` it. */
   | { kind: 'vacation'; access: MailboxAccess; set?: Vacation }
 
@@ -94,6 +98,7 @@ export type JobResults = {
   finishSignIn: { access: MailboxAccess; address: string } | null
   check: { problem: string | null }
   turn: TurnOutcome
+  hurry: null
   /** Not `allowed`: the person has to sign in once more, saying yes to it. */
   vacation: { vacation: Vacation | null; allowed: boolean; problem: string | null }
 }
@@ -114,6 +119,10 @@ export async function runMailJob<J extends MailJob>(
   apps: OAuthApps,
   job: J
 ): Promise<{ result: JobResults[J['kind']]; refreshToken: string | null }> {
+  if (job.kind === 'hurry') {
+    hurry(job.mailbox)
+    return { result: null as JobResults[J['kind']], refreshToken: null }
+  }
   if (job.kind === 'startSignIn' || job.kind === 'finishSignIn') {
     const result = await signIn(host, apps, job)
     return { result: result as JobResults[J['kind']], refreshToken: null }
@@ -167,14 +176,14 @@ async function withAccess(
   for (const name of dueFrom(vault, job.mailbox)) {
     sent.push(await attempt(vault, name, () => ready(host, access, vault, job.mailbox)))
   }
-  const { mailbox: name, until, older, onlySend } = job
+  const { mailbox: name, until, older, inbox, onlySend } = job
   const synced = onlySend
     ? { fetched: 0, more: false, problem: null }
     : await syncMailbox(
         host,
         vault,
         { name, incoming: access.incoming, login: access.login },
-        { until, older }
+        { until, older, inbox }
       )
   return { ...synced, sent, next: nextDue(vault, job.mailbox), unread: inboxUnread(vault) }
 }

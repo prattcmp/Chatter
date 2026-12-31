@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon'
-import type { ImapFlow } from 'imapflow'
+import type { FetchMessageObject, ImapFlow } from 'imapflow'
 import logger from '@adonisjs/core/services/logger'
 import { colorFromKeywords } from '#shared/mail/flags'
 import {
@@ -32,8 +32,35 @@ const backfillQueued = new Set<number>()
 
 export type SyncResult = { fetched: number; error: string | null }
 
+/** `more`: the rest of it (other folders, older mail) is still under way. */
+export type InboxResult = SyncResult & { more: boolean }
+
+/** A sync under way. `waiting`: who asked for the Inbox since it was last looked at. */
+type Running = { whole: Promise<SyncResult>; waiting: ((result: InboxResult) => void)[] }
+
 /** Syncs under way, by account id. */
-const running = new Map<number, Promise<SyncResult>>()
+const running = new Map<number, Running>()
+
+/** Accounts of one person synced at the same time. */
+const AT_ONCE = 4
+
+/** What each person's syncs are filing now, by user id. */
+const filing = new Map<number, Promise<unknown>>()
+
+/**
+ * One at a time for each person: their accounts sync side by side, and mail
+ * that reaches two of them, or a folder both have, still comes in once.
+ */
+function inTurn<T>(userId: number, work: () => Promise<T>): Promise<T> {
+  const next = (filing.get(userId) ?? Promise.resolve()).then(work)
+  const settled: Promise<void> = next
+    .catch(() => undefined)
+    .then(() => {
+      if (filing.get(userId) === settled) filing.delete(userId)
+    })
+  filing.set(userId, settled)
+  return next
+}
 
 /** Proton Mail accounts that keep all they may: Bridge bringing in more changes nothing here. */
 const atKeep = new Set<number>()
@@ -51,6 +78,9 @@ const atKeep = new Set<number>()
  * Each folder's sync starts after the last message the previous one stored
  * (by UID), and starts over if the server renumbered the folder.
  *
+ * The Inbox comes first, and whoever waits for it hears as soon as it's done
+ * (`syncInbox`), not after every other folder.
+ *
  * Runs from the Inbox's refresh button, every few minutes while the app
  * is open or for someone whose iPhone fetches mail while it's closed
  * (PhoneMail), and `node ace mail:sync` (for cron).
@@ -65,16 +95,49 @@ export default class MailSyncService {
    */
   static sync(account: MailAccount): Promise<SyncResult> {
     if (!account.canFetch) return Promise.resolve({ fetched: 0, error: null })
+    return this.start(account).whole
+  }
+
+  /** The sync under way for an account, or a new one. */
+  private static start(account: MailAccount) {
     const current = running.get(account.id)
     if (current) return current
-    const sync = this.syncNow(account).finally(() => running.delete(account.id))
-    running.set(account.id, sync)
-    return sync
+    const waiting: Running['waiting'] = []
+    const whole = this.syncNow(account, waiting).then(
+      (result) => {
+        running.delete(account.id)
+        // Asked for after the last look, as the sync was ending: that takes a new one.
+        for (const answer of waiting) void this.syncInbox(account).then(answer)
+        return result
+      },
+      (error) => {
+        running.delete(account.id)
+        const failed = { fetched: 0, error: this.problem(error, account), more: false }
+        for (const answer of waiting) answer(failed)
+        throw error
+      }
+    )
+    const started = { whole, waiting }
+    running.set(account.id, started)
+    return started
+  }
+
+  /**
+   * Syncs one account, and answers once its Inbox is up to date. The rest goes
+   * on by itself. If a sync is under way and past its Inbox, it looks there
+   * again before its next folder.
+   */
+  static syncInbox(account: MailAccount): Promise<InboxResult> {
+    if (!account.canFetch) return Promise.resolve({ fetched: 0, error: null, more: false })
+    const { whole, waiting } = this.start(account)
+    // Nobody may be waiting for the rest.
+    whole.catch((error) => logger.warn({ err: error, accountId: account.id }, 'Mail sync failed'))
+    return new Promise((resolve) => waiting.push(resolve))
   }
 
   /** Once whatever is syncing an account now is done. */
   static async settled(accountId: number) {
-    await running.get(accountId)?.catch(() => undefined)
+    await running.get(accountId)?.whole.catch(() => undefined)
   }
 
   static syncing(accountId: number) {
@@ -92,23 +155,65 @@ export default class MailSyncService {
     return ProtonMail.bringingIn(account) !== null && !atKeep.has(account.id)
   }
 
-  private static async syncNow(account: MailAccount): Promise<SyncResult> {
-    const newest = await PhoneMail.newestInInbox(account.userId)
-    const budget = await MailQuota.budget(account.userId)
+  private static async syncNow(
+    account: MailAccount,
+    waiting: Running['waiting']
+  ): Promise<SyncResult> {
     let client: ImapFlow | null = null
     let fetched = 0
     let more = false
+    let newest = 0
     try {
+      newest = await PhoneMail.newestInInbox(account.userId)
+      const budget = await MailQuota.budget(account.userId)
       client = await imapClient(account)
       await client.connect()
+      const connection = client
+      let inbox = await MailAccountFolder.query()
+        .where('mailAccountId', account.id)
+        .where('folder', 'inbox')
+        .first()
+      const lookInInbox = async () => {
+        if (!inbox) return
+        // Whoever asks from here on may have mail that this look misses.
+        const asked = waiting.splice(0)
+        try {
+          // Still open from the last look, it would only say what was there then.
+          if (connection.mailbox && connection.mailbox.path === inbox.path) {
+            await connection.mailboxClose()
+          }
+          const got = await this.catchUp(connection, account, inbox, budget)
+          fetched += got
+          // Cut off, some of what was asked only looks refused.
+          assertConnected(connection)
+          const error = budget.full ? quotaFullError(budget.limit) : null
+          for (const answer of asked) answer({ fetched: got, error, more: true })
+        } catch (error) {
+          // They hear why, with the rest.
+          waiting.unshift(...asked)
+          throw error
+        }
+      }
+      /** Between two folders: someone who asked meanwhile doesn't wait for the others. */
+      const asked = async () => {
+        if (waiting.length) await lookInInbox()
+      }
+      const known = inbox !== null
+      await lookInInbox()
       const listed = await client.list()
-      const rows = await this.rowsFor(account, listed)
-      for (const row of rows) fetched += await this.catchUp(client, account, row, budget)
+      const rows = await inTurn(account.userId, () => this.rowsFor(account, listed))
+      inbox = rows.find((row) => row.folder === 'inbox') ?? null
+      if (!known) await lookInInbox()
+      for (const row of rows) {
+        if (row === inbox) continue
+        await asked()
+        fetched += await this.catchUp(client, account, row, budget)
+      }
       // Bridge had all of it before this catch-up: from now on, all that comes is new.
       if (account.bridgeSince && ProtonMail.broughtIn(account)) account.bridgeSince = null
       // New mail may take the account past what it keeps: the oldest go (from Chatter only).
       await this.trimToKeep(account)
-      const round = await this.backfillRound(client, account, rows, budget)
+      const round = await this.backfillRound(client, account, rows, budget, asked)
       fetched += round.fetched
       more = round.more
       // Proton's labels, on what's here now (ProtonFolders).
@@ -117,6 +222,7 @@ export default class MailSyncService {
         if ((await this.leftToKeep(account)) <= 0) atKeep.add(account.id)
         else atKeep.delete(account.id)
       }
+      await asked()
       assertConnected(client)
       await client.logout()
       account.lastSyncError = budget.full ? quotaFullError(budget.limit) : null
@@ -124,6 +230,8 @@ export default class MailSyncService {
       logger.warn({ err: error, accountId: account.id }, 'Mail sync failed')
       account.lastSyncError = this.problem(error, account)
       client?.close()
+      const failed = { fetched: 0, error: account.lastSyncError, more: false }
+      for (const answer of waiting.splice(0)) answer(failed)
     }
     account.lastSyncedAt = DateTime.now()
     await account.save()
@@ -187,12 +295,14 @@ export default class MailSyncService {
     client: ImapFlow,
     account: MailAccount,
     rows: MailAccountFolder[],
-    budget: SyncBudget
+    budget: SyncBudget,
+    between: () => Promise<void> = async () => undefined
   ) {
     let fetched = 0
     let more = false
     for (const row of rows) {
       if (row.backfilled || row.oldestUid === null || budget.full) continue
+      await between()
       const left = await this.leftToKeep(account)
       if (left <= 0) return { fetched, more: false }
       const held = await Message.query()
@@ -258,19 +368,7 @@ export default class MailSyncService {
         { uid: true }
       )) {
         if (!item.source) continue
-        const stored = await storeRawMessage(account.userId, item.source, {
-          folder: row.folder,
-          customFolderId: row.customFolderId,
-          source: 'imap',
-          mailAccountId: account.id,
-          imapPath: row.path,
-          imapUid: item.uid,
-          isRead: item.flags?.has('\\Seen') ?? false,
-          isStarred: item.flags?.has('\\Flagged') ?? false,
-          flagColor: item.flags ? colorFromKeywords(item.flags) : null,
-          history: true,
-        })
-        if (stored) fetched++
+        if (await this.file(account, row, item, { history: true })) fetched++
       }
       row.oldestUid = upward ? Math.max(...taken) + 1 : Math.min(...taken)
       if (!upward && row.oldestUid <= 1) row.backfilled = true
@@ -374,6 +472,29 @@ export default class MailSyncService {
     return { uids, last }
   }
 
+  /** Files a message that came from one of the account's folders. Null: it was here already. */
+  private static file(
+    account: MailAccount,
+    row: MailAccountFolder,
+    { uid, source, flags }: FetchMessageObject,
+    options: { history?: boolean } = {}
+  ) {
+    return inTurn(account.userId, () =>
+      storeRawMessage(account.userId, source!, {
+        folder: row.folder,
+        customFolderId: row.customFolderId,
+        source: 'imap',
+        mailAccountId: account.id,
+        imapPath: row.path,
+        imapUid: uid,
+        isRead: flags?.has('\\Seen') ?? false,
+        isStarred: flags?.has('\\Flagged') ?? false,
+        flagColor: flags ? colorFromKeywords(flags) : null,
+        ...options,
+      })
+    )
+  }
+
   /** How many more messages the account may keep (Infinity: all). */
   static async leftToKeep(account: MailAccount) {
     // Not loaded from the database yet (made in code): the default, as the column's.
@@ -466,7 +587,7 @@ export default class MailSyncService {
     const account = await MailAccount.find(accountId)
     if (!account || !account.canFetch) return false
     // A sync under way does its own round; the next one carries on after it.
-    await running.get(accountId)?.catch(() => undefined)
+    await running.get(accountId)?.whole.catch(() => undefined)
     const budget = await MailQuota.budget(account.userId)
     let client: ImapFlow | null = null
     try {
@@ -592,18 +713,7 @@ export default class MailSyncService {
           // "N:*" always includes the newest message, even an old one.
           if (item.uid < start || (!bridge && end !== '*' && item.uid > end)) continue
           if (!item.source) continue
-          const stored = await storeRawMessage(account.userId, item.source, {
-            folder: row.folder,
-            customFolderId: row.customFolderId,
-            source: 'imap',
-            mailAccountId: account.id,
-            imapPath: row.path,
-            imapUid: item.uid,
-            isRead: item.flags?.has('\\Seen') ?? false,
-            isStarred: item.flags?.has('\\Flagged') ?? false,
-            flagColor: item.flags ? colorFromKeywords(item.flags) : null,
-          })
-          if (stored) fetched++
+          if (await this.file(account, row, item)) fetched++
           last = Math.max(last, item.uid)
         }
       }
@@ -659,18 +769,63 @@ export default class MailSyncService {
     return fetched
   }
 
-  /** Every account of one user. */
-  static async syncUser(userId: number) {
-    const accounts = await MailAccount.query().where('userId', userId).whereNotNull('imapHost')
-    let fetched = 0
-    const errors: string[] = []
-    for (const account of accounts) {
-      if (!account.canFetch) continue
-      const result = await this.sync(account)
-      fetched += result.fetched
-      if (result.error) errors.push(`${account.label}: ${result.error}`)
+  /**
+   * Every account of one user, a few at a time, so a slow mail server doesn't
+   * hold up the others. `inbox`: answers once their Inboxes are up to date.
+   */
+  static async syncUser(userId: number, { inbox = false } = {}) {
+    const accounts = await this.fetching(userId)
+    const results: { account: MailAccount; result: SyncResult & { more?: boolean } }[] = []
+    let next = 0
+    const worker = async () => {
+      while (next < accounts.length) {
+        const at = next++
+        const account = accounts[at]
+        const result = await (inbox ? this.syncInbox(account) : this.sync(account))
+        results[at] = { account, result }
+      }
     }
-    return { accounts: accounts.filter((a) => a.canFetch).length, fetched, errors }
+    await Promise.all(Array.from({ length: AT_ONCE }, worker))
+    return this.summary(results)
+  }
+
+  /**
+   * What's still under way for one user, once it's done, or after `waitMs`
+   * (`more`: there's still some then). Starts nothing.
+   */
+  static async restOf(userId: number, waitMs: number) {
+    const accounts = await this.fetching(userId)
+    const results = accounts.flatMap((account) => {
+      const whole = running.get(account.id)?.whole
+      return whole ? [whole.then((result) => ({ account, result }))] : []
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), waitMs)
+    })
+    const done = await Promise.race([Promise.all(results), late])
+    clearTimeout(timer)
+    return done
+      ? this.summary(done)
+      : { accounts: results.length, fetched: 0, errors: [], more: true }
+  }
+
+  private static async fetching(userId: number) {
+    const accounts = await MailAccount.query().where('userId', userId).whereNotNull('imapHost')
+    return accounts.filter((account) => account.canFetch)
+  }
+
+  private static summary(
+    results: { account: MailAccount; result: SyncResult & { more?: boolean } }[]
+  ) {
+    return {
+      accounts: results.length,
+      fetched: results.reduce((sum, { result }) => sum + result.fetched, 0),
+      errors: results.flatMap(({ account, result }) =>
+        result.error ? `${account.label}: ${result.error}` : []
+      ),
+      more: results.some(({ result }) => result.more),
+    }
   }
 
   /** Every account that can fetch, one after another (for `node ace mail:sync`). */

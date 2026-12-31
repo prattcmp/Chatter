@@ -54,6 +54,7 @@ import {
   problemHere,
   sentence,
   signedInHere,
+  restHere,
   syncAllHere,
   syncHere,
   tryAccess,
@@ -770,14 +771,14 @@ export const mail = {
       ? inPrivate((here) => here.writing.detach(attachmentId))
       : on(attachmentId, 'DELETE', (n) => `/api/mail/attachments/${n}`),
 
+  /** Every mailbox's Inbox. The rest goes on by itself (`more`), and `syncRest` waits for it. */
   sync: async () => {
-    type Sync = { fetched: number; error: string | null; configured: boolean }
     const [[server, here], own] = await Promise.all([
       both(
         serverMail.keeps
-          ? () => api.post<Sync>('/api/mail/sync')
-          : async () => ({ fetched: 0, error: null, configured: false }),
-        () => local.post<Sync>('/api/mail/sync')
+          ? () => api.post<Sync>('/api/mail/sync', { inbox: true })
+          : async (): Promise<Sync> => ({ fetched: 0, error: null, configured: false }),
+        () => local.post<Sync>('/api/mail/sync', { inbox: true })
       ),
       syncAllHere(),
     ])
@@ -785,9 +786,32 @@ export const mail = {
       fetched: server.fetched + (here?.fetched ?? 0) + own.fetched,
       error: [server.error, here?.error, own.error].filter(Boolean).join('; ') || null,
       configured: server.configured || Boolean(here?.configured),
+      more: Boolean(server.more || here?.more || own.more),
     }
   },
+
+  /**
+   * Every mailbox's other folders and older mail, after `sync`. Never rejects:
+   * what went wrong is with the mailbox in Settings, and the next check tries again.
+   */
+  syncRest: async () => {
+    const wait = async (ask: () => Promise<Sync>) => {
+      try {
+        while ((await ask()).more);
+      } catch {
+        // Not reached, or a mailbox had a problem.
+      }
+    }
+    await Promise.all([
+      serverMail.keeps && wait(() => api.get<Sync>('/api/mail/sync')),
+      askEngine().then((inUse) => inUse && wait(() => local.get<Sync>('/api/mail/sync'))),
+      restHere(),
+    ])
+  },
 }
+
+/** `more`: other folders and older mail are still coming in. An older server never says. */
+type Sync = { fetched: number; error: string | null; configured: boolean; more?: boolean }
 
 /* ------------------------- Files, from where they are ------------------------ */
 

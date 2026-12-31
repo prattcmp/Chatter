@@ -246,6 +246,8 @@ router
           .post('sync', [controllers.mail.Accounts, 'syncAll'])
           .as('mail.accounts.sync_all')
           .use(mailSyncThrottle)
+        // Waits for what's under way. It starts nothing.
+        router.get('sync', [controllers.mail.Accounts, 'syncing']).as('mail.accounts.syncing')
 
         // Gmail, Microsoft 365 and Yahoo by OAuth: a ticket for the browser to start with.
         router

@@ -14,6 +14,7 @@ import { randomBytes, toB64 } from '@shared/e2ee/bytes'
 import { type Host, mailProblem } from '@shared/mail/device/host'
 import type { JobResults, MailboxAccess } from '@shared/mail/device/jobs'
 import { SignedOutError, type SignInStart } from '@shared/mail/device/oauth'
+import { hurry } from '@shared/mail/device/sync'
 import { type Fetch, GmailApi, GraphApi, type ProviderApi } from '@shared/mail/device/provider_api'
 import { NotAllowedError, readVacation, writeVacation } from '@shared/mail/device/vacation'
 import { type Attempt, dueFrom, nextDue } from '@shared/mail/private/outbox'
@@ -140,7 +141,7 @@ const decode: Host['decode'] = (bytes, charset) => {
 const oneAtATime = <T>(name: string, work: () => Promise<T>): Promise<T> =>
   navigator.locks ? (navigator.locks.request(name, work) as Promise<T>) : work()
 
-type Options = { older: boolean; onlySend: boolean }
+type Options = { older: boolean; inbox: boolean; onlySend: boolean }
 
 async function turn(mailbox: string, options: Options): Promise<JobResults['turn']> {
   const { here } = privateMail
@@ -149,6 +150,8 @@ async function turn(mailbox: string, options: Options): Promise<JobResults['turn
   const { onlySend } = options
   if (others?.hasPassword(mailbox)) {
     const { turn: takeTurn } = others
+    // One that's going on in this tab makes way.
+    if (options.inbox) hurry(mailbox)
     return oneAtATime(`chatter-mail-${mailbox}`, () => takeTurn(decode, here, mailbox, options))
   }
   const nothing = { fetched: 0, more: false, problem: null }
@@ -425,8 +428,8 @@ export const websiteEngine: Engine = {
     keep(null)
   },
 
-  async turn({ mailbox, older, onlySend }) {
-    return { result: JSON.stringify(await turn(mailbox, { older, onlySend })) }
+  async turn({ mailbox, older, inbox, onlySend }) {
+    return { result: JSON.stringify(await turn(mailbox, { older, inbox, onlySend })) }
   },
 
   /** The page keeps the time itself (lib/device_mail.ts). */
