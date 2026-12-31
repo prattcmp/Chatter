@@ -38,7 +38,7 @@ const appState = useAppState()
 const pageProps = usePageProps<ChatPageProps>()
 const user = computed(() => appState.user!)
 const { client, status, error: keysError, offerPasskey, open } = useE2ee()
-const { chat, list, failed, start, catchUp } = useChat()
+const { chat, list, failed, start, catchUp, keepNewChat } = useChat()
 const videoJobs = useVideoJobs()
 
 /** The newest video of ours on its way in this chat, for its row. */
@@ -141,6 +141,7 @@ async function newChat() {
   drawerOpen.value = false
   handOverShare(null)
   pendingDraft.value = null
+  keepNewChat()
   if (openChatId.value) return showChat(null)
   // Already in a new chat: go to the "To:" box, which clearing the draft may
   // have replaced. Wait no longer than this, or iOS won't open the keyboard.

@@ -348,6 +348,27 @@ export class Keystore {
   }
 
   /**
+   * Replaces a record that's already there, without the account's lock, which
+   * others can hold for as long as they wait for the server. Only for a record
+   * nothing else depends on. It does nothing if the record is gone, or if the
+   * key changed meanwhile (`sealAgain`): the new key couldn't open it.
+   */
+  async replace(key: string, value: unknown) {
+    const { pin } = this
+    const sealed = await seal(this.requireKey(), utf8(toStorable(value)))
+    await run('readwrite', (s) => {
+      const there = s.getKey(this.name(key))
+      const storageKey = s.get(this.name('storage-key'))
+      // Answered in order, so `there` has been by now.
+      storageKey.onsuccess = () => {
+        const sameKey = (storageKey.result === PIN_MARKER) === pin
+        if (there.result !== undefined && sameKey) s.put(sealed, this.name(key))
+      }
+      return storageKey
+    })
+  }
+
+  /**
    * Replaces every record for this user with one new one, in one step: if it
    * fails, what was here is still here.
    */
