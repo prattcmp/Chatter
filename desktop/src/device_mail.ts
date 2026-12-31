@@ -149,8 +149,8 @@ async function runOn(mailbox: string, job: object): Promise<Done> {
 }
 
 type Outcome = { sent: { state: string }[]; next: number | null }
-/** `inbox`: only that is fetched, as someone is waiting for it. */
-type Turn = { older: boolean; inbox: boolean; onlySend: boolean }
+/** `inbox`: only that is fetched, and the list that's `open`, as someone is waiting for it. */
+type Turn = { older: boolean; inbox: boolean; open?: string; onlySend: boolean }
 
 /** Whether a turn does without folders other than the Inbox. */
 const spares = ({ inbox, onlySend }: Turn) => inbox || onlySend
@@ -174,6 +174,7 @@ function turn(mailbox: string, ask: Turn): Promise<Done> {
   if (ask.inbox) void run({ kind: 'hurry', mailbox })
   if (under.then) {
     under.then.ask.inbox = spares(under.then.ask) && spares(ask)
+    under.then.ask.open = ask.open ?? under.then.ask.open
     under.then.ask.older ||= ask.older
     under.then.ask.onlySend &&= ask.onlySend
     return under.then.done
@@ -184,11 +185,11 @@ function turn(mailbox: string, ask: Turn): Promise<Done> {
   return done
 }
 
-async function takeTurn(mailbox: string, { older, inbox, onlySend }: Turn): Promise<Done> {
+async function takeTurn(mailbox: string, { onlySend, ...ask }: Turn): Promise<Done> {
   const { vault } = (await load()) ?? {}
   if (!vault) return { problem: 'Open the Email tab and unlock your messages to fetch mail here.' }
   const before = due.get(mailbox)
-  const done = await runOn(mailbox, { kind: 'turn', mailbox, vault, older, inbox, onlySend })
+  const done = await runOn(mailbox, { kind: 'turn', mailbox, vault, ...ask, onlySend })
   const { sent = [], next = null } = (done.result ?? {}) as Partial<Outcome>
   // What couldn't go is tried again shortly. The vault says at each attempt which device sends.
   const wait = done.problem || sent.some(({ state }) => state === 'waiting') ? RETRY_MS : 0
@@ -388,10 +389,10 @@ export function registerDeviceMailIpc(fromApp: (event: IpcMainInvokeEvent) => bo
     if (problem) throw new Error(problem)
     return { result: JSON.stringify(result) }
   }
-  handle('turn', async ({ mailbox, older, inbox, onlySend }) => {
+  handle('turn', async ({ mailbox, older, inbox, open, onlySend }) => {
     if (!isName(mailbox)) throw new Error('Which mailbox?')
     const ask = { older: older !== false, inbox: inbox === true, onlySend: onlySend === true }
-    return answered(await turn(mailbox, ask))
+    return answered(await turn(mailbox, { ...ask, open: text(open) ?? undefined }))
   })
   /** Something waits to go from a mailbox, in so many ms: this computer's clock doesn't matter. */
   handle('due', ({ mailbox, ...options }) => {

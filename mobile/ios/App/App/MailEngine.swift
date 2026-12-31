@@ -70,10 +70,11 @@ final class MailEngine {
 
     /// A turn at a mailbox (shared/mail/device/jobs.ts): sends what's due, and
     /// unless `onlySend`, fetches too: with `inbox`, only from there, as someone
-    /// is waiting for it.
+    /// is waiting for it, and from the list they have open.
     struct Turn {
         var older = false
         var inbox = false
+        var open: String?
         var onlySend = false
         var until: Date?
         /// It does without folders other than the Inbox.
@@ -91,6 +92,7 @@ final class MailEngine {
         }
         if let next = following[mailbox] {
             following[mailbox]!.ask.inbox = next.ask.spares && ask.spares
+            following[mailbox]!.ask.open = ask.open ?? next.ask.open
             following[mailbox]!.ask.older = next.ask.older || ask.older
             following[mailbox]!.ask.onlySend = next.ask.onlySend && ask.onlySend
             // As long as whoever has the most time.
@@ -125,6 +127,7 @@ final class MailEngine {
             "kind": "turn", "mailbox": mailbox, "vault": vault, "older": ask.older, "inbox": ask.inbox,
             "onlySend": ask.onlySend,
         ]
+        if let open = ask.open { job["open"] = open }
         if let until = ask.until { job["until"] = until.timeIntervalSince1970 * 1000 }
         let before = due[mailbox]
         let done = await run(job, on: mailbox)
@@ -842,6 +845,7 @@ final class MailEnginePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPr
         guard let mailbox = call.getString("mailbox") else { return call.reject("Which mailbox?") }
         let ask = MailEngine.Turn(
             older: call.getBool("older", true), inbox: call.getBool("inbox", false),
+            open: call.getString("open"),
             onlySend: call.getBool("onlySend", false))
         ownSite(call) {
             Task { @MainActor in

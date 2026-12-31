@@ -73,8 +73,9 @@ export type MailJob =
       /** Stop by then (ms since 1970). */
       until?: number
       older?: boolean
-      /** Fetches from the Inbox alone, as someone is waiting for it. */
+      /** Fetches from the Inbox alone, and the list that's `open`, as someone is waiting for it. */
       inbox?: boolean
+      open?: string
       /** Nothing but sending. */
       onlySend?: boolean
     }
@@ -176,14 +177,14 @@ async function withAccess(
   for (const name of dueFrom(vault, job.mailbox)) {
     sent.push(await attempt(vault, name, () => ready(host, access, vault, job.mailbox)))
   }
-  const { mailbox: name, until, older, inbox, onlySend } = job
+  const { mailbox: name, until, older, inbox, open, onlySend } = job
   const synced = onlySend
     ? { fetched: 0, more: false, problem: null }
     : await syncMailbox(
         host,
         vault,
         { name, incoming: access.incoming, login: access.login },
-        { until, older, inbox }
+        { until, older, inbox, open }
       )
   return { ...synced, sent, next: nextDue(vault, job.mailbox), unread: inboxUnread(vault) }
 }

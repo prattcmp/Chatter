@@ -71,13 +71,15 @@ export type Engine = {
   vacation(options: { mailbox: string; set?: string }): Promise<{ result: string }>
   /**
    * Sends what's due, and unless `onlySend` fetches too. `inbox`: only from
-   * there, and a longer turn that's going on makes way for it (an older app
-   * takes no notice, and fetches from everywhere). Answers with JSON (JobResults).
+   * there and the list that's `open`, and a longer turn that's going on makes way
+   * for it (an older app takes no notice, and fetches from everywhere). Answers
+   * with JSON (JobResults).
    */
   turn(options: {
     mailbox: string
     older: boolean
     inbox: boolean
+    open?: string
     onlySend: boolean
   }): Promise<{ result: string }>
   /** Something waits to go, in `in` milliseconds, also if no window shows by then. Null: nothing. */
@@ -245,10 +247,10 @@ export async function tryAccess(access: MailboxAccess) {
 
 async function takeTurn(
   name: string,
-  options: { older?: boolean; inbox?: boolean; onlySend?: boolean } = {}
+  options: { older?: boolean; inbox?: boolean; open?: string; onlySend?: boolean } = {}
 ) {
-  const { older = false, inbox = false, onlySend = false } = options
-  const { result } = await engine!.turn({ mailbox: name, older, inbox, onlySend })
+  const all = { older: false, inbox: false, onlySend: false, ...options }
+  const { result } = await engine!.turn({ mailbox: name, ...all })
   const outcome = JSON.parse(result) as JobResults['turn']
   state.problems[name] = outcome.problem
   // What it did is in the vault.
@@ -263,16 +265,17 @@ export const syncHere = (id: number) => takeTurn(nameOf(id)!, { older: true })
 const behind = new Set<string>()
 
 /**
- * From the Inbox of every mailbox this device has. Problems with one don't stop
+ * From the Inbox of every mailbox this device has, and the list that's `open`
+ * ("sent", or "folder-3" by its number in the vault). Problems with one don't stop
  * the others. `more`: `restHere` brings in the rest.
  */
-export async function syncAllHere() {
+export async function syncAllHere(open?: string) {
   if (!privateMail.here) return { fetched: 0, error: null, more: false }
   await flushPrivateMail().catch(() => undefined)
   const outcomes = await Promise.all(
     state.mailboxes.map(async (name) => {
       try {
-        const outcome = await takeTurn(name, { older: true, inbox: true })
+        const outcome = await takeTurn(name, { older: true, inbox: true, open })
         if (outcome.more) behind.add(name)
         return outcome
       } catch (error) {

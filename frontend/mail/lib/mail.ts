@@ -75,7 +75,7 @@ import type { Seal } from '@shared/e2ee/mail'
 import type { NewFile } from '@shared/mail/private/writing'
 import { type Address, formatAddressList } from '@shared/mail/addresses'
 import type { RuleAction, RuleCondition } from '@shared/mail/rules'
-import { FOLDERS, type Folder } from '@shared/mail/folders'
+import { FOLDERS, type Folder, type ListFolder, customFolderOfList } from '@shared/mail/folders'
 import type { FlagColor } from '@shared/mail/flags'
 import { inviteFile } from '@shared/mail/files'
 import { textToComposedHtml } from '@shared/mail/compose_html'
@@ -771,16 +771,24 @@ export const mail = {
       ? inPrivate((here) => here.writing.detach(attachmentId))
       : on(attachmentId, 'DELETE', (n) => `/api/mail/attachments/${n}`),
 
-  /** Every mailbox's Inbox. The rest goes on by itself (`more`), and `syncRest` waits for it. */
-  sync: async () => {
+  /**
+   * Every mailbox's Inbox, and its part of the list that's `open`. The rest goes
+   * on by itself (`more`), and `syncRest` waits for it.
+   */
+  sync: async (open: ListFolder) => {
+    // One of your own folders has its own id on each side (or none there).
+    const custom = customFolderOfList(open)
+    const ids = custom ? customFolders.ids(custom) : null
+    const at = (home: 'server' | 'local' | 'vault') =>
+      !ids ? open : ids[home] ? `folder-${ids[home]}` : undefined
     const [[server, here], own] = await Promise.all([
       both(
         serverMail.keeps
-          ? () => api.post<Sync>('/api/mail/sync', { inbox: true })
+          ? () => api.post<Sync>('/api/mail/sync', { inbox: true, open: at('server') })
           : async (): Promise<Sync> => ({ fetched: 0, error: null, configured: false }),
-        () => local.post<Sync>('/api/mail/sync', { inbox: true })
+        () => local.post<Sync>('/api/mail/sync', { inbox: true, open: at('local') })
       ),
-      syncAllHere(),
+      syncAllHere(at('vault')),
     ])
     return {
       fetched: server.fetched + (here?.fetched ?? 0) + own.fetched,

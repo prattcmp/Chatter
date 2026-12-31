@@ -8,7 +8,7 @@
  * background): how far it got goes to the vault with what it brought in.
  */
 import { FLAG_BIT_KEYWORDS, colorFromKeywords, flagKeywords } from '../flags.js'
-import { BACKFILL_ORDER, backfillBatch } from '../server_folders.js'
+import { BACKFILL_ORDER, backfillBatch, listFor } from '../server_folders.js'
 import { type Change, Courier, type FolderState } from '../private/courier.js'
 import type { Marks } from '../private/records.js'
 import { MAX_SOURCE } from '../private/take_in.js'
@@ -27,6 +27,8 @@ export type SyncOptions = {
   older?: boolean
   /** Only the Inbox: someone is waiting for it. The rest takes another turn. */
   inbox?: boolean
+  /** With `inbox`, also the folder of the list they have open ("sent", "folder-3"). */
+  open?: string
 }
 
 export type SyncOutcome = {
@@ -126,10 +128,11 @@ class Turn {
       folders.sort((a, b) => BACKFILL_ORDER.indexOf(a.folder) - BACKFILL_ORDER.indexOf(b.folder))
       if (this.options.inbox) {
         for (const folder of folders) {
-          if (folder.folder === 'inbox') await this.catchUp(client, folder)
+          const wanted = folder.folder === 'inbox' || listFor(folder) === this.options.open
+          if (wanted) await this.catchUp(client, folder)
         }
         this.courier.trim()
-        // What's gone from the Inbox may be in a folder that only the next turn looks at.
+        // What's gone from there may be in a folder that only the next turn looks at.
         this.more = true
         return
       }

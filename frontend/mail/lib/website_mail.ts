@@ -141,7 +141,7 @@ const decode: Host['decode'] = (bytes, charset) => {
 const oneAtATime = <T>(name: string, work: () => Promise<T>): Promise<T> =>
   navigator.locks ? (navigator.locks.request(name, work) as Promise<T>) : work()
 
-type Options = { older: boolean; inbox: boolean; onlySend: boolean }
+type Options = { older: boolean; inbox: boolean; open?: string; onlySend: boolean }
 
 async function turn(mailbox: string, options: Options): Promise<JobResults['turn']> {
   const { here } = privateMail
@@ -428,8 +428,8 @@ export const websiteEngine: Engine = {
     keep(null)
   },
 
-  async turn({ mailbox, older, inbox, onlySend }) {
-    return { result: JSON.stringify(await turn(mailbox, { older, inbox, onlySend })) }
+  async turn({ mailbox, ...options }) {
+    return { result: JSON.stringify(await turn(mailbox, options)) }
   },
 
   /** The page keeps the time itself (lib/device_mail.ts). */

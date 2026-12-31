@@ -286,6 +286,8 @@ export async function refreshQuietly() {
 /** The check going on, and whether someone asked for it (a timed one says nothing). */
 let checking: Promise<void> | undefined
 let asked = false
+/** The folder that was open, which it looks in too. */
+let checkedFor: ListFolder | undefined
 
 /** While mail comes in, what's there by then shows this often. */
 const SHOW_EVERY_MS = 3000
@@ -306,14 +308,18 @@ async function showingWhatComes<T>(work: Promise<T>) {
 }
 
 /**
- * Checks every mail account's Inbox (if any are set up), then reloads. Their
- * other folders and older mail come in after that, and show by themselves.
- * Asked for while one is going on, that one counts, and says how it went.
+ * Checks every mail account's Inbox (if any are set up) and the open folder, then
+ * reloads. The other folders and older mail come in after that, and show by themselves.
+ * Asked for while one is going on, that one counts, and says how it went. If that
+ * one is for another folder, one more follows.
  */
 export function checkMail(options: { quiet?: boolean } = {}) {
   if (!store.syncing) {
     asked = false
     checking = check()
+  } else if (!options.quiet && checkedFor !== store.folder) {
+    checkedFor = store.folder
+    checking = checking!.then(check)
   }
   if (!options.quiet) asked = true
   return checking
@@ -321,12 +327,13 @@ export function checkMail(options: { quiet?: boolean } = {}) {
 
 async function check() {
   store.syncing = true
+  checkedFor = store.folder
   let more = false
   try {
     if (appState.mail?.canFetch) {
       // Also if this fails: one mailbox's problem isn't the others'.
       more = true
-      const result = await showingWhatComes(mail.sync())
+      const result = await showingWhatComes(mail.sync(checkedFor))
       more = result.more
       if (result.fetched && asked) {
         toast.success(`${result.fetched} new message${result.fetched === 1 ? '' : 's'}`)

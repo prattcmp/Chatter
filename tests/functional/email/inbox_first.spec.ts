@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import CustomFolder from '#models/mail/custom_folder'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import MailSyncService from '#services/mail/mail_sync_service'
@@ -57,6 +58,34 @@ test.group('Checking for mail, the Inbox first', (group) => {
     const none = await api(client).get('/api/mail/sync')
     none.assertBodyContains({ fetched: 0, more: false })
     assert.lengthOf(await subjects('inbox'), 2)
+  })
+
+  test('with another folder open, it waits for that one too', async ({
+    client,
+    assert,
+    cleanup,
+  }) => {
+    const user = await localUser({ account: false })
+    const { imap, account } = await mailbox(cleanup, user.id)
+    const work = await CustomFolder.findByOrFail('name', 'Work')
+    imap.deliver(rawMessage(2))
+    imap.deliver(rawMessage(3), 'Archive')
+    imap.deliver(rawMessage(4), 'Work')
+    const archived = await api(client).post('/api/mail/sync', { inbox: true, open: 'archive' })
+    archived.assertBodyContains({ fetched: 2, error: null })
+    assert.deepEqual(await subjects('archive'), ['Outside message 3'])
+    await MailSyncService.settled(account.id)
+
+    // Asked for while the rest is going on, the folder is looked at again, too.
+    const { reached, letThrough } = imap.hold(/LIST/)
+    await MailSyncService.syncInbox(account)
+    await reached
+    imap.deliver(rawMessage(5), 'Work')
+    const again = MailSyncService.syncInbox(account, `folder-${work.id}`)
+    letThrough()
+    assert.equal((await again).fetched, 1)
+    assert.deepEqual(await subjects('custom'), ['Outside message 4', 'Outside message 5'])
+    await MailSyncService.settled(account.id)
   })
 
   test('asked again during the rest, it looks in the Inbox again', async ({ assert, cleanup }) => {

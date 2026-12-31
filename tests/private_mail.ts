@@ -175,7 +175,13 @@ export class PrivateDevice {
   async turn(
     account: number,
     access: MailboxAccess,
-    options: { older?: boolean; inbox?: boolean; until?: number; onlySend?: boolean } = {}
+    options: {
+      older?: boolean
+      inbox?: boolean
+      open?: string
+      until?: number
+      onlySend?: boolean
+    } = {}
   ): Promise<JobResults['turn']> {
     const job = {
       ...{ kind: 'turn' as const, access, vault: keysToText(this.keys), ...options },

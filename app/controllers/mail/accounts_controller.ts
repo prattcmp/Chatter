@@ -186,11 +186,13 @@ export default class MailAccountsController {
 
   /**
    * Syncs every account (the Inbox's refresh button). With `inbox`, it answers
-   * once their Inboxes are up to date, and `more` says the rest goes on (`syncing`).
+   * once their Inboxes are up to date, and the list that's `open` ("sent",
+   * "folder-3"). `more` says the rest goes on (`syncing`).
    */
   async syncAll({ auth, request, response }: HttpContext) {
     const inbox = request.input('inbox') === true
-    const result = await MailSyncService.syncUser(auth.getUserOrFail().id, { inbox })
+    const open = String(request.input('open') ?? '')
+    const result = await MailSyncService.syncUser(auth.getUserOrFail().id, { inbox, open })
     return this.synced(response, result)
   }
 

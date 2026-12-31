@@ -159,6 +159,22 @@ test.group('Private mail', (group) => {
     assert.deepEqual(laptop.subjects('archive'), ['Outside message 62'])
   })
 
+  test('with another folder open, it’s that one too', async ({ assert, cleanup }) => {
+    const folders = { ...FOLDERS, Garden: {} }
+    const { imap, laptop, turn } = await ada(cleanup, [], folders)
+    await turn(laptop)
+    imap.deliver(rawMessage(1))
+    for (const [n, path] of ['Archive', 'Garden', 'Junk'].entries()) {
+      imap.deliver(rawMessage(n + 2), path)
+    }
+    const [{ id }] = laptop.settings.folders()
+    assert.equal((await turn(laptop, { inbox: true, open: 'archive' })).fetched, 2)
+    assert.deepEqual(laptop.subjects('archive'), ['Outside message 2'])
+    assert.equal((await turn(laptop, { inbox: true, open: `folder-${id}` })).fetched, 1)
+    assert.equal(laptop.settings.folders()[0].total, 1)
+    assert.lengthOf(laptop.subjects('junk'), 0)
+  })
+
   test('a message gone from the Inbox waits for the turn that looks everywhere', async ({
     assert,
     cleanup,

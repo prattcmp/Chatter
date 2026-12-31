@@ -8,6 +8,7 @@ import {
   backfillBatch,
   customFolders,
   type Listed,
+  listFor,
   mapFolders,
 } from '#shared/mail/server_folders'
 import MailAccount, { DEFAULT_KEEP_COUNT } from '#models/mail/mail_account'
@@ -35,8 +36,11 @@ export type SyncResult = { fetched: number; error: string | null }
 /** `more`: the rest of it (other folders, older mail) is still under way. */
 export type InboxResult = SyncResult & { more: boolean }
 
-/** A sync under way. `waiting`: who asked for the Inbox since it was last looked at. */
-type Running = { whole: Promise<SyncResult>; waiting: ((result: InboxResult) => void)[] }
+/** Someone who waits for the Inbox, and for the list they have open ("sent", "folder-3"). */
+type Waiting = { open: string | null; answer: (result: InboxResult) => void }
+
+/** A sync under way. `waiting`: who asked since it last looked. */
+type Running = { whole: Promise<SyncResult>; waiting: Waiting[] }
 
 /** Syncs under way, by account id. */
 const running = new Map<number, Running>()
@@ -107,13 +111,13 @@ export default class MailSyncService {
       (result) => {
         running.delete(account.id)
         // Asked for after the last look, as the sync was ending: that takes a new one.
-        for (const answer of waiting) void this.syncInbox(account).then(answer)
+        for (const { open, answer } of waiting) void this.syncInbox(account, open).then(answer)
         return result
       },
       (error) => {
         running.delete(account.id)
         const failed = { fetched: 0, error: this.problem(error, account), more: false }
-        for (const answer of waiting) answer(failed)
+        for (const { answer } of waiting) answer(failed)
         throw error
       }
     )
@@ -123,16 +127,16 @@ export default class MailSyncService {
   }
 
   /**
-   * Syncs one account, and answers once its Inbox is up to date. The rest goes
-   * on by itself. If a sync is under way and past its Inbox, it looks there
-   * again before its next folder.
+   * Syncs one account, and answers once its Inbox is up to date, and the folder
+   * of the list that's `open`. The rest goes on by itself. If a sync is under way
+   * and past those, it looks there again before its next folder.
    */
-  static syncInbox(account: MailAccount): Promise<InboxResult> {
+  static syncInbox(account: MailAccount, open: string | null = null): Promise<InboxResult> {
     if (!account.canFetch) return Promise.resolve({ fetched: 0, error: null, more: false })
     const { whole, waiting } = this.start(account)
     // Nobody may be waiting for the rest.
     whole.catch((error) => logger.warn({ err: error, accountId: account.id }, 'Mail sync failed'))
-    return new Promise((resolve) => waiting.push(resolve))
+    return new Promise((answer) => waiting.push({ open, answer }))
   }
 
   /** Once whatever is syncing an account now is done. */
@@ -169,25 +173,35 @@ export default class MailSyncService {
       client = await imapClient(account)
       await client.connect()
       const connection = client
-      let inbox = await MailAccountFolder.query()
+      let rows = await MailAccountFolder.query()
         .where('mailAccountId', account.id)
-        .where('folder', 'inbox')
-        .first()
-      const lookInInbox = async () => {
+        .where('ignored', false)
+      const looked = new Set<string>()
+      /** The Inbox, then what those who wait have open. */
+      const lookFirst = async () => {
+        const inbox = rows.find((row) => row.folder === 'inbox')
         if (!inbox) return
         // Whoever asks from here on may have mail that this look misses.
         const asked = waiting.splice(0)
         try {
-          // Still open from the last look, it would only say what was there then.
-          if (connection.mailbox && connection.mailbox.path === inbox.path) {
-            await connection.mailboxClose()
+          const open = new Set(asked.map((one) => one.open))
+          let got = 0
+          for (const row of [
+            inbox,
+            ...rows.filter((one) => one !== inbox && open.has(listFor(one))),
+          ]) {
+            // Still open from the last look, it would only say what was there then.
+            if (connection.mailbox && connection.mailbox.path === row.path) {
+              await connection.mailboxClose()
+            }
+            got += await this.catchUp(connection, account, row, budget)
+            // Cut off, some of what was asked only looks refused.
+            assertConnected(connection)
+            looked.add(row.path)
           }
-          const got = await this.catchUp(connection, account, inbox, budget)
           fetched += got
-          // Cut off, some of what was asked only looks refused.
-          assertConnected(connection)
           const error = budget.full ? quotaFullError(budget.limit) : null
-          for (const answer of asked) answer({ fetched: got, error, more: true })
+          for (const { answer } of asked) answer({ fetched: got, error, more: true })
         } catch (error) {
           // They hear why, with the rest.
           waiting.unshift(...asked)
@@ -196,17 +210,15 @@ export default class MailSyncService {
       }
       /** Between two folders: someone who asked meanwhile doesn't wait for the others. */
       const asked = async () => {
-        if (waiting.length) await lookInInbox()
+        if (waiting.length) await lookFirst()
       }
-      const known = inbox !== null
-      await lookInInbox()
+      await lookFirst()
       const listed = await client.list()
-      const rows = await inTurn(account.userId, () => this.rowsFor(account, listed))
-      inbox = rows.find((row) => row.folder === 'inbox') ?? null
-      if (!known) await lookInInbox()
+      rows = await inTurn(account.userId, () => this.rowsFor(account, listed))
+      if (!looked.size) await lookFirst()
       for (const row of rows) {
-        if (row === inbox) continue
         await asked()
+        if (looked.has(row.path)) continue
         fetched += await this.catchUp(client, account, row, budget)
       }
       // Bridge had all of it before this catch-up: from now on, all that comes is new.
@@ -231,7 +243,7 @@ export default class MailSyncService {
       account.lastSyncError = this.problem(error, account)
       client?.close()
       const failed = { fetched: 0, error: account.lastSyncError, more: false }
-      for (const answer of waiting.splice(0)) answer(failed)
+      for (const { answer } of waiting.splice(0)) answer(failed)
     }
     account.lastSyncedAt = DateTime.now()
     await account.save()
@@ -771,9 +783,13 @@ export default class MailSyncService {
 
   /**
    * Every account of one user, a few at a time, so a slow mail server doesn't
-   * hold up the others. `inbox`: answers once their Inboxes are up to date.
+   * hold up the others. `inbox`: answers once their Inboxes are up to date, and
+   * the list that's `open`.
    */
-  static async syncUser(userId: number, { inbox = false } = {}) {
+  static async syncUser(
+    userId: number,
+    { inbox = false, open = null }: { inbox?: boolean; open?: string | null } = {}
+  ) {
     const accounts = await this.fetching(userId)
     const results: { account: MailAccount; result: SyncResult & { more?: boolean } }[] = []
     let next = 0
@@ -781,7 +797,7 @@ export default class MailSyncService {
       while (next < accounts.length) {
         const at = next++
         const account = accounts[at]
-        const result = await (inbox ? this.syncInbox(account) : this.sync(account))
+        const result = await (inbox ? this.syncInbox(account, open) : this.sync(account))
         results[at] = { account, result }
       }
     }
