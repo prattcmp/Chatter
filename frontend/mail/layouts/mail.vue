@@ -82,7 +82,7 @@ import {
 import { syncLocalSearch } from '~/mail/lib/local_search'
 import { useShortcuts } from '~/mail/composables/use_shortcuts'
 import { announceChange, onMailChanged } from '~/mail/lib/windows'
-import { isPhoneWidth } from '~/mail/lib/platform'
+import { isPhoneWidth, PHONE_QUERY } from '~/mail/lib/platform'
 import { useOpen } from '~/mail/composables/use_open'
 import { button, drawerButton, iconButton, menuItem, nav } from '~/styles'
 
@@ -123,8 +123,14 @@ const paneOpen = computed(() => route.name !== 'folder')
  * the composer, where a swipe could be meant for the text.
  */
 const swipeCloses = computed(() => isIosApp() && route.name === 'message')
-/** A message is being swiped away: the list shows beside it. */
-const swiping = ref(false)
+
+const phoneQuery = window.matchMedia(PHONE_QUERY)
+const phone = ref(phoneQuery.matches)
+const onWidth = () => (phone.value = phoneQuery.matches)
+phoneQuery.addEventListener('change', onWidth)
+onBeforeUnmount(() => phoneQuery.removeEventListener('change', onWidth))
+/** The list lies below an open message, for a swipe to uncover: seen, but out of reach. */
+const listBelow = computed(() => phone.value && swipeCloses.value)
 
 const ICONS = {
   inbox: Inbox,
@@ -191,10 +197,7 @@ function toggleSidebar() {
 
 watch(
   () => route.fullPath,
-  () => {
-    drawerOpen.value = false
-    swiping.value = false
-  }
+  () => (drawerOpen.value = false)
 )
 
 /** Picking the Email tab while on it: back to the list, then to the Inbox. */
@@ -630,8 +633,9 @@ onBeforeUnmount(() => {
     <section
       :class="[
         'flex min-w-0 shrink-0 flex-col border-r border-line bg-card min-[721px]:w-[360px] max-[720px]:flex-1',
-        paneOpen && !swiping ? 'max-[720px]:hidden' : '',
+        paneOpen && !swipeCloses ? 'max-[720px]:hidden' : '',
       ]"
+      :inert="listBelow"
       aria-label="Messages"
     >
       <div class="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3">
@@ -927,7 +931,6 @@ onBeforeUnmount(() => {
         v-if="!mailGated"
         :key="paneKey(route)"
         :enabled="swipeCloses"
-        @sliding="swiping = $event"
         @close="router.push(`/mail/${folder}`)"
       >
         <RouterView />
