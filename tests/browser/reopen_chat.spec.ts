@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import type { Page } from 'playwright'
 import User from '#models/user'
 import { withSignIn } from '#tests/helpers'
 import {
@@ -15,6 +16,22 @@ import {
  * A fresh start of the app, which always begins without a chat in the address
  * (`/` on the website, /chats in the iOS and desktop apps).
  */
+
+/**
+ * Waits for what the page has queued under its chats' lock, such as the chat
+ * open last (composables/use_chat.ts). Web Locks are first come, first served:
+ * asked for now, the lock comes once all of that is written.
+ */
+const afterQueuedWrites = (page: Page) =>
+  page.evaluate(async () => {
+    const { held = [], pending = [] } = await navigator.locks.query()
+    const names = new Set(
+      [...held, ...pending]
+        .map((lock) => lock.name)
+        .filter((name) => name?.startsWith('chatter-e2ee-'))
+    )
+    for (const name of names) await navigator.locks.request(name!, async () => {})
+  })
 
 test.group('Browser: reopening the last chat', (group) => {
   closeBrowsers(group)
@@ -52,6 +69,7 @@ test.group('Browser: reopening the last chat', (group) => {
     // Back to the older one: that's the one to reopen now.
     await page.locator(`[data-testid="chat-link"][href="${grace.slice('/chats'.length)}"]`).click()
     await message(page, 'Hello Grace').waitFor()
+    await afterQueuedWrites(page)
     await page.goto('/chats')
     await message(page, 'Hello Grace').waitFor()
     assert.equal(chatPathOf(page), grace)
