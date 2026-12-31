@@ -11,7 +11,9 @@ const appState = useAppState()
 </script>
 
 <template>
-  <header class="absolute inset-x-0 top-0 z-10 pt-[calc(22px+env(safe-area-inset-top))] pb-[22px]">
+  <header
+    class="absolute inset-x-0 top-[var(--banner-space)] z-10 pt-[calc(22px+env(safe-area-inset-top))] pb-[22px]"
+  >
     <div class="mx-auto flex w-full max-w-[1100px] items-center justify-between px-[30px]">
       <Logo :height="28" />
       <div class="flex items-center gap-2.5">

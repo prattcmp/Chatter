@@ -79,6 +79,12 @@
    */
   --tabs-space: 0px;
   --safe-bottom: env(safe-area-inset-bottom);
+
+  /*
+   * What the banner about a new version takes up at the top of the desktop
+   * app (0 without one). components/update_banner.vue sets it on <html>.
+   */
+  --banner-space: 0px;
 }
 
 @media (max-width: 720px) {

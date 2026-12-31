@@ -428,7 +428,7 @@ onBeforeUnmount(() => {
 <template>
   <!-- Everything between the app header and the tabs at the bottom of a phone (see layouts/app.vue). -->
   <div
-    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--tabs-space))] w-full overflow-hidden"
+    class="relative flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--banner-space)-var(--tabs-space))] w-full overflow-hidden"
     data-testid="mail-layout"
   >
     <div

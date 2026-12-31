@@ -78,7 +78,7 @@ function open(result: (typeof results.value)[number]) {
 
 <template>
   <div
-    class="flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--tabs-space))] w-full flex-col overflow-hidden"
+    class="flex h-[calc(100dvh-60px-env(safe-area-inset-top)-var(--banner-space)-var(--tabs-space))] w-full flex-col overflow-hidden"
   >
     <div class="scroll-quiet min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto w-full max-w-[720px] px-5 pt-6 pb-16 max-[640px]:px-3">

@@ -12,10 +12,10 @@ const legal = computed(() => appState.legal)
 </script>
 
 <template>
-  <div class="min-h-screen">
+  <div class="min-h-[calc(100vh-var(--banner-space))]">
     <!-- Insets: clear of the status bar and home indicator in the iOS app. -->
     <div
-      class="relative flex min-h-screen flex-col bg-card px-9 pt-[calc(30px+env(safe-area-inset-top))] pb-[calc(30px+env(safe-area-inset-bottom))]"
+      class="relative flex min-h-[calc(100vh-var(--banner-space))] flex-col bg-card px-9 pt-[calc(30px+env(safe-area-inset-top))] pb-[calc(30px+env(safe-area-inset-bottom))]"
     >
       <div
         class="absolute top-[calc(22px+env(safe-area-inset-top))] right-[30px] z-10 flex items-center gap-2.5"

@@ -31,6 +31,8 @@ interface Window {
         start: boolean
       }): Promise<{ origin: string; token: string } | { error: string } | null>
     }
+    /** Tells of a newer version (desktop/src/updates.ts), or null; right away and when it changes. Older builds lack it. */
+    onUpdate?(callback: (update: { version: string; url: string } | null) => void): void
     /** Mailboxes this computer fetches itself (desktop/src/device_mail.ts); older builds lack it. */
     deviceMail?: import('~/mail/lib/device_mail').Engine
   }
