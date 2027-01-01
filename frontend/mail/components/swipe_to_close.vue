@@ -10,34 +10,57 @@
  * drops the listeners of the page around it too, https://webkit.org/b/218086).
  * Scrolling needs no listeners there. It also leaves up and down, links,
  * selecting text and what scrolls sideways itself to work as they do.
+ *
+ * Nothing on the page may change because a swipe began. When what's below was
+ * shown only then, the page jumped back within a frame on the iPhone, or stayed
+ * partly aside. So what's below is always there, and `settle` is the safety net.
  */
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 
 defineProps<{
   /** Only where a page covers the one below it, so on narrow screens. */
   enabled: boolean
 }>()
 
-const emit = defineEmits<{
-  /** Whether some of what's below can be seen. */
-  sliding: [sliding: boolean]
-  close: []
-}>()
+const emit = defineEmits<{ close: [] }>()
+
+/**
+ * How long the page may lie still partly aside before it's sent on its way.
+ * Long, since a finger can also hold it there to look at what's below.
+ */
+const STILL_MS = 2000
 
 const scroller = ref<HTMLElement | null>(null)
 let closed = false
+let still: ReturnType<typeof setTimeout> | undefined
+
+/** How much of what's below can be seen (px). Right to left, so it counts down from 0. */
+const uncovered = (el: HTMLElement) => Math.abs(el.scrollLeft)
 
 function onScroll() {
   const el = scroller.value
   if (!el || closed) return
-  // Right to left, so it starts at the page (0) and counts down from there.
-  const uncovered = Math.abs(el.scrollLeft)
-  emit('sliding', uncovered > 0)
+  clearTimeout(still)
+  if (!uncovered(el)) return
   // The last few pixels go slowly, with the list still out of reach below.
-  if (!uncovered || uncovered < el.clientWidth - 8) return
+  if (uncovered(el) < el.clientWidth - 8) {
+    still = setTimeout(settle, STILL_MS)
+    return
+  }
   closed = true
   emit('close')
 }
+
+/** Never left partly aside: on to the nearest side, if the browser didn't see to it. */
+function settle() {
+  clearTimeout(still)
+  const el = scroller.value
+  if (!el || closed || !uncovered(el)) return
+  const on = uncovered(el) > el.clientWidth / 2
+  el.scrollTo({ left: on ? -el.clientWidth : 0, behavior: 'smooth' })
+}
+
+onBeforeUnmount(() => clearTimeout(still))
 </script>
 
 <template>
@@ -52,6 +75,7 @@ function onScroll() {
     ]"
     data-testid="swipe-to-close"
     @scroll.passive="onScroll"
+    @scrollend.passive="settle"
   >
     <div
       dir="ltr"

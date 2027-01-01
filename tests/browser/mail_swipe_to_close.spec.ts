@@ -21,6 +21,10 @@ function fakeIosApp() {
 
 const list = (page: Page) => page.getByTestId('message-list')
 
+/** Whether the list can be used, and not only seen below an open message. */
+const listInReach = (page: Page) =>
+  list(page).evaluate((e) => e.checkVisibility() && !e.closest('[inert]'))
+
 /**
  * Where the message is once it lies still: its left edge, or null once it's closed.
  */
@@ -103,17 +107,30 @@ test.group('Browser: swiping an open message away', (group) => {
     await page.goto(`/mail/inbox/${id}`)
     await page.getByTestId('message-html').contentFrame().locator('p').first().waitFor()
     assert.equal(await settled(page), 0)
-    assert.isFalse(await list(page).isVisible())
+    assert.isFalse(await listInReach(page))
 
+    // Anything that changes as the swipe starts can take it away from the finger on an iPhone.
+    await page.evaluate(() => {
+      const win = globalThis as any
+      win.changes = []
+      new win.MutationObserver((records: any[]) => {
+        for (const { type, attributeName } of records) win.changes.push(attributeName ?? type)
+      }).observe(win.document.querySelector('[data-testid="mail-layout"]'), {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      })
+    })
     await touch.down(60, 600)
     await touch.move(260, 10)
     // The list is there beside it before it's let go.
     assert.isAbove((await page.getByTestId('message-view').boundingBox())!.x, 150)
     assert.isTrue(await list(page).isVisible())
+    assert.deepEqual(await page.evaluate(() => (globalThis as any).changes), [])
     await touch.up()
     await page.waitForURL('**/mail/inbox')
     await page.getByTestId('message-view').waitFor({ state: 'detached' })
-    assert.isTrue(await list(page).isVisible())
+    assert.isTrue(await listInReach(page))
 
     // The next one opens where it should, and closes the same way.
     await page.getByTestId('message-row').click()
@@ -147,7 +164,7 @@ test.group('Browser: swiping an open message away', (group) => {
     await touch.move(90, 0)
     await touch.up()
     assert.equal(await settled(page), 0)
-    assert.isFalse(await list(page).isVisible())
+    assert.isFalse(await listInReach(page))
 
     // The other way, there's nothing.
     await touch.down(330, 600)
@@ -177,6 +194,32 @@ test.group('Browser: swiping an open message away', (group) => {
     assert.include(page.url(), `/mail/inbox/${id}`)
   })
 
+  test('a message left partly aside goes on its way by itself', async ({ browser, assert }) => {
+    const user = await localUser()
+    const { id } = await arrive(user.id, 'text/html', HTML)
+    const { page } = await phone(browser)
+    await page.goto(`/mail/inbox/${id}`)
+    await page.getByTestId('message-html').contentFrame().locator('p').first().waitFor()
+
+    /** Stops it there, with a browser that lost the swipe and so won't move it. */
+    const leaveAt = (part: number) =>
+      page.getByTestId('swipe-to-close').evaluate((e, aside) => {
+        e.style.scrollSnapType = 'none'
+        e.scrollLeft = -e.clientWidth * aside
+        return e.scrollLeft
+      }, part)
+
+    assert.isBelow(await leaveAt(0.2), -50)
+    await page.waitForFunction(() => {
+      const scroller = (globalThis as any).document.querySelector('[data-testid="swipe-to-close"]')
+      return scroller.scrollLeft === 0
+    })
+    assert.include(page.url(), `/mail/inbox/${id}`)
+
+    await leaveAt(0.7)
+    await page.waitForURL('**/mail/inbox')
+  })
+
   test('not in a browser, nor beside the list on a wide screen', async ({ browser, assert }) => {
     const user = await localUser()
     const { id } = await arrive(user.id, 'text/plain', 'Hello from the library.')
@@ -191,6 +234,7 @@ test.group('Browser: swiping an open message away', (group) => {
       await touch.move(260, 0)
       await touch.up()
       assert.equal(await settled(page), before)
+      assert.equal(await listInReach(page), app)
       assert.include(page.url(), `/mail/inbox/${id}`)
     }
   })
