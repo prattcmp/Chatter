@@ -193,17 +193,13 @@ test.group('Phone numbers / adding one', (group) => {
       [OTHER_PHONE, owner],
     ] as const) {
       const asked = await requestCode(client, bob, phone)
-      const code = /\b\d{6}\b/.exec(texts.sent.findLast((text) => /^\d{6} /.test(text.body))!.body)
       const verified = await submit(client, '/settings/phone/verify', {
         as: bob,
         session: asked.session(),
-        form: { code: code![0] },
+        form: { code: texts.code },
       })
       assertRedirect(verified, '/settings/phone')
-      assert.include(
-        JSON.stringify(verified.flashMessages().inputErrorsBag),
-        'already attached to an account'
-      )
+      assert.include(verified.flashMessage('error'), 'already attached to an account')
       await other.refresh()
       await bob.refresh()
       assert.equal(other.phone, phone)

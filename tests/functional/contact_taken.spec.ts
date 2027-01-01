@@ -31,6 +31,8 @@ const notice = (kind: string) =>
 const person = (email: string, phone: string | null = null) =>
   User.create({ email, phone, fullName: 'Ada Lovelace', emailVerifiedAt: DateTime.now() })
 
+const phoneOnly = (phone: string) => User.create({ phone, email: null, fullName: 'Ada Lovelace' })
+
 type From = { ip?: string; session?: Record<string, any> }
 
 async function add(
@@ -63,7 +65,6 @@ const seen = (response: ApiResponse, value: string) =>
 const pass = (seconds: number) => db.from('rate_limits').decrement('expire', seconds * 1000)
 
 const notices = () => texts.sent.filter((text) => text.body === notice('phone number'))
-const codes = () => texts.sent.filter((text) => /^\d{6} is your/.test(text.body))
 
 test.group('Taken contacts / phone numbers', (group) => {
   withSignIn(group)
@@ -82,12 +83,13 @@ test.group('Taken contacts / phone numbers', (group) => {
         .get('/settings/phone')
         .withSession({ ...recentlyConfirmed(), ...response.session() })
       steps.push(JSON.stringify(page.body()).replaceAll(shown, 'VALUE'))
-      const code = codes().at(-1)!.body.slice(0, 6)
+      assert.include(steps.at(-1), '"pendingPhone":"VALUE"')
+      const code = texts.wrongCode
       for (let i = 0; i < 6; i++) {
         response = await submit(client, '/settings/phone/verify', {
           as: user,
           session: { ...recentlyConfirmed(), ...response.session() },
-          form: { code: code === '000000' ? '111111' : '000000' },
+          form: { code },
         }).header('referer', '/settings/phone')
         steps.push(seen(response, phone))
       }
@@ -112,7 +114,7 @@ test.group('Taken contacts / phone numbers', (group) => {
     await add(client, mallory, { phone: TAKEN_PHONE }, { ip: '203.0.113.2' })
     assert.deepEqual(notices(), [{ to: TAKEN_PHONE, body: notice('phone number') }])
     // Whoever has it is texted a code either way.
-    assert.lengthOf(codes(), 3)
+    assert.lengthOf(texts.codes, 3)
 
     for (let day = 0; day < 5; day++) {
       await pass(24 * HOUR + 1)
@@ -140,6 +142,10 @@ test.group('Taken contacts / phone numbers', (group) => {
     await setUp({ shareForMessaging: 'true' })
     assert.lengthOf(notices(), 1)
   })
+})
+
+test.group('Taken contacts / Bird', (group) => {
+  withSignIn(group)
 
   test("through Bird, the notice needs our own number, and never uses up the codes' budget", async ({
     client,
@@ -216,14 +222,14 @@ test.group('Taken contacts / emails', (group) => {
       }
       return steps
     }
-    const taken = await walk(await User.create({ phone: TAKEN_PHONE, email: null }), TAKEN_EMAIL)
+    const taken = await walk(await phoneOnly(TAKEN_PHONE), TAKEN_EMAIL)
     assert.lengthOf(links.sent(), 0)
     assert.lengthOf(await db.from('auth_tokens'), 0)
     assert.lengthOf(told(), 1)
     assert.equal(told()[0].email, TAKEN_EMAIL)
     assert.equal(told()[0].notice.join(' '), notice('email'))
 
-    const free = await walk(await User.create({ phone: FREE_PHONE, email: null }), FREE_EMAIL)
+    const free = await walk(await phoneOnly(FREE_PHONE), FREE_EMAIL)
     assert.deepEqual(taken, free)
     assert.lengthOf(links.sent(), 1)
     assert.lengthOf(told(), 1)
@@ -276,7 +282,8 @@ test.group('Taken contacts / limits', (group) => {
     const next = async () => {
       const i = asked++
       const form = i % 2 ? { email: `p${i}@example.com` } : { phone: `+141555501${10 + i}` }
-      return (await add(client, mallory, form, { ip: `198.51.100.${i}` })).status()
+      const response = await add(client, mallory, form, { ip: `198.51.100.${i}` })
+      return response.status()
     }
     for (let i = 0; i < 5; i++) assert.equal(await next(), 302)
     assert.equal(await next(), 429)
@@ -294,7 +301,8 @@ test.group('Taken contacts / limits', (group) => {
     const answers = []
     for (let i = 0; i < 21; i++) {
       const user = await person(`account${i}@example.com`)
-      answers.push((await add(client, user, { email: `p${i}@example.com` })).status())
+      const response = await add(client, user, { email: `p${i}@example.com` })
+      answers.push(response.status())
       await pass(10 * 60)
     }
     assert.deepEqual(answers, [...Array.from({ length: 20 }, () => 302), 429])

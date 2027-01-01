@@ -64,10 +64,11 @@ export default class PhoneController {
       return response.redirect().toRoute('phone.show')
     }
     if (outcome === 'taken') {
-      session.flashInputErrors({
-        phone:
-          'This phone number is already attached to an account. Remove it there or delete that account, then try again.',
-      })
+      // Not a field's error: the next page asks for a number, in another form.
+      session.flash(
+        'error',
+        'This phone number is already attached to an account. Remove it there or delete that account, then try again.'
+      )
       return response.redirect().toRoute('phone.show')
     }
     KnownPhone.remember(ctx, user.phone)

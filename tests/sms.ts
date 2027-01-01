@@ -9,9 +9,13 @@ export const texts = {
   get sent() {
     return sent
   },
-  /** The 6-digit code in the newest text. */
+  /** Only those with a code: a taken number also gets a notice (ContactTakenService). */
+  get codes() {
+    return sent.filter(({ body }) => /^\d{6} is your/.test(body))
+  },
+  /** The 6-digit code in the newest text that has one. */
   get code() {
-    return /\b(\d{6})\b/.exec(sent.at(-1)!.body)![1]
+    return this.codes.at(-1)!.body.slice(0, 6)
   },
   /** One that isn't it. */
   get wrongCode() {
