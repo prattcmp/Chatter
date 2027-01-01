@@ -135,15 +135,15 @@ test.group('Private mail', (group) => {
     cleanup,
   }) => {
     const { imap, laptop, box, turn } = await ada(cleanup, range(1, 60).map(rawMessage))
-    // Bringing in older mail, it's held up at a message.
-    const { reached, letThrough } = imap.hold(/UID FETCH \d+ \(UID BODY/)
-    const long = turn(laptop, { older: true })
-    await reached
-    await hurry(laptop, box)
-    imap.deliver(rawMessage(61))
-    imap.deliver(rawMessage(62), 'Archive')
-    letThrough()
-    const cut = await long
+    // While it brings in older mail, as the first of it goes to the vault.
+    laptop.before = async (operation) => {
+      if (operation !== 'vault/blobs/put') return
+      laptop.before = null
+      await hurry(laptop, box)
+      imap.deliver(rawMessage(61))
+      imap.deliver(rawMessage(62), 'Archive')
+    }
+    const cut = await turn(laptop, { older: true })
     assert.isTrue(cut.more)
     assert.isBelow(cut.fetched, 60)
 
@@ -168,9 +168,11 @@ test.group('Private mail', (group) => {
       imap.deliver(rawMessage(n + 2), path)
     }
     const [{ id }] = laptop.settings.folders()
-    assert.equal((await turn(laptop, { inbox: true, open: 'archive' })).fetched, 2)
+    const archive = await turn(laptop, { inbox: true, open: 'archive' })
+    assert.equal(archive.fetched, 2)
     assert.deepEqual(laptop.subjects('archive'), ['Outside message 2'])
-    assert.equal((await turn(laptop, { inbox: true, open: `folder-${id}` })).fetched, 1)
+    const garden = await turn(laptop, { inbox: true, open: `folder-${id}` })
+    assert.equal(garden.fetched, 1)
     assert.equal(laptop.settings.folders()[0].total, 1)
     assert.lengthOf(laptop.subjects('junk'), 0)
   })

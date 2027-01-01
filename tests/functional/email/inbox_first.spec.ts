@@ -3,9 +3,12 @@ import CustomFolder from '#models/mail/custom_folder'
 import MailAccount from '#models/mail/mail_account'
 import Message from '#models/mail/message'
 import MailSyncService from '#services/mail/mail_sync_service'
-import { api } from '#tests/api'
+import { api, pluck } from '#tests/api'
 import { freshMail, localUser } from '#tests/email_helpers'
 import { imapAccount, rawMessage, startImapServer } from '#tests/imap'
+
+/** Asking for all folders. Signing in asks for none, to learn how they're named. */
+const LISTING = /LIST .*\*/
 
 /** Someone pulling the list down waits for the Inbox, not for everything else. */
 test.group('Checking for mail, the Inbox first', (group) => {
@@ -26,7 +29,7 @@ test.group('Checking for mail, the Inbox first', (group) => {
   }
 
   const subjects = async (folder: string) =>
-    (await Message.query().where('folder', folder).orderBy('id')).map(({ subject }) => subject)
+    pluck(await Message.query().where('folder', folder).orderBy('id'), 'subject')
 
   test('answers once the Inbox is up to date, and the rest goes on', async ({
     client,
@@ -77,13 +80,14 @@ test.group('Checking for mail, the Inbox first', (group) => {
     await MailSyncService.settled(account.id)
 
     // Asked for while the rest is going on, the folder is looked at again, too.
-    const { reached, letThrough } = imap.hold(/LIST/)
+    const { reached, letThrough } = imap.hold(LISTING)
     await MailSyncService.syncInbox(account)
     await reached
     imap.deliver(rawMessage(5), 'Work')
     const again = MailSyncService.syncInbox(account, `folder-${work.id}`)
     letThrough()
-    assert.equal((await again).fetched, 1)
+    const { fetched } = await again
+    assert.equal(fetched, 1)
     assert.deepEqual(await subjects('custom'), ['Outside message 4', 'Outside message 5'])
     await MailSyncService.settled(account.id)
   })
@@ -104,13 +108,14 @@ test.group('Checking for mail, the Inbox first', (group) => {
     await MailSyncService.settled(account.id)
 
     // Also right after the last look, while the same folder is open.
-    const { reached: listing, letThrough: go } = imap.hold(/LIST/)
+    const { reached: listing, letThrough: go } = imap.hold(LISTING)
     await MailSyncService.syncInbox(account)
     await listing
     imap.deliver(rawMessage(3))
     const third = MailSyncService.syncInbox(account)
     go()
-    assert.equal((await third).fetched, 1)
+    const { fetched } = await third
+    assert.equal(fetched, 1)
     await MailSyncService.settled(account.id)
   })
 
@@ -126,7 +131,8 @@ test.group('Checking for mail, the Inbox first', (group) => {
     const { reached, letThrough } = slow.imap.hold(/EXAMINE/)
     const all = MailSyncService.syncUser(user.id, { inbox: true })
     await reached
-    assert.equal((await MailSyncService.syncInbox(quick.account)).error, null)
+    const { error } = await MailSyncService.syncInbox(quick.account)
+    assert.isNull(error)
     assert.include(await subjects('inbox'), 'Outside message 3')
     letThrough()
     assert.containSubset(await all, { accounts: 2, fetched: 2, errors: [], more: true })
@@ -135,8 +141,9 @@ test.group('Checking for mail, the Inbox first', (group) => {
     for (const { imap } of [slow, quick]) imap.deliver(rawMessage(4))
     const { fetched } = await MailSyncService.syncUser(user.id)
     assert.equal(fetched, 1)
+    const inbox = await subjects('inbox')
     assert.lengthOf(
-      (await subjects('inbox')).filter((subject) => subject === 'Outside message 4'),
+      inbox.filter((subject) => subject === 'Outside message 4'),
       1
     )
   })

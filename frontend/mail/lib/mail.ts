@@ -805,14 +805,16 @@ export const mail = {
   syncRest: async () => {
     const wait = async (ask: () => Promise<Sync>) => {
       try {
-        while ((await ask()).more);
+        for (let more: boolean | undefined = true; more;) ({ more } = await ask())
       } catch {
         // Not reached, or a mailbox had a problem.
       }
     }
     await Promise.all([
-      serverMail.keeps && wait(() => api.get<Sync>('/api/mail/sync')),
-      askEngine().then((inUse) => inUse && wait(() => local.get<Sync>('/api/mail/sync'))),
+      serverMail.keeps ? wait(() => api.get<Sync>('/api/mail/sync')) : undefined,
+      askEngine().then((inUse) =>
+        inUse ? wait(() => local.get<Sync>('/api/mail/sync')) : undefined
+      ),
       restHere(),
     ])
   },
