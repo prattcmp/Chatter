@@ -2231,6 +2231,19 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncAll']>>>
     }
   }
+  'mail.accounts.syncing': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/mail/sync'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncing']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncing']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/mail/accounts_controller').default['syncing']>>>
+    }
+  }
   'mail.oauth.start': {
     methods: ["POST"]
     pattern: '/api/mail/oauth/:provider/start'

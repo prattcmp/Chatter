@@ -164,7 +164,7 @@ export async function turn(
   decode: Host['decode'],
   { keys, vault }: { keys: MailVaultKeys; vault: MailVault },
   mailbox: string,
-  options: { older: boolean; onlySend: boolean }
+  options: { older: boolean; inbox: boolean; open?: string; onlySend: boolean }
 ): Promise<JobResults['turn']> {
   const access = await accessOf(keys, mailbox)
   const { result } = await runMailJob(

@@ -175,6 +175,7 @@ export type ScannedRoutes = {
     'mail.accounts.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.accounts.sync': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.accounts.sync_all': { paramsTuple?: []; params?: {} }
+    'mail.accounts.syncing': { paramsTuple?: []; params?: {} }
     'mail.oauth.start': { paramsTuple: [ParamValue]; params: {'provider': ParamValue} }
     'mail.oauth.claim': { paramsTuple?: []; params?: {} }
     'mail.yahoo.sign_in': { paramsTuple?: []; params?: {} }
@@ -298,6 +299,7 @@ export type ScannedRoutes = {
     'mail.templates.index': { paramsTuple?: []; params?: {} }
     'mail.trusted_senders.index': { paramsTuple?: []; params?: {} }
     'mail.accounts.index': { paramsTuple?: []; params?: {} }
+    'mail.accounts.syncing': { paramsTuple?: []; params?: {} }
     'mail.proton.mail_apps': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.rules.index': { paramsTuple?: []; params?: {} }
     'mail.rules.inbox': { paramsTuple?: []; params?: {} }
@@ -381,6 +383,7 @@ export type ScannedRoutes = {
     'mail.templates.index': { paramsTuple?: []; params?: {} }
     'mail.trusted_senders.index': { paramsTuple?: []; params?: {} }
     'mail.accounts.index': { paramsTuple?: []; params?: {} }
+    'mail.accounts.syncing': { paramsTuple?: []; params?: {} }
     'mail.proton.mail_apps': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'mail.rules.index': { paramsTuple?: []; params?: {} }
     'mail.rules.inbox': { paramsTuple?: []; params?: {} }

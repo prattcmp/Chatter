@@ -54,6 +54,7 @@ import {
   problemHere,
   sentence,
   signedInHere,
+  restHere,
   syncAllHere,
   syncHere,
   tryAccess,
@@ -74,7 +75,7 @@ import type { Seal } from '@shared/e2ee/mail'
 import type { NewFile } from '@shared/mail/private/writing'
 import { type Address, formatAddressList } from '@shared/mail/addresses'
 import type { RuleAction, RuleCondition } from '@shared/mail/rules'
-import { FOLDERS, type Folder } from '@shared/mail/folders'
+import { FOLDERS, type Folder, type ListFolder, customFolderOfList } from '@shared/mail/folders'
 import type { FlagColor } from '@shared/mail/flags'
 import { inviteFile } from '@shared/mail/files'
 import { textToComposedHtml } from '@shared/mail/compose_html'
@@ -770,24 +771,57 @@ export const mail = {
       ? inPrivate((here) => here.writing.detach(attachmentId))
       : on(attachmentId, 'DELETE', (n) => `/api/mail/attachments/${n}`),
 
-  sync: async () => {
-    type Sync = { fetched: number; error: string | null; configured: boolean }
+  /**
+   * Every mailbox's Inbox, and its part of the list that's `open`. The rest goes
+   * on by itself (`more`), and `syncRest` waits for it.
+   */
+  sync: async (open: ListFolder) => {
+    // One of your own folders has its own id on each side (or none there).
+    const custom = customFolderOfList(open)
+    const ids = custom ? customFolders.ids(custom) : null
+    const at = (home: 'server' | 'local' | 'vault') =>
+      !ids ? open : ids[home] ? `folder-${ids[home]}` : undefined
     const [[server, here], own] = await Promise.all([
       both(
         serverMail.keeps
-          ? () => api.post<Sync>('/api/mail/sync')
-          : async () => ({ fetched: 0, error: null, configured: false }),
-        () => local.post<Sync>('/api/mail/sync')
+          ? () => api.post<Sync>('/api/mail/sync', { inbox: true, open: at('server') })
+          : async (): Promise<Sync> => ({ fetched: 0, error: null, configured: false }),
+        () => local.post<Sync>('/api/mail/sync', { inbox: true, open: at('local') })
       ),
-      syncAllHere(),
+      syncAllHere(at('vault')),
     ])
     return {
       fetched: server.fetched + (here?.fetched ?? 0) + own.fetched,
       error: [server.error, here?.error, own.error].filter(Boolean).join('; ') || null,
       configured: server.configured || Boolean(here?.configured),
+      more: Boolean(server.more || here?.more || own.more),
     }
   },
+
+  /**
+   * Every mailbox's other folders and older mail, after `sync`. Never rejects:
+   * what went wrong is with the mailbox in Settings, and the next check tries again.
+   */
+  syncRest: async () => {
+    const wait = async (ask: () => Promise<Sync>) => {
+      try {
+        for (let more: boolean | undefined = true; more;) ({ more } = await ask())
+      } catch {
+        // Not reached, or a mailbox had a problem.
+      }
+    }
+    await Promise.all([
+      serverMail.keeps ? wait(() => api.get<Sync>('/api/mail/sync')) : undefined,
+      askEngine().then((inUse) =>
+        inUse ? wait(() => local.get<Sync>('/api/mail/sync')) : undefined
+      ),
+      restHere(),
+    ])
+  },
 }
+
+/** `more`: other folders and older mail are still coming in. An older server never says. */
+type Sync = { fetched: number; error: string | null; configured: boolean; more?: boolean }
 
 /* ------------------------- Files, from where they are ------------------------ */
 

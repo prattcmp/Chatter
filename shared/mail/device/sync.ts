@@ -8,7 +8,7 @@
  * background): how far it got goes to the vault with what it brought in.
  */
 import { FLAG_BIT_KEYWORDS, colorFromKeywords, flagKeywords } from '../flags.js'
-import { BACKFILL_ORDER, backfillBatch } from '../server_folders.js'
+import { BACKFILL_ORDER, backfillBatch, listFor } from '../server_folders.js'
 import { type Change, Courier, type FolderState } from '../private/courier.js'
 import type { Marks } from '../private/records.js'
 import { MAX_SOURCE } from '../private/take_in.js'
@@ -25,6 +25,10 @@ export type SyncOptions = {
   until?: number
   /** Bring in older mail too, not only what's new. */
   older?: boolean
+  /** Only the Inbox: someone is waiting for it. The rest takes another turn. */
+  inbox?: boolean
+  /** With `inbox`, also the folder of the list they have open ("sent", "folder-3"). */
+  open?: string
 }
 
 export type SyncOutcome = {
@@ -40,6 +44,14 @@ export type SyncOutcome = {
 const START_OF_LARGE = 256 * 1024
 /** A message another device is just moving looks deleted, until that device has said so (ms). */
 export const movedByThen = { after: 5000 }
+/** How often it's looked whether to go on waiting for that (ms). */
+const LOOK_MS = 200
+
+/** Mailboxes whose Inbox someone is waiting for. */
+const hurried = new Set<string>()
+
+/** Someone is waiting for a mailbox's Inbox: a longer turn at it stops as soon as it can. */
+export const hurry = (mailbox: string) => void hurried.add(mailbox)
 
 export async function syncMailbox(
   host: Host,
@@ -47,6 +59,7 @@ export async function syncMailbox(
   mailbox: Mailbox,
   options: SyncOptions = {}
 ): Promise<SyncOutcome> {
+  hurried.delete(mailbox.name)
   const turn = new Turn(host, vault, mailbox, options)
   let problem: string | null = null
   try {
@@ -94,6 +107,7 @@ class Turn {
   }
 
   private get late() {
+    if (!this.options.inbox && hurried.has(this.mailbox.name)) return true
     return this.options.until !== undefined && Date.now() >= this.options.until
   }
 
@@ -112,6 +126,16 @@ class Turn {
     }
     try {
       folders.sort((a, b) => BACKFILL_ORDER.indexOf(a.folder) - BACKFILL_ORDER.indexOf(b.folder))
+      if (this.options.inbox) {
+        for (const folder of folders) {
+          const wanted = folder.folder === 'inbox' || listFor(folder) === this.options.open
+          if (wanted) await this.catchUp(client, folder)
+        }
+        this.courier.trim()
+        // What's gone from there may be in a folder that only the next turn looks at.
+        this.more = true
+        return
+      }
       for (const folder of folders) {
         if (this.late) return void (this.more = true)
         await this.catchUp(client, folder)
@@ -132,7 +156,10 @@ class Turn {
     const wait = last + movedByThen.after - Date.now()
     // With no time left, the next turn misses it again.
     if (this.options.until !== undefined && Date.now() + wait >= this.options.until) return
-    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    for (const end = Date.now() + wait; Date.now() < end;) {
+      if (this.late) return void (this.more = true)
+      await new Promise((resolve) => setTimeout(resolve, Math.min(LOOK_MS, end - Date.now())))
+    }
     await this.vault.sync()
     this.courier.gone([...this.missed].map(([name, { path, uid }]) => ({ name, path, uid })))
     await this.courier.commit()

@@ -2,7 +2,9 @@ import { test } from '@japa/runner'
 import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import type { Post } from '#shared/mail/device/engine'
+import { runMailJob } from '#shared/mail/device/jobs'
 import { keysToText } from '#shared/mail/vault/seal'
+import { nodeHost } from '#tests/device_host'
 import { overrideConfig, resetDatabase } from '#tests/helpers'
 import { rawMessage, startImapServer } from '#tests/imap'
 import { phoneEngine } from '#tests/phone_engine'
@@ -22,6 +24,12 @@ const FOLDERS: Folders = {
   Trash: { specialUse: '\\Trash' },
   Archive: { specialUse: '\\Archive' },
   Junk: { specialUse: '\\Junk' },
+}
+
+/** What an app tells its engine when someone pulls the list down during a longer turn. */
+const hurry = (device: PrivateDevice, box: number) => {
+  const job = { kind: 'hurry' as const, mailbox: device.vault.nameOf(box)! }
+  return runMailJob(nodeHost().host, async () => device.vault, {}, job)
 }
 
 const range = (from: number, to: number) =>
@@ -120,6 +128,69 @@ test.group('Private mail', (group) => {
     )
     const again = await turn(phone, { older: true })
     assert.equal(again.fetched, 0)
+  })
+
+  test('someone waiting for the Inbox gets it alone, and a longer turn makes way', async ({
+    assert,
+    cleanup,
+  }) => {
+    const { imap, laptop, box, turn } = await ada(cleanup, range(1, 60).map(rawMessage))
+    // While it brings in older mail, as the first of it goes to the vault.
+    laptop.before = async (operation) => {
+      if (operation !== 'vault/blobs/put') return
+      laptop.before = null
+      await hurry(laptop, box)
+      imap.deliver(rawMessage(61))
+      imap.deliver(rawMessage(62), 'Archive')
+    }
+    const cut = await turn(laptop, { older: true })
+    assert.isTrue(cut.more)
+    assert.isBelow(cut.fetched, 60)
+
+    const { fetched, more } = await turn(laptop, { older: true, inbox: true })
+    assert.deepEqual([fetched, more], [1, true])
+    assert.include(laptop.subjects('inbox'), 'Outside message 61')
+    assert.lengthOf(laptop.subjects('archive'), 0)
+
+    // The next turn does all the rest.
+    const rest = await turn(laptop, { older: true })
+    assert.isFalse(rest.more)
+    assert.equal(laptop.mail.list({ folder: 'inbox' }).total, 61)
+    assert.deepEqual(laptop.subjects('archive'), ['Outside message 62'])
+  })
+
+  test('with another folder open, it’s that one too', async ({ assert, cleanup }) => {
+    const folders = { ...FOLDERS, Garden: {} }
+    const { imap, laptop, turn } = await ada(cleanup, [], folders)
+    await turn(laptop)
+    imap.deliver(rawMessage(1))
+    for (const [n, path] of ['Archive', 'Garden', 'Junk'].entries()) {
+      imap.deliver(rawMessage(n + 2), path)
+    }
+    const [{ id }] = laptop.settings.folders()
+    const archive = await turn(laptop, { inbox: true, open: 'archive' })
+    assert.equal(archive.fetched, 2)
+    assert.deepEqual(laptop.subjects('archive'), ['Outside message 2'])
+    const garden = await turn(laptop, { inbox: true, open: `folder-${id}` })
+    assert.equal(garden.fetched, 1)
+    assert.equal(laptop.settings.folders()[0].total, 1)
+    assert.lengthOf(laptop.subjects('junk'), 0)
+  })
+
+  test('a message gone from the Inbox waits for the turn that looks everywhere', async ({
+    assert,
+    cleanup,
+  }) => {
+    const { imap, laptop, turn } = await ada(cleanup, [1, 2].map(rawMessage))
+    await turn(laptop, { older: true })
+    // Another mail app moved it.
+    imap.remove('INBOX', 'Outside message 1')
+    imap.deliver(rawMessage(1), 'Archive')
+    await turn(laptop, { inbox: true })
+    assert.lengthOf(laptop.subjects('inbox'), 2)
+    await turn(laptop)
+    assert.deepEqual(laptop.subjects('inbox'), ['Outside message 2'])
+    assert.deepEqual(laptop.subjects('archive'), ['Outside message 1'])
   })
 
   test('what’s done in Chatter is done on the mail server, and the other way round', async ({

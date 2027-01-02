@@ -1034,6 +1034,12 @@ const routes = {
     tokens: [[0,"api"],[0,"mail"],[0,"sync"]],
     types: placeholder as Registry['mail.accounts.sync_all']['types'],
   },
+  'mail.accounts.syncing': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/mail/sync',
+    tokens: [[0,"api"],[0,"mail"],[0,"sync"]],
+    types: placeholder as Registry['mail.accounts.syncing']['types'],
+  },
   'mail.oauth.start': {
     methods: ["POST"],
     pattern: '/api/mail/oauth/:provider/start',

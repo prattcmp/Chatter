@@ -255,6 +255,7 @@ export interface ApiDefinition {
       destroy: typeof routes['mail.accounts.destroy']
       sync: typeof routes['mail.accounts.sync']
       syncAll: typeof routes['mail.accounts.sync_all']
+      syncing: typeof routes['mail.accounts.syncing']
     }
     yahoo: {
       signIn: typeof routes['mail.yahoo.sign_in']

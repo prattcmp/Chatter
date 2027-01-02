@@ -442,7 +442,8 @@ carry their own copy.
 
 - **Fetching:** the desktop app does it while it's open. The iPhone app does it
   while it's open, and when iOS gives it a moment. The website does it while it's
-  open (below). You sign in to the mailbox once on each device that should.
+  open (below). You sign in to the mailbox once on each device that should. A check
+  looks in the Inbox and the open folder first, and other folders and older mail follow by themselves.
 - **Sending, now or later:** the message waits in the vault. When it's time, each
   device that's running tries to claim it, the server lets one claim through, and
   that one sends it. If it loses its connection just as the mail server takes the

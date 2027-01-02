@@ -34,7 +34,8 @@ async function openInbox(
   count = 30
 ) {
   const imap = await startImapServer(
-    Array.from({ length: count }, (_, i) => ({ raw: rawMessage(i + 1) }))
+    Array.from({ length: count }, (_, i) => ({ raw: rawMessage(i + 1) })),
+    { Archive: { specialUse: '\\Archive' } }
   )
   cleanup(() => imap.close())
   const user = await localUser({ account: false })
@@ -105,6 +106,55 @@ test.group('Browser: pulling the email list down', (group) => {
     assert.equal(await pulledBy(page), 0)
     assert.lengthOf(checks, 1)
     assert.match(page.url(), /\/mail\/inbox$/, 'no message opened')
+  })
+
+  test('waits for the Inbox alone, and the other folders follow', async ({
+    visit,
+    assert,
+    cleanup,
+  }) => {
+    const { imap, page, checks, top } = await openInbox(visit, cleanup)
+    imap.deliver(rawMessage(98), 'Archive')
+    imap.deliver(rawMessage(99))
+    const { reached, letThrough } = imap.hold(/EXAMINE "?Archive/)
+
+    const touch = await finger(page)
+    await touch.drag(top, { y: 200 })
+    await touch.lift()
+    await page.getByTestId('message-row').getByText('Message 99').waitFor()
+    await page.getByTestId('pull-to-check').locator('svg:not(.animate-spin)').waitFor()
+    await page.locator('[data-testid="refresh"] svg:not(.animate-spin)').waitFor()
+    await reached
+
+    // What comes in later shows in the folder that's open by then, without asking again.
+    await page.locator('a[href="/mail/archive"]').first().dispatchEvent('click')
+    await page.waitForURL('**/mail/archive')
+    assert.equal(await page.getByTestId('message-row').count(), 0)
+    letThrough()
+    await page.getByTestId('message-row').getByText('Message 98').waitFor()
+    assert.lengthOf(checks, 1)
+  })
+
+  test('in another folder, it waits for that one', async ({ visit, assert, cleanup }) => {
+    const { imap, page, checks, top } = await openInbox(visit, cleanup)
+    await page.goto('/mail/archive')
+    await page.getByText('Nothing archived.').waitFor()
+    await page.locator('[data-testid="refresh"] svg:not(.animate-spin)').waitFor()
+    checks.length = 0
+    imap.deliver(rawMessage(98), 'Archive')
+    const { reached, letThrough } = imap.hold(/EXAMINE "?Archive/)
+
+    const touch = await finger(page)
+    await touch.drag(top, { y: 200 })
+    await touch.lift()
+    await reached
+    const mark = page.getByTestId('pull-to-check')
+    await page.waitForTimeout(300)
+    await mark.locator('svg.animate-spin').waitFor()
+    letThrough()
+    await page.getByTestId('message-row').getByText('Message 98').waitFor()
+    await mark.locator('svg:not(.animate-spin)').waitFor()
+    assert.lengthOf(checks, 1)
   })
 
   test('not when it’s pulled a little, pushed back up, or swiped sideways', async ({

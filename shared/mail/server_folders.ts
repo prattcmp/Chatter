@@ -39,6 +39,15 @@ const COMMON_NAMES: Record<Folder, string[]> = {
   trash: ['trash', 'deleted items', 'deleted messages', 'bin'],
 }
 
+/** The list a folder's mail shows in ("sent", "folder-3"), as `listOf` names it. */
+export const listFor = ({
+  folder,
+  customFolderId,
+}: {
+  folder: Folder
+  customFolderId: number | null
+}) => (folder === 'custom' ? `folder-${customFolderId}` : folder)
+
 /** A folder as a server lists it. */
 export type Listed = { path: string; name: string; specialUse?: string; flags?: Set<string> }
 

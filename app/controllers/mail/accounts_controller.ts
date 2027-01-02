@@ -10,6 +10,9 @@ import ProtonBridgeService from '#services/mail/proton_bridge_service'
 import ProtonMail from '#services/mail/proton_mail/proton_mail_service'
 import { mailAccountValidator } from '#validators/mail/message'
 
+/** How long a request waits for the rest of a sync: well within what the app and a proxy allow. */
+const REST_WAIT_MS = 25_000
+
 /** How far an account's mail has come in (counted for Settings; see MailSyncService). */
 export type AccountProgress = { kept: number; oldestKept: string | null }
 
@@ -181,9 +184,28 @@ export default class MailAccountsController {
     return { ...result, configured: true }
   }
 
-  /** Syncs every account (the Inbox's refresh button). */
-  async syncAll({ auth, response }: HttpContext) {
-    const result = await MailSyncService.syncUser(auth.getUserOrFail().id)
+  /**
+   * Syncs every account (the Inbox's refresh button). With `inbox`, it answers
+   * once their Inboxes are up to date, and the list that's `open` ("sent",
+   * "folder-3"). `more` says the rest goes on (`syncing`).
+   */
+  async syncAll({ auth, request, response }: HttpContext) {
+    const inbox = request.input('inbox') === true
+    const open = String(request.input('open') ?? '')
+    const result = await MailSyncService.syncUser(auth.getUserOrFail().id, { inbox, open })
+    return this.synced(response, result)
+  }
+
+  /** The rest of a sync that's under way. `more`: it takes longer, so ask again. */
+  async syncing({ auth, response }: HttpContext) {
+    const result = await MailSyncService.restOf(auth.getUserOrFail().id, REST_WAIT_MS)
+    return this.synced(response, result)
+  }
+
+  private synced(
+    response: HttpContext['response'],
+    result: Awaited<ReturnType<typeof MailSyncService.syncUser>>
+  ) {
     if (result.errors.length && !result.fetched) {
       return response.badGateway({
         fetched: 0,
@@ -195,6 +217,7 @@ export default class MailAccountsController {
       fetched: result.fetched,
       error: result.errors.length ? result.errors.join('; ') : null,
       configured: result.accounts > 0,
+      more: result.more,
     }
   }
 
