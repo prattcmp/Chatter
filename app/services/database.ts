@@ -27,6 +27,12 @@ export async function transact<T>(work: (trx: TransactionClientContract) => Prom
   }
 }
 
+/** Whether a unique index refused the row: someone else took the value first. */
+export function isDuplicate(error: unknown) {
+  const code = (error as { code?: string }).code ?? ''
+  return code === 'ER_DUP_ENTRY' || code.startsWith('SQLITE_CONSTRAINT')
+}
+
 /**
  * `at` for a query that bypasses the models. SQLite compares times as text,
  * so there a column must always be written with the same offset; MySQL

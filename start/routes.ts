@@ -17,6 +17,7 @@
 
 import { middleware } from '#start/kernel'
 import {
+  addContactThrottle,
   confirmThrottle,
   magicLinkIpThrottle,
   magicLinkThrottle,
@@ -335,7 +336,7 @@ router
             router
               .post('settings/sign-in-email', [controllers.SignInEmail, 'sendLink'])
               .as('sign_in_email.send_link')
-              .use([magicLinkThrottle, magicLinkIpThrottle])
+              .use([addContactThrottle, magicLinkThrottle, magicLinkIpThrottle])
             router
               .post('settings/sign-in-email/cancel', [controllers.SignInEmail, 'cancel'])
               .as('sign_in_email.cancel')
@@ -352,7 +353,7 @@ router
             router
               .post('settings/phone', [controllers.Phone, 'sendCode'])
               .as('phone.send_code')
-              .use([middleware.smsEnabled(), phoneCodeThrottle])
+              .use([middleware.smsEnabled(), addContactThrottle, phoneCodeThrottle])
             router
               .post('settings/phone/verify', [controllers.Phone, 'verify'])
               .as('phone.verify')
@@ -400,7 +401,7 @@ router
             router
               .post('settings/security/two-factor/sms', [controllers.TwoFactorSms, 'sendCode'])
               .as('two_factor_sms.send_code')
-              .use([middleware.smsEnabled(), phoneCodeThrottle])
+              .use([middleware.smsEnabled(), addContactThrottle, phoneCodeThrottle])
             router
               .post('settings/security/two-factor/sms/verify', [controllers.TwoFactorSms, 'verify'])
               .as('two_factor_sms.verify')

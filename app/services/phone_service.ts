@@ -6,6 +6,7 @@ import PhoneMovedNotification from '#mails/phone_moved_notification'
 import SocialAccount from '#models/social_account'
 import type { Session } from '@adonisjs/session'
 import User from '#models/user'
+import { addLimits } from '#services/contact_taken_service'
 import KnownPhone from '#services/known_phone'
 import { networkOf } from '#services/network'
 import SmsCodeService from '#services/sms_code_service'
@@ -20,11 +21,13 @@ export type VerifyOutcome = 'verified' | 'wrong' | 'expired' | 'unavailable' | '
  * texted to it comes back: whoever has it then receives chats addressed to
  * it, so claiming someone else's number must be impossible.
  *
- * A number verified on another account moves to this one: numbers get
- * reassigned. That account is emailed, if it has an email. A number that's
- * its only way in (no email, password or social sign-in) stays put, or
- * its owner would be locked out without a word. Only someone who just
- * proved the number learns that, so nobody else can ask who has an account.
+ * Every number is texted a code and answered the same way, so asking says
+ * nothing about who has an account. A number verified on another account
+ * moves to this one: numbers get reassigned, and the new owner of a number
+ * couldn't do anything about an account they don't have. That account is
+ * emailed, if it has an email. A number that's its only way in (no email,
+ * password or social sign-in) stays put, or its owner would be locked out
+ * without a word. Only someone who just proved the number learns that.
  */
 export default class PhoneService {
   /** The number waiting for its code, if any (and not expired). */
@@ -44,7 +47,7 @@ export default class PhoneService {
   /**
    * Texts a code for proving `phone` is yours, from Settings. Nothing about
    * the number's owner is checked or revealed. On a device that doesn't know
-   * the number it may be anyone's, so one network gets only a few a day.
+   * the number it may be anyone's, so it gets only a few a day.
    */
   static textNumber<Data>(ctx: HttpContext, options: { slot: string; phone: string; data: Data }) {
     const { phone } = options
@@ -53,13 +56,9 @@ export default class PhoneService {
       ...options,
       purpose: 'code',
       trusted,
-      limit: trusted
-        ? { key: `phone_code:known:${phone}`, requests: 3, duration: '1 hour' }
-        : {
-            key: `phone_code:${networkOf(ctx.request.ip())}:${phone}`,
-            requests: 3,
-            duration: '24 hours',
-          },
+      limits: trusted
+        ? [{ key: `phone_code:known:${phone}`, requests: 3, duration: '1 hour' }]
+        : addLimits(phone, networkOf(ctx.request.ip())),
     })
   }
 

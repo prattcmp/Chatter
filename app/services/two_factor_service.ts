@@ -171,7 +171,7 @@ export default class TwoFactorService {
       phone: user.twoFactorPhone!,
       purpose: 'signin',
       trusted: true,
-      limit: { key: `two_factor_sms:${user.id}`, requests: 5, duration: '1 hour' },
+      limits: [{ key: `two_factor_sms:${user.id}`, requests: 5, duration: '1 hour' }],
       data: { userId: user.id },
     })
   }

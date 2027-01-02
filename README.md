@@ -124,6 +124,14 @@ The two modes never share data. Without SMTP, magic links print in the terminal.
   new one is used, so a reply that gets lost signs nobody out.
 - **Sign-in never reveals whether an account exists**, and link requests are
   rate-limited per email and per IP.
+- **Adding an email or phone number doesn't either.** Whoever tries sees what they'd
+  see for any other. An email that's on another account stays there, and its inbox
+  gets a notice instead of a link, at most one a day and three in 30 days. Every
+  number is texted a code: numbers get reassigned, so one whose code comes back moves
+  to the account that asked, and the account it leaves is emailed. It stays only when
+  it's that account's only way in, which only whoever brought the code back is told.
+  An account can ask 5 times an hour and 10 a day, a network 20 a day, and one email
+  or number can be asked for 3 times a day from one network and 6 in all.
 - **Passwords never leave the browser.** Argon2id (64 MiB, 3 passes, salted with
   the email) turns the password into a login key pair (Ed25519 + ML-DSA-87) and a
   separate key-unlock value. The server stores only the public key, and every

@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import type User from '#models/user'
-import { sqlTime, transact } from '#services/database'
+import { isDuplicate, sqlTime, transact } from '#services/database'
 import { normalizeUsername, usernameProblem } from '#shared/username'
 
 /**
@@ -20,12 +20,6 @@ export const MAX_HOLDS = 3
 export type ClaimOutcome = { ok: true; username: string } | { ok: false; error: string }
 
 const TAKEN = 'That username is taken.'
-
-/** A unique index refused the row: someone else took the name first. */
-const isDuplicate = (error: unknown) => {
-  const code = (error as { code?: string }).code ?? ''
-  return code === 'ER_DUP_ENTRY' || code.startsWith('SQLITE_CONSTRAINT')
-}
 
 /**
  * Optional usernames: the one way to reach someone that the account itself

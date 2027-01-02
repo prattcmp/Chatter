@@ -59,8 +59,11 @@ const wait = useCountdown(() => props.resendIn)
     title="Check your inbox"
     :description="`We sent a link to ${pendingEmail}. Open it while signed in to this account to add the email.`"
   >
-    <Form v-slot="{ processing }" route="sign_in_email.send_link">
+    <Form v-slot="{ processing, errors }" route="sign_in_email.send_link">
       <input type="hidden" name="email" :value="pendingEmail" />
+      <p v-if="errors.email" class="mb-3" :class="field.error" data-testid="email-error">
+        {{ errors.email }}
+      </p>
       <button
         type="submit"
         :class="button({ variant: 'secondary' })"

@@ -296,7 +296,7 @@ export default class SecurityController {
       phone: user.phone,
       purpose: 'signin',
       trusted: true,
-      limit: { key: `confirm_text:${user.id}`, requests: 5, duration: '1 hour' },
+      limits: [{ key: `confirm_text:${user.id}`, requests: 5, duration: '1 hour' }],
       data: null,
     })
     if (outcome !== 'sent') {

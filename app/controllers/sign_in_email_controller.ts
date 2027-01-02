@@ -33,7 +33,10 @@ export default class SignInEmailController {
       session.flashInputErrors({ email: 'That is already your email.' })
       return response.redirect().back()
     }
-    await SignInEmailService.sendLink(ctx, user, email)
+    if ((await SignInEmailService.sendLink(ctx, user, email)) === 'too_many') {
+      session.flashInputErrors({ email: 'Too many links went to that email. Try again later.' })
+      return response.redirect().back()
+    }
     return response.redirect().toRoute('sign_in_email.show')
   }
 
@@ -80,7 +83,7 @@ export default class SignInEmailController {
     if (outcome === 'taken') {
       session.flash(
         'error',
-        `${token.email} already signs in to another account, so it can't be added here. If that account is yours, sign in to it instead.`
+        `${token.email} is already attached to an account. Remove it there or delete that account, then try again.`
       )
       return response.redirect().toRoute('security.show')
     }
