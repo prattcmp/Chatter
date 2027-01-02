@@ -20,8 +20,7 @@ export default class PhoneController {
   }
 
   async sendCode(ctx: HttpContext) {
-    const { request, response, session, auth } = ctx
-    const user = auth.getUserOrFail()
+    const { request, response, session } = ctx
     const { phone: typed } = await request.validateUsing(phoneValidator)
     const phone = normalizePhone(typed, 'US')
     if (!phone) {
@@ -32,7 +31,7 @@ export default class PhoneController {
       })
       return response.redirect().back()
     }
-    const outcome = await PhoneService.sendCode(ctx, user, phone)
+    const outcome = await PhoneService.sendCode(ctx, phone)
     if (outcome !== 'sent') {
       session.flashInputErrors({
         phone:
@@ -63,12 +62,11 @@ export default class PhoneController {
       session.flashInputErrors({ phone: 'That code expired. Send a new one.' })
       return response.redirect().toRoute('phone.show')
     }
-    if (outcome === 'taken') {
-      // Not a field's error: the next page asks for a number, in another form.
-      session.flash(
-        'error',
-        'This phone number is already attached to an account. Remove it there or delete that account, then try again.'
-      )
+    if (outcome === 'only_way_in') {
+      session.flashInputErrors({
+        phone:
+          "This number is the only way into another account, so it can't be moved. If that account is yours, sign in to it with the number and add an email first.",
+      })
       return response.redirect().toRoute('phone.show')
     }
     KnownPhone.remember(ctx, user.phone)

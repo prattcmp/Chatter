@@ -35,8 +35,7 @@ export default class TwoFactorSmsController {
 
   async sendCode(ctx: HttpContext) {
     const { request, response, session, auth } = ctx
-    const user = auth.getUserOrFail()
-    if (user.hasSmsTwoFactor) return response.redirect().toRoute('security.show')
+    if (auth.getUserOrFail().hasSmsTwoFactor) return response.redirect().toRoute('security.show')
     const { phone: typed, shareForMessaging } = await request.validateUsing(smsTwoFactorValidator)
     const phone = normalizePhone(typed, 'US')
     if (!phone) {
@@ -61,7 +60,6 @@ export default class TwoFactorSmsController {
       })
       return response.redirect().back()
     }
-    if (shareForMessaging) PhoneService.tellOwner(ctx, user, phone)
     return response.redirect().toRoute('two_factor_sms.show')
   }
 
@@ -86,7 +84,7 @@ export default class TwoFactorSmsController {
     }
 
     const recoveryCodes = await TwoFactorService.enableSms(user, result.phone)
-    // Not shared when another account has it, which the number was told (see PhoneService).
+    // Not shared when it's another account's only way in (see PhoneService.assign).
     if (result.data.shareForMessaging && (await PhoneService.assign(user, result.phone))) {
       KnownPhone.remember(ctx, result.phone)
     }

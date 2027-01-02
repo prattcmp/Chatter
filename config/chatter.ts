@@ -40,14 +40,7 @@ const chatterConfig = {
     birdApiKey: env.get('BIRD_API_KEY'),
 
     /**
-     * Our own number at Bird, for texts that aren't codes: telling a number
-     * that someone tried to add it to another account. Without one those
-     * aren't sent; codes don't need it.
-     */
-    from: env.get('BIRD_SMS_FROM'),
-
-    /**
-     * What a text (each segment of a long one) is assumed to cost, in tenths of a US cent, rounded up.
+     * What a text is assumed to cost, in tenths of a US cent, rounded up.
      * US: $0.0035 plus up to $0.005 for the carrier. Canada: carriers charge
      * up to $0.0154, and Bird's own price isn't published, so this is a
      * cautious guess.
@@ -59,9 +52,8 @@ const chatterConfig = {
      * Only two-factor codes can use the last quarter, so however many new
      * numbers or phone sign-ins there are (or someone running them up on
      * purpose, signed out), people with two-factor on can still sign in.
-     * Notices stop at half, so they never keep anyone from getting a code.
      */
-    ceilings: { notice: 2500, code: 3750, login: 3750, signin: 5000 },
+    ceilings: { code: 3750, login: 3750, signin: 5000 },
   },
 
   auth: {

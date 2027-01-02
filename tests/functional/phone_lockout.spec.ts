@@ -90,12 +90,12 @@ test.group('Phone lockout', (group) => {
       session: recentlyConfirmed(),
       form: { phone: PHONE },
     })
-    assert.lengthOf(texts.codes, 4)
+    assert.lengthOf(texts.sent, 4)
     assert.match(refusal(await ask(client, { ip: '203.0.113.9' })), /Try again in/)
-    assert.lengthOf(texts.codes, 4)
+    assert.lengthOf(texts.sent, 4)
 
     assertRedirect(await ask(client, { known: PHONE }), '/login/code')
-    assert.lengthOf(texts.codes, 5)
+    assert.lengthOf(texts.sent, 5)
     await submit(client, '/login/verify/text', {
       session: {
         'auth.pending': {
@@ -105,7 +105,7 @@ test.group('Phone lockout', (group) => {
         },
       },
     })
-    assert.lengthOf(texts.codes, 6)
+    assert.lengthOf(texts.sent, 6)
   })
 
   test("one connection can't use up a number's day, even over IPv4 and IPv6", async ({

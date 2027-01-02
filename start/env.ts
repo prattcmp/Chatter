@@ -65,8 +65,6 @@ export default await Env.create(new URL('../', import.meta.url), {
   |----------------------------------------------------------
   */
   BIRD_API_KEY: Env.schema.secret.optional(),
-  /** A number of ours at Bird (+15551234567), to text notices from. Codes don't need it. */
-  BIRD_SMS_FROM: Env.schema.string.optional(),
   /** false turns texting off everywhere, even with a key. Unset: on when there's a key. */
   SMS_ENABLED: Env.schema.boolean.optional(),
 

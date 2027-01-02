@@ -6,15 +6,15 @@ import type { ApiResponse } from '@japa/api-client'
 import ContactTakenNotification from '#mails/contact_taken_notification'
 import User from '#models/user'
 import { drainAfterResponse } from '#services/after_response'
-import SmsService from '#services/sms_service'
 import { api, submit } from '#tests/api'
-import { fakeMagicLinks, overrideConfig, recentlyConfirmed, withSignIn } from '#tests/helpers'
-import { fakeBird, fakeTexts, texts } from '#tests/sms'
+import { fakeMagicLinks, recentlyConfirmed, withSignIn } from '#tests/helpers'
+import { fakeTexts, texts } from '#tests/sms'
 
 /**
  * Adding an email or phone number that's on another account: whoever tries
- * can't tell, the email or number itself gets a notice, and limits keep both
- * trying and the notices rare.
+ * can't tell, an email's inbox gets a notice, and limits keep both trying and
+ * the notices rare. A number whose code comes back moves to the account that
+ * asked (tests/functional/phone_numbers.spec.ts).
  */
 
 const TAKEN_PHONE = '+14155550123'
@@ -64,8 +64,6 @@ const seen = (response: ApiResponse, value: string) =>
 /** Moves every limit `seconds` closer to its end. */
 const pass = (seconds: number) => db.from('rate_limits').decrement('expire', seconds * 1000)
 
-const notices = () => texts.sent.filter((text) => text.body === notice('phone number'))
-
 test.group('Taken contacts / phone numbers', (group) => {
   withSignIn(group)
   group.each.setup(fakeTexts)
@@ -100,7 +98,7 @@ test.group('Taken contacts / phone numbers', (group) => {
     assert.deepEqual(taken, free)
   })
 
-  test('the number gets the notice once a day, and three times in 30 days', async ({
+  test('a taken number gets its code like any other, and no other text', async ({
     client,
     assert,
   }) => {
@@ -108,88 +106,14 @@ test.group('Taken contacts / phone numbers', (group) => {
     const mallory = await person('mallory@example.com')
 
     await add(client, mallory, { phone: FREE_PHONE })
-    assert.lengthOf(notices(), 0)
-
-    await add(client, mallory, { phone: TAKEN_PHONE })
     await add(client, mallory, { phone: TAKEN_PHONE }, { ip: '203.0.113.2' })
-    assert.deepEqual(notices(), [{ to: TAKEN_PHONE, body: notice('phone number') }])
-    // Whoever has it is texted a code either way.
-    assert.lengthOf(texts.codes, 3)
-
-    for (let day = 0; day < 5; day++) {
-      await pass(24 * HOUR + 1)
-      await add(client, mallory, { phone: TAKEN_PHONE })
-    }
-    assert.lengthOf(notices(), 3)
-  })
-
-  test('setting up texted codes tells the number only if it would also be added', async ({
-    client,
-    assert,
-  }) => {
-    await person(TAKEN_EMAIL, TAKEN_PHONE)
-    const bob = await person('bob@example.com')
-    const setUp = async (form: Record<string, string>) => {
-      await submit(client, '/settings/security/two-factor/sms', {
-        as: bob,
-        session: recentlyConfirmed(),
-        form: { phone: TAKEN_PHONE, ...form },
-      })
-      await drainAfterResponse()
-    }
-    await setUp({})
-    assert.lengthOf(notices(), 0)
-    await setUp({ shareForMessaging: 'true' })
-    assert.lengthOf(notices(), 1)
-  })
-})
-
-test.group('Taken contacts / Bird', (group) => {
-  withSignIn(group)
-
-  test("through Bird, the notice needs our own number, and never uses up the codes' budget", async ({
-    client,
-    assert,
-    cleanup,
-  }) => {
-    const requests: { url: string; body: any }[] = []
-    fakeBird(cleanup, ({ url, body }) => {
-      requests.push({ url, body })
-      return { body: { id: 'msg_1', status: 'pending' } }
-    })
-    await person(TAKEN_EMAIL, TAKEN_PHONE)
-    const bob = await person('bob@example.com')
-    const sms = () => requests.filter(({ url }) => url.endsWith('/v1/sms/messages'))
-
-    await add(client, bob, { phone: TAKEN_PHONE })
-    assert.lengthOf(requests, 1)
-    assert.lengthOf(sms(), 0)
-
-    cleanup(overrideConfig('chatter.sms.from', '+15555550100'))
-    await add(client, bob, { phone: TAKEN_PHONE })
     assert.deepEqual(
-      sms().map(({ body }) => body),
+      texts.sent.map(({ to, body }) => [to, /^\d{6} is your Chatter code/.test(body)]),
       [
-        {
-          from: '+15555550100',
-          to: TAKEN_PHONE,
-          text: notice('phone number'),
-          category: 'service',
-        },
+        [FREE_PHONE, true],
+        [TAKEN_PHONE, true],
       ]
     )
-    // Two codes, and a notice of two segments.
-    assert.equal(await SmsService.usedThisMonth(), 40)
-
-    // Past half the budget, codes still go out and notices don't.
-    await db.table('sms_usage').insert({
-      country: 'US',
-      purpose: 'code',
-      units: 2450,
-      sent_at: DateTime.utc().toSQL(),
-    })
-    assert.isFalse(await SmsService.sendNotice(TAKEN_PHONE, notice('phone number')))
-    assert.isTrue(await SmsService.sendCode(TAKEN_PHONE, '123456', 'code'))
   })
 })
 
